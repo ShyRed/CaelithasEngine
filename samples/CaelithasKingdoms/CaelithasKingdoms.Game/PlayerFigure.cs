@@ -1,37 +1,63 @@
+using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Humans;
+using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
-// What the player sees of themselves from behind: a small stone walker on two legs until M4's person is there (docs/plans/m4-person.md).
-// Made only once somebody looks from behind. It turns to where the player walks, not to where they look.
+// What the player sees of themselves from behind: a traveller (docs/plans/m4-person.md). Made only once somebody looks from behind. They
+// turn to where the player walks, not to where they look. Owned by the main thread; a Frame of theirs allocates nothing.
 internal sealed class PlayerFigure(GameContext game) : IDisposable
 {
-    // As tall as a person, and as brisk as such a walker gets.
-    private const float HipHeight = 0.95f;
-    private const double Pace = 0.1;
+    // How quickly they turn: a quarter turn takes about a third of a second. At once, the feet left behind would pull the body down.
+    private const double TurnPull = 10;
 
-    // Half a turn a third of a second.
-    private const double TurnSpeed = 9;
+    // About as wide as a boot.
+    private const float FootRadius = 0.12f;
 
-    private Figures? _stones;
+    private static readonly HumanRecipe Traveller = HumanRecipe.From(height: 1.74f, Seed.From(7)) with { Male = 0.8f };
+
+    // Closed for a moment every few seconds. Upper lids do nearly all of it.
+    private static readonly Clip Blink = Lids(new ClipDraft("blink", seconds: 4.3, isLoop: true), "left", "right");
+
+    private GaitDriver? _driver;
+    private PoseLayers? _layers;
+    private GenerationScheduler? _scheduler;
+    private MeshBundle? _made;
+    private DawnScene? _scene;
+    private Mesh? _mesh;
+    private Material[]? _materials;
+    private MeshInstance? _shown;
+    private int _level;
+    private bool _isDrawn;
     private double3 _heading;
+    private double _turning;
 
-    // Whether all of it is there.
-    public bool IsMade => _stones is { IsMade: true };
+    // Whether they can be seen.
+    public bool IsMade => _driver is not null && (_mesh is not null || (_made is not null && !_isDrawn));
 
     // walker: where the player is. ground: exact, for the feet. velocity: how they move, in m/s, with a leap or a fall in it.
     [HotPath]
     public void Frame(GroundCamera walker, ISurface ground, double3 velocity, FrameId frame, double seconds)
     {
-        var stones = Make();
+        Make();
+        if (_driver is not { } driver)
+        {
+            return;
+        }
+
         var up = walker.Direction;
         // Only its level part says where to: what is left of a leap on the spot is rounding, and points anywhere.
         var along = velocity - (up * double3.Dot(velocity, up));
@@ -39,31 +65,112 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         var wanted = speed > 0.1 ? along * (1 / speed) : _heading;
         _heading -= up * double3.Dot(_heading, up);
         _heading = _heading.Length() > 0.1 ? _heading * (1 / _heading.Length()) : walker.Heading;
-        var left = Math.Atan2(double3.Dot(double3.Cross(_heading, wanted), up), double3.Dot(_heading, wanted));
-        var turn = wanted == default ? 0 : Math.Clamp(left, -TurnSpeed * seconds, TurnSpeed * seconds);
+        var left = wanted == default ? 0 : Math.Atan2(double3.Dot(double3.Cross(_heading, wanted), up), double3.Dot(_heading, wanted));
+
+        // A spring that doesn't swing past. A long Frame counts as a short one, or it would.
+        var step = Math.Min(seconds, 0.05);
+        _turning += ((TurnPull * TurnPull * left) - (2 * TurnPull * _turning)) * step;
+        var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
-        var figure = stones[0];
-        figure.Driver.Advance(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), seconds);
-        stones.Show(figure, frame);
+        driver.Advance(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), seconds);
+        _layers!.Apply(driver.Pose, seconds);
+        Show(driver, frame);
     }
 
-    // Asks for its stones with the first call. Before it is seen too, so that it is there once the camera has come behind.
-    public Figures Make()
+    // Asks for the body with the first call. Before it is seen too, so that it is there once the camera has come behind.
+    public void Make()
     {
-        var stones = _stones ??= Create(game);
-        stones.Make();
-        return stones;
-    }
+        if (_scheduler is null)
+        {
+            _scheduler = new GenerationScheduler(
+                new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Figure"), pool: game.Generation);
+            var sink = new Sink(this);
+            _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
+            _scheduler.Add(new HumanMeshGenerator(), sink).Request(new HumanMeshRecipe(Traveller, HumanLook.Traveller), 0, out _);
+        }
 
-    private static Figures Create(GameContext game)
-    {
-        var recipe = StoneWalkerRecipe.From(legs: 2, Seed.From(7)) with { HipHeight = HipHeight, Pace = Pace };
-        return new Figures(game, [WalkerBody.Of(recipe, new GenContext(new GenScratch(0)))]);
+        if (_made is null || _driver is null)
+        {
+            _scheduler.Integrate();
+        }
+
+        _scene ??= game.Services.TryGet<DawnScene>(out var scene) ? scene : null;
+        var level = _scene is null ? 0 : QualityLevel.Of(_scene.DrawnGraphics).PersonLevel;
+        _isDrawn = level < MeshBundle.LevelCount;
+        if (_made is { } bundle && _isDrawn && (_mesh is null || level != _level))
+        {
+            Hide();
+            _mesh?.Dispose();
+            _materials ??= [new Material { Roughness = 0.9f }, new Material { Roughness = 0.12f }];
+            (_mesh, _level) = (game.Rendering.CreateMesh(bundle, _materials, finestLevel: level), level);
+        }
     }
 
     // Not drawn from now on.
-    public void Hide() => _stones?.Clear();
+    public void Hide()
+    {
+        if (_shown is { } shown)
+        {
+            game.Rendering.RemoveMesh(shown);
+            _shown = null;
+        }
+    }
 
-    public void Dispose() => _stones?.Dispose();
+    public void Dispose()
+    {
+        Hide();
+        _scheduler?.Dispose();
+    }
+
+    private void Show(GaitDriver driver, FrameId frame)
+    {
+        if (_mesh is null || !_isDrawn)
+        {
+            Hide();
+            return;
+        }
+
+        var place = new UniversePosition(frame, driver.Pose.Origin);
+        _shown ??= game.Rendering.AddMesh(_mesh, place);
+        (_shown.Position, _shown.Rotation) = (place, driver.Pose.Axes);
+        _shown.SetPose(driver.Pose.Bones);
+        foreach (ref readonly var foot in driver.Feet)
+        {
+            if (foot.IsDown)
+            {
+                game.Rendering.GrassContacts.TryAdd(new GrassContact(new UniversePosition(frame, foot.Position), default, FootRadius));
+            }
+        }
+    }
+
+    private static Clip Lids(ClipDraft draft, params ReadOnlySpan<string> sides)
+    {
+        foreach (var side in sides)
+        {
+            foreach (var (lid, closed) in ((string, float)[])[("UpperLid", 0.62f), ("LowerLid", -0.12f)])
+            {
+                draft.Turn(side + lid, 0, Quaternion.Identity).Turn(side + lid, 4, Quaternion.Identity)
+                    .Turn(side + lid, 4.08, Quaternion.CreateFromAxisAngle(Vector3.UnitX, closed)).Turn(side + lid, 4.22, Quaternion.Identity);
+            }
+        }
+
+        return draft.Build();
+    }
+
+    // Their bones, once they are there: how they walk and blink.
+    private void Take(Human human)
+    {
+        _driver = new GaitDriver(human.Skeleton, human.Gait);
+        _layers = new PoseLayers(human.Skeleton, human.Names);
+        _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
+    }
+
+    // Both are made by workers: the first Human of a run unpacks the base body, which no Frame should wait for.
+    private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>
+    {
+        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => figure.Take(output);
+
+        public void Integrate(UInt128 key, in HumanMeshRecipe recipe, MeshBundle output) => figure._made = output;
+    }
 }

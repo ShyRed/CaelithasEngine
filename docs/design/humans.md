@@ -1,6 +1,6 @@
 # Humans
 
-Status: the base data is packed; the Generator is being built ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
+Status: body, Skeleton, tight Garments and Detail Levels built, seen from behind in the sample; loose Garments designed ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
 
 A **Human** is a person from the human **Generator**: a real body from sliders, on a Skeleton, dressed in Garments. How it moves is [animation.md](animation.md)'s, how it bends [posed-meshes.md](posed-meshes.md)'s, what stops it [characters.md](characters.md)'s.
 
@@ -30,10 +30,27 @@ The engine has no opinion on nudity, body shape, gore or age ratings. **What a g
 - **Ancestries** are an even mix of the three MakeHuman has, made at import, with no slider. One needs a neutral name first (ADR 0026).
 - **Age:** about 25 years only.
 
+## The Generators
+
+```csharp
+var recipe = HumanRecipe.From(height: 1.85f, Seed.From(3)) with { Male = 1, Muscle = 0.8f, Shoulders = 1.06f };
+Human guard = new HumanGenerator().Generate(recipe, context);
+MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.Traveller), context);
+```
+
+- **Two, as for animals:** `HumanGenerator` makes bones, names and gait in milliseconds. They are Gameplay Output, exact, with golden hashes. `HumanMeshGenerator` makes the Posed Mesh in four Detail Levels, look only, so an Authority never waits for it.
+- **What a game sets:** height, female to male, muscle, weight, length of legs and arms, width of shoulders and hips, size of the head, gravity, and how much people with the same numbers differ. No number does nothing: there is no age, as everybody is about 25.
+- **46 bones** with VRM's names, plus two lids for each eye. Middle, ring and little finger share three. More are added at the end.
+- **At rest the arms hang down.** MakeHuman's stand out; they are turned down about its own 163 bones, and so are fingers and legs.
+- **20,000 triangles, then 8,000, 2,500 and 900.** Low starts at 8,000. What a border between two Garments, an iris or a brow is worth to the simplifier is said in the vertices' alpha ([posed-meshes.md](posed-meshes.md#decisions)); the eyes are a part and a material of their own, or their few triangles would go first.
+
 ## Garments
 
+- **Everybody is dressed.** Where nothing worn covers hips or chest, the Generator puts plain underwear on. There is no switch for it.
+
 - **Loose ones** (tunic, jacket, hood) are laid around the body as rings, at the skin's distance from the bone and some room. Where one bone's rings don't describe the skin (armpit, crotch, shoulder), a point is tied to the nearest three of the body.
-- **Tight ones** (hose, gloves) are the body's own skin, moved out by a few millimetres.
+- **Tight ones** (`Garment`: shirt, hose, boots, gloves, cap, scarf, or a game's own, such as a bandage) are the body's own skin, moved out by their thickness. A Garment names stretches of bones; its edge is cut there through the triangles and gets a hem, so the whole stays one closed mesh. Each lies on what is under it.
+- **Bridging** says how wide a hollow a tight one spans. Without it a boot shows every toe, and a scarf the mouth. A hollow is drawn onto its rim, and the rest evened out over that width, as if a ball of that size had rolled over it.
 - **A skirt** hangs on bones that follow the thighs. Cloth isn't simulated.
 - **A Garment asks only how far the skin is from the bone,** so one without a body works too: a scarecrow.
 
@@ -45,6 +62,17 @@ The engine has no opinion on nudity, body shape, gore or age ratings. **What a g
 - **What is ours:** the shape comes from a Recipe, not from a modelled mesh, tight clothes are the body's own skin, and a skirt has bones of its own instead of hanging on the thighs.
 - **A finished Garment is data of the same kind:** its points, three points of the body and an offset for each, what sizes the offsets, the faces it hides, its layer, its triangles and texture coordinates. Beyond that ours holds the skirt's own Bone Weights and the Detail Levels, which `.mhclo` has no place for.
 - **So an importer for `.mhclo` files can be a small optional part of Cook later,** for games whose artists make clothes in Blender. It would have to work out Detail Levels, and take the material from glTF rules or the game. Not planned; the format above is only kept open for it.
+
+## Cost
+
+One person seen from 3 m behind, walking through the meadow at Low on an AMD integrated GPU (RDNA 2), 1280 × 720, with against without in one launch (2026-12-30): +0.17, −0.17 and +0.16 ms of GPU a Frame on 26.2, shadow included [M]. That is no more than the rounds differ by themselves. The shadow pass took +0.10, −0.02 and +0.05 ms, the shading of solid things 0.01 to 0.04 more and that of grass, which the person hides, 0.04 less. Making the first person's bones takes about 0.1 s, as the base body is unpacked, and 1.5 ms after that; the mesh takes 1.5 to 2.5 s of a worker. So ask for both on a worker.
+
+## Known limits
+
+- **Cloth is plain:** one colour with a little variation, no weave and no material of its own yet. It comes with the tunic.
+- **A scarf keeps a faint fold where the mouth is,** and a wide foot's boot a small notch at the toe tip.
+- **A cap follows the skull,** so it looks a little pointed from behind.
+- **Shoulders** have only been looked at with the arms down and swinging.
 
 ## Stages
 

@@ -16,8 +16,8 @@ using CaelithasEngine.Universe;
 
 namespace CaelithasKingdoms.Game;
 
-// Bodies as the renderer has them, of loose stones or an animal's in one piece that bends: the walkers, and the player's figure until it is
-// a person. Owned by the main thread. Showing one allocates nothing in a Frame once all have their meshes.
+// Bodies as the renderer has them, of loose stones or an animal's in one piece that bends: the walkers. Owned by the main thread. Showing one
+// allocates nothing in a Frame once all have their meshes.
 internal sealed class Figures : IDisposable
 {
     // The stones' texture: the weathered face of a loose stone, made for one repeat a metre.
