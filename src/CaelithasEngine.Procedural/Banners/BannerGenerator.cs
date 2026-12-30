@@ -21,7 +21,7 @@ public sealed record BannerBundle(MeshBundle Mesh, Skeleton Skeleton, BoneNames 
 /// <param name="Tip">From the last one's joint to where it ends.</param>
 public readonly record struct BannerStrip(ImmutableArray<string> Bones, Vector3 Tip);
 
-/// <summary>The Generator of banners, flags and pennants (docs/design/swinging-chains.md).</summary>
+/// <summary>The Generator of banners, flags and pennants (docs/design/swinging-chains.md, "Banners").</summary>
 /// <remarks>
 /// A <see cref="Sheet"/> of cloth for every stretch between two <see cref="BannerBand"/>s, edge to edge, so their borders are sharp at every
 /// Detail Level. Each vertex hangs on the two Strips beside it.
@@ -115,12 +115,13 @@ public sealed class BannerGenerator : Generator<BannerRecipe, BannerBundle>
         var (phase, other) = ((float)recipe.Seed.At(1).ToUnitDouble() * MathF.Tau, (float)recipe.Seed.At(2).ToUnitDouble() * MathF.Tau);
         var depth = (float)(recipe.Folds * recipe.Width);
 
-        // Two or three soft folds that begin at the fixed edge and deepen from there; cloth that folds is narrower.
+        // Two or three soft folds that begin at the fixed edge and deepen from there, as far as the cloth is wide; cloth that folds is narrower.
         SheetSurface cloth = (along, around) =>
         {
-            var deep = depth * MathF.Sqrt(Math.Clamp(along, 0, 1)) * Math.Clamp(along * 8, 0, 1);
+            var wide = 1 + (along * ((float)recipe.Taper - 1));
+            var deep = depth * wide * MathF.Sqrt(Math.Clamp(along, 0, 1)) * Math.Clamp(along * 8, 0, 1);
             var fold = (0.75f * MathF.Sin((MathF.Tau * 2.3f * around) + phase + (0.8f * along))) + (0.25f * MathF.Sin((MathF.Tau * 4.1f * around) + other - (1.7f * along)));
-            var narrow = 1 - (20 * deep * deep / (float)(recipe.Width * recipe.Width));
+            var narrow = 1 - (20 * deep * deep / (float)(recipe.Width * recipe.Width * wide * wide));
             return Place(recipe, along, 0.5f + ((around - 0.5f) * narrow), deep * fold);
         };
 

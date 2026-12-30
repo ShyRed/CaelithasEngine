@@ -59,7 +59,7 @@ public readonly record struct BannerRecipe(Seed Seed) : IRecipe
     /// <summary>How far the points reach beyond the cloth between them, as a share of the length, 0 to 0.6: 0.2 by default.</summary>
     public double TailLength { get; init; } = 0.2;
 
-    /// <summary>How deep its folds are at the free end, as a share of its width, 0 to 0.1: 0.035 by default.</summary>
+    /// <summary>How deep its folds are at the free end, as a share of how wide it is there, 0 to 0.1: 0.035 by default.</summary>
     public double Folds { get; init; } = 0.035;
 
     /// <summary>The cloth's colour, linear.</summary>
