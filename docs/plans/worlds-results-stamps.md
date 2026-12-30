@@ -78,7 +78,7 @@ The most at any one place is 1,740 instead of 1,569 at Low and 843 instead of 72
 
 ## Second part: old ranges
 
-Worn mountain ranges inside continents: `Landforms.OldRanges`, pins of kind `OldRange`, one row more on the menu's page, and `oldRanges` in Preview's body files. The [rules](../design/body-landforms.md#old-ranges).
+Worn mountain ranges inside continents: `Landforms.OldRanges`, pins of kind `OldRange`, one row more on the menu's page, and `oldRanges` in Preview's body files. The [rules](../design/body-ranges.md#old-ranges).
 
 **Bodies without them keep every bit,** and those with volcanoes alone too: the pinned hashes of both stand, and the 440 bodies of the first part are the same as on `main` at 3f0d156b.
 

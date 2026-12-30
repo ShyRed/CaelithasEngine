@@ -56,7 +56,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-rain.md](worlds-results-rain.md): what W4b, wind and rain, measured against Earth, on other bodies, and its weak spots.
 - [worlds-results-erosion.md](worlds-results-erosion.md): what W5b, the erosion of the whole body, measured: slopes, lakes, coasts, rivers against the grid, time.
 - [worlds-results-region-erosion.md](worlds-results-region-erosion.md): what W5c, the erosion of a region, measured: slopes and peaks at 10 km cells, edges, what was tried, waits, and its weak spots.
-- [worlds-results-lakes.md](worlds-results-lakes.md): what W5g, lakes and dry basins, built and measured: how full lakes are on nine bodies against Earth, and what tests found of lakes in the ground.
+- [worlds-results-lakes.md](worlds-results-lakes.md): what W5g, lakes and dry basins, built and measured: how full lakes are on nine bodies against Earth, what tests found of lakes in the ground, and why rivers ran uphill beside them.
 - [worlds-results-many-bodies.md](worlds-results-many-bodies.md): what W2g built and measured: sizes of a body, memory and cache budgets.
 - [worlds-results-rivers.md](worlds-results-rivers.md): what W5d, the River Network, built and measured, part by part.
 - [worlds-results-river-ground.md](worlds-results-river-ground.md): what W5e, the ground that rivers carve, built and measured.
@@ -69,11 +69,13 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-node-splits.md](worlds-results-node-splits.md): what W2h, per-Node splits, built and measured, in Nodes, processor time and GPU time.
 - [worlds-results-orbit.md](worlds-results-orbit.md): what W1c, the home body from orbit, built and measured.
 - [worlds-results-arrival.md](worlds-results-arrival.md): why reaching a forest with an empty cache dropped Frames, and what the quick Impostor gained and cost.
+- [worlds-results-mountains.md](worlds-results-mountains.md): what W5h's heights built and measured: young mountains with walls, crests and ribs, against the Alps, what they cost and their weak spots.
 - [worlds-results-stamps.md](worlds-results-stamps.md): what W3b built and measured: volcano chains, old ranges, steep volcanoes, archipelagos and pins of all, their heights through erosion, what they cost, and the proof that other bodies keep every bit.
 
 ## M4
 
 - [m4-bodies-in-motion.md](m4-bodies-in-motion.md): the plan for milestone M4, whose first half runs beside the Worlds phase: first structures, Creatures, a person and a horse, then wind, boat and glider; its decisions, slices B1 to B10, spikes, budgets and risks.
 - [m4-person.md](m4-person.md): the plan for M4's slice B8: the human Generator's first stage, clips and blending, a camera behind the player; its decisions, parts, budget and risks.
+- [m4-herd.md](m4-herd.md): the plan for M4's slice B6: a herd that grazes, keeps together and flees; the maintainer's decisions, its parts and budget.
 - [m4-swinging-chains.md](m4-swinging-chains.md): the plan for M4's slice B12: chains of bones that lag, fall and take the wind, for tails, hair, cloaks and banners; decisions, parts, cost and what it can't do.
 - [local-lights.md](local-lights.md): the plan for torch and campfire, the first part of M7's local lights, built beside M4: slices L1 to L5, budget and risks.

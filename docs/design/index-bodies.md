@@ -16,6 +16,7 @@ How the ground, water and climate of a planet or moon are made from a Recipe, an
 | [body-screen.md](body-screen.md) | `BodyScreen`: picking a planet, changing it by rows, having it made and going there |
 | [body-surface-classes.md](body-surface-classes.md) | Surface Classes of a body: one table in the Recipe, the first row that fits; the default rows, a developer's own, keys and saved Recipes |
 | [body-landforms.md](body-landforms.md) | Landforms as optional building blocks: rules, kinds and their order; volcanoes and old ranges built |
+| [body-ranges.md](body-ranges.md) | Old worn ranges, and young ones with walls, crests and ribs |
 | [body-craters.md](body-craters.md) | Craters of a body by the age of its ground: what a game sets, how they are placed and worn, bounds, error and cost |
 | [lookouts.md](lookouts.md) | Lookouts: places worth looking from, found on any generated body by a game's own wishes, on the map first and then on exact ground |
 | [body-scatter.md](body-scatter.md) | What lies and grows on a body: `BodyLook.Scatter`, stones by `StoneRecipe`, scree below steeper ground |

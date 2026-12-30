@@ -831,7 +831,7 @@ public sealed class BodyGround : IExactGround
         private MapShape? _shape;
         private MapGround? _coarse;
         private double[] _errors = [];
-        private double _share;
+        private bool _isDone;
         private PlaceClasses? _classes;
         private Exception? _noClasses;
 
@@ -848,9 +848,9 @@ public sealed class BodyGround : IExactGround
                 BodyRegions.LogNoClasses(_ground._regions.Logger, _noClasses);
             }
 
-            (_ground._errors, _ground._coarseGround, _ground.Shape, _ground._hasRivers, _ground._classes) = (_errors, _coarse, _shape, _share == 0, _classes);
+            (_ground._errors, _ground._coarseGround, _ground.Shape, _ground._hasRivers, _ground._classes) = (_errors, _coarse, _shape, _isDone, _classes);
             _ground._drawn = _ground._kept.Length > 0
-                ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) { HasItsRivers = _share == 0, Classes = _classes }
+                ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) { HasItsRivers = _isDone, Classes = _classes }
                 : null;
             _ground.LayOut(new WearWork(_ground, null), 1);
         }
@@ -861,7 +861,7 @@ public sealed class BodyGround : IExactGround
         {
             _shape = new MapShape(_ground.Recipe, _ground.Coarse);
             _coarse = new MapGround(_shape);
-            _share = RiverField.ShareOf(_ground.Recipe, _ground.Coarse);
+            _isDone = RiverField.ShareOf(_ground.Recipe, _ground.Coarse) == 0 && _shape.Young == 0;
             _errors = _ground.ErrorsOf(_shape);
             _classes = PlaceClasses.Of(_ground.Recipe, _ground.Coarse, _shape.Steep, out _noClasses);
         }
@@ -959,14 +959,11 @@ public sealed class BodyGround : IExactGround
 
         public override void LetGo() => (_ground, _coarse, _small) = (null!, null, null);
 
-        // Those every region holds, where the body asks for water in them.
-        private LakeField? LakesOf(BodyWaters? waters) => waters is not null && _ground.Recipe.Lakes.HaveWater
-            ? LakeField.Of(_ground.Coarse, waters.Held, new FineGround(_ground.Shape!, BodyGrid.Whole(_ground.Cut.FineSize)), RiverField.SizeOf(_ground.Recipe.Radius, _ground.Cut.FineSize), BodyNature.Of(_ground.Recipe).Lapse)
-            : null;
-
         protected override void Work()
         {
-            var waters = _ground.Wear?.BodyWaters;
+            // Without a share of them no river has a bed. The ground is made all the same, for its mountains.
+            var share = RiverField.ShareOf(_ground.Recipe, _ground.Coarse);
+            var waters = share == 0 ? null : _ground.Wear?.BodyWaters;
             var time = _ground._regions.Time;
             var began = time.GetTimestamp();
             var isDone = waters is null;
@@ -982,8 +979,7 @@ public sealed class BodyGround : IExactGround
 
             if (isDone && Interlocked.Exchange(ref _ground._isMade, 1) == 0)
             {
-                var share = RiverField.ShareOf(_ground.Recipe, _ground.Coarse);
-                var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share, LakesOf(waters));
+                var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share, waters?.Lakes);
                 _coarse = new MapGround(_ground.Shape!, field, _ground.ErrorsOf(_ground.Shape!, MapGround.SmoothOctaves));
                 _errors = _coarse.LevelErrors(_ground.Shape!.Strongest);
                 _small = waters is null || !SmallRivers.AreOn(_ground.Recipe, _ground.Coarse.Grid.Count) ? null : new SmallRivers(_ground.Cut, _ground.Shape!, waters, _ground.Recipe);

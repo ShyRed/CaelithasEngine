@@ -74,6 +74,9 @@ internal sealed class MapShape
     private readonly Limits _mapLimits;
     private readonly Limits _strengthLimits;
 
+    // Where worn ranges and young lava lie, 0 to 1, which keep their own shape; null for none.
+    private readonly BodyField? _own;
+
     /// <param name="recipe">The body.</param>
     /// <param name="map">One of its maps, of the whole body.</param>
     /// <exception cref="ArgumentException">The map isn't of a whole body, has fewer than 64 cells a face or no heights.</exception>
@@ -135,13 +138,28 @@ internal sealed class MapShape
 
         Islands?.Strengthen(strengths);
         Strength = new BodyField(new BodyMap(map.Grid, new BodyLayer<float>("strength", strengths)), "strength");
+        Young = LandformParameters.AmountsOf(new BodyInput(recipe)).YoungRanges!.Value;
+        var (core, lava) = (map.Find<byte>(OldRanges.Core), map.Find<byte>(Volcanoes.Young));
+        if (Young > 0 && (core is not null || lava is not null))
+        {
+            var own = new float[strengths.Length];
+            for (var cell = 0; cell < own.Length; cell++)
+            {
+                own[cell] = Math.Max((core?[cell] ?? 0) / (float)OldRanges.Hardest, (lava?[cell] ?? 0) / 255f);
+            }
+
+            _own = new BodyField(new BodyMap(map.Grid, new BodyLayer<float>("own", own)), "own");
+        }
+
         var (lowest, highest) = Extremes(Map);
         var (_, strongest) = Extremes(Strength);
         var reach = strongest * bound;
         var steep = Steep is null ? default : Steep.All;
+        var small = RiverField.SizeOf(_radius, size * BakeRegions.Fineness);
+        var walls = small * YoungRanges.Highest(Young, ValleyShape.Hills(strongest / small));
         var islands = Islands is null ? default : Islands.All;
         var craters = Craters is null ? default : Craters.All;
-        Relief = new HeightRange(Math.Min(lowest, islands.Min) - reach + steep.Min + craters.Min, Math.Max(highest, islands.Max) + reach + steep.Max + craters.Max);
+        Relief = new HeightRange(Math.Min(lowest, islands.Min) - reach + steep.Min + craters.Min, Math.Max(highest, islands.Max) + reach + steep.Max + craters.Max + walls);
         _mapReach = Math.Max(-lowest, highest) + steep.Max + craters.Max - craters.Min;
 
         // Per radian, for the whole body: a level has one error.
@@ -199,6 +217,24 @@ internal sealed class MapShape
         }
 
         return strength;
+    }
+
+    /// <summary>How much of <see cref="YoungRanges"/> the body has; 0 for none.</summary>
+    public double Young { get; }
+
+    /// <summary>How much of them there is at a place: none in worn ranges, on young lava and on the flanks of steep volcanoes, which have a shape of their own.</summary>
+    [HotPath]
+    public YoungRanges.Here YoungAt(double3 direction)
+    {
+        if (Young == 0)
+        {
+            return default;
+        }
+
+        var share = _own is null ? 1 : Math.Clamp(1 - _own.Sample(direction), 0, 1);
+
+        // A steep one keeps a tenth of the noise.
+        return new YoungRanges.Here(Young, Steep is null ? share : share * Math.Clamp((Steep.Kept(direction) - 0.1) / 0.9, 0, 1));
     }
 
     /// <summary>The largest of <see cref="Strength"/>.</summary>

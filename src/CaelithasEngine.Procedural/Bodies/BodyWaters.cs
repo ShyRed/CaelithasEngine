@@ -23,13 +23,22 @@ internal sealed class BodyWaters
     /// <param name="shape">What its coarse map gives to all ground.</param>
     /// <param name="held">Its waters on fine cells.</param>
     /// <param name="share">The share of its hills that water makes (<see cref="RiverField.Share"/>).</param>
-    public BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held, double share)
+    /// <param name="lakes">Its lakes, where they have water in the ground.</param>
+    public BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held, double share, LakeField? lakes = null)
     {
         (Held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
         Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale, shape.Strength);
         Foot = new HillsFoot(shape, _grid, share);
         var (valley, water) = recipe.Narrowest;
         Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, Foot, valley);
+        if (lakes is not null)
+        {
+            // Those that come to a lake and those that leave one first: at its shore they aren't strangers.
+            Rivers.MeetLakes(lakes.At);
+            Lakes = lakes.Without(LakeField.GivenUp(Rivers, lakes.At, _grid, RiverField.SizeOf(recipe.Radius, _grid.Size), lakes.MayBeNear));
+            Rivers.MeetLakes(Lakes.At);
+        }
+
         Ends = new RiverEnds(Rivers, recipe.Radius, least: water > valley ? RiverShape.DischargeOf(water) : 0);
         _nodes = new int[held.RiverCells];
         Array.Fill(_nodes, -1);
@@ -41,6 +50,9 @@ internal sealed class BodyWaters
             }
         }
     }
+
+    /// <summary>The lakes with water in the ground that every region holds; null for none.</summary>
+    public LakeField? Lakes { get; }
 
     /// <summary>The waters on fine cells.</summary>
     public HeldWaters Held { get; }

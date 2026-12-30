@@ -223,6 +223,7 @@ public sealed class KingdomsTests
     [InlineData("47", false, "edge", "coast, inland, belt, volcano, river")]
     [InlineData("47", false, "at:12,north", "latitude, longitude and azimuth")]
     [InlineData(null, false, "belt", "needs --body")]
+    [InlineData(null, false, "at:12,north", "latitude, longitude and azimuth")]
     [InlineData("home", false, "coast", "a body's Seed")]
     [InlineData("--quit", false, "coast", "a body's Seed")]
     public void A_run_on_a_generated_body_names_its_Seed_and_that_body_s_stops(string? body, bool isShape, string stop, string? wrong, ulong seed = 47)

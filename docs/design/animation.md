@@ -1,6 +1,6 @@
 # Animation
 
-Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); limbs that reach for a place built (`Reach`, [herds.md](herds.md#grazing-and-other-reaches), B6); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -67,6 +67,7 @@ layers.Apply(driver.Pose, seconds);
 | Solver | Use |
 | --- | --- |
 | Two-bone | Arms and legs with two segments; pole vector |
+| `Reach` (built) | A muzzle to the grass, a hand to a door, a crane's hook: two bones as an arm, more in an even arc ([herds.md](herds.md#grazing-and-other-reaches)) |
 | FABRIK, CCD fallback | Spines, tails, tentacles, legs with three or more segments |
 | Look-at | Head, eyes, turrets; angle limits |
 | Foot placement | Probe under each foot, lower the pelvis by the lowest offset, tilt foot to the normal |

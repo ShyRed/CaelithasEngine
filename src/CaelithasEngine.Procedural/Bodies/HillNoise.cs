@@ -33,9 +33,19 @@ internal static class HillNoise
     /// <param name="key">The body's own.</param>
     /// <param name="slopes">How the first two rise, per metre.</param>
     [HotPath]
-    public static Vector256<float> Eight(double3 place, uint key, out (double3 First, double3 Second) slopes)
+    public static Vector256<float> Eight(double3 place, uint key, out (double3 First, double3 Second) slopes) => EightOf(place, PerSize, Size0, Size1, key, out slopes);
+
+    /// <summary>The same in eight other sizes.</summary>
+    /// <param name="place">Metres from the body's middle.</param>
+    /// <param name="perSize">One over each size.</param>
+    /// <param name="size0">The first size.</param>
+    /// <param name="size1">The second.</param>
+    /// <param name="key">The body's own.</param>
+    /// <param name="slopes">How the first two rise, per metre.</param>
+    [HotPath]
+    public static Vector256<float> EightOf(double3 place, Vector512<double> perSize, double size0, double size1, uint key, out (double3 First, double3 Second) slopes)
     {
-        var (x, y, z) = (PerSize * place.X, PerSize * place.Y, PerSize * place.Z);
+        var (x, y, z) = (perSize * place.X, perSize * place.Y, perSize * place.Z);
         var (fx, fy, fz) = (Vector512.Floor(x), Vector512.Floor(y), Vector512.Floor(z));
         var (dx, dy, dz) = (SpaceBending.Single(x - fx), SpaceBending.Single(y - fy), SpaceBending.Single(z - fz));
         var (cx, cy, cz) = (Cell(fx), Cell(fy), Cell(fz));
@@ -63,7 +73,7 @@ internal static class HillNoise
             gz += (weight * az) + (wx * wy * ez * value);
         }
 
-        slopes = (new double3(gx[0], gy[0], gz[0]) * (Loud / Size0), new double3(gx[1], gy[1], gz[1]) * (Loud / Size1));
+        slopes = (new double3(gx[0], gy[0], gz[0]) * (Loud / size0), new double3(gx[1], gy[1], gz[1]) * (Loud / size1));
         return sum * Loud;
     }
 
@@ -75,7 +85,12 @@ internal static class HillNoise
     /// <param name="key">The body's own.</param>
     /// <param name="rise">How they rise, per metre.</param>
     [HotPath]
-    public static double Stripes(double3 place, double3 across, double width, uint kind, uint key, out double3 rise)
+    public static double Stripes(double3 place, double3 across, double width, uint kind, uint key, out double3 rise) =>
+        Stripes(place, across, width, kind, key, isEven: false, out rise);
+
+    /// <summary>The same, but for <paramref name="isEven"/> they don't change where the slope turns right round, so they go on over a crest.</summary>
+    [HotPath]
+    public static double Stripes(double3 place, double3 across, double width, uint kind, uint key, bool isEven, out double3 rise)
     {
         var p = place * (1 / (width * CellWidths));
         var (fx, fy, fz) = (Math.Floor(p.X), Math.Floor(p.Y), Math.Floor(p.Z));
@@ -87,12 +102,23 @@ internal static class HillNoise
             ^ ((Vector256.Create((uint)(int)fy) + NextY) * 0x85EBCA77u)
             ^ ((Vector256.Create((uint)(int)fz) + NextZ) * 0xC2B2AE3Du)
             ^ Vector256.Create((kind * 0x27D4EB2Fu) ^ key);
-        var phase = ((Mix(hash) >>> 9) | Vector256.Create(0x3F800000u)).AsSingle() - one;
+        hash = Mix(hash);
 
         // Each corner's own wave, by how far across the slope one stands from it. In turns.
-        var turns = (((Vector256.Create(ux) - IsX) * (float)across.X) + ((Vector256.Create(uy) - IsY) * (float)across.Y)
-            + ((Vector256.Create(uz) - IsZ) * (float)across.Z)) * (float)CellWidths;
-        turns += phase;
+        var (dx, dy, dz) = (Vector256.Create(ux) - IsX, Vector256.Create(uy) - IsY, Vector256.Create(uz) - IsZ);
+        if (isEven)
+        {
+            // From a place of its own near by, where it has a ridge: so it is the same from both sides.
+            var half = Vector256.Create(0.5f);
+            (dx, dy, dz) = (dx - (half * Axis(hash)), dy - (half * Axis(hash >>> 10)), dz - (half * Axis(hash >>> 20)));
+        }
+
+        var turns = ((dx * (float)across.X) + (dy * (float)across.Y) + (dz * (float)across.Z)) * (float)CellWidths;
+        if (!isEven)
+        {
+            turns += ((hash >>> 9) | Vector256.Create(0x3F800000u)).AsSingle() - one;
+        }
+
         turns -= Vector256.Floor(turns + Vector256.Create(0.5f));
         var part = Vector256.Abs(turns);
         var quarter = Vector256.Create(0.25f);

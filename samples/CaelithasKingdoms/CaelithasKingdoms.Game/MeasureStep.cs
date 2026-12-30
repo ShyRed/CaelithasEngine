@@ -48,7 +48,7 @@ internal sealed class MeasureStep : IScriptedStep
 
     // The graph passes reported by name, and the View's parts. Those from Optional on are written only when the graph had
     // them during the window: present under --output-size, screenshot on a capture's Frame, the mist at Ultra, the Effects once there was one.
-    private static readonly string[] Passes = ["ground cover", "grass interaction", "cull", "shadows", "views", "atmosphere", "clouds", "sky", "sky objects", "scene copy", "upscaler inputs", "post clear", "taa", "taa sharpen", "exposure", "glare", "bloom", "local exposure", "output", "present", "screenshot", "mist light", "mist", "effects"];
+    private static readonly string[] Passes = ["ground cover", "grass interaction", "cull", "shadows", "views", "atmosphere", "clouds", "sky", "sky objects", "scene copy", "upscaler inputs", "post clear", "taa", "taa sharpen", "exposure", "glare", "bloom", "local exposure", "output", "present", "screenshot", "mist light", "mist", "effects", "posing"];
     private static readonly int Optional = Array.IndexOf(Passes, "present");
 
     private readonly GameContext _game;
@@ -102,6 +102,9 @@ internal sealed class MeasureStep : IScriptedStep
     private double _visibleReach = -1;
     private int _mostInFlight;
     private int _mostIntegrated;
+    private int _mostSelected;
+    private int _mostResident;
+    private double _coarsest;
     private long _integrated;
     private int _framesIntegrating;
     private long _framesSeen;
@@ -170,6 +173,7 @@ internal sealed class MeasureStep : IScriptedStep
         (_keepsPresent, _presentMode, _framesSeen) = (true, default, 0);
         (_started, _last, _frames, _slow, _worst) = (0, 0, 0, 0, 0);
         (_quiet, _terrainQuietAt, _terrainDrawnAt, _mostInFlight, _mostIntegrated, _integrated, _framesIntegrating) = (0, -1, -1, 0, 0, 0, 0);
+        (_mostSelected, _mostResident, _coarsest) = (0, 0, 0);
         (_firstTreeAt, _forestPlacedAt, _forestVisibleAt, _forestSettledAt, _visibleReach) = (-1, -1, -1, -1, -1);
         (GpuP50, GpuP95, Seconds, _grassCards, _grassOverflowFrames) = (0, 0, 0, 0, 0);
         Array.Clear(_passSeen);
@@ -324,6 +328,7 @@ internal sealed class MeasureStep : IScriptedStep
         var stats = terrain.Stats;
         _mostInFlight = Math.Max(_mostInFlight, stats.Requested);
         _mostIntegrated = Math.Max(_mostIntegrated, stats.Integrated);
+        (_mostSelected, _mostResident, _coarsest) = (Math.Max(_mostSelected, stats.Selected), Math.Max(_mostResident, stats.Resident), Math.Max(_coarsest, stats.PixelError));
         _integrated += stats.Integrated;
         _framesIntegrating += stats.Integrated > 0 ? 1 : 0;
         if (_terrainDrawnAt < 0 && stats.Drawn > 0)
@@ -499,6 +504,9 @@ internal sealed class MeasureStep : IScriptedStep
         json.WriteNumber("secondsToComplete"u8, _terrainQuietAt);
         json.WriteNumber("mostChunksInFlight"u8, _mostInFlight);
         json.WriteNumber("mostChunksIntegratedInAFrame"u8, _mostIntegrated);
+        json.WriteNumber("mostNodesSelected"u8, _mostSelected);
+        json.WriteNumber("mostChunksResident"u8, _mostResident);
+        json.WriteNumber("coarsestPixelError"u8, _coarsest);
         json.WriteNumber("chunksIntegrated"u8, _integrated);
         json.WriteNumber("framesIntegrating"u8, _framesIntegrating);
         json.WriteNumber("chunksPerIntegratingFrame"u8, _framesIntegrating == 0 ? 0 : (double)_integrated / _framesIntegrating);

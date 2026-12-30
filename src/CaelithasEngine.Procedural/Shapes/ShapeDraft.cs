@@ -140,6 +140,10 @@ public sealed partial class ShapeDraft : IShapeField, IShapeClearance
     /// <inheritdoc/>
     public double Distance(double x, double y, double z) => DistanceAfter(_steps.Count, x, y, z);
 
+    // Where on a part a place lies, in metres, whether it has a share of it or not; null for a part that is no Loft.
+    internal (float Metres, float Around, float Reach, Vector3 Ahead)? LiesOn(int part, Vector3 position) =>
+        _parts[part].Field is Loft loft ? loft.Lies(position.X, position.Y, position.Z) : null;
+
     // The field once the first steps are made.
     private double DistanceAfter(int steps, double x, double y, double z)
     {

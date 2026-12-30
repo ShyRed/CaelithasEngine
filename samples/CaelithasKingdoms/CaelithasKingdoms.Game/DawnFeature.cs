@@ -47,6 +47,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : Planets.Named(value) is { } planet ? new PlanetStep(scene, planet) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
         game.ScriptedRun.AddStep("--firewood", value => new FirewoodStep(scene, value), example: "3");
+        game.ScriptedRun.AddStep("--banner", value => new BannerStep(scene, value), example: "0");
         game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
@@ -357,6 +358,24 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         }
     }
 
+    // --banner 0, 1 or 2: the tower's banner in that pattern; --banner off takes it down.
+    private sealed class BannerStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly int? _pattern = value == "off" ? null : value is "0" or "1" or "2" ? value[0] - '0'
+            : throw new ArgumentException($"--banner needs a pattern from 0 to 2, or off, not '{value}'.", nameof(value));
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--banner") is { } status)
+            {
+                return status;
+            }
+
+            scene.HangBanner(_pattern);
+            return StepStatus.Done;
+        }
+    }
+
     // --effect dust:2 or sparks:2 (metres ahead), twice a second from then on, --effect smoke:3 or candle:1, which go on, or --effect off.
     private sealed class EffectStep(DawnScene scene, string value) : IScriptedStep
     {
@@ -663,8 +682,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     [LoggerMessage(8, LogLevel.Information, "Arrived over world {World}")]
     internal static partial void LogArrived(ILogger logger, string world);
 
-    [LoggerMessage(12, LogLevel.Information, "Found where to land on world {World} after {Seconds:F2} s, with {Tried} places tried on exact ground. Shows what it promises: {IsAsWished}. {Sight}")]
-    internal static partial void LogLanding(ILogger logger, string world, double seconds, int tried, bool isAsWished, CaelithasEngine.Procedural.Lookouts.LookoutSight sight);
+    [LoggerMessage(12, LogLevel.Information, "Found where to land on world {World} after {Seconds:F2} s, with {Tried} places tried on exact ground: {Place}. Shows what it promises: {IsAsWished}. {Sight}")]
+    internal static partial void LogLanding(ILogger logger, string world, double seconds, int tried, string place, bool isAsWished, CaelithasEngine.Procedural.Lookouts.LookoutSight sight);
 
     [LoggerMessage(9, LogLevel.Information, "The way to {Place}: its slowest Frame took {Slowest:F0} ms, all of it was there after {Seconds:F1} s, GPU memory went from {Before} to {After} MiB of the {Budget} it may use")]
     internal static partial void LogTrip(ILogger logger, string place, double slowest, double seconds, ulong before, ulong after, ulong budget);

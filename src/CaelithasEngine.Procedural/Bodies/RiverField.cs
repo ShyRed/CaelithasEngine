@@ -45,6 +45,9 @@ internal sealed class RiverField
 
     private const double EarthsCell = 9_772;
 
+    // How far from a river a lake doesn't lower the land yet, in metres of a body of Earth's cells: none of it from 300 m on inwards.
+    private const double LandKeeps = 2_000;
+
     private readonly RiverStretches? _rivers;
     private readonly double _radius;
     private readonly double _size;
@@ -60,7 +63,7 @@ internal sealed class RiverField
     /// <param name="lakes">Its lakes with water; null for none.</param>
     public RiverField(Seed seed, double radius, int fineSize, BodyWaters? waters, double share = 1, LakeField? lakes = null)
     {
-        (Share, Lakes) = (share, lakes);
+        (Share, Lakes, FineSize) = (share, lakes, fineSize);
         var own = seed.Derive("valleys");
         _size = SizeOf(radius, fineSize);
         Width = radius * Math.PI / 2 / fineSize / EarthsCell;
@@ -70,6 +73,12 @@ internal sealed class RiverField
             _large = new RiverCells(waters.Ends, waters.NodeIn, fineSize);
             _rivers = new RiverStretches(_large, radius, _size, fineSize, own);
         }
+    }
+
+    /// <summary>What lakes make of rivers' levels at a place (<see cref="LakeField.Near.RiverTakes"/>).</summary>
+    internal readonly record struct LakeWay(bool IsAny, float Times, float Plus, float TimesUp, float PlusUp)
+    {
+        public double Of(double level) => Math.Max((level * Times) + Plus, (level * TimesUp) + PlusUp);
     }
 
     /// <summary>How far water has shaped the hills; the rest is noise.</summary>
@@ -106,6 +115,9 @@ internal sealed class RiverField
 
     /// <summary>The body's lakes with water in the ground; null for none.</summary>
     public LakeField? Lakes { get; }
+
+    /// <summary>The body's fine cells along a face.</summary>
+    public int FineSize { get; }
 
     /// <summary>What it keeps in memory.</summary>
     public long Bytes => (_large?.Bytes ?? 0) + (Lakes?.Bytes ?? 0);
@@ -158,21 +170,23 @@ internal sealed class RiverField
     /// <summary>All about a place that doesn't depend on its ground.</summary>
     /// <param name="direction">A unit direction.</param>
     /// <param name="small">The small rivers of the region it lies in; null for none.</param>
+    /// <param name="lakes">That region's lakes with water, also where small rivers are left out; null for none.</param>
     /// <param name="isSparse">Whether neighbouring places asked for lie hundreds of metres apart. It changes the time alone.</param>
     /// <param name="place">What <see cref="Height"/> needs. Good until the same thread looks at another place.</param>
     [HotPath]
-    public void Look(double3 direction, RiverCells? small, bool isSparse, out Place place)
+    public void Look(double3 direction, RiverCells? small, LakeField? lakes, bool isSparse, out Place place)
     {
         place = default;
         place.Direction = direction;
         place.Small = small;
         place.Least = double.MaxValue;
         (place.Steep, place.Floor) = (1, 1);
-        (place.Lakes, place.LakeTimes) = (Lakes?.At(direction) ?? default, 1);
+        Lakes?.AddTo(ref place.Lakes, direction, lakes?.GoneOfOthers);
+        lakes?.AddTo(ref place.Lakes, direction);
         if (!place.Lakes.IsNone)
         {
-            var (times, plus) = place.Lakes.RiverTakes();
-            (place.LakeTimes, place.LakePlus) = ((float)times, (float)(plus / _size));
+            var (times, plus, timesUp, plusUp) = place.Lakes.RiverTakes();
+            place.Way = new LakeWay(true, (float)times, (float)(plus / _size), (float)timesUp, (float)(plusUp / _size));
         }
 
         if (_rivers is not null)
@@ -193,13 +207,14 @@ internal sealed class RiverField
     /// <param name="strength">How strong the ground's noise is there, in metres.</param>
     /// <param name="smooth">The ground's height without its small hills, in metres.</param>
     /// <param name="noise">Its height with hills of noise, which count where <see cref="Share"/> is under 1.</param>
+    /// <param name="young">How much of <see cref="YoungRanges"/> there is.</param>
     /// <param name="river">The nearest river's water, in metres. It stands there where its level is higher than the ground, and that goes
     /// on under the banks; <see cref="Dry"/> farther off.</param>
     /// <param name="grid">As for <see cref="Terrain.IHeightField"/>: for whose line a place is. 0 for the nearest river's.</param>
     /// <param name="rise">What of <paramref name="smooth"/> stands on the ground whatever that is, such as a steep volcano, in metres: a lake shapes what is
     /// beneath, so it rises out of the water as it is.</param>
     [HotPath]
-    public double Height(ref Place place, double strength, double smooth, double noise, out RiverWater river, double grid = 0, double rise = 0)
+    public double Height(ref Place place, double strength, double smooth, double noise, in YoungRanges.Here young, out RiverWater river, double grid = 0, double rise = 0)
     {
         var water = Dry;
         river = RiverWater.None;
@@ -207,21 +222,29 @@ internal sealed class RiverField
         {
             // Before the hills are made: what they stand on goes under the lake's level or over it, and near a shore they are low.
             var (own, strong) = (smooth, strength);
-            (smooth, strength) = place.Lakes.Ground(smooth - rise, strength);
+            (smooth, strength) = place.Lakes.Ground(smooth - rise, strength, place.IsNear ? Ease((LandKeeps - place.Least) / (LandKeeps - 300)) : 0);
             smooth += rise;
             noise = smooth + (strong > 0 ? (noise - own) * (strength / strong) : 0);
         }
 
         smooth /= _size;
-        var hills = new Hill(this, place, strength / _size, smooth);
-        var height = hills.Height();
+        if (Share == 0 && !place.IsNear)
+        {
+            return OnDryHills(place, strength / _size, smooth, noise / _size, young) * _size;
+        }
+
+        var hills = new Hill(this, place, strength / _size, smooth, young);
+        var height = hills.Height(out var walls);
         if (Share < 1)
         {
             // Beside a river it is water's all the same.
             var own = Math.Max(Share, place.IsNear ? Ease((1_600 - place.Least) / 1_200) : 0);
 
             // Two kinds of hills that know nothing of each other are only 0.7 times as rough half and half. These weights keep 0.9.
-            height = smooth + (((noise / _size) - smooth) * (1 - own)) + ((height - smooth) * (own * (2 - own)));
+            var share = own * (2 - own);
+
+            // Mountains don't ask what made the hills: they stand in full on any.
+            height = smooth + (((noise / _size) - smooth) * ((1 - own) * hills.Kept)) + ((height - smooth) * share) + (walls * (1 - share));
         }
 
         if (place.IsNear)
@@ -239,6 +262,15 @@ internal sealed class RiverField
         }
 
         return height * _size;
+    }
+
+    // Where water made nothing, mountains stand on hills of noise.
+    private double OnDryHills(in Place place, double strength, double smooth, double noise, in YoungRanges.Here young)
+    {
+        var tall = Tall(strength, smooth);
+        return !young.IsAny || smooth <= 0 || tall <= YoungRanges.From ? noise
+            : smooth + ((noise - smooth) * YoungRanges.HillsKept(tall, young))
+                + YoungRanges.Height(place.Direction, place.Direction * _radius, young, tall, double.MaxValue, 0, default, _key);
     }
 
     // How far the rivers are and what they are like, all near stretches together, nearer ones more: so nothing jumps where two are equally near.
@@ -326,7 +358,7 @@ internal sealed class RiverField
         place.OwnLevel = (double)more[1] / more[2];
         if (!place.Lakes.IsNone)
         {
-            (place.Level, place.OwnLevel) = ((place.Level * place.LakeTimes) + place.LakePlus, (place.OwnLevel * place.LakeTimes) + place.LakePlus);
+            (place.Level, place.OwnLevel) = (place.Way.Of(place.Level), place.Way.Of(place.OwnLevel));
         }
 
         (place.Steep, place.Floor) = (more[3] * per, more[4] * per);
@@ -353,7 +385,7 @@ internal sealed class RiverField
                 {
                     // By what counts here, and not by what this thread happens to have laid out.
                     var before = nearest.Of;
-                    var counts = AtPieces(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius, (float)height, (place.LakeTimes, place.LakePlus), ref heavy, ref sum, ref within, ref own, ref levels, ref nearest);
+                    var counts = AtPieces(bend, desk.PiecesOf(bend), groups, (place.Direction - bend.Middle) * _radius, (float)height, place.Way, ref heavy, ref sum, ref within, ref own, ref levels, ref nearest);
                     isOne &= !counts || before is null || before.River == bend.River;
                 }
             }
@@ -376,7 +408,7 @@ internal sealed class RiverField
 
     // Whether any of them counts.
     private static bool AtPieces(
-        RiverStretches.Bend bend, ReadOnlySpan<Vector256<float>> pieces, ulong groups, double3 at, float height, (float Times, float Plus) lake, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels, ref Nearest nearest)
+        RiverStretches.Bend bend, ReadOnlySpan<Vector256<float>> pieces, ulong groups, double3 at, float height, LakeWay lake, ref Vector256<float> heavy, ref Vector256<float> sum, ref Vector256<float> within, ref Vector256<float> own, ref Vector256<float> levels, ref Nearest nearest)
     {
         var (zero, one) = (Vector256<float>.Zero, Vector256<float>.One);
         var (px, py, pz) = (Vector256.Create((float)at.X), Vector256.Create((float)at.Y), Vector256.Create((float)at.Z));
@@ -413,7 +445,7 @@ internal sealed class RiverField
 
             // Metres over the ground as it was. The bed is a parabola; a bank leads from the water to that ground, no steeper than earth holds.
             var level = v[7] + (v[8] * along);
-            level = lake.Times == 1 ? level - ground : (level * lake.Times) + Vector256.Create(lake.Plus) - ground;
+            level = (lake.IsAny ? Vector256.Max((level * lake.Times) + Vector256.Create(lake.Plus), (level * lake.TimesUp) + Vector256.Create(lake.PlusUp)) : level) - ground;
             var isIn = Vector256.LessThan(off, zero);
             var beside = Vector256.Max(off, zero);
             var share = far / half;
@@ -649,8 +681,7 @@ internal sealed class RiverField
         internal (double3 First, double3 Second) Slopes;
         // The lakes near, and what they make of a river's level: so many times it and so much more.
         internal LakeField.Near Lakes;
-        internal float LakeTimes;
-        internal float LakePlus;
+        internal LakeWay Way;
         internal RiverCells? Small;
         internal RiverStretches.Desk? Desk;
         internal RiverStretches.Tile? Tile;
@@ -668,15 +699,25 @@ internal sealed class RiverField
         private readonly double _tall;
         private readonly double _rough;
 
+        // How high they were before mountains took their place, and how much of those there is: none unless they stand here.
+        private readonly double _hills;
+        private readonly YoungRanges.Here _young;
+
         // How high the noise makes a hill, about 1, and how that rises.
         private readonly double _top;
         private readonly double3 _topRises;
 
-        public Hill(RiverField of, in Place place, double strength, double smooth)
+        public Hill(RiverField of, in Place place, double strength, double smooth, in YoungRanges.Here young)
         {
             (_of, _smooth) = (of, smooth);
             _place = ref place;
             _tall = Tall(strength, smooth);
+            if (young.IsAny && smooth > 0 && _tall > YoungRanges.From)
+            {
+                (_hills, _young) = (_tall, young);
+                _tall *= Kept;
+            }
+
             _rough = Math.Clamp(_tall / 160, 0.06, 1);
 
             // Round tops, and dry valleys where the noise passes nought.
@@ -686,8 +727,13 @@ internal sealed class RiverField
             _topRises = (place.Slopes.First * (TopBroad * first / a)) + (place.Slopes.Second * (TopNear * second / b));
         }
 
-        public double Height()
+        /// <summary>How much of the hills is left where mountains stand.</summary>
+        public double Kept => _young.IsAny ? YoungRanges.HillsKept(_hills, _young) : 1;
+
+        /// <summary>The ground, and how much of its height are <see cref="YoungRanges"/>.</summary>
+        public double Height(out double walls)
         {
+            walls = 0;
             ref readonly var place = ref _place;
             var open = Foot(_smooth, _tall) + (_tall * (Base + Crest + (Own * _top)));
 
@@ -707,7 +753,17 @@ internal sealed class RiverField
                 rise = valley.Rise + ((1 - valley.Rise) * leaves);
             }
 
-            height += Gullies(up, stands);
+            if (_young.IsAny)
+            {
+                var at = place.Direction * _of._radius;
+                walls = YoungRanges.Height(
+                    place.Direction, at, _young, _hills, place.IsNear ? place.Least : double.MaxValue, 0.5 * place.Width, place.Away, _of._key);
+                height += walls;
+            }
+
+            // Walls have ribs of their own, down to as fine ones.
+            var gullies = _young.IsAny ? 1 - YoungRanges.Taken(_hills, _young) : 1;
+            height += gullies <= 0 ? 0 : gullies * Gullies(up, stands);
             double fine = (Fine118 * place.Noise[4]) + (Fine57 * place.Noise[5]) + (Fine27 * place.Noise[6]) + (Fine13 * place.Noise[7]);
             return height + (Math.Min(_tall * FineOfHills, FineHills) * fine * (FineOnFloor + (FineOnSlope * rise)));
         }
