@@ -885,10 +885,15 @@ internal sealed class TextureGraphRunner : IDisposable
             {
                 for (var c = 0; c < channels; c++)
                 {
+                    // All rows, then all columns: one after the other in turn, a column would see some rows blurred and some not.
                     for (var i = 0; i < _size; i++)
                     {
-                        BoxLine(output, (i * _size * channels) + c, channels, radius, line); // a row
-                        BoxLine(output, (i * channels) + c, _size * channels, radius, line); // a column
+                        BoxLine(output, (i * _size * channels) + c, channels, radius, line);
+                    }
+
+                    for (var i = 0; i < _size; i++)
+                    {
+                        BoxLine(output, (i * channels) + c, _size * channels, radius, line);
                     }
                 }
             }

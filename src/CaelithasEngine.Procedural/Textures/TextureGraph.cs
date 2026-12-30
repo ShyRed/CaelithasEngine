@@ -295,6 +295,9 @@ public readonly record struct MaterialChannels(
 /// </example>
 public sealed class TextureGraph
 {
+    // Bump it when Blur comes out differently: only the graphs that blur get a new key.
+    private const int BlurLookRevision = 1;
+
     private readonly GraphNode[] _nodes;
     private readonly ColourStop[] _stops;
     private readonly LeafRecipe[] _leaves;
@@ -390,6 +393,12 @@ public sealed class TextureGraph
         writer.Write(Outputs.Occlusion.Index);
         writer.Write(Outputs.Metallic.Index);
         writer.Write(Outputs.Alpha?.Index ?? -1);
+
+        // Only a graph that blurs writes how: until revision 1 rows and columns were blurred in turn, which depended on where the tile began.
+        if (_nodes.Any(node => node.Op == TextureOp.Blur))
+        {
+            writer.Write(BlurLookRevision);
+        }
 
         // Only a graph that draws leaves writes them, with the Leaf Generator's Version and Look Revision, so a change
         // in the leaves changes the material's key and every other graph keeps its key.
