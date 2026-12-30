@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Human Generators ship no adult content but never block it; one fixed age rule
 
-Research: [human-variation-and-content.md](../research/human-variation-and-content.md) (section 5).
+Research: [human-variation-and-content.md](../research/human-variation-and-content.md) (section 5). The maintainer accepted it on 2026-12-30. The content notice is in [humans.md](../design/humans.md#content-notice).
 
 The engine takes no position on nudity, body shape, gore or age ratings. A content notice in the human design doc says that legal compliance and ratings are each game's responsibility.
 

@@ -788,6 +788,18 @@ _Avoid_: action (an Action is player input), animation event
 Anything that lives or moves by itself on its own legs: an animal, a person or a Stone Walker. The Authority moves it as an entity; its body comes from a Recipe, so only an id and its movement travel.
 _Avoid_: monster, mob, NPC (that is a role), actor
 
+**Human**:
+A Creature with a person's real body, from the human Generator: base data, sliders, a Skeleton with VRM's bone names, and the Garments it wears.
+_Avoid_: humanoid (a Skeleton of that build, whoever has it), avatar, character model
+
+**Target Set**:
+Shapes a Human's body can be moved towards, all over the same base mesh, with a declared content class: muscle and weight, or a game's own elf ears.
+_Avoid_: morphs, blend shapes, morph pack
+
+**Garment**:
+One piece of clothing in the order it is worn: a tunic, a hood, a helm. It is made for the body under it, hides what it covers, and bends with it.
+_Avoid_: outfit (that is all of them), cloth (a material), skin, proxy
+
 **Stone Walker**:
 A Creature of 12 to 20 loose rocks on two, four or six legs. Every stone is rigid and hangs on one bone, so nothing bends. `StoneWalkerGenerator` makes it.
 _Avoid_: golem, stone golem, rock monster
