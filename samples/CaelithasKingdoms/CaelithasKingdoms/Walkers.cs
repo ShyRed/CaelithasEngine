@@ -72,6 +72,9 @@ public sealed record WalkerBody(Seed Seed, Skeleton Skeleton, Gait Gait, Physics
     /// <summary>What it is made from, if it is an animal.</summary>
     public AnimalRecipe? Animal { get; init; }
 
+    /// <summary>That animal, whose bones are this body's: what they are called, and what of it hangs loose.</summary>
+    public Animal? Made { get; init; }
+
     /// <summary>A body of loose stones.</summary>
     public static WalkerBody Of(in StoneWalkerRecipe recipe, in GenContext context)
     {
@@ -83,7 +86,7 @@ public sealed record WalkerBody(Seed Seed, Skeleton Skeleton, Gait Gait, Physics
     public static WalkerBody Of(in AnimalRecipe recipe, in GenContext context)
     {
         var animal = new AnimalGenerator().Generate(recipe, context);
-        return new WalkerBody(recipe.Seed, animal.Skeleton, animal.Gait, animal.Physics, 0.8 * animal.Height) { Animal = recipe };
+        return new WalkerBody(recipe.Seed, animal.Skeleton, animal.Gait, animal.Physics, 0.8 * animal.Height) { Animal = recipe, Made = animal };
     }
 }
 

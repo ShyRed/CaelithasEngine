@@ -274,11 +274,5 @@ internal sealed class Figure(WalkerBody body, ImmutableArray<UInt128> keys)
     public double Age { get; set; }
 
     // An animal's tail and ears, if its plan lets them swing.
-    public SwingingChains? Loose { get; } = body.Animal is { } animal ? LooseOf(animal) : null;
-
-    private static SwingingChains? LooseOf(in AnimalRecipe recipe)
-    {
-        var animal = new AnimalGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
-        return ChainPlan.Of(animal) is { } plan ? new SwingingChains(animal.Skeleton, animal.Names, plan, recipe.Seed) : null;
-    }
+    public SwingingChains? Loose { get; } = body.Made is { } animal && ChainPlan.Of(animal) is { } plan ? new SwingingChains(body.Skeleton, animal.Names, plan, body.Seed) : null;
 }

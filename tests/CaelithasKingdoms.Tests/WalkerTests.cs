@@ -1,4 +1,6 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Creatures;
 using CaelithasKingdoms.Game;
 
 namespace CaelithasKingdoms.Tests;
@@ -174,6 +176,26 @@ public sealed class WalkerTests
         }
 
         Assert.All(walked, metres => Assert.InRange(metres, 20, 140));
+    }
+
+    // As the game draws them: what hangs loose on a hind goes over the very pose her gait makes, and lags when she is moved on. A stone walker
+    // has nothing loose.
+    [Fact]
+    public void What_hangs_loose_on_a_figure_goes_over_its_own_pose()
+    {
+        var context = new GenContext(new GenScratch(0));
+        Assert.Null(new Figure(WalkerBody.Of(StoneWalkerRecipe.From(2, Seed.From(1)), context), []).Loose);
+        var hind = WalkerBody.Of(AnimalRecipe.From(AnimalPlan.RedDeerHind, height: 1.05f, Seed.From(1)), context);
+        var figure = new Figure(hind, []);
+        var pose = figure.Driver.Pose;
+        for (var frame = 0; frame < 6; frame++)
+        {
+            pose.Origin += new double3(0.02, 0, 0);
+            figure.Loose!.Apply(pose, default, default, 1.0 / 60);
+        }
+
+        Assert.True(pose.Bones[hind.Made!.Names.IndexOf("tail")].Rotation.W < 0.9999f, "Her tail doesn't lag.");
+        Assert.Equal(System.Numerics.Quaternion.Identity, pose.Bones[0].Rotation);
     }
 
     // Runs that measure, capture or test name what they want, and none asks for walkers: they stay as they were.
