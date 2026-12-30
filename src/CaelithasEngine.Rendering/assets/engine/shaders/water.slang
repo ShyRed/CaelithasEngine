@@ -90,7 +90,7 @@ float2 unpackedRiver(uint packed)
     float away = float(packed & 0xFFu);
     float wide = float((packed >> 9) & 63u);
     float across = away == 0.0 ? 0.0 : exp2(((away - 1.0) / 16.0) - 4.0);
-    float width = wide == 0.0 ? -4096.0 : wide < 16.0 ? -exp2(2.0 + ((wide - 1.0) * 0.5)) : exp2(1.0 + ((wide - 16.0) / 5.0));
+    float width = wide == 0.0 ? -4096.0 : wide < 16.0 ? -exp2(2.0 + ((wide - 1.0) * 0.5)) : exp2(1.0 + ((wide - 16.0) * (11.0 / 47.0)));
     return float2((packed & 0x100u) != 0u ? -across : across, width);
 }
 

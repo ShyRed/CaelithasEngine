@@ -177,9 +177,12 @@ public sealed class SurfaceChunk
     /// takes it for water. No river is drawn wider than as far above it.</summary>
     public const float NoRiver = -4096;
 
+    // Of a river's width: the 48 numbers there are go from 2 to 4,096 m. water.slang has the same.
+    private const float StepsAnOctave = 47f / 11;
+
     /// <summary>Packs how a place lies to a river into 15 bits, by steps that grow with the number: an eighth of an octave and less for
-    /// <see cref="LiquidSample.Across"/>, in the lowest nine, and a fifth for the width, above them. So a river's edge lies off by some hundredths of
-    /// its width at any size. A width under 0 says how far past its end the place lies.</summary>
+    /// <see cref="LiquidSample.Across"/>, in the lowest nine, and under a quarter for the width, above them, up to <see cref="NoRiver"/>'s 4,096 m. So a river's edge
+    /// lies off by some hundredths of its width at any size. A width under 0 says how far past its end the place lies.</summary>
     public static uint PackRiver(float across, float width)
     {
         if (width == 0)
@@ -190,7 +193,7 @@ public sealed class SurfaceChunk
         var away = MathF.Abs(across) < 0.05f ? 0 : (uint)Math.Clamp(MathF.Round((MathF.Log2(MathF.Abs(across)) + 4) * 16) + 1, 1, 255);
         var wide = width < 1.5f
             ? (uint)Math.Clamp(MathF.Round((MathF.Log2(Math.Max(-width, 4)) - 2) * 2) + 1, 1, 15)
-            : (uint)Math.Clamp(MathF.Round((MathF.Log2(width) - 1) * 5) + 16, 16, 63);
+            : (uint)Math.Clamp(MathF.Round((MathF.Log2(width) - 1) * StepsAnOctave) + 16, 16, 63);
         return away | (across < 0 ? 0x100u : 0) | (wide << 9);
     }
 
@@ -199,7 +202,7 @@ public sealed class SurfaceChunk
     {
         var (away, wide) = (packed & 0xFF, (packed >> 9) & 63);
         var across = away == 0 ? 0 : MathF.Pow(2, ((away - 1f) / 16) - 4);
-        return ((packed & 0x100) != 0 ? -across : across, wide == 0 ? NoRiver : wide < 16 ? -MathF.Pow(2, 2 + ((wide - 1f) / 2)) : MathF.Pow(2, 1 + ((wide - 16f) / 5)));
+        return ((packed & 0x100) != 0 ? -across : across, wide == 0 ? NoRiver : wide < 16 ? -MathF.Pow(2, 2 + ((wide - 1f) / 2)) : MathF.Pow(2, 1 + ((wide - 16f) / StepsAnOctave)));
     }
 
     private static uint Line(in LiquidSample sample)
