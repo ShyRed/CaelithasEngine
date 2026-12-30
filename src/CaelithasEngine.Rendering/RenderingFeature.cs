@@ -159,6 +159,15 @@ public sealed record RenderingSettings
     [JsonConverter(typeof(JsonStringEnumConverter<TerrainGrid>))]
     public TerrainGrid TerrainGrid { get; init; } = TerrainGrid.Full;
 
+    /// <summary>
+    /// How much farther every terrain's Detail Levels reach for an eye in space, in Node sides, 1 to 16: 1 by default, which leaves it to
+    /// <see cref="Terrain.TerrainOptions.HighReach"/>. At 4 small craters and rivers show from 60 km up and higher that 2 leaves out, for 2.5
+    /// times the triangles of 2 and some 1,700 slots of the Tile Pool.
+    /// </summary>
+    /// <remarks>It grows with the eye's height over the ground up to <see cref="Terrain.TerrainOptions.OrbitReachFrom"/>, so no level gets coarser
+    /// on the way down.</remarks>
+    public double OrbitReach { get; init; } = 1;
+
     /// <summary>How an Atmosphere's clouds draw where its <see cref="Atmospheres.AtmosphereInstance.Clouds"/> names a layer. Defaults to <see cref="CloudQuality.High"/>.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<CloudQuality>))]
     public CloudQuality Clouds { get; init; } = CloudQuality.High;
