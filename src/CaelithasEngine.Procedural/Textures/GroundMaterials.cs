@@ -26,7 +26,7 @@ public readonly record struct LavaGround()
     public double DepthMetres { get; init; } = 0.22;
 
     /// <summary>The mean colour of its skin.</summary>
-    public float3 Skin { get; init; } = new(0.016f, 0.0156f, 0.0156f);
+    public float3 Skin { get; init; } = new(0.0145f, 0.0142f, 0.0142f);
 
     /// <summary>How much of its creases is rusty, from 0 to 1.</summary>
     public double Rust { get; init; } = 0.4;
@@ -118,8 +118,8 @@ public static class GroundMaterials
     private static readonly float3 LichenLight = new(0.40f, 0.40f, 0.27f);
 
     // Of young crusts, which are thin and let the rock through.
-    private static readonly float3 CrustDark = new(0.066f, 0.070f, 0.048f);
-    private static readonly float3 CrustLight = new(0.100f, 0.104f, 0.076f);
+    private static readonly float3 CrustDark = new(0.048f, 0.051f, 0.036f);
+    private static readonly float3 CrustLight = new(0.074f, 0.077f, 0.057f);
 
     /// <summary>Lava that flowed, as a Recipe.</summary>
     /// <param name="ground">What it is like.</param>
@@ -220,12 +220,14 @@ public static class GroundMaterials
 
         // Where the glassy skin is still on it is pale and a little blue.
         var glass = g.Levels(g.Noise(NoiseKind.Fbm, across + 4, 5, 17), 0.46, 0.58);
-        colour = g.Blend(BlendMode.Lerp, colour, g.Blend(BlendMode.Multiply, colour, Flat(g, new float3(1.5f, 1.6f, 1.8f))), glass, opacity: isPlain ? 0.2 : 0.38);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Blend(BlendMode.Multiply, colour, Flat(g, new float3(1.4f, 1.44f, 1.52f))), glass, opacity: isPlain ? 0.2 : 0.3);
         var rust = g.Blend(BlendMode.Multiply, g.Levels(g.Noise(NoiseKind.Fbm, across * 4, 4, 18), 0.67 - (0.12 * ground.Rust), 0.77 - (0.12 * ground.Rust)), g.Levels(form, 0.35, 0.75, 1, 0));
         colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.2, new float3(0.020f, 0.013f, 0.010f)), Stop(0.8, new float3(0.085f, 0.045f, 0.030f))]), rust, opacity: 0.6);
-        var lichen = Crusts(g, grain, ground.Lichen, tile, across + 2, g.Levels(form, 0.3, 0.55), 19, isPlain);
-        colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.3, CrustDark), Stop(0.7, CrustLight)]), lichen, opacity: 0.85);
-        var roughness = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, g.Constant(0.88), g.Constant(0.7), glass), g.Constant(0.95), lichen);
+        // On some lobes there are several, on most none.
+        var held = g.Blend(BlendMode.Multiply, g.Levels(form, 0.3, 0.55), g.Levels(g.Waves(its, 5), 0.72 - (0.7 * ground.Lichen), 0.82 - (0.7 * ground.Lichen)));
+        var lichen = Crusts(g, grain, ground.Lichen, tile, across + 2, held, 19, isPlain);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.3, CrustDark), Stop(0.7, CrustLight)]), lichen, opacity: 0.75);
+        var roughness = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, g.Constant(0.88), g.Constant(0.8), glass), g.Constant(0.95), lichen);
         return Built(g, colour, height, height, roughness, (isPlain ? 0.55 : 1) * ground.DepthMetres / tile, 0.125 * ground.LobeMetres / tile, isPlain, isPlain ? 1 : 0.35);
     }
 
@@ -339,7 +341,7 @@ public static class GroundMaterials
         var stamps = new SplatOptions { Shape = SplatShape.Disc, Count = Math.Min(65_536, (int)Math.Round(20 * tile * tile)), Size = 0.082 / tile, SizeJitter = 0.78, HeightJitter = 0.45, Seed = seed };
         var crusts = g.Levels(g.Warp(g.Splat(stamps), g.Noise(NoiseKind.Fbm, (int)Math.Round(22 * tile), 3, seed + 1), 0.0035 / (tile * tile)), 0.05, 0.14);
         var group = Sum(g, (g.Noise(NoiseKind.Fbm, groups, 4, seed + 2), 1), (g.Noise(NoiseKind.Fbm, groups * 3, 3, seed + 3), 0.25), (g.Constant(1), -0.125));
-        return g.Blend(BlendMode.Multiply, g.Blend(BlendMode.Multiply, crusts, g.Levels(group, 0.55 - (0.3 * share), 0.6 - (0.3 * share), isEven ? 0.25 : 0, isEven ? 0.45 : 1)), where);
+        return g.Blend(BlendMode.Multiply, g.Blend(BlendMode.Multiply, crusts, g.Levels(group, 0.52 - (0.3 * share), 0.57 - (0.3 * share), isEven ? 0.25 : 0, isEven ? 0.45 : 1)), where);
     }
 
     private static TextureNode Grown(TextureGraphBuilder g, TextureNode colour, TextureNode grain, TextureNode lichen) =>

@@ -52,10 +52,12 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 | Cinder's flank | Weathered in soft bands down the slope, without cracks | On a photograph its brightness varies by 13 to 23 %, a lava field's by 63 % ([numbers](../research/volcanic-ground.md)) |
 | Its own colours | Not `IsTinted`: black grains lie beside red ones. `Colour` is `MaterialTextures.MeanColour` | A tint has one hue |
 | A volcano's rock and gravel | Dark, by [rows of their own](body-surface-classes.md#one-table-the-first-row-that-fits) in the default table | Beside ash the red-brown rock of other mountains looked wrong, on any game's volcano. On a photograph a wall of broken lava is half as bright as cinder, much of it shade between blocks, which the colour stands in for |
+| Young lava beside old | Darker: at noon old lava is about 1.1 times as bright | The maintainer (2026-12-30). A photograph has young lava about as bright as cinder; here it is darker than that, as old lava and cinder are nearly alike |
+| What is as wide as a tile | Taken out of young lava, most of it on Low | One deep hollow, seen again and again, drew rows. Low has no hexagons to hide them |
 | Low | Two maps in place of four: colour with the gaps' darkness in it, and normals. One roughness for all, no parallax | Each read counts on an integrated GPU. A map that isn't there costs the shader next to nothing, so it needs no second path |
 | Until they are made | The classes wear the home's rock and mud in their own dark colours | Nobody waits longer than 15 s for them |
 
-They are built from the Texture Graph alone, whose new parts any material can use: `Waves` (stripes, straight or bent by another tile), `WorleyKind.Cell` (a number for each cell), `SplatShape.Stone` and `Lobe` (it rises to a steep front and runs out behind), `SplatOutput.Number` (a number for each stamp) and `Along` (how far along its stamp a place lies, for folds that follow it).
+They are built from the Texture Graph alone, whose new parts any material can use: `Waves` (stripes, straight or bent by another tile), `SplatShape.Stone` and `Lobe` (it rises to a steep front and runs out behind), `SplatOutput.Number` (a number for each stamp) and `Along` (how far along its stamp a place lies, for folds that follow it).
 
 ## Not done
 

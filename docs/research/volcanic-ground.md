@@ -45,9 +45,9 @@ Boxes in the photographs, in linear light [M]. **Variation** is the standard dev
 
 | What | Target | Checked by |
 | --- | --- | --- |
-| Mean colour, linear | Ropy lava 0.018 to 0.045, and 0.65 to 1.3 times cinder's, broken lava 0.025 to 0.060, cinder 0.030 to 0.070 [A] | `MaterialGeneratorTests` |
+| Mean colour, linear | Ropy lava 0.010 to 0.030 and under 0.8 times old lava, broken lava 0.025 to 0.060, cinder 0.030 to 0.070 [A] | `MaterialGeneratorTests` |
 | Colour | Ropy lava grey, cinder with red-brown grains | `MaterialGeneratorTests` |
-| Sizes | Lobes 0.2 to 1.6 m wide, ropes 4 to 13 cm apart; blocks 9 to 48 cm; grains 1 to 5 cm | The Recipes' own numbers |
+| Sizes | Lobes 0.2 to 1.6 m wide, ropes 4 to 13 cm apart, crusts of lichen 2 to 8 cm; blocks 9 to 48 cm; grains 1 to 5 cm | The Recipes' own numbers |
 | Variation near by | Lava 45 to 90 %, cinder 33 to 69 % | The slice's sheet |
 | Variation at 50 m | Lava 50 to 65 %, a flank of cinder about 20 % | The slice's sheet |
 
