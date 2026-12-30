@@ -87,9 +87,10 @@ public readonly record struct HomeTower(Seed Seed, double Ahead, double Azimuth,
             strips.Add(new GrassStrip(site.Ground(ground, a.X, a.Y), site.Ground(ground, b.X, b.Y), (recipe.Thickness * 0.5f) + 0.05f, 0.3f) { Verge = 0.8f, VergeHeight = 1.3f });
         }
 
-        // Trodden and burnt about the fire.
+        // Trodden and burnt about the fire. Flowers keep to the field's texels, not to the ramp between them, so they come up to 0.6 m into the
+        // bare ground: it is that much wider than the bed of coals.
         var fire = new Vector2(2, 0.4f);
-        strips.Add(new GrassStrip(site.Ground(ground, fire.X - 0.2, fire.Y), site.Ground(ground, fire.X + 0.2, fire.Y), 0.8f, 0.8f));
+        strips.Add(new GrassStrip(site.Ground(ground, fire.X - 0.2, fire.Y), site.Ground(ground, fire.X + 0.2, fire.Y), 1.15f, 0.5f));
         // Within reach of who sits at the fire, by the back wall; in sight from the door.
         var jug = new Vector2(0.9f, 1.5f);
         strips.Add(new GrassStrip(site.Ground(ground, jug.X - 0.1, jug.Y), site.Ground(ground, jug.X + 0.1, jug.Y), 0.25f, 0.3f));

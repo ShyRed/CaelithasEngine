@@ -16,7 +16,7 @@ namespace CaelithasEngine.Procedural.Wood;
 /// <remarks>
 /// <para>
 /// It lies on level ground at height 0 with its middle on the origin, Y up, and its rim goes a little below, so it meets ground that is not
-/// quite even. The coals are short pieces of burnt wood, the <see cref="WoodGenerator"/>'s. Its Submeshes take three materials, in the
+/// quite even. The coals are short pieces of burnt wood, the <see cref="WoodGenerator"/>'s. Its Submeshes take four materials, in the
 /// order of <see cref="EmberBedMaterials"/>: ash, black coals, coals under a coat of ash, and what glows, which is what lies deep
 /// between the coals. A level has only those that show.
 /// </para>
@@ -28,7 +28,7 @@ namespace CaelithasEngine.Procedural.Wood;
 /// <example>
 /// <code>
 /// MeshBundle bed = new EmberBedGenerator().Generate(new EmberBedRecipe(Seed.From(3)), context);
-/// Mesh mesh = renderer.CreateMesh(bed, [ash, coal, glow]);
+/// Mesh mesh = renderer.CreateMesh(bed, [ash, coal, ashen, glow]);
 /// </code>
 /// </example>
 [VisualOutput]
