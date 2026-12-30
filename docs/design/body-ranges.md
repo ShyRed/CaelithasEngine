@@ -55,6 +55,6 @@ Spheres around ground come from its real points, and what the horizon hides from
 
 **Steeper than the Alps, on purpose:** at an amount of 1 about a tenth of the mountain land leans over 50°, and 4% in the Alps. The planet it was made for is called Giant Mountains. A game that wants the Alps' share asks for less, which also lowers the crests.
 
-**Known fault:** the ground has a few low steps, sharp lines at most 18 cm high where they were found, also where one can walk. Two per 5.75 million metres on Giant Mountains, 10 and 27 on two random planets, none on High Desert, which has no rivers. The mean way from the rivers (`Place.Away`) turns by a degree at once there, and the widest ribs run along it. A player steps over them.
+**Known fault:** the ground has a few low steps, sharp lines at most 18 cm high where they were found, also where one can walk. Two per 5.75 million metres on Giant Mountains, 10 and 27 on two random planets, none on High Desert, which has no rivers. Each lies on the middle line of a river's course: the way from the river turns round there, the widest ribs run along that way, and they stand on the line itself instead of ending beside the river as gullies do. A player steps over them. To be mended.
 
 **Limits:** a crest loses 30 m within 100 m to both sides, and at least 35 m in the Alps. Walls end at the valley's floor without a skirt of scree of their own shape. Ribs are cut by a formula and not by water, so none leads into a stream.
