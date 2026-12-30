@@ -36,6 +36,7 @@ public sealed record LooseGarment : Garment
 
     internal override void Write(ref RecipeWriter writer)
     {
+        writer.Write("loose");
         base.Write(ref writer);
         writer.Write(Wraps.Length);
         foreach (var wrap in Wraps)

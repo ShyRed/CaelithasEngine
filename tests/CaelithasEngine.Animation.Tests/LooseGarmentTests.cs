@@ -177,7 +177,7 @@ public sealed class LooseGarmentTests
             for (var i = 0; i < indices.Length; i += 3)
             {
                 var (a, b, c) = ((int)indices[i], (int)indices[i + 1], (int)indices[i + 2]);
-                
+
                 // A step of a ray wider, as its steps may pass over a cell's corner.
                 var wider = new Vector3(Cell / 4);
                 var (low, high) = (At(Vector3.Min(places[a], Vector3.Min(places[b], places[c])) - wider), At(Vector3.Max(places[a], Vector3.Max(places[b], places[c])) + wider));

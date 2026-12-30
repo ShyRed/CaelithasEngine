@@ -113,7 +113,6 @@ public abstract record Garment
 
     internal virtual void Write(ref RecipeWriter writer)
     {
-        writer.Write(GetType().Name);
         writer.Write(Name);
         writer.Write(Colour.X);
         writer.Write(Colour.Y);
@@ -182,6 +181,7 @@ public sealed record TightGarment : Garment
 
     internal override void Write(ref RecipeWriter writer)
     {
+        writer.Write("tight");
         base.Write(ref writer);
         writer.Write(Covers.Length);
         foreach (var cover in Covers)
