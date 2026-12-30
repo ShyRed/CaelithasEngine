@@ -291,7 +291,7 @@ _Avoid_: SDF, metaballs, CSG tree, model
 
 **Loft**:
 A part of a Shape that runs smoothly through a row of Stations: a trunk, a leg, a root, a jug's body.
-_Avoid_: tube, sweep (that follows a curve with one Profile), generalised cylinder
+_Avoid_: tube, sweep (one outline that follows a curve), generalised cylinder
 
 **Station**:
 A cross-section of a Loft: its middle, which way is up in it, and how far the skin reaches above, below and to the side. Places along a Loft are counted in Stations.
@@ -302,7 +302,7 @@ How wide two parts of a Shape flow into one another where they meet, or how roun
 _Avoid_: smoothing, fillet, smooth union
 
 **Profile**:
-A flat outline, with holes if need be, that is given depth, turned round an axis or swept along a curve into a solid with exact edges.
+A flat outline, with holes if need be, that is given depth: a wall with a window, a board, a plate. Its edges are exact, and its collider has the holes too.
 _Avoid_: outline (the Anime preset's line), polygon, sketch
 
 **Sheet**:

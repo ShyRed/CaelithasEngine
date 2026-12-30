@@ -1,6 +1,6 @@
 # Shape tools
 
-Status: soft Shapes (2026-12-29) and Sheets (2026-12-30) built; Profiles with exact edges designed; cuts between solids waiting for a need · Package: `CaelithasEngine.Procedural` (`Shapes/`) · Used by: the rock Generator, creatures, a game's own Generators
+Status: soft Shapes (2026-12-29), Sheets and Profiles (2026-12-30) built; cuts between solids waiting for a need · Package: `CaelithasEngine.Procedural` (`Shapes/`) · Used by: the rock Generator, creatures, a game's own Generators
 
 What a Generator builds solids with, ours or a game's: a body, a vessel, a root, a weathered stone. Everything ends as a `MeshDraft` ([procedural.md](procedural.md#building-blocks)). It is a toolkit to extend, not a CAD program.
 
@@ -94,9 +94,22 @@ static float Slit(float along) => 0.2f * Math.Clamp((along - 3.2f) / 0.4f, 0, 1)
 - **Not joined to one another:** a sleeve is pushed into the tunic, with a seam.
 - **No sweep of its own:** what follows a curve is a Loft's skin.
 
-## Exact edges (designed)
+## Profiles
 
-Most sharp things are a **Profile**, a flat outline with holes, given depth, turned round an axis or swept along a curve: a wall with a window, a plate, a bench's leg. Its edges and triangles are decided on whole numbers, as the hull's are, and its convex pieces become colliders. No Boolean is needed for that.
+Most sharp things are a flat outline with holes that is given depth: a wall with a window, a board, a plate. `Profile` holds the outline, `MeshDraft.Extrude` gives it depth, and `Profile.Physics` gives colliders one can climb through. As `ProfileTests` builds and checks it:
+
+```csharp
+var wall = Profile.Rectangle(4, 3).Hole(Profile.Arch(0.9f, 1.4f), new(1.2f, 1)).Hole(Profile.Circle(0.2f), new(-1, 2.2f));
+mesh.Extrude(wall, depth: 0.4f, bevel: 0.01f);
+PhysicsDescription solid = wall.Physics(depth: 0.4f, density: 2_200);
+```
+
+- **Curves stay curves.** An `error` in metres says how far their straight pieces may lie off them. A coarser Detail Level gives a larger one: fewer corners, no bevel once that is no wider than the error, and holes no larger than twice the error close.
+- **Exact:** corners lie on 65,536 steps over the longer side, 0.06 mm on a wall of 4 m, and every decision is made on whole numbers. Ears are cut off an outline that bridges join its holes to; rounding, which lets other tools fail on odd outlines, can't happen.
+- **Colliders:** the triangles joined into convex pieces (Hertel and Mehlhorn: at most four times as many as the best), each one hull of at most 64 points. Give them a coarser error than the mesh: the wall above has 19 hulls at 1 cm and 38 at 2 mm.
+- **Bevels** are what light catches on: without one, an edge looks like paper. They take the mesh in, not the collider.
+- **Refused with a message:** lines that cross or touch, a hole outside or in another, a bevel wider than the narrowest place.
+- **Not in it:** joining or cutting outlines that overlap. Points of one's own cover what is needed so far.
 
 Real cuts between two solids wait until a building or a Vehicle needs one. Dual contouring is ruled out for them: its edges are only as good as its grid, and its surface may cut through itself. A native library behind a thin shim ([native-code.md](native-code.md)) is the likely way, decided then.
 

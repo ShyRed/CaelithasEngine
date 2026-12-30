@@ -30,7 +30,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/procedural-content.md](design/procedural-content.md) | Scatter, Detail Levels, Mesh Bundles and Impostor requests, rock and material Generators |
 | [design/progressive-content.md](design/progressive-content.md) | Generated content arrives coarse first and nearest first, with Ladders, Stand-ins and Readiness, one Generation pool and a throttle |
 | [design/progressive-content-kinds.md](design/progressive-content-kinds.md) | Every kind of generated content, from terrain to generative AI: its Ladder, Stand-in, Gameplay stage and Readiness |
-| [design/shapes.md](design/shapes.md) | The shape tools: Lofts, Blends, cuts, closed meshes and who made a point, Sheets for what is thin, for our Generators and a game's own |
+| [design/shapes.md](design/shapes.md) | The shape tools: Lofts, Blends, cuts, closed meshes and who made a point, Sheets for what is thin, Profiles for what is flat and sharp, for our Generators and a game's own |
 | [design/structures.md](design/structures.md) | What somebody built: the dry stone wall, stone buildings, ruin and growth |
 | [design/wood.md](design/wood.md) | Cut wood: logs, posts and sticks, how they burn, and how they are piled |
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
