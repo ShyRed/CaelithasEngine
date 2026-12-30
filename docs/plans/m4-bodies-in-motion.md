@@ -145,7 +145,7 @@ High and Ultra have room for a hundred characters and a hamlet. The integrated G
 | A body that moves leaves a ghost over grass, as TAA keeps the history of what was still ([known limit](../design/temporal-aa.md)) | Seen in a trial's stills; B2's clip | A mark for moved bodies in the resolve, before B4 |
 | Moving shadows cost too much | Spike 1 (above) | Low: movers cast into the nearest map only |
 | Characters catch on seams | They didn't (spike 3) | Several Surface Chunks in one compound shape |
-| Skinning is too dear on the integrated GPU; no published number exists | It isn't (spike 4); in the forest the shadows of a herd are | At Low, a mover's place in the farther maps drawn anew more rarely |
+| Skinning is too dear on the integrated GPU; no published number exists | It isn't (spike 4); in the forest the shadows of a herd are | [Still Maps](../design/still-maps.md) |
 | The deer doesn't read as a deer | Spike 5, before B5: plain volumes beside photographs | Another animal |
 | An Authority takes threads from the planets' generation | B2 measures the waits again | Another split of the workers |
 
