@@ -11,7 +11,8 @@ namespace CaelithasEngine.Animation;
 /// <para>
 /// The stride goes by the distance walked, and by the way the feet travel in a turn on the spot. A foot that is down keeps its
 /// place on the body and never slides. One in the air aims at where it has to stand for the hip to pass over it in the
-/// middle of its stance. A foot that already stands well skips its step, so a creature that stops squares up its feet and then
+/// middle of its stance. One that rolls (<see cref="Gait.Roll"/>) lifts its heel as the body leaves it behind, over a toe that
+/// keeps its place. A foot that already stands well skips its step, so a creature that stops squares up its feet and then
 /// stands still.
 /// </para>
 /// <para>
@@ -46,6 +47,12 @@ public sealed class GaitDriver
     // A foot within this share of a stride of its rest place stands well.
     private const double Tolerance = 0.055;
 
+    // How far a foot may be from its rest place, by the way it goes to either side of it in a stance, before it steps out of turn.
+    private const double LeftBehind = 1.25;
+
+    // How long the first stride after a rest begins, as a share of a whole one.
+    private const double FirstStride = 0.5;
+
     // How far ahead a step may aim, in seconds.
     private const double MaxAhead = 1.6;
 
@@ -56,8 +63,14 @@ public sealed class GaitDriver
     // How long before a leg needs it the body begins to sink, in seconds: about what its spring takes.
     private const double SinkAhead = 0.3;
 
+    // From which share of half a stance's way a foot left behind begins to roll over its toe, and by which share of its swing it
+    // is flat again.
+    private const double RollFrom = 0.3;
+    private const double FlatBy = 0.5;
+
     private readonly Skeleton _skeleton;
     private readonly Gait _gait;
+    private readonly int _mostInTheAir;
     private readonly Foot[] _feet;
     private readonly FootContact[] _contacts;
     // Each leg's segments, and how far knee and hock are from straight at rest; Cannon is 0 for a leg of two segments.
@@ -77,6 +90,9 @@ public sealed class GaitDriver
     private bool _stands;
     private double3 _place;
     private double _phase;
+
+    // Strides since it last stood still.
+    private double _walked;
     private double _activity;
     private double _bobLoad;
     private double _thud;
@@ -111,7 +127,7 @@ public sealed class GaitDriver
             throw new ArgumentException("A gait's duty factor is above 0 and below 1, and its stride and speed are above 0.", nameof(gait));
         }
 
-        (_skeleton, _gait) = (skeleton, gait);
+        (_skeleton, _gait, _mostInTheAir) = (skeleton, gait, MostInTheAir(gait));
         Pose = new Pose(skeleton);
         var legs = skeleton.Legs;
         _feet = new Foot[legs.Length];
@@ -236,6 +252,7 @@ public sealed class GaitDriver
         _place = body.Place;
         var rate = StrideRate(motion, body);
         _phase = Wrap(_phase + (rate * seconds));
+        _walked = rate == 0 ? 0 : _walked + (rate * seconds);
         for (var i = 0; i < _feet.Length; i++)
         {
             Step(i, ground, motion, body, rate, seconds);
@@ -256,6 +273,7 @@ public sealed class GaitDriver
 
         _stands = true;
         _phase = 0;
+        _walked = 0;
         _activity = 0;
         var (height, pitch, roll) = Footing(body);
         _height = new Spring(height);
@@ -267,14 +285,18 @@ public sealed class GaitDriver
     // Strides a second: by the way the body and, in a turn, the feet go, and on until every foot stands well.
     private double StrideRate(in CreatureMotion motion, in BodyFrame body)
     {
-        var way = Math.Abs(motion.Speed) + (Math.Abs(motion.TurnRate) * _turnRadius);
-
-        // Slower means shorter strides too, not only fewer (Alexander: a stride goes by about the 0.6th power of speed).
-        var stride = _gait.Stride * Math.Clamp(Math.Pow(way / _gait.Speed, 0.6), 0.5, 1.35);
-        var rate = way / stride;
+        var rate = Way(motion) / Stride(motion);
         var least = RestlessRate * _gait.Speed / _gait.Stride;
         return rate < least && !StandsWell(body) ? least : rate;
     }
+
+    // How fast the body and, in a turn, the feet go.
+    private double Way(in CreatureMotion motion) => Math.Abs(motion.Speed) + (Math.Abs(motion.TurnRate) * _turnRadius);
+
+    // Slower means shorter strides too, not only fewer (Alexander: a stride goes by about the 0.6th power of speed). So is the first
+    // one after a rest: all feet stand side by side then, and the last to step would be left far behind by a whole one.
+    private double Stride(in CreatureMotion motion) =>
+        _gait.Stride * Math.Clamp(Math.Pow(Way(motion) / _gait.Speed, 0.6), 0.5, 1.35) * (FirstStride + ((1 - FirstStride) * Smooth(Math.Min(1, _walked))));
 
     private bool StandsWell(in BodyFrame body)
     {
@@ -308,12 +330,20 @@ public sealed class GaitDriver
             // Its time to step, or late in it; or left so far behind that it can't wait for its time.
             var window = (share - _gait.Duty) / swing;
             var astray = Astray(leg, Aim(leg, motion, body, rate, 0), body);
-            var isLeftBehind = astray > 0.9 * _gait.Stride;
+            var isLeftBehind = Astray(leg, body.Out(_skeleton.Legs[leg].Sole), body) > LeftBehind * _gait.Duty / 2 * Stride(motion);
             if (!(window is >= 0 and < 0.5 && astray > Tolerance * _gait.Stride) && !isLeftBehind)
             {
                 return;
             }
 
+            // It waits for another to land rather than have more in the air than the gait does: one that stops in the middle of a stride
+            // has feet left behind on both sides, and would hang over the ground.
+            if (InTheAir() >= _mostInTheAir)
+            {
+                return;
+            }
+
+            foot.LiftedRoll = Roll(leg, body, 0);
             foot.IsDown = false;
             foot.Swung = 0;
             foot.Pace = isLeftBehind || window < 0 ? 1 / swing : 1 / (swing * (1 - window));
@@ -337,6 +367,80 @@ public sealed class GaitDriver
         foot.Place = foot.From + ((to - foot.From) * part) + (body.Up * lift);
         foot.Normal = Unit((foot.FromNormal * (1 - part)) + (normal * part));
         foot.Heading = Unit((foot.FromHeading * (1 - part)) + (body.Ahead * part));
+    }
+
+    // How far a foot is rolled over its toe, once the body has gone on by so many metres: by how far it is left behind its rest
+    // place while it is down, so one that stands well lies flat; and in the air from there back to flat.
+    private float Roll(int leg, in BodyFrame body, double further)
+    {
+        if (_gait.Roll == 0)
+        {
+            return 0;
+        }
+
+        ref readonly var foot = ref _feet[leg];
+        if (!foot.IsDown)
+        {
+            return foot.LiftedRoll * (float)(1 - Smooth(Math.Min(1, foot.Swung / FlatBy)));
+        }
+
+        var behind = double3.Dot(body.Out(_skeleton.Legs[leg].Sole) - foot.Place, foot.Heading) + further;
+        var most = _gait.Duty * _gait.Stride / 2;
+        return _gait.Roll * (float)Smooth(Math.Clamp(((behind / most) - RollFrom) / (1 - RollFrom), 0, 1));
+    }
+
+    // How a leg's shoulder blade is turned, once the body has gone on by so many metres: with its foot, which is ahead of its rest
+    // place as it lands and behind as it lifts.
+    private Quaternion Blade(int leg, in BodyFrame body, double further)
+    {
+        var ahead = body.In(_feet[leg].Place).Z - _skeleton.Legs[leg].Sole.Z - further;
+        var angle = _skeleton.Legs[leg].Blade * Math.Clamp(ahead / (_gait.Duty * _gait.Stride / 2), -1, 1);
+        return Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-angle);
+    }
+
+    // Where a leg's hip is on the body, once that has gone on by so many metres.
+    private Vector3 Hip(int leg, ReadOnlySpan<BoneTransform> bones, in BodyFrame body, double further)
+    {
+        var upper = _skeleton.Legs[leg].Upper;
+        if (_skeleton.Legs[leg].Blade == 0 || further == 0)
+        {
+            return bones[upper].Position;
+        }
+
+        var rest = _skeleton.Bones;
+        var blade = rest[upper].Parent;
+        return bones[blade].Position + Vector3.Transform(rest[upper].Position - rest[blade].Position, bones[rest[blade].Parent].Rotation * Blade(leg, body, further));
+    }
+
+    private int InTheAir()
+    {
+        var count = 0;
+        foreach (ref readonly var foot in _feet.AsSpan())
+        {
+            count += foot.IsDown ? 0 : 1;
+        }
+
+        return count;
+    }
+
+    // The most feet a gait has in the air at once, which is so just after one of them lifts. One that lands in that moment doesn't count.
+    private static int MostInTheAir(Gait gait)
+    {
+        const double Rounding = 1e-5;
+        var most = 1;
+        foreach (var lifting in gait.Phases)
+        {
+            var count = 0;
+            foreach (var phase in gait.Phases)
+            {
+                var share = Wrap(lifting + gait.Duty - phase);
+                count += share > gait.Duty - Rounding && share < 1 - Rounding ? 1 : 0;
+            }
+
+            most = Math.Max(most, count);
+        }
+
+        return most;
     }
 
     // Where a foot that has swung so far has to land: its rest place under where the body will be in the middle of its stance.
@@ -494,6 +598,14 @@ public sealed class GaitDriver
                     bones[i] = bones[i] with { Rotation = bones[i].Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-angle) };
                 }
             }
+
+            for (var leg = 0; leg < _feet.Length; leg++)
+            {
+                if (_skeleton.Legs[leg].Blade != 0 && rest[_skeleton.Legs[leg].Upper].Parent == i)
+                {
+                    bones[i] = bones[i] with { Rotation = bones[i].Rotation * Blade(leg, body, 0) };
+                }
+            }
         }
 
         Sink(bones, motion, body, rate, seconds);
@@ -516,7 +628,7 @@ public sealed class GaitDriver
         for (var i = 0; i < _feet.Length; i++)
         {
             ref readonly var foot = ref _feet[i];
-            var hip = bones[_skeleton.Legs[i].Upper].Position;
+            var hip = Hip(i, bones, body, 0);
             var length = _limbs[i].Upper + _limbs[i].Lower + _limbs[i].Cannon;
 
             // The moment it asks for: as far ahead as it stands, or when it lands.
@@ -529,13 +641,14 @@ public sealed class GaitDriver
             if (ahead <= SinkAhead)
             {
                 var (way, turn) = ((float)(motion.Speed * ahead), (float)(motion.TurnRate * ahead));
-                var then = hip + new Vector3(turn * hip.Z, 0, way - (turn * hip.X));
-                soon = MathF.Max(soon, Missing(then - Ankle(i, foot.IsDown ? foot.Place : foot.To, body).Position, EasyStretch * length));
+                var there = foot.IsDown ? Hip(i, bones, body, way) : hip;
+                var then = there + new Vector3(turn * there.Z, 0, way - (turn * there.X));
+                soon = MathF.Max(soon, Missing(then - Ankle(i, foot.IsDown ? foot.Place : foot.To, body, foot.IsDown ? Roll(i, body, way) : 0).Position, EasyStretch * length));
             }
 
             if (foot.IsDown)
             {
-                now = MathF.Max(now, Missing(hip - Ankle(i, foot.Place, body).Position, MaxStretch * length));
+                now = MathF.Max(now, Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0)).Position, MaxStretch * length));
             }
         }
 
@@ -564,9 +677,9 @@ public sealed class GaitDriver
 
     private void Bend(int leg, Span<BoneTransform> bones, in BodyFrame body)
     {
-        var (upper, lower, end, _, pole, cannon) = _skeleton.Legs[leg];
+        var (upper, lower, end, _, pole, cannon, _, _) = _skeleton.Legs[leg];
         ref readonly var limb = ref _limbs[leg];
-        var ankle = Ankle(leg, _feet[leg].Place, body);
+        var ankle = Ankle(leg, _feet[leg].Place, body, Roll(leg, body, 0));
         var hip = bones[upper].Position;
         var towards = Vector3.Transform(pole, bones[_skeleton.Bones[upper].Parent].Rotation);
         if (cannon >= 0)
@@ -588,8 +701,8 @@ public sealed class GaitDriver
         bones[end] = new BoneTransform(foot, ankle.Rotation);
     }
 
-    // The foot bone with the foot at a place: turned to its heading, with its sole on the ground's slope.
-    private BoneTransform Ankle(int leg, double3 place, in BodyFrame body)
+    // The foot bone with the foot at a place: turned to its heading, with its sole on the ground's slope, and rolled over its toe.
+    private BoneTransform Ankle(int leg, double3 place, in BodyFrame body, float roll)
     {
         ref readonly var foot = ref _feet[leg];
         var up = ToSingle(body.Along(foot.Normal));
@@ -598,8 +711,16 @@ public sealed class GaitDriver
         ahead = Vector3.Cross(left, up);
         var turn = Quaternion.CreateFromRotationMatrix(Rows(left, up, ahead));
         var sole = ToSingle(body.In(place) - new double3(0, _height.Value, 0));
-        var (_, _, end, at, _, _) = _skeleton.Legs[leg];
-        return new BoneTransform(sole + Vector3.Transform(_skeleton.Bones[end].Position - at, turn), turn);
+        var (_, _, end, at, _, _, toe, _) = _skeleton.Legs[leg];
+        var ankle = _skeleton.Bones[end].Position - at;
+        if (roll != 0)
+        {
+            var tip = new Vector3(0, 0, toe);
+            var over = Quaternion.CreateFromAxisAngle(Vector3.UnitX, roll);
+            return new BoneTransform(sole + Vector3.Transform(tip + Vector3.Transform(ankle - tip, over), turn), turn * over);
+        }
+
+        return new BoneTransform(sole + Vector3.Transform(ankle, turn), turn);
     }
 
     private static (double3 Place, double3 Normal) OnGround(ISurface ground, double3 at)
@@ -658,6 +779,7 @@ public sealed class GaitDriver
         public bool HasLanded;
         public double Swung;
         public double Pace;
+        public float LiftedRoll;
         public double3 Place;
         public double3 Normal;
         public double3 Heading;

@@ -48,6 +48,8 @@ The look needs a class for each of a Node's 65 × 65 points. `SurfaceChunk.Build
 - **Where points lie over 60 m apart** the slope is read over the neighbours too, for the same reason.
 - **The Climate is read at 81 points and blended,** as it changes over tens of kilometres; a Node so large that it doesn't fit reads it everywhere. Height, slope and liquid are the Node's own.
 - **Block by block of 8 × 8 quads,** the table is asked first which rows could be the first to fit anywhere between the block's coldest and warmest, driest and wettest point, with the most the borders' noise could add. Most blocks have one row left, or a few that the ground alone decides, and pay for no noise. The answer is the same bit for bit. With the noise's waves worked out eight at a time (`EightNoises`), a Node's classes take 1.0 ms on ordinary land and 1.2 on mountains, against 2.7 at each point by itself. Straight borders take 0.5 and 0.7 (one desktop core, alone; the Node itself takes 2.2).
+- **Where every second point alone is drawn** (Low) each stands for a cliff right beside it too, from 45° on: else what grows on top hung down over its edge by half the way between two points, up to 51 m on Thousand Islands. No other planet of the sample has land as steep.
+- **At the foot of a wall in the sea** a point under water is of what the wall is, where the next one drawn rises out of the sea at more than 30°. Else the sea floor's look climbed cliffs by half the way between two points: up to 30 m on Thousand Islands, where Low draws them 19 m apart. No other planet of the sample has coasts as steep.
 - **So a border may lie a little beside `SampleClass`'s.** A test holds the two together.
 
 ## A developer's own

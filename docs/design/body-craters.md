@@ -17,13 +17,32 @@ Status: built on the ground (W3c, first part) · Package: `CaelithasEngine.Proce
 | A grid shows none narrower than three of its steps, all from six on, and no rim sharper than it can hold. The level things are placed on shows all as they are | As for steep volcanoes: else rims show as teeth |
 | Air fills them with dust and stops the smallest | An old world with air has flat, low ones, a bare one keeps its bowls |
 
+## Large ones: terraces, bays and peaks
+
+From some 20 km on the Moon, and from smaller ones where gravity is stronger, a young crater's wall has slid down in blocks. It comes in slowly up to 60 km and goes with age as the rest does.
+
+| Decision | Why |
+| --- | --- |
+| Two to four steps on the wall, each a tread and a face, taller towards the rim | As in Copernicus. More make a staircase |
+| The noise that bends the rim shifts them along the wall and leaves stretches without any; a finer one adds a little | Without a shift they ran round as rings, like the seats of a stadium. With the finer one alone they wound like worms |
+| The rim runs in and out by up to a tenth of the way to it | Real ones have bays and capes where blocks have gone |
+| The peak is a massif, held up in the middle, with crests where the lower of two noises changes from one to the other | One smooth cone looked like a swelling. Ridges where one noise passes 0 close into loops: the hills stood in a ring around nothing |
+| They melt away before the grid is too coarse for a step's face, and the peaks into one | Else the sunlit wall showed rows of dots from afar |
+| Slumped blocks and hummocks lie on all of it (`CraterShape.Roughness`, `CraterRoughness`): ridges of eight sizes, 5 km to 85 m on the Moon, most on the peaks, then the wall, in patches on the floor | In photographs every slope of Copernicus is broken. Smooth ones looked like dough from 20 km and nearer |
+| On a coarse grid ridges are rounder, and none begins on fewer than four steps | Else lit slopes looked like combs from afar |
+| Each size wears at its own pace, the small ones first | An old crater turns smooth by itself, so a game sets the age and not a look |
+| All large craters over a place share the eight noises, asked for at once (`EightNoises`) | One lookup, however many lie over each other |
+| Their sum has a soft limit, and no place is rougher than the roughest part | Bounds have to hold for all: eight worst cases together would be kilometres that never occur |
+| Only a place within 1.8 ways to the rim of such a crater asks for the noises | All other ground pays nothing |
+| In rough large craters a Surface Chunk may take 1.9 times plain ground, over such a moon 1.75; elsewhere 1.5 | The look costs that much, and a moon has no plants or rivers. Rim and peaks still miss the bar for landings ([numbers](../plans/worlds-results-craters.md#time-and-a-bar-that-rim-and-peaks-miss)) |
+
 ## What the ground says of itself
 
 - **Bounds** look one by one at craters as wide as the Node or wider, and leave room for all narrower ones. Air-tight in 14 million sampled heights on bodies of 300 and 1,737 km, and 8 to 10 times as wide as what is there.
 - **The Level Error** (`CraterGround.ErrorOn`) is the deepest crater a grid doesn't show, or the rim that lies between two of its points. It is put together with the hills' as the root of both squares, as both are seldom missed most at one place. It never says less than 2 mm: a young rim is sharper than any grid, and points some cm apart miss it by about one.
 - **`ISurface.FitsGrid`** is true, so Low draws such ground with all its points ([terrain-morph.md](terrain-morph.md)).
 
-- **Cost** ([results](../plans/worlds-results-craters.md)): a Surface Chunk takes 1.2 to 1.5 times that of plain ground on the oldest ground, 1.5 being the bar for the mean of a level. A moon's whole Frame at Low takes 1.8 to 1.9 ms more on an AMD integrated GPU (RDNA 2).
+- **Cost** ([results](../plans/worlds-results-craters.md)): without rough large ones a Surface Chunk takes 1.2 to 1.5 times that of plain ground on the oldest ground, 1.5 being the bar for the mean of a level. A moon's whole Frame at Low takes 1.8 to 1.9 ms more on an AMD integrated GPU (RDNA 2).
 
 ## Hills between them
 
@@ -31,11 +50,11 @@ Craters alone leave the ground between them level, so a moon needs hills too. Th
 
 ## Next
 
-Terraces, broken rims and groups of peaks; then rows on the planet screen and a moon in the menu; then large ones in the coarse map, for bodies with rain or a sea.
+Rows on the planet screen and a moon in the menu; then large ones in the coarse map, for bodies with rain or a sea.
 
 ## Limits
 
-- **Large craters have smooth walls.** Terraces, a broken rim and a group of peaks in place of one come next.
+- **Basins over 200 km** have no ring in place of their peak yet.
 - **None is narrower than 25 m,** so the ground is smooth at eye height. Smaller ones and stones are the ground's material and Scatter.
 - **From orbit** a grid shows none narrower than three of its steps, but all hills, so those show more there than they should.
 - **Rays, bright spots and dark plains** are W3d's. With the sun high the Moon shows nothing else.
