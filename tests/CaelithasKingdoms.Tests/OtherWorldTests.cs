@@ -332,7 +332,7 @@ public sealed class OtherWorldTests
     [InlineData("Thousand Islands")]
     [InlineData("Grey Moon")]
 
-    // At one hour nearly all it tries lies in a basin by the sea that has salt on the map and grass, a shore or sea on the ground (docs/plans/worlds-results-lakes.md).
+    // At one hour nearly all it tries lies in a basin with its salt under the sea's level, where this planet's wish lands nobody (docs/plans/worlds-results-lakes.md).
     [InlineData("Salt Lakes", 5)]
     public void The_player_sees_what_the_planet_is_called_for(string name, int hours = 6)
     {
