@@ -1175,6 +1175,7 @@ public sealed unsafe class ViewTests : IDisposable
             runs: 20);
         Assert.Equal(0, views.Sun.TakeFullRedraws());
         Assert.True(views.BentVertices > 0);
+        Assert.True(views.Sun.IsSplit(layer), "What moved was not drawn over a Still Map.");
 
         // Read back once the walk is over, one Frame at a time, so no two copies are in flight together.
         using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps, layer);
@@ -1222,6 +1223,267 @@ public sealed unsafe class ViewTests : IDisposable
 
         Assert.True(differ <= size * size / 1000, $"{differ} texels of the cached cascade differ from it drawn whole.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // What moves is drawn over Still Maps, and the shadow maps come out the same as when all of a cascade's casters are drawn
+    // wherever something moved: with the camera at rest to the bit; and while it walks, turns fast and leaps, but for rounding. The
+    // sun turns by a little and by a lot meanwhile, and what stands still beside the movers is put elsewhere, comes, goes and
+    // gives up its place in the list. The same without the memory for them, which is said once. They are there from the first
+    // motion on, stay while a lone thing stops and goes on, and are gone some time after the last. A lamp's shadows follow what
+    // moves all the same. As on Low, every cascade cached, and as on High. While nothing has moved there are none, and what is
+    // drawn is the same.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Shadows_of_what_moves_are_the_same_with_Still_Maps_and_without(bool stillNear)
+    {
+        // The camera walks from the 40th on.
+        const int Frames = 64;
+        const int Walks = 40;
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " still maps", folder, new int2(64, 36));
+        var renderer = host.Game.Rendering;
+        var frame = new ReferenceFrames().Root;
+        var camera = new Camera();
+        renderer.AddView(camera);
+        AddTestScene(renderer, frame);
+        var (vertices, indices) = Cube();
+        var cube = renderer.CreateMesh(vertices, indices);
+        var tree = renderer.AddMesh(cube, default);
+        var tube = LimbMesh.Tube(bones: 5, length: 4, radius: 0.5f);
+        var tubeMesh = renderer.CreateMesh(tube.Vertices, tube.Indices, tube.Levels, new Material(), tube.Bones);
+        var (leaves, mover, lone, bending) = AddMovers();
+        var slab = renderer.AddMesh(cube, At(0, -101, 0));
+        slab.Scale = 200;
+        var lamp = renderer.AddLight(At(1, 3, -5));
+        (lamp.Candela, lamp.Reach) = (2_000, 12);
+        var views = renderer.ViewPass!;
+        var settings = new ShadowSettings(3, 128, 60, 1, ShadowSettings.LastLevel, StillNear: stillNear, ScrollStep: stillNear ? 4 : 1);
+        views.ShadowOverride = settings;
+        views.LocalShadowOverride = new LocalShadowSettings(1, 64, 1, OnlyStanding: false, Faces: 6, CasterLevels: false, FadeSeconds: 0);
+        var bushes = default(InstanceGroup);
+        Pose(0);
+        Run();
+
+        // Past things that stand still it draws what it did without, and makes no Still Map.
+        views.ShadowOverride = settings with { Size = 16 };
+        _ = Round(splits: false);
+        var round = Round(splits: false);
+        Assert.True(round.Sum(static drawn => drawn.Triangles) > 0);
+        Assert.Equal(round, Round(splits: true));
+        Assert.Equal((0, 0L), (views.StillMaps.Made, views.StillMaps.Bytes));
+        views.ShadowOverride = settings;
+        Pose(0);
+        Run();
+        var readbacks = new ShadowReadback[3];
+        for (var layer = 0; layer < readbacks.Length; layer++)
+        {
+            readbacks[layer] = new ShadowReadback(renderer.Gpu, views.ShadowMaps, layer);
+            renderer.Graph.AddPass($"shadow readback {layer}", RenderPhase.Capture, ShadowReadback.Record, readbacks[layer]).KeepAlive();
+        }
+
+        views.SplitsShadows = false;
+        var without = Walk(Frames);
+        views.SplitsShadows = true;
+        views.StillMaps.Refuse = true;
+        var refused = Walk(12);
+        Assert.Equal((0, 0, 0), (without.Split, refused.Split, views.StillMaps.Made));
+        Assert.Single(_log.Entries, static e => e.Level == LogLevel.Warning && e.Message.Contains("Still Maps", StringComparison.Ordinal));
+
+        // There is memory again, for which it asks after a while.
+        views.StillMaps.Refuse = false;
+        host.Time.Advance(TimeSpan.FromSeconds(StillMaps.KeepSeconds + 1));
+        var with = Walk(Frames);
+        Assert.True(with.Split > Frames - 12, $"The far cascade was split in {with.Split} of {Frames} Frames.");
+        Assert.True(views.StillMaps.Bytes >= (stillNear ? 3 : 2) * 128 * 128 * sizeof(float));
+        Check("without the memory for Still Maps", refused.Maps);
+        Check("with Still Maps", with.Maps);
+
+        Assert.True(with.LampSides.Sum() >= Frames, "The lamp's shadows didn't follow the movers.");
+        Assert.Equal(without.LampSides, with.LampSides);
+
+        if (stillNear)
+        {
+            ComeAndGo();
+        }
+
+        foreach (var readback in readbacks)
+        {
+            readback.Dispose();
+        }
+
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        void ComeAndGo()
+        {
+            // All of it stops, and one goes on before the Still Maps' time is over.
+            Rest();
+            Go();
+            Assert.Equal((true, 1), (views.Sun.IsSplit(2), views.StillMaps.Made));
+
+            Rest();
+            host.Time.Advance(TimeSpan.FromSeconds(StillMaps.KeepSeconds + 1));
+            Run();
+            Assert.Equal(0, views.StillMaps.Bytes);
+
+            // A single change is no motion.
+            lone.Position = At(1, 0.5, 4);
+            for (var f = 0; f < 5; f++)
+            {
+                Run();
+            }
+
+            Assert.False(views.StillMaps.Exists);
+            Go();
+            Assert.Equal((true, 2), (views.Sun.IsSplit(2), views.StillMaps.Made));
+        }
+
+        // The cascades' draws in every Frame of a round the camera makes while all else stands still. It is back where it began when
+        // the rolling refresh is too, over two cached cascades of 16 rows or three, so every round draws the same.
+        List<DrawStats> Round(bool splits)
+        {
+            views.SplitsShadows = splits;
+            var draws = new List<DrawStats>();
+            for (var f = 0; f < 96; f++)
+            {
+                camera.Position = At(6 * Math.Sin(f * Math.Tau / 96), 2.5, 9);
+                Run();
+                draws.Add(views.LastShadowDraws);
+            }
+
+            return draws;
+        }
+
+        // Every cascade's map after every Frame, how many sides of the lamp's drew in it, and in how many the far cascade was
+        // split. It starts at rest, with cascades as new.
+        (List<(float[] Depth, double Scale)> Maps, List<int> LampSides, int Split) Walk(int frames)
+        {
+            // In the list anew, what goes away before what moves.
+            foreach (var instance in (MeshInstance[])[leaves, mover, lone, bending])
+            {
+                Assert.True(renderer.RemoveMesh(instance));
+            }
+
+            (leaves, mover, lone, bending) = AddMovers();
+            Pose(0);
+            views.ShadowOverride = settings with { Far = 61 };
+            Run();
+            views.ShadowOverride = settings;
+            for (var f = 0; f < 4; f++)
+            {
+                Run();
+            }
+
+            var (maps, sides, split) = (new List<(float[] Depth, double Scale)>(), new List<int>(), 0);
+            var recorded = views.LocalShadows.FacesRecorded;
+            for (var f = 0; f < frames; f++)
+            {
+                Pose(f);
+                switch (f)
+                {
+                    case 10:
+                        bushes = renderer.AddInstances(At(3, 0.6, -6), [Bush(0, 1.2f), Bush(2, 0.8f)]);
+                        break;
+                    case 14:
+                        // Before the movers in the list, which move up.
+                        Assert.True(renderer.RemoveMesh(leaves));
+                        break;
+                    case 45:
+                        leaves = renderer.AddMesh(cube, At(6, 1, -2));
+                        break;
+                    case 52:
+                        Assert.True(renderer.RemoveInstances(bushes!));
+                        break;
+                }
+
+                Run();
+                maps.AddRange(readbacks.Select((readback, layer) => (readback.Read(), views.Sun[layer].DepthScale(settings.Size))));
+                sides.Add((int)(views.LocalShadows.FacesRecorded - recorded));
+                recorded = views.LocalShadows.FacesRecorded;
+                split += views.Sun.IsSplit(2) ? 1 : 0;
+            }
+
+            if (frames is > 10 and <= 52)
+            {
+                Assert.True(renderer.RemoveInstances(bushes!));
+            }
+
+            return (maps, sides, split);
+        }
+
+        (MeshInstance Leaves, MeshInstance Mover, MeshInstance Lone, MeshInstance Bending) AddMovers() =>
+            (renderer.AddMesh(cube, At(6, 1, -2)), renderer.AddMesh(cube, default), renderer.AddMesh(cube, default), renderer.AddMesh(tubeMesh, At(-3, 0, -4)));
+
+        // Where everything is in a Frame of the walk. 44 on: a fast turn; 50: a leap of most of a cascade's side.
+        void Pose(int f)
+        {
+            var walked = Math.Max(0, f - Walks);
+            camera.Orientation = Rotation.About(double3.UnitY, f is >= 44 and < 48 ? (f - 43) * 0.6 : 0);
+            camera.Position = At((walked * 0.07) + (f == 50 ? 15 : 0), 2.5, 9 - (walked * 0.05));
+            var turn = f < 20 ? 0 : f < 54 ? 0.0012 : 0.03;
+            renderer.Light = new DirectionalLight(frame, new double3(0.5 + turn, 1, 0.3), new float3(1, 1, 1), 0.2f);
+            tree.Position = f < 8 ? At(-5, 1.5, -7) : At(2, 1.5, -5);
+            bending.SetPose(LimbMesh.Curl(tube, System.Numerics.Vector3.UnitZ, 0.35f * (float)Math.Sin(f * 0.7)));
+
+            // One comes to rest in the 4th, stands still from the 35th on, is passed closely by the other in the 37th, and goes on.
+            lone.Position = At(5 - (0.1 * Math.Max(0, 4 - f)) + (0.1 * Math.Max(0, f - 48)), 0.5, -2.6);
+            var angle = (f - 37) * 0.3;
+            mover.Position = At(4 - (3 * Math.Sin(angle)), 1, -6 + (3 * Math.Cos(angle)));
+        }
+
+        void Rest()
+        {
+            for (var f = 0; f < SunShadows.RestFrames + 2; f++)
+            {
+                Run();
+            }
+
+            Assert.False(views.Sun.IsSplit(2));
+        }
+
+        void Go()
+        {
+            for (var f = 0; f < 8; f++)
+            {
+                lone.Position = At(1 + (f * 0.1), 0.5, 3);
+                Run();
+            }
+        }
+
+        // One Frame at a time, so that no two copies of the maps are in flight together.
+        void Run()
+        {
+            host.Client.RunFrame();
+            renderer.Gpu.Device.WaitIdle();
+        }
+
+        InstanceRecord Bush(float x, float scale) => new(new float3(x, 0, 0), doubleQuat.Identity, scale, cube.Row, new float3(1, 1, 1));
+
+        UniversePosition At(double x, double y, double z) => new(frame, new double3(x, y, z));
+
+        // At rest not a bit differs. While the camera walks, a texel that is kept was drawn from where the cascade stood then: a
+        // corner may round to the next of the GPU's 256 steps a texel, which moves a slope by a millimetre or so. A shadow that is
+        // missing or stale is off by far more.
+        void Check(string how, List<(float[] Depth, double Scale)> maps)
+        {
+            var (most, bits) = (0.0, 0L);
+            for (var i = 0; i < maps.Count; i++)
+            {
+                var ((a, scale), (b, _)) = (without.Maps[i], maps[i]);
+                var (off, count) = (0.0, 0);
+                for (var t = 0; t < a.Length; t++)
+                {
+                    count += BitConverter.SingleToInt32Bits(a[t]) == BitConverter.SingleToInt32Bits(b[t]) ? 0 : 1;
+                    off = Math.Max(off, Math.Abs(a[t] - b[t]) / scale);
+                }
+
+                Assert.True(off < 2e-3, $"Cascade {i % 3} is up to {off:F3} m off in Frame {i / 3} {how}.");
+                Assert.True(i / 3 >= Walks || count == 0, $"{count} texels of cascade {i % 3} differ in Frame {i / 3} {how}.");
+                (most, bits) = (Math.Max(most, off), bits + count);
+            }
+
+            TestContext.Current.TestOutputHelper?.WriteLine($"near {stillNear}, {how}: {bits} texels of {maps.Count} maps differ, by up to {most * 100:F3} cm");
+        }
     }
 
     // A cascade's stored depth as a height along the light, metres from the anchor.

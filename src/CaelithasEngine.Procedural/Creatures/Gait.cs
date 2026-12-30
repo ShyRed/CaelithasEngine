@@ -33,6 +33,13 @@ public sealed record Gait
     /// <summary>How far the body leans at most over the feet that stand, in metres.</summary>
     public float Sway { get; init; }
 
+    /// <summary>How far a foot rolls over its toe at most before it lifts, in radians: 0, the default, for one that stays flat until then, such as a stone.</summary>
+    /// <remarks>
+    /// Its heel rises as the body goes ahead of it, about <see cref="Leg.Toe"/>, which keeps its place. The ankle comes along that
+    /// way, so a leg takes a longer stride before it has to pull the body down. A foot under the body, or ahead of it, lies flat.
+    /// </remarks>
+    public float Roll { get; init; }
+
     /// <summary>Bones that swing along with the stride, such as arms.</summary>
     public ImmutableArray<Swing> Swings { get; init; } = [];
 }
