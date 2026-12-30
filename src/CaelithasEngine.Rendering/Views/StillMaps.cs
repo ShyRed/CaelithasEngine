@@ -248,8 +248,13 @@ internal sealed unsafe partial class StillMaps : IDisposable
             InitialLayout = VkImageLayout.Undefined,
         };
 
-        // Within the budget: a driver would sooner move other images out of the GPU's memory than say no.
-        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.AutoPreferDevice, Flags = VmaAllocationCreateFlags.WithinBudgetBit };
+        // Within the budget: a driver would sooner move other images out of the GPU's memory than say no. And memory of their own: the
+        // allocator would open a shared block of 256 MB for them, and keep it when they are freed.
+        var allocation = new VmaAllocationCreateInfo
+        {
+            Usage = VmaMemoryUsage.AutoPreferDevice,
+            Flags = VmaAllocationCreateFlags.WithinBudgetBit | VmaAllocationCreateFlags.DedicatedMemoryBit,
+        };
         var result = Refuse ? VkResult.ErrorOutOfDeviceMemory : _gpu.Allocator.CreateImage(info, allocation, out images.Image, out images.Memory, out images.Info);
         if (result != VkResult.Success)
         {

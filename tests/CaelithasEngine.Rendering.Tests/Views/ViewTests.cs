@@ -1230,7 +1230,8 @@ public sealed unsafe class ViewTests : IDisposable
     // sun turns by a little and by a lot meanwhile, and what stands still beside the movers is put elsewhere, comes, goes and
     // gives up its place in the list. The same without the memory for them, which is said once. They are there from the first
     // motion on, stay while a lone thing stops and goes on, and are gone some time after the last. A lamp's shadows follow what
-    // moves all the same. As on Low, every cascade cached, and as on High.
+    // moves all the same. As on Low, every cascade cached, and as on High. While nothing has moved there are none, and what is
+    // drawn is the same.
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -1261,6 +1262,17 @@ public sealed unsafe class ViewTests : IDisposable
         views.ShadowOverride = settings;
         views.LocalShadowOverride = new LocalShadowSettings(1, 64, 1, OnlyStanding: false, Faces: 6, CasterLevels: false, FadeSeconds: 0);
         var bushes = default(InstanceGroup);
+        Pose(0);
+        Run();
+
+        // Past things that stand still it draws what it did without, and makes no Still Map.
+        views.ShadowOverride = settings with { Size = 16 };
+        _ = Round(splits: false);
+        var round = Round(splits: false);
+        Assert.True(round.Sum(static drawn => drawn.Triangles) > 0);
+        Assert.Equal(round, Round(splits: true));
+        Assert.Equal((0, 0L), (views.StillMaps.Made, views.StillMaps.Bytes));
+        views.ShadowOverride = settings;
         Pose(0);
         Run();
         var readbacks = new ShadowReadback[3];
@@ -1324,6 +1336,22 @@ public sealed unsafe class ViewTests : IDisposable
             Assert.False(views.StillMaps.Exists);
             Go();
             Assert.Equal((true, 2), (views.Sun.IsSplit(2), views.StillMaps.Made));
+        }
+
+        // The cascades' draws in every Frame of a round the camera makes while all else stands still. It is back where it began when
+        // the rolling refresh is too, over two cached cascades of 16 rows or three, so every round draws the same.
+        List<DrawStats> Round(bool splits)
+        {
+            views.SplitsShadows = splits;
+            var draws = new List<DrawStats>();
+            for (var f = 0; f < 96; f++)
+            {
+                camera.Position = At(6 * Math.Sin(f * Math.Tau / 96), 2.5, 9);
+                Run();
+                draws.Add(views.LastShadowDraws);
+            }
+
+            return draws;
         }
 
         // Every cascade's map after every Frame, how many sides of the lamp's drew in it, and in how many the far cascade was
