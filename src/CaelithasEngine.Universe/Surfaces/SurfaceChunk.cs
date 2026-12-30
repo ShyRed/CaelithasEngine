@@ -68,6 +68,33 @@ public sealed class SurfaceChunk
     /// grid sets it each time.</remarks>
     public int GridStep { get; set; } = 1;
 
+    /// <summary>By how many metres the built ground stands out over its own points where every second row and column alone is drawn: in a hollow, such as at
+    /// the foot of a wall, and on the Node's edges over a ridge too. Set by <see cref="MeasureSparseGrid"/>.</summary>
+    public float SparseGridStandsOut { get; private set; }
+
+    /// <summary>Works out <see cref="SparseGridStandsOut"/> of the built Node.</summary>
+    /// <remarks>At each point left out: how far the middle of the triangle's side that crosses it lies off it, along its normal. Two Nodes of a level share the
+    /// points on their edge, so where one stands out there the other does too, and both can be drawn alike.</remarks>
+    [HotPath]
+    public void MeasureSparseGrid()
+    {
+        var most = 0.0;
+        for (var j = 0; j < Samples; j++)
+        {
+            for (var i = 1 - (j & 1); i < Samples; i += 2 - (j & 1))
+            {
+                // Its two ends: beside it, above and below it, or across the quad.
+                var at = IndexOf(i, j);
+                var step = (i & 1) + ((j & 1) * Stride);
+                var middle = ((_points[at - step] + _points[at + step]) * 0.5) - _points[at];
+                var off = double3.Dot(middle, DecodeNormal(_normals[at]));
+                most = Math.Max(most, i is 0 or Quads || j is 0 or Quads ? Math.Abs(off) : off);
+            }
+        }
+
+        SparseGridStandsOut = (float)most;
+    }
+
     /// <summary>The number that stands for no class. So a table has at most as many rows.</summary>
     public const int NoClass = 63;
 

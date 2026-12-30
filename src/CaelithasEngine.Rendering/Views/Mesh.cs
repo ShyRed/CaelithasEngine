@@ -876,6 +876,12 @@ public sealed class MeshInstance
 
     internal Mesh Drawn => Shape?.Mesh ?? Mesh;
 
+    // What it last cast from: a stamp of its place (0: never), the Frame that last changed that or its pose, and whether it
+    // moves (ViewPass.Moves).
+    internal long CastPlace;
+    internal long CastChanged = long.MinValue / 2;
+    internal bool CastMoves;
+
     // Its slot in the instance pool while it is drawn, and the record last written there: its own Instance Group of
     // one, at the group's origin, so its transform keeps the precision of a lone draw.
     internal long Slot = -1;

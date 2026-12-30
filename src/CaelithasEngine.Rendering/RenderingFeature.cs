@@ -249,6 +249,9 @@ public sealed record RenderingOptions
     /// (<see cref="DeviceFeatures.BufferMarkers"/>, <see cref="DeviceFeatures.DeviceFault"/>).
     /// </summary>
     public bool TraceDeviceLoss { get; init; } = true;
+
+    // GpuOptions.ShaderCode, for tests.
+    internal ShaderCode? ShaderCode { get; init; }
 }
 
 /// <summary>

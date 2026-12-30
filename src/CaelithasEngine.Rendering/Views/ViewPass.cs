@@ -274,7 +274,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private bool _disposed;
 
     public ViewPass(
-        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, CompiledShader contactShader, CompiledShader lightGridShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
+        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, CompiledShader contactShader, CompiledShader lightGridShader, CompiledShader stillShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
         GraphResource depth, ThinGBuffer gbuffer, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
         MaterialTable materials, ImpostorParts impostors)
     {
@@ -327,6 +327,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
             // Set 0 the material table, set 1 the receivers' set: the shadow maps and the ambient's images.
             _shadowMaps = new ShadowMaps(gpu);
+            _stillMaps = new StillMaps(gpu, stillShader, cache, content.Time, impostors.Logger);
             _occlusion = new AmbientOcclusion(gpu, occlusionShader, cache);
             _contact = new ContactShadows(gpu, contactShader, cache);
             _lights = new Lights.LocalLights(gpu, lightGridShader, cache);

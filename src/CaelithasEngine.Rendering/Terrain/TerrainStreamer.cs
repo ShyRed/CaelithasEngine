@@ -39,6 +39,9 @@ internal readonly record struct TerrainNode(SelectedNode Selection, int Slot, No
     // Whether it did in this Frame of a fade.
     public bool Moved { get; init; }
 
+    // By how many metres its ground stands out over itself where only every second row and column of it is drawn, as shadows are cast (TerrainDraw.CasterStep).
+    public float StandsOut { get; init; }
+
     // What covers most of it (NodeClasses).
     public ulong Classes { get; init; }
 }
@@ -151,6 +154,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private readonly SlotStep[] _slotStep;
     private readonly NodeBounds[] _slotAfter;
     private readonly float[] _slotMoves;
+    private readonly float[] _slotStandsOut;
     private readonly int[] _slotMoved;
     private readonly int[] _slotChanges;
     private readonly int[] _leaving;
@@ -231,6 +235,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _slotStep = new SlotStep[slots];
         _slotAfter = new NodeBounds[options.CanChange ? slots : 0];
         _slotMoves = new float[options.CanChange ? slots : 0];
+        _slotStandsOut = new float[slots];
         _slotChanges = new int[slots];
         _slotMoved = new int[slots];
         _leaving = new int[options.MaxIntegrations];
@@ -716,7 +721,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             if (ground)
             {
-                _casters[_casterCount++] = Drawn(node, slot, bounds) with { Changes = ChangesOf(slot), Moved = HasMoved(slot) };
+                _casters[_casterCount++] = Drawn(node, slot, bounds) with { Changes = ChangesOf(slot), Moved = HasMoved(slot), StandsOut = _slotStandsOut[slot] };
                 ground = InSight(eye, bounds);
             }
 
@@ -924,6 +929,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var isStep = _step is { } step && chunk.IsStep && step.Differs(node);
         _slotStep[slot] = isStep ? SlotStep.New : SlotStep.Same;
         _slotMoved[slot] = 0;
+        _slotStandsOut[slot] = chunk.SparseGridStandsOut;
         NodeBox.Of(chunk, _slotQuarters.AsSpan(slot * NodeBox.Quarters, NodeBox.Quarters), before: isStep);
         if (isStep)
         {

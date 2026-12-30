@@ -355,6 +355,8 @@ public sealed partial class SurfaceChunkScheduler : IDisposable
                     Chunk.BuildLiquid(_surface);
                     Chunk.BuildClasses(_surface);
                 }
+
+                Chunk.MeasureSparseGrid();
             }
             catch (Exception exception)
             {

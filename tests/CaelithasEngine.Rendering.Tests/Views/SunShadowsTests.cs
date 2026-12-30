@@ -164,13 +164,16 @@ public sealed class SunShadowsTests
     // Each rect is drawn as the shadows pass draws it: its pieces in the layer, each through its quadrant's viewport.
     // Each cascade drawn holds its slice of the frustum, so its centre follows the camera on its own axes. With a sun
     // step, a cascade scrolls and redraws rects on axes the nearest one has already left.
+    // Meanwhile something moves about in it, rests, stands still for good or starts again, and now and then there is no memory
+    // for Still Maps. Where a cascade is split, its Still Map holds all but what moves, as of now, and the map that is read holds
+    // both, though it only ever takes the Still Map's texels and draws what moves.
     [Theory]
     [InlineData(0, false, 1, 300)]
     [InlineData(0.25, false, 1, 60)]
     [InlineData(0.25, true, 8, 60)]
     public void A_cached_cascade_holds_every_cell_where_its_wrap_puts_it_while_the_camera_walks(double sunStep, bool stillNear, int scrollStep, int walks)
     {
-        var heldAxes = 0;
+        var (heldAxes, copies, splitFrames) = (0, 0, 0);
         var steps = Gen.Select(Gen.Double[-1, 1].Array[3], Gen.Int[0, 99], Gen.Double[0, 1], (step, kind, size) => (Step: new double3(step[0], step[1], step[2]), Kind: kind, Size: size));
         Gen.Select(Poses, steps.Array[40]).Sample(
             sample =>
@@ -181,7 +184,9 @@ public sealed class SunShadowsTests
                 SunShadows.Splits(ShadowSettings.Near, settings.Far, ShadowSettings.Lambda, ends);
                 var size = settings.Size;
                 var sun = new SunShadows();
-                var layers = new (long X, long Y, int Version)[settings.Cascades, size * size];
+                var layers = new (long X, long Y, int Version, int Mover)[settings.Cascades, size * size];
+                var still = new (long X, long Y, int Version, int Mover)[settings.Cascades, size * size];
+                var mover = (Centre: pose.Camera, Radius: 0.0, Place: 0, Moves: false);
                 var versions = new Dictionary<(int, long, long), int>();
                 var waited = new int[settings.Cascades];
                 var camera = pose.Camera;
@@ -200,6 +205,28 @@ public sealed class SunShadowsTests
                     var view = new CameraView(new Camera { Position = new UniversePosition(Frame, camera), Orientation = pose.Turn }, 16.0 / 9);
                     var (tanX, tanY) = Tangents(view);
                     sun.Prepare(settings, view, tanX, tanY, toLight, anchor: default);
+
+                    // What moves was drawn where it was last: a Still Map that starts as a copy leaves it out.
+                    sun.Split(room: kind % 25 != 0);
+                    if (mover.Moves)
+                    {
+                        sun.TakeOut(mover.Centre, mover.Radius);
+                    }
+
+                    if (kind % 11 == 0 && mover.Place > 0)
+                    {
+                        // It has rested, or is about to start.
+                        mover.Moves = !mover.Moves;
+                        sun.ChangeSides(mover.Centre, mover.Radius);
+                    }
+                    else if (kind % 5 != 1)
+                    {
+                        // Mostly near where it was, sometimes elsewhere at once.
+                        Touch();
+                        var near = kind % 7 == 0 || mover.Place == 0 ? camera + (step * (stride * size * 0.4)) : mover.Centre + (step * (stride * 6));
+                        mover = (near, stride * (1 + (5 * amount)), mover.Place + 1, mover.Place == 0 || mover.Moves);
+                        Touch();
+                    }
 
                     // Something changes under a sphere: its cells' contents move on.
                     var changed = default((double3 Centre, double Radius));
@@ -230,6 +257,16 @@ public sealed class SunShadowsTests
                         Assert.True(waited[c] < settings.Cascades - settings.FirstCached, $"Cascade {c} waited {waited[c]} Frames for its turn.");
                     }
 
+                    if (sun.Copied is >= 0 and var copied)
+                    {
+                        Assert.True(sun.IsSplit(copied) && !sun.Update(copied).Full);
+                        Interlocked.Increment(ref copies);
+                        for (var t = 0; t < size * size; t++)
+                        {
+                            still[copied, t] = layers[copied, t];
+                        }
+                    }
+
                     foreach (var c in sun.Drawn)
                     {
                         if (!sun.Cached(c))
@@ -244,15 +281,25 @@ public sealed class SunShadowsTests
                             Interlocked.Increment(ref heldAxes);
                         }
 
+                        var part = sun.IsSplit(c) ? CasterPart.Still : CasterPart.All;
                         if (update.Full)
                         {
-                            Draw(c, cascade, cascade.Box(size));
+                            Draw(c, cascade, cascade.Box(size), part);
                         }
 
                         foreach (var rect in sun.Rects(c))
                         {
-                            Draw(c, cascade, rect);
+                            Draw(c, cascade, rect, part);
                             rects++;
+                        }
+                    }
+
+                    foreach (var c in sun.Overlaid)
+                    {
+                        Assert.True(sun.IsSplit(c));
+                        foreach (var rect in sun.OverlaidRects(c))
+                        {
+                            Draw(c, sun[c], rect, CasterPart.Moving);
                         }
                     }
 
@@ -284,6 +331,12 @@ public sealed class SunShadowsTests
                         }
 
                         var box = cascade.Box(size);
+                        var split = sun.IsSplit(c) && waited[c] == 0;
+                        if (split)
+                        {
+                            Interlocked.Increment(ref splitFrames);
+                        }
+
                         for (var j = 0; j < size; j++)
                         {
                             for (var i = 0; i < size; i++)
@@ -292,6 +345,16 @@ public sealed class SunShadowsTests
                                 var texel = Texel(cascade, x, y);
                                 var held = layers[c, texel];
                                 var version = waited[c] > 0 ? held.Version : versions.GetValueOrDefault((c, x, y));
+                                var moverThere = MoverAt(c, cascade, x, y);
+                                if (held.Mover != moverThere && waited[c] == 0)
+                                {
+                                    Assert.Fail($"Cascade {c}'s texel for cell ({x}, {y}) holds what moves as of its place {held.Mover}, not {moverThere}.");
+                                }
+
+                                if (split && still[c, texel] != (x, y, version, mover.Moves ? 0 : moverThere))
+                                {
+                                    Assert.Fail($"Cascade {c}'s Still Map holds {still[c, texel]} for cell ({x}, {y}) at version {version}, with what {(mover.Moves ? "moves" : "rests")} there as of {moverThere}.");
+                                }
 
                                 // The message only where it fails: some hundred million texels are checked.
                                 if (held.X != x || held.Y != y || held.Version != version)
@@ -322,7 +385,35 @@ public sealed class SunShadowsTests
 
                 int Texel(in ShadowCascade cascade, long x, long y) => (SunShadows.Wrap(y + cascade.PhaseY, size) * size) + SunShadows.Wrap(x + cascade.PhaseX, size);
 
-                void Draw(int c, in ShadowCascade cascade, CellRect rect)
+                void Touch()
+                {
+                    if (mover.Moves)
+                    {
+                        sun.InvalidateMoving(mover.Centre, mover.Radius);
+                    }
+                    else if (mover.Radius > 0)
+                    {
+                        sun.Invalidate(mover.Centre, mover.Radius);
+                    }
+                }
+
+                // Which place of what moves covers a cell's centre, seen down the light; 0 for none.
+                int MoverAt(int c, in ShadowCascade cascade, long u, long v)
+                {
+                    var p = mover.Centre - cascade.Anchor;
+                    var (x, y, texel) = (Dot(p, cascade.AxisX), -Dot(p, cascade.AxisY), cascade.Texel);
+                    var (cx, cy) = (((u + 0.5) * texel) - x, ((v + 0.5) * texel) - y);
+                    if ((cx * cx) + (cy * cy) > mover.Radius * mover.Radius)
+                    {
+                        return 0;
+                    }
+
+                    var z = Dot(p, cascade.AxisZ) - (cascade.CellZ * texel);
+                    var extent = cascade.Extent(size);
+                    return z + mover.Radius < -extent - cascade.Slack || z - mover.Radius > extent + SunShadows.Toward ? 0 : mover.Place;
+                }
+
+                void Draw(int c, in ShadowCascade cascade, CellRect rect, CasterPart part)
                 {
                     Span<int4> pieces = stackalloc int4[4];
                     Span<int> quadrants = stackalloc int[4];
@@ -344,7 +435,20 @@ public sealed class SunShadowsTests
                                     Assert.Fail($"A piece's texel ({tx}, {ty}) draws cell ({x}, {y}) outside its rect.");
                                 }
 
-                                layers[c, (ty * size) + tx] = (x, y, versions.GetValueOrDefault((c, x, y)));
+                                var at = (ty * size) + tx;
+                                var there = MoverAt(c, cascade, x, y);
+                                if (part == CasterPart.Still)
+                                {
+                                    still[c, at] = (x, y, versions.GetValueOrDefault((c, x, y)), mover.Moves ? 0 : there);
+                                }
+                                else if (part == CasterPart.All)
+                                {
+                                    layers[c, at] = (x, y, versions.GetValueOrDefault((c, x, y)), there);
+                                }
+                                else
+                                {
+                                    layers[c, at] = mover.Moves && there > 0 ? still[c, at] with { Mover = there } : still[c, at];
+                                }
                             }
                         }
                     }
@@ -378,6 +482,7 @@ public sealed class SunShadowsTests
             },
             iter: walks);
         Assert.Equal(sunStep > 0, heldAxes > 0);
+        Assert.True(copies > walks && splitFrames > copies, $"{copies} Still Maps began as copies, and cascades were split {splitFrames} times.");
     }
 
     // The sun turning less than SunShadows.HoldDegrees keeps every cached cascade's grid; past it, each redraws whole,
