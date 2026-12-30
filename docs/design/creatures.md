@@ -67,7 +67,7 @@ In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR
 
 - **Each leaves the other room to stop.** A hind walks more than twice as fast as stone, so who looks for room counts how far the other still comes.
 
-Started without any flag the sample has three stone walkers and a herd of eight red deer hinds that graze; `--walkers` and `--hinds` pick how many, 10 of stone and 12 hinds at most. `--walkers 5:together` has the stone walkers keep each other company, as a herd too. `--hinds 8:165:24:12` has the hinds belong 24 m from the start at 165° and stay within 12 m of there. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
+Started without any flag the sample has three stone walkers and a herd of eight red deer hinds that graze; `--walkers` and `--hinds` pick how many, 10 of stone and 12 hinds at most. `--walkers 5:together` has the stone walkers keep each other company, as a herd too. `--hinds 8:165:24:12` has the hinds belong 24 m from the start at 165° and stay within 12 m of there. The hinds shy from the player ([herds.md](herds.md#herds)). Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
 
 ## From Tick to picture
 

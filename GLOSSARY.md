@@ -904,6 +904,10 @@ _Avoid_: pathfinding (that finds a way round what is far off), navigation, locom
 Some bodies that keep together and do a few things in turn, each by what its nearest neighbours do. Nobody leads. Deer, people on a market place and stone walkers in company are Herds alike. A game makes one itself; a `HerdPlan` holds its numbers.
 _Avoid_: flock, crowd (that is people without number), group, boids
 
+**Shyness**:
+What frightens a Herd, and how: at which distances its members notice it, leave and flee, how fast something has to be to frighten them from farther off, and when they feel safe again. One for each kind of thing, such as a player or a dog.
+_Avoid_: aggro (that is the other way round), fear stat, flight distance (alone: that is one of its numbers)
+
 **Habit**:
 One thing the members of a Herd do for a while, such as grazing or walking on: a name, how long, how often and how fast. What it looks like is up to who draws them.
 _Avoid_: state, behaviour (alone), activity, animation

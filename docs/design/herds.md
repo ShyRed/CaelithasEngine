@@ -1,6 +1,6 @@
 # Herds and steering
 
-Plan: [m4-herd.md](../plans/m4-herd.md) · Status: steering, herds and the reach that brings a muzzle to the grass built (M4 slice B6, first part); shying and fleeing come next · Packages: `CaelithasEngine.Gameplay` (`Movement`), `CaelithasEngine.Animation` (`Reach`)
+Plan: [m4-herd.md](../plans/m4-herd.md) · Status: steering, herds, shying and the reach that brings a muzzle to the grass built (M4 slice B6); a trot comes next · Packages: `CaelithasEngine.Gameplay` (`Movement`), `CaelithasEngine.Animation` (`Reach`)
 
 How some bodies move over open ground, do a few things in turn and keep together. Deer that graze are one use; people on a market place and stone walkers in company are others. How a body is made and walks is in [creatures.md](creatures.md).
 
@@ -26,7 +26,8 @@ How some bodies move over open ground, do a few things in turn and keep together
 
 - **`OpenWay`** takes the open way nearest to a wanted one, out of 17, looking 1, 2.5 and 4 m ahead. With none it turns on the spot.
 - **`Step`** moves on by one Tick, never faster than it can stop in the open ground ahead, worked out along the bend it walks. So nothing turns or stops with a jerk.
-- **Others** are kept clear of, with the way they still need to stop. A rider, a player and another herd are all `Other`s.
+- **Others** are kept clear of, with the way they still need to stop: along the way they go, if the game says which (`Other.Way`), and then each is judged by itself; else all around them, which leaves no room beside somebody fast.
+- **Faster than a walk** it looks half as far again as it needs to stop, and brakes along the first way that is open of straight on and round to either side.
 - **Limits:** a dead end deeper than 4 m holds it, and so does a fence with the rest of the herd on its other side.
 
 ## Herds
@@ -37,6 +38,24 @@ How some bodies move over open ground, do a few things in turn and keep together
 - **Too near** (`Near`): the next thing it does takes it away from there.
 - **Facing:** who stands faces as they came, or their nearest neighbour, as people do who talk.
 - **Bodies differ:** each member has a `SteeringPlan` of its own.
+
+**Shying** (`HerdPlan.Shy`) is a list, one entry for each kind of thing that frightens them; without one nothing does. The game says each Tick who of them is where and how fast (`Frightening`), by a number it looked up once.
+
+- **Three steps,** each with a distance and a habit of its own: it notices, leaves, flees. From something fast it flees farther off.
+- **It takes a moment** to see it, each its own, and one whose neighbour goes away goes too: so a fright runs through the herd.
+- **All go one way:** away from what frightens them as seen from the middle of the herd, and drawing together. Each by its own way away they scattered.
+- **Then** they stop where they feel safe, look back, and are themselves again after a while. Who stays where they are is no news any more; two metres nearer is.
+- **What has come between** one and the others is gone round.
+- **Only for them:** side by side they leave each other room only along the way they run, and one that stands too near to a stone finds its way out. A calm herd steers without any of that.
+
+| | Hinds, the player | Sheep, a dog, in the tests |
+| --- | --- | --- |
+| Notices | 25 m | 30 m |
+| Leaves | 15 m | never |
+| Flees | 8 m, or 20 m from one who runs | 15 m |
+| Feels safe | 32 m | 25 m |
+
+The hinds' numbers are those of a park (maintainer, 2026-12-30). Wild red deer run from a walker off the paths at about 128 m ([Stay on trails, 2018](https://doi.org/10.2981/wlb.00403)) [S], and nobody would ever see one near by.
 
 **Members come and go** at any time:
 
@@ -50,12 +69,12 @@ How some bodies move over open ground, do a few things in turn and keep together
 
 **Held against unlike uses**
 
-| | Hinds in the sample | Stone walkers together, there too | Market place, in the tests | Sheep before a dog |
+| | Hinds in the sample | Stone walkers together, there too | Market place, in the tests | Sheep before a dog, in the tests |
 | --- | --- | --- | --- | --- |
 | Habits | graze, step on, look up, walk on | stand, plod on | talk, stroll | graze, step, look up |
 | Facing | as they came | each other | each other | as they came |
-| Neighbours, `Near`, `Far` | 2, 3.2 m, 10 m | 2, 3 m, 14 m | 1, 0.9 m, 2 m | 5, 0.7 m, 4 m |
-| What they still lack | shying | – | places to go to, such as a stall; paths | shying from the dog alone |
+| Neighbours, `Near`, `Far` | 2, 3.2 m, 10 m | 2, 3 m, 14 m | 1, 0.9 m, 2 m | 5, 1.2 m, 6 m |
+| What they still lack | a trot: they hurry off at a fast walk | – | places to go to, such as a stall; paths | – |
 
 ## Grazing, and other reaches
 
@@ -81,4 +100,4 @@ What is marked [S] is known from search excerpts alone: the publishers' pages co
 
 ## Tests
 
-`HerdTests`: three unlike herds on a stony field for ten minutes each touch nothing, keep together, do all their habits, and do the same again. `WalkerTests` holds the sample's two herds to that on the real meadow, and the hinds to 10 to 20% heads up. `ReachTests`: a muzzle on a walking hind, a crane of four parts and a hand on a door.
+`HerdTests`: a herd shies from what it should and from nothing else, touches nothing on its way and calms down; three unlike herds on a stony field for ten minutes each touch nothing, keep together, do all their habits, and do the same again. `WalkerTests` holds the sample's two herds to that on the real meadow, and the hinds to 10 to 20% heads up. `ReachTests`: a muzzle on a walking hind, a crane of four parts and a hand on a door.
