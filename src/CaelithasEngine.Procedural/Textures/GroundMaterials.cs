@@ -85,7 +85,7 @@ public readonly record struct CrustGround()
     /// <summary>Salt that grew in the cracks of a wet floor: plates a step wide between narrow white ridges.</summary>
     public static CrustGround SaltPlates { get; } = new()
     {
-        TileMetres = 8, Plate = 1.3, Crack = 0, Open = 0.9, Nested = 0.35, Lump = 0.045, Lumpy = 0.35, Edge = 0.1, Rise = 1, DepthMetres = 0.09, Crust = new float3(0.40f, 0.39f, 0.375f),
+        Plate = 1, Crack = 0, Open = 0.9, Nested = 0.35, Lump = 0.045, Lumpy = 0.35, Edge = 0.1, Rise = 1, DepthMetres = 0.09, Crust = new float3(0.40f, 0.39f, 0.375f),
         EdgeColour = new float3(0.68f, 0.66f, 0.62f), Beneath = new float3(0.22f, 0.19f, 0.155f),
     };
 
