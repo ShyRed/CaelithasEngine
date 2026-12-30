@@ -37,7 +37,7 @@ public sealed class AnimalGeneratorTests
     // Two animals from numbers alone, one lean on long legs and one a barrel on short ones. The skin is one closed body in every Detail
     // Level, as high and as heavy as the plan says: a side view that fits can still hold twice the flesh. And each place on it moves with
     // the bones that lie there: a hoof with its own foot alone, nothing on the left with a bone on the right, and no edge of it is torn
-    // between two bones.
+    // between two bones. Its coat's zones lie where they say: here a white belly, and legs that are red inside and blue outside.
     [Theory]
     [Trait("Category", "Slow")]
     [InlineData("hind", 1.05f)]
@@ -47,7 +47,7 @@ public sealed class AnimalGeneratorTests
         var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0 };
         var context = new GenContext(new GenScratch(16 << 20));
         var animal = new AnimalGenerator().Generate(recipe, context);
-        var skin = new AnimalMeshGenerator().Generate(recipe, context);
+        var skin = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, kind == "hind" ? Coat with { Zones = Coat.Zones.Add(new("eye", new(0.01f))) } : Coat), context);
         var (names, feet) = (animal.Names.All, animal.Skeleton.Legs.Select(static leg => leg.Foot).ToArray());
         Assert.Equal(animal.Skeleton.Joints, skin.Joints);
         for (var level = 0; level < MeshBundle.LevelCount; level++)
@@ -57,9 +57,13 @@ public sealed class AnimalGeneratorTests
             // At the coarsest, both faces of a thin ear may meet in an edge.
             ClosedMesh.Check(mesh, $"{kind}, level {level}", mayTouch: level == MeshBundle.LevelCount - 1);
             Assert.InRange(mesh.Triangles, 1, AnimalMeshGenerator.Budgets.Of(level));
+
+            // Her eyes are a few dark places on a smooth head: they stay down to the level that Low draws from 15 m.
+            Assert.True(kind != "hind" || level > 2 || new[] { 1, -1 }.All(side => mesh.Vertices.ToArray().Any(vertex => (vertex.Color & 255) < 20 && vertex.Position.X * side > 0)), $"{kind}, level {level}: an eye is gone");
         }
 
         var fine = skin.Levels[0];
+        var hock = recipe.Plan.Parts.Single(static part => part.Name == "hind leg").Joints[^1].Side;
         var (volume, area) = (0.0, 0.0);
         for (var i = 0; i < fine.Indices.Length; i += 3)
         {
@@ -92,9 +96,41 @@ public sealed class AnimalGeneratorTests
                 Assert.False(share > 12 && Math.Abs(at.X) > 0.03f * height && names[bone].StartsWith(at.X > 0 ? "right" : "left", StringComparison.Ordinal), $"{at} moves with {names[bone]} by {share} of 255");
             }
 
+            // The belly's middle, into which the legs' colour still mixes a little, the back above it, and either side of a hind leg below the knee.
+            var colour = fine.Vertices[v].Color;
+            var (red, green, blue) = (colour & 255, (colour >> 8) & 255, (colour >> 16) & 255);
+            var isMiddle = Math.Abs(at.X) < 0.03f * height && Math.Abs(at.Z) < 0.1f * height;
+            Assert.True(!isMiddle || (at.Y > 0.8f * height ? red < 60 : red > 180), $"The coat at {at} is {red}, {green}, {blue}");
+            var shank = Math.Abs(at.X) - (hock * height);
+            var isShank = at.Z < 0 && at.Y > 0.12f * height && at.Y < 0.25f * height && Math.Abs(shank) > 0.012f * height;
+            Assert.True(!isShank || (shank < 0 ? red > 2 * blue : blue > 2 * red), $"The coat of a leg at {at} is {red}, {green}, {blue}");
             Assert.True(at.Y > 0.03f * height || (weights[0].Share == BoneWeights.Whole && feet.Contains(weights[0].Bone)), $"The hoof at {at} moves with {names[weights[0].Bone]} by {weights[0].Share} of 255 only");
         }
     }
+
+    // A plan with more bones than a body has room for is refused for that, and at once: the mesh is never begun.
+    [Fact]
+    public void A_plan_with_too_many_bones_is_refused_before_its_mesh_is_made()
+    {
+        var hind = AnimalPlan.RedDeerHind;
+        var tail = hind.Parts.Single(static part => part.Name == "tail");
+        var plan = hind with { Parts = [.. hind.Parts, .. Enumerable.Repeat(tail, Skeleton.MaxBones)] };
+        var fault = Assert.Throws<ArgumentException>(() => new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(AnimalRecipe.From(plan, 1, Seed.From(1))), new GenContext(new GenScratch(0))));
+        Assert.Contains($"1 to {Skeleton.MaxBones} bones", fault.Message, StringComparison.Ordinal);
+    }
+
+    private static AnimalCoat Coat { get; } = new()
+    {
+        Colour = new(0.2f),
+        Mottle = 0,
+        Variety = 0,
+        Zones =
+        [
+            new("trunk", new(1)) { Around = 1, Width = 0.3f },
+            new("hind leg", new(1, 0, 0)) { From = 3, Around = 0.5f, Width = 0.5f },
+            new("hind leg", new(0, 0, 1)) { From = 3, Around = -0.5f, Width = 0.5f },
+        ],
+    };
 
     private static AnimalPlan Plan(string kind) => kind == "hind" ? AnimalPlan.RedDeerHind : TestAnimals.Barrel;
 
