@@ -238,6 +238,17 @@ internal sealed class TextureGraphRunner : IDisposable
         var key = NoiseKey.From(_seed.At((ulong)node.P0));
         var period = new uint3((uint)cells, (uint)cells, (uint)cells);
         var kind = (WorleyKind)node.I0;
+        if (kind == WorleyKind.Border)
+        {
+            var borders = new CellBorders(_seed.At((ulong)node.P0), cells);
+            for (var t = 0; t < output.Length; t++)
+            {
+                output[t] = (float)borders.DistanceAt(U(t % _size) * cells, V(t / _size) * cells);
+            }
+
+            return;
+        }
+
         for (var y = 0; y < _size; y++)
         {
             for (var x = 0; x < _size; x++)

@@ -32,6 +32,10 @@ public enum WorleyKind
 
     /// <summary>F2 − F1: zero along the cell edges, for cracks and veins.</summary>
     Edge,
+
+    /// <summary>How far the nearest edge is: for lines of one width. <see cref="Edge"/> widens where two feature points lie close together. Its cells aren't those
+    /// of the other kinds.</summary>
+    Border,
 }
 
 /// <summary>The shape of a Gradient op, wrapped so it tiles.</summary>
