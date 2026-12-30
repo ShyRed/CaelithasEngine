@@ -159,7 +159,7 @@ public sealed class SwingingChains
         var most = _lines.Length == 0 ? 0 : _lines.Max(static line => line.Count);
         (_ways, _shares, _pulls) = (new Vector3[most], new float[most], new float[most]);
         _noise = NoiseKey.From(seed.Derive("swinging chains"));
-        _shapes = [.. plan.Shapes.Where(shape => names.IndexOf(shape.Bone) >= 0).Select(shape => new Shape { Bone = names.IndexOf(shape.Bone), Is = Fitting(shape) })];
+        _shapes = plan.Shapes.IsDefault ? [] : [.. plan.Shapes.Where(shape => names.IndexOf(shape.Bone) >= 0).Select(shape => new Shape { Bone = names.IndexOf(shape.Bone), Is = Fitting(shape) })];
         _near = new (int, int, int, float)[_shapes.Length * _links.Length];
         _isLinked = plan.IsLinked && _lines.Length > 1;
         if (_isLinked)

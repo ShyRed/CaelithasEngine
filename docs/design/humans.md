@@ -56,7 +56,7 @@ MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, 
 - **What loose cloth hides isn't built:** a point of the body that lies well under it is dropped after the body was reduced as a whole. Cloth is laid first in every Detail Level and counted, and the body gets the rest of the budget.
 - **Tight ones** (`Garment`: shirt, hose, boots, gloves, cap, or a game's own, such as a bandage) are the body's own skin, moved out by their thickness. A Garment names stretches of bones; its edge is cut there through the triangles and gets a hem, so the whole stays one closed mesh. Each lies on what is under it.
 - **Bridging** says how wide a hollow a tight one spans. Without it a boot shows every toe. A hollow is drawn onto its rim, and the rest evened out over that width, as if a ball of that size had rolled over it.
-- **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A skirt that swings later would need its own bones, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
+- **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A [cloak](cloaks.md) hangs on bones of its own. A skirt that swings later would need some too, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
 - **A loose Garment asks only for points on a skin and what each hangs on** (`GarmentForm`), so one without a body works too: a scarecrow of two sticks wears the same tunic.
 
 ### Next to MakeClothes

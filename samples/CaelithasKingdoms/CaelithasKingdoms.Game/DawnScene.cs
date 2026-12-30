@@ -204,6 +204,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // How far behind the player a Scripted Run looks from, in metres (--behind): it has the player's eyes unless it asks, whatever the settings say.
     public double? RunBehind { get; set; }
 
+    // Whether the traveller seen from behind wears their cloak (--cloak).
+    public bool WearsCloak { get => _figure.WearsCloak; set => _figure.WearsCloak = value; }
+
     // The same for whoever plays; null for the eyes.
     private double? BehindMetres => _game.ScriptedRun.IsActive ? RunBehind : Controls.Value is { IsCameraBehind: true, CameraDistance: var metres } ? metres : null;
 

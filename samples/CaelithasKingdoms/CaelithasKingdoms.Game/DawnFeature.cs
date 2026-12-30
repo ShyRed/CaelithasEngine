@@ -48,6 +48,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
         game.ScriptedRun.AddStep("--firewood", value => new FirewoodStep(scene, value), example: "3");
         game.ScriptedRun.AddStep("--banner", value => new BannerStep(scene, value), example: "0");
+        game.ScriptedRun.AddStep("--cloak", value => new CloakStep(scene, value), example: "off");
         game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
@@ -372,6 +373,23 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             scene.HangBanner(_pattern);
+            return StepStatus.Done;
+        }
+    }
+
+    // --cloak off: the traveller seen from behind goes without their cloak, which then takes no step and isn't drawn; --cloak on puts it back.
+    private sealed class CloakStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly bool _isWorn = value is "on" or "off" ? value == "on" : throw new ArgumentException($"--cloak needs on or off, not '{value}'.", nameof(value));
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--cloak") is { } status)
+            {
+                return status;
+            }
+
+            scene.WearsCloak = _isWorn;
             return StepStatus.Done;
         }
     }

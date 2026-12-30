@@ -1,6 +1,6 @@
 # Swinging chains
 
-Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners, an animal's loose parts (`ChainPlan.Of`) and shapes to bump against built; the cloak [planned](../plans/m4-swinging-chains.md) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
+Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners, an animal's loose parts (`ChainPlan.Of`) and shapes to bump against built; the cloak has a page of its own ([cloaks.md](cloaks.md)) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
 
 What hangs swings: a rope, a lantern on a belt, a tail, a mane, a banner. A **Chain** is bones that hang one on another. Each lags behind what it hangs on, falls, takes the wind, and is pulled back to its place in the pose if the game wants it.
 
@@ -106,7 +106,7 @@ Shapes = [new ChainShape("leftUpperLeg", From: Vector3.Zero, To: new Vector3(0, 
 - **Shapes move evenly within a Frame,** as what a chain hangs on does: at 30 Frames a second a thigh doesn't jump into the cloth.
 - **Where a chain hangs nearer to a shape than its `Radius`,** its first bone keeps only as far as it hangs, and a push does less the nearer it is to there. Pushed out all the way, the cloak's top flew 2 cm to and fro from Frame to Frame. Hang a chain where no shape comes: a lantern on a belt 6 cm above the hip joint hung inside the thigh whenever a sharp turn threw it up.
 - **Few and large ones.** Between two that overlap a joint has nowhere to go.
-- **For a cloak** [trial, headless, 2026-12-30]: a spine, hips, thighs down to the tunic's hem and calves, with 3 cm of `Radius` and a `Slack` of 0.2. Without shapes the cloak of a person at 3 m/s with 7 m/s of wind behind gets 16 cm into the legs. With them nothing gets in by more than 0.3 cm in any of 11 cases: walk, run, turns, stops, leaps, wind from every side, at 60 and at 30 Frames a second. With 1.5 cm it was up to 2.2 cm. Without the calves a run got 3.4 cm in.
+- **For a cloak** they are measured from the clothes beneath: [cloaks.md](cloaks.md).
 
 ## Banners
 
@@ -131,8 +131,8 @@ var plan = new ChainPlan { Chains = [.. banner.Strips.Select(strip => new Chain(
 
 - Chains bump against the body they hang on, and not against walls, the ground, another body or each other. A banner is hung where it has room to swing.
 - Shapes can stretch a single thread between linked chains for a moment, by up to 7% as somebody turns right about, where cloth alone gives 5%.
-- What is wedged between two shapes in a steady wind never quite rests: the middle of a cloak's hem, between the calves of somebody who stands, moves by up to 4 mm a Frame.
-- Between two chains the cloth itself is tested against nothing: over a thigh it may lie up to 2 cm lower than they do [calc]. The room of 3 cm covers it.
+- What is wedged between two shapes in a steady wind never quite rests: a hem between two calves moved by up to 4 mm a Frame. A cloak's third capsule fills that gap.
+- Between two chains the cloth itself is tested against nothing: over a thigh it may lie up to 2 cm lower than they do [calc]. So chains hang where something sticks out, and keep some room.
 - No chain hangs on another one, and none has branches.
 - A rope doesn't wind up: a bone turns the shortest way.
 - A bone's mass counts half at either end, so a single short bone swings a little slower than a stick would.
