@@ -94,7 +94,7 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
         // A rough rock has more surface than its box suggests: past MaxRawShare times Level 0's budget, the cells grow to fit. From
         // the third grid on the field is calmed, as detail finer than the cells is what leaves handles as thin as a cell.
         var meshed = SurfaceMesher.Mesh<RockSource, RockField>(
-            new RockSource(recipe, field), new SurfaceMesher.Room((0, 0, 0), hx + pad, hy + pad, hz + pad), cell, RawShare * budgets.Of(0), MaxRawShare * budgets.Of(0), isLarge: false, from: 0, context,
+            new RockSource(recipe, field), new SurfaceMesher.Room((0, 0, 0), hx + pad, hy + pad, hz + pad), cell, RawShare * budgets.Of(0), MaxRawShare * budgets.Of(0), memory: null, from: 0, context,
             out var positions, out var indices, out var corners);
         var skin = new RockSkin(meshed.Field, meshed.Cell);
 

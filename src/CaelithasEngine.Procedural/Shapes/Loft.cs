@@ -17,7 +17,10 @@ public readonly record struct Station(Vector3 Centre, Vector3 Up, float Above, f
     /// <summary>A round one.</summary>
     /// <param name="centre">Its middle.</param>
     /// <param name="radius">Its radius, in metres.</param>
-    /// <param name="up">Where <see cref="PartShare.Around"/> starts to count; +Y by default, and +X for a Loft along Y.</param>
+    /// <param name="up">
+    /// Where <see cref="PartShare.Around"/> starts to count. By default it is carried along the Loft without a twist: from the next Station that
+    /// has one, or from +Y at the first, and +X for a Loft that sets out along Y.
+    /// </param>
     public static Station Round(Vector3 centre, float radius, Vector3 up = default) => new(centre, up, radius, radius, radius);
 }
 
@@ -46,8 +49,10 @@ public enum LoftLine
 /// ball or an egg.
 /// </summary>
 /// <remarks>
-/// The path bends smoothly through the Stations; between them every size follows a monotone cubic, which never bulges past the two beside it, or one flowing line (<see cref="LoftLine"/>). The field is right to first order at
-/// the skin and never overstates the distance far from it by much. Immutable; sampling allocates nothing and takes exact arithmetic only.
+/// The path bends smoothly through the Stations; between them every size follows a monotone cubic, which never bulges past the two beside it, or one flowing line (<see cref="LoftLine"/>). The field measures within the
+/// cross-section a point lies in: right at the skin, and off it only as long as the sizes change gently. Beside a thin stem under a wide head
+/// it doesn't see the head, and says more than there is. The mesher knows that and goes by a bound of its own.
+/// Immutable; sampling allocates nothing and takes exact arithmetic only.
 /// </remarks>
 /// <example>
 /// <code>
@@ -55,7 +60,7 @@ public enum LoftLine
 /// </code>
 /// </example>
 [Deterministic]
-public sealed class Loft : IShapeField
+public sealed class Loft : IShapeField, IShapeClearance
 {
     /// <summary>The most Stations a Loft has.</summary>
     public const int MaxStations = 64;
@@ -74,8 +79,9 @@ public sealed class Loft : IShapeField
     private readonly double _edge;
     private readonly bool _isFlowing;
 
-    // The ends of the straight pieces: where each lies, the mean reach of the skin there, and the way square to the cross-section.
-    private const int PathValues = 7;
+    // The ends of the straight pieces: where each lies, the mean reach of the skin there, the way square to the cross-section, and
+    // how far its farthest corner reaches.
+    private const int PathValues = 8;
     private readonly double[] _path;
     private readonly int _pieces;
 
@@ -100,7 +106,7 @@ public sealed class Loft : IShapeField
         for (var i = 0; i < _stations; i++)
         {
             ref readonly var s = ref stations[i];
-            if (!(s.Above > 0 && s.Below > 0 && s.Side > 0) || !float.IsFinite(s.Above + s.Below + s.Side + s.Centre.X + s.Centre.Y + s.Centre.Z))
+            if (!(s.Above > 0 && s.Below > 0 && s.Side > 0) || !float.IsFinite(s.Above + s.Below + s.Side + s.Centre.X + s.Centre.Y + s.Centre.Z + s.Up.X + s.Up.Y + s.Up.Z))
             {
                 throw new ArgumentOutOfRangeException(nameof(stations), s, $"Station {i}: Above, Below and Side are above zero, and everything is finite. For a point, end with a small size.");
             }
@@ -120,7 +126,13 @@ public sealed class Loft : IShapeField
             throw new ArgumentOutOfRangeException(nameof(edge), edge, "How round an edge is, is 0 or more, in metres.");
         }
 
-        _edge = edge ?? (0.1 * Math.Min(Least(stations[0]), Least(stations[^1])));
+        var thinner = Math.Min(Least(stations[0]), Least(stations[^1]));
+        if (edge > thinner)
+        {
+            throw new ArgumentOutOfRangeException(nameof(edge), edge, $"An edge is at most as round as the thinner end reaches, {thinner} m.");
+        }
+
+        _edge = edge ?? (0.1 * thinner);
         _lengths = new double[Math.Max(_stations - 1, 1)];
         for (var i = 0; i + 1 < _stations; i++)
         {
@@ -139,26 +151,23 @@ public sealed class Loft : IShapeField
             Slopes(k);
         }
 
-        // Each up at unit length; then how it turns. It lies in the cross-section as given, so the section leans if it does.
-        for (var i = 0; i < _stations; i++)
+        // Each up at unit length; then how it turns. It lies in the cross-section as given, so the section leans if it does. Where none is
+        // given it is carried along from a neighbour that has one: chosen for each Station by itself, two could look opposite ways.
+        var own = 0;
+        while (own < _stations && stations[own].Up == default)
         {
-            var (tx, ty, tz) = _stations == 1 ? (0, 0, 1) : Unit(_slopes[i * Values], _slopes[(i * Values) + 1], _slopes[(i * Values) + 2]);
-            var up = stations[i].Up;
-            var (ux, uy, uz) = Unit(up.X, up.Y, up.Z);
-            if (up == default)
-            {
-                // Square to the Loft, from +Y, or from +X for one along Y.
-                (ux, uy, uz) = Math.Abs(ty) > 0.9 ? (1.0, 0.0, 0.0) : (0.0, 1.0, 0.0);
-                var lean = (ux * tx) + (uy * ty) + (uz * tz);
-                (ux, uy, uz) = Unit(ux - (lean * tx), uy - (lean * ty), uz - (lean * tz));
-            }
+            own++;
+        }
 
-            if (!(Math.Abs((ux * tx) + (uy * ty) + (uz * tz)) < 0.95))
-            {
-                throw new ArgumentException($"Station {i}: its up, {up}, runs along the Loft. Point it across.", nameof(stations));
-            }
+        var from = own == _stations ? 0 : own;
+        for (var i = from; i < _stations; i++)
+        {
+            SetUp(i, stations[i].Up, i == from ? -1 : i - 1);
+        }
 
-            (_values[(i * Values) + 3], _values[(i * Values) + 4], _values[(i * Values) + 5]) = (ux, uy, uz);
+        for (var i = from - 1; i >= 0; i--)
+        {
+            SetUp(i, default, i + 1);
         }
 
         for (var k = 3; k < Values; k++)
@@ -176,6 +185,15 @@ public sealed class Loft : IShapeField
         {
             At(_stations == 1 ? 0 : i / (double)Steps, at, slope);
             var node = _path.AsSpan(i * PathValues, PathValues);
+
+            // Looked at here too, as between two Stations an up can swing through the Loft's own way, or two that look apart cancel out.
+            var (tall, straight) = (Length(at[3], at[4], at[5]), Length(slope[0], slope[1], slope[2]));
+            var lean = _stations == 1 ? at[5] / tall : ((at[3] * slope[0]) + (at[4] * slope[1]) + (at[5] * slope[2])) / (tall * straight);
+            if (!(tall > 0.3 && Math.Abs(lean) < 0.95))
+            {
+                throw new ArgumentException($"Between Stations {i / Steps} and {Math.Min((i / Steps) + 1, _stations - 1)} the up runs along the Loft or turns over. Point it across at both, alike, or leave it out at all of them.", nameof(stations));
+            }
+
             (node[0], node[1], node[2], node[3]) = (at[0], at[1], at[2], ((0.5 * (at[6] + at[7])) + at[8]) / 2);
             (node[4], node[5], node[6]) = Ahead(at, slope);
             var most = Math.Max(at[8], Math.Max(at[6], at[7]));
@@ -184,10 +202,10 @@ public sealed class Loft : IShapeField
                 throw new ArgumentException($"The flowing line drops to nothing after Station {i / Steps}: put a Station more there, or hold the line.", nameof(stations));
             }
 
-
             // The curve leaves its straight pieces by far less than an eighth of one.
             margin = i == 0 ? 0 : Length(at[0] - _path[(i - 1) * PathValues], at[1] - _path[((i - 1) * PathValues) + 1], at[2] - _path[((i - 1) * PathValues) + 2]) / 8;
-            var reach = (float)((most * (1 + (0.2 * at[9])) * 1.05) + margin);
+            node[7] = most * (1 + (0.2 * at[9])) * 1.05;
+            var reach = (float)(node[7] + margin);
             var centre = new Vector3((float)at[0], (float)at[1], (float)at[2]);
             (min, max) = (Vector3.Min(min, centre - new Vector3(reach)), Vector3.Max(max, centre + new Vector3(reach)));
         }
@@ -259,6 +277,22 @@ public sealed class Loft : IShapeField
         return Math.Min(best, nearest);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>Each piece lies in a ball about its middle.</remarks>
+    double IShapeClearance.Clear(double x, double y, double z)
+    {
+        var clear = double.MaxValue;
+        for (var i = 0; i < _pieces; i++)
+        {
+            var (a, b) = (i * PathValues, (_stations == 1 ? i : i + 1) * PathValues);
+            var (hx, hy, hz) = ((_path[b] - _path[a]) / 2, (_path[b + 1] - _path[a + 1]) / 2, (_path[b + 2] - _path[a + 2]) / 2);
+            var half = Length(hx, hy, hz);
+            clear = Math.Min(clear, Length(x - _path[a] - hx, y - _path[a + 1] - hy, z - _path[a + 2] - hz) - (1.25 * half) - Math.Max(_path[a + 7], _path[b + 7]));
+        }
+
+        return clear;
+    }
+
     /// <summary>Where along and around it a point lies: along in Stations, so 2.5 is halfway between the third and the fourth.</summary>
     /// <remarks>
     /// On the inner side of a bend two places are equally near, and the nearest one jumps from one to the other. So all places count
@@ -302,7 +336,8 @@ public sealed class Loft : IShapeField
     /// <summary>How thick it is at its thinnest, more than <paramref name="end"/> metres from either end, and at which place along it.</summary>
     /// <param name="end">How much of each end to leave out.</param>
     /// <param name="swell">How much thicker something else makes it at a place on its path.</param>
-    internal (double Thickness, double Along) Thinnest(double end, Func<double3, double> swell)
+    /// <param name="isBuried">Whether a place on its path lies so deep in something else that it doesn't matter there.</param>
+    internal (double Thickness, double Along) Thinnest(double end, Func<double3, double> swell, Func<double3, bool> isBuried)
     {
         var (least, at, from, length) = (double.MaxValue, 0.0, 0.0, LengthInMetres);
         Span<double> v = stackalloc double[Values];
@@ -310,8 +345,9 @@ public sealed class Loft : IShapeField
         {
             var t = _stations == 1 ? 0 : i / (double)Steps;
             At(t, v, default);
-            var thick = Math.Min(v[6] + v[7], 2 * v[8]) + swell(new double3(v[0], v[1], v[2]));
-            if (thick < least && (length <= 2 * end || (from >= end && length - from >= end)))
+            var place = new double3(v[0], v[1], v[2]);
+            var thick = Math.Min(v[6] + v[7], 2 * v[8]) + swell(place);
+            if (thick < least && (length <= 2 * end || (from >= end && length - from >= end)) && !isBuried(place))
             {
                 (least, at) = (thick, t);
             }
@@ -319,7 +355,10 @@ public sealed class Loft : IShapeField
             from += _stations == 1 ? 0 : _lengths[Math.Min(i / Steps, _stations - 2)] / Steps;
         }
 
-        return (least, at);
+        // One with flat ends may be a disc, thinner along than across.
+        At(0.5 * (_stations - 1), v, default);
+        var middle = new double3(v[0], v[1], v[2]);
+        return _isFlat && _stations > 1 && length + swell(middle) < least && !isBuried(middle) ? (length + swell(middle), 0.5 * (_stations - 1)) : (least, at);
     }
 
     // How far a point lies ahead of the cross-section at a piece's end; and whether that end is the nearest so far.
@@ -492,6 +531,49 @@ public sealed class Loft : IShapeField
         for (var k = 0; k < slopes.Length; k++)
         {
             slopes[k] = (d00 * (p[k] - q[k])) + (d10 * m[k]) + (d11 * n[k]);
+        }
+    }
+
+    // One Station's up: as given, or carried from a neighbour, or for the very first one square to the Loft from +Y, from +X for one along Y.
+    private void SetUp(int station, Vector3 up, int from)
+    {
+        var (tx, ty, tz) = Way(station);
+        var (ux, uy, uz) = Unit(up.X, up.Y, up.Z);
+        if (up == default)
+        {
+            if (from >= 0)
+            {
+                // Wang, Jüttler, Zheng and Liu (2008), "Computation of rotation minimizing frames": two reflections.
+                var (a, b) = (from * Values, station * Values);
+                (ux, uy, uz) = (_values[a + 3], _values[a + 4], _values[a + 5]);
+                var way = Way(from);
+                (ux, uy, uz, way.X, way.Y, way.Z) = Reflect(ux, uy, uz, way.X, way.Y, way.Z, _values[b] - _values[a], _values[b + 1] - _values[a + 1], _values[b + 2] - _values[a + 2]);
+                (ux, uy, uz, _, _, _) = Reflect(ux, uy, uz, way.X, way.Y, way.Z, tx - way.X, ty - way.Y, tz - way.Z);
+            }
+            else
+            {
+                (ux, uy, uz) = Math.Abs(ty) > 0.9 ? (1.0, 0.0, 0.0) : (0.0, 1.0, 0.0);
+            }
+
+            var lean = (ux * tx) + (uy * ty) + (uz * tz);
+            (ux, uy, uz) = Unit(ux - (lean * tx), uy - (lean * ty), uz - (lean * tz));
+        }
+
+        (_values[(station * Values) + 3], _values[(station * Values) + 4], _values[(station * Values) + 5]) = (ux, uy, uz);
+
+        (double X, double Y, double Z) Way(int i) => _stations == 1 ? (0, 0, 1) : Unit(_slopes[i * Values], _slopes[(i * Values) + 1], _slopes[(i * Values) + 2]);
+
+        // Two vectors mirrored on the plane square to a third.
+        static (double, double, double, double, double, double) Reflect(double ux, double uy, double uz, double tx, double ty, double tz, double x, double y, double z)
+        {
+            var square = (x * x) + (y * y) + (z * z);
+            if (square < 1e-18)
+            {
+                return (ux, uy, uz, tx, ty, tz);
+            }
+
+            var (u, t) = (2 * ((ux * x) + (uy * y) + (uz * z)) / square, 2 * ((tx * x) + (ty * y) + (tz * z)) / square);
+            return (ux - (u * x), uy - (u * y), uz - (u * z), tx - (t * x), ty - (t * y), tz - (t * z));
         }
     }
 

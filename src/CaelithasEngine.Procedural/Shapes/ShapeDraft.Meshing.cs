@@ -36,8 +36,8 @@ public sealed partial class ShapeDraft
     /// thin leg keeps its roundness. A small Cell costs time, not triangles.
     /// </para>
     /// <para>
-    /// The grid and the raw mesh lie in memory the run shares (<see cref="GenContext.Rent"/>), about 9 bytes a grid point and 300 a raw
-    /// triangle. The draft it returns lies in scratch memory with room to <see cref="MeshDraft.Unweld"/>: about 700 bytes a triangle.
+    /// The grid and the raw mesh lie in memory the run shares (<see cref="GenContext.Rent"/>), about 9 bytes a grid point and 400 a raw
+    /// triangle, however often it is tried. The draft it returns lies in scratch memory with room to <see cref="MeshDraft.Unweld"/>: about 700 bytes a triangle.
     /// </para>
     /// </remarks>
     /// <param name="meshing">How finely.</param>
@@ -45,8 +45,10 @@ public sealed partial class ShapeDraft
     /// <returns>The mesh, ready for colours, bones (<see cref="MeshDraft.Weigh"/>) and <see cref="SolidMesh.Levels"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The Cell is too large for a part or a wall, which would leave holes, or too small for the memory. The message names the place and a Cell that would do.
+    /// Looked at are Lofts, boxes, drafts within drafts and the walls that cuts leave; how thin a game's own <see cref="IShapeField"/> is, only the
+    /// game knows, and a slot narrower than two cells may come out closed.
     /// </exception>
-    /// <exception cref="InvalidOperationException">The Shape is empty, or no grid gives it a closed surface.</exception>
+    /// <exception cref="InvalidOperationException">The Shape has no part, its cuts leave nothing of it, or no grid gives it a closed surface.</exception>
     public MeshDraft ToMesh(scoped in ShapeMeshing meshing, scoped in GenContext context)
     {
         var (min, max) = Bounds;
@@ -65,12 +67,12 @@ public sealed partial class ShapeDraft
             throw new ArgumentOutOfRangeException(nameof(meshing), meshing.Cell, $"A Cell of {Millimetres(cell)} gives a Shape of {max - min} m {samples:0} grid points; at most {MostSamples} fit. Take a larger Cell, or make the Shape of several.");
         }
 
-        RefuseThinParts(meshing);
+        RefuseThinParts(meshing, context);
         RefuseThinWalls(meshing, context);
 
         var raw = Raw(cell, room, context, out var corners);
         raw.Normals();
-        var skin = new Skin(this, cell);
+        var skin = new Skin(this, cell, context);
         var triangles = Math.Min(meshing.MaxTriangles, raw.Triangles);
         var reduced = MeshDraft.Raw(context, raw.MaxVertices, 3 * triangles);
         if (SurfaceMesher.Reduce(raw, ref reduced, triangles, (float)(0.1 * cell), corners, skin, context) < 0)
@@ -120,11 +122,11 @@ public sealed partial class ShapeDraft
                 {
                     for (var x = 0; x < nx; x++)
                     {
-                        // A cell counts by how far its middle lies inside, and as in the mesher, half of what the field says is free of skin.
-                        var d = Distance(min.X + ((x + 0.5) * c), min.Y + ((y + 0.5) * c), min.Z + ((z + 0.5) * c)) + inset;
-                        var free = Math.Clamp((Math.Abs(d) / (2 * c)) - 1, 0, nx - 1 - x);
-                        sum += Math.Clamp(0.5 - (d / c), 0, 1) + (d < 0 ? Math.Floor(free) : 0);
-                        x += (int)free;
+                        // A cell counts by how far its middle lies inside. Outside, those within the room around it count nothing.
+                        var (px, py, pz) = (min.X + ((x + 0.5) * c), min.Y + ((y + 0.5) * c), min.Z + ((z + 0.5) * c));
+                        var d = Distance(px, py, pz) + inset;
+                        sum += Math.Clamp(0.5 - (d / c), 0, 1);
+                        x += d > 2 * c ? (int)Math.Clamp((ShapeMaths.Clear(this, px, py, pz) / c) - 1, 0, nx - 1 - x) : 0;
                     }
                 }
 
@@ -145,13 +147,26 @@ public sealed partial class ShapeDraft
     // parted. Another grid is tried only where that doesn't help.
     private MeshDraft Raw(double cell, SurfaceMesher.Room room, scoped in GenContext context, out Span<SurfaceMesher.Corner> corners)
     {
+        var memory = new SurfaceMesher.Shared();
+        var raw = default(MeshDraft);
+        corners = default;
         for (var attempt = 0; attempt < SurfaceMesher.MaxAttempts; attempt++)
         {
-            SurfaceMesher.Mesh<Source, ShapeDraft>(new Source(this), room, cell, 0, double.MaxValue, isLarge: true, attempt, context, out var positions, out var indices, out corners);
+            SurfaceMesher.Mesh<Source, ShapeDraft>(new Source(this), room, cell, 0, double.MaxValue, memory, attempt, context, out var positions, out var indices, out corners);
             context.ThrowIfCancelled();
+            if (indices.IsEmpty)
+            {
+                throw new InvalidOperationException("Nothing is left of the Shape: its cuts take all of it away.");
+            }
 
             // Room for the copies that parting makes.
-            var raw = MeshDraft.Raw(context, positions.Length + (positions.Length / 8) + 64, indices.Length);
+            var most = positions.Length + (positions.Length / 8) + 64;
+            if (raw.MaxVertices < most || raw.MaxIndices < indices.Length)
+            {
+                raw = MeshDraft.Raw(context, most, indices.Length);
+            }
+
+            raw.Clear();
             foreach (var position in positions)
             {
                 raw.AddVertex(new MeshFileVertex { Position = position, Color = uint.MaxValue });
@@ -162,16 +177,16 @@ public sealed partial class ShapeDraft
                 raw.AddTriangle(indices[t], indices[t + 1], indices[t + 2]);
             }
 
-            if (!SurfaceMesher.IsClosed(raw.Indices, corners))
+            if (SurfaceMesher.IsClosed(raw.Indices, corners))
             {
-                SurfaceMesher.Unpinch(ref raw, context);
-                if (!SurfaceMesher.IsClosed(raw.Indices, corners))
-                {
-                    continue;
-                }
+                return raw;
             }
 
-            return raw;
+            SurfaceMesher.Unpinch(ref raw, context);
+            if (SurfaceMesher.IsClosed(raw.Indices, corners))
+            {
+                return raw;
+            }
         }
 
         throw new InvalidOperationException($"The Shape did not mesh to a closed surface on {SurfaceMesher.MaxAttempts} grids: it has detail finer than a Cell of {Millimetres(cell)}. Take a smaller one.");
@@ -180,21 +195,28 @@ public sealed partial class ShapeDraft
     private static string Millimetres(double metres) => FormattableString.Invariant($"{metres * 1000:0.###} mm");
 
     // Where a part is thinner than two cells, the grid's points may miss it: its mesh gets holes, or it is gone.
-    private void RefuseThinParts(in ShapeMeshing meshing)
+    private void RefuseThinParts(in ShapeMeshing meshing, in GenContext context)
     {
         double cell = meshing.Cell;
         var (part, best, thick, along) = (-1, double.MaxValue, 0.0, 0.0);
         for (var i = 0; i < _parts.Count; i++)
         {
+            if (_parts[i].Field is ShapeDraft inner)
+            {
+                inner.RefuseThinParts(meshing, context);
+                inner.RefuseThinWalls(meshing, context);
+                continue;
+            }
+
             // An end may taper to a point; there no more than about a cell of it gets lost.
-            var here = Thinnest(i, 2 * cell);
+            var here = Thinnest(i, 2 * cell, cell);
             if (here.Thickness < 2 * cell)
             {
                 // A smaller cell looks closer to the ends, where it may be thinner still.
                 var good = here.Thickness / 2;
-                for (var k = 0; k < 4; k++)
+                for (var k = 0; k < 4 && good > 0; k++)
                 {
-                    good = Math.Min(good, Thinnest(i, 2 * good).Thickness / 2);
+                    good = Math.Min(good, Thinnest(i, 2 * good, cell).Thickness / 2);
                 }
 
                 (part, best, thick, along) = good < best ? (i, good, here.Thickness, here.Along) : (part, best, thick, along);
@@ -204,18 +226,39 @@ public sealed partial class ShapeDraft
         if (part >= 0)
         {
             var where = _parts[part].Field is Loft ? FormattableString.Invariant($" at Station {along:0.##}, counted from 0,") : "";
+            if (best < 0.01 * cell)
+            {
+                throw new ArgumentOutOfRangeException(nameof(meshing), meshing.Cell, $"Part {part} comes to nothing{where} as the noise takes more than its thickness. Make it thicker, or the noise gentler.");
+            }
+
             throw new ArgumentOutOfRangeException(
                 nameof(meshing), meshing.Cell, $"Part {part} is {Millimetres(thick)} thick{where} and a Cell of {Millimetres(cell)} needs {Millimetres(2 * cell)}: its mesh would have holes. Take a Cell of {Millimetres(best)} or less, or make it thicker.");
         }
     }
 
-    // With what noise after it adds or takes, looked at along its middle.
-    private (double Thickness, double Along) Thinnest(int part, double end) => _parts[part].Field switch
+    // With what noise after it adds or takes, looked at along its middle, and left out where that lies deeper than a cell in another part.
+    private (double Thickness, double Along) Thinnest(int part, double end, double cell)
     {
-        Loft loft => loft.Thinnest(end, at => Swell(_parts[part].Step, at)),
-        RoundedBox box => (box.Thinnest + Swell(_parts[part].Step, box.Centre), 0),
-        _ => (double.MaxValue, 0),
-    };
+        return _parts[part].Field switch
+        {
+            Loft loft => loft.Thinnest(end, at => Swell(_parts[part].Step, at), IsBuried),
+            RoundedBox box when !IsBuried(box.Centre) => (box.Thinnest + Swell(_parts[part].Step, box.Centre), 0),
+            _ => (double.MaxValue, 0),
+        };
+
+        bool IsBuried(double3 at)
+        {
+            for (var i = 0; i < _parts.Count; i++)
+            {
+                if (i != part && _parts[i].Field.Distance(at.X, at.Y, at.Z) < -cell)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
 
     // How much thicker the noise after a step makes what lies at a place: it moves the skins on both sides.
     private double Swell(int step, double3 at)
@@ -254,15 +297,15 @@ public sealed partial class ShapeDraft
 
             for (var z = (double)min.Z; z <= max.Z + pace; z += pace)
             {
-                context.ThrowIfCancelled();
                 for (var y = (double)min.Y; y <= max.Y + pace; y += pace)
                 {
+                    context.PausePoint();
                     for (var x = (double)min.X; x <= max.X + pace; x += pace)
                     {
                         var d = tool.Distance(x, y, z);
                         if (Math.Abs(d) > 2 * pace)
                         {
-                            x += pace * Math.Floor(Math.Abs(d) / (2 * pace) - 1);
+                            x += d > 0 ? pace * Math.Max(Math.Floor(ShapeMaths.Clear(tool, x, y, z) / pace) - 1, 0) : 0;
                             continue;
                         }
 
@@ -300,6 +343,11 @@ public sealed partial class ShapeDraft
         {
             // Looked at from place to place, so there may be a little less of it in between.
             var where = FormattableString.Invariant($"({place.X:0.###}, {place.Y:0.###}, {place.Z:0.###})");
+            if (thinnest < 0.02 * cell)
+            {
+                throw new ArgumentOutOfRangeException(nameof(meshing), meshing.Cell, $"Hardly anything is left of the wall at {where}: a cut or the noise goes through it. Leave more of it standing.");
+            }
+
             throw new ArgumentOutOfRangeException(
                 nameof(meshing), meshing.Cell, $"The wall left at {where} is {Millimetres(thinnest)} thick, and a Cell of {Millimetres(cell)} needs {Millimetres(2 * cell)}: its mesh would have holes. Take a Cell of {Millimetres(0.48 * thinnest)} or less, or leave more of it standing.");
         }
@@ -318,7 +366,7 @@ public sealed partial class ShapeDraft
         public ShapeDraft At(int attempt) => shape;
     }
 
-    private readonly struct Skin(ShapeDraft shape, double cell) : IMeshSkin
+    private readonly struct Skin(ShapeDraft shape, double cell, GenContext context) : IMeshSkin
     {
         public bool IsHullFine => false;
 
@@ -328,6 +376,11 @@ public sealed partial class ShapeDraft
             var vertices = mesh.Vertices;
             for (var v = 0; v < vertices.Length; v++)
             {
+                if (v % 256 == 0)
+                {
+                    context.PausePoint();
+                }
+
                 var p = vertices[v].Position;
                 var (x, y, z) = ((double)p.X, (double)p.Y, (double)p.Z);
                 (x, y, z) = snap ? SurfaceMesher.Onto(shape, x, y, z, h) : (x, y, z);

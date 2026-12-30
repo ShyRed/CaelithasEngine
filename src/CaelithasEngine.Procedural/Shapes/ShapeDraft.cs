@@ -28,7 +28,8 @@ public readonly record struct PartShare(int Part, float Share, float Along, floa
 /// It is for round, blended and weathered things. Flat faces and sharp edges cost thousands of triangles here and come out worn.
 /// </para>
 /// <para>
-/// A plain object of a few kilobytes, filled by one thread. Once filled, any number of threads may read it. Exact arithmetic only, so a
+/// A plain object of a few kilobytes, filled by one thread. Once filled, any number of threads may read it. A draft added to another, or cut
+/// from it, goes in as it is then: what is done to it later changes nothing there. Exact arithmetic only, so a
 /// collider may be made from its mesh (ADR 0029).
 /// </para>
 /// </remarks>
@@ -42,14 +43,15 @@ public readonly record struct PartShare(int Part, float Share, float Along, floa
 /// </code>
 /// </example>
 [Deterministic]
-public sealed partial class ShapeDraft : IShapeField
+public sealed partial class ShapeDraft : IShapeField, IShapeClearance
 {
     /// <summary>The most parts a Shape has.</summary>
     public const int MaxParts = 64;
 
     private readonly List<Step> _steps = [];
     private readonly List<Part> _parts = [];
-    private (Vector3 Min, Vector3 Max) _bounds = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+    private double[] _swells = [];
+    private (Vector3 Min, Vector3 Max) _bounds;
 
     private enum StepKind
     {
@@ -80,11 +82,12 @@ public sealed partial class ShapeDraft : IShapeField
     /// narrow for an ear. By default twice the Blend.
     /// </param>
     /// <returns>The part's number, from 0 in the order they are added.</returns>
+    /// <exception cref="ArgumentException">There is a Blend, but no part to flow into.</exception>
     /// <exception cref="ArgumentOutOfRangeException">There is no such part to put it onto, or a width is negative.</exception>
     /// <exception cref="InvalidOperationException">It has <see cref="MaxParts"/> parts already.</exception>
     public int Add(IShapeField field, int onto = -1, float blend = 0, float reach = 0)
     {
-        ArgumentNullException.ThrowIfNull(field);
+        field = Frozen(field);
         if (onto < -1 || onto >= _parts.Count)
         {
             throw new ArgumentOutOfRangeException(nameof(onto), onto, $"The Shape has {_parts.Count} parts so far; give the number of one of them, or -1.");
@@ -92,6 +95,11 @@ public sealed partial class ShapeDraft : IShapeField
 
         Width(blend, nameof(blend));
         Width(reach, nameof(reach));
+        if (onto < 0 && blend > 0)
+        {
+            throw new ArgumentException("A Blend needs a part to flow into: say which with onto.", nameof(blend));
+        }
+
         if (_parts.Count == MaxParts)
         {
             throw new InvalidOperationException($"A Shape has at most {MaxParts} parts. Join several into one field of your own.");
@@ -101,8 +109,7 @@ public sealed partial class ShapeDraft : IShapeField
         var width = onto < 0 ? 0 : blend;
         _parts.Add(new Part(field, onto, width, reach > 0 ? reach : Math.Max(2 * width, 1e-3f), field.Bounds, _steps.Count));
         _steps.Add(new Step(StepKind.Add, field, part, width, field.Bounds, null));
-        var swell = new Vector3(width / 4);
-        _bounds = (Vector3.Min(_bounds.Min, field.Bounds.Min - swell), Vector3.Max(_bounds.Max, field.Bounds.Max + swell));
+        Enclose();
         return part;
     }
 
@@ -119,7 +126,7 @@ public sealed partial class ShapeDraft : IShapeField
     public void Keep(IShapeField tool, float blend = 0) => Shear(StepKind.Keep, tool, blend);
 
     /// <summary>Moves the skin of what is there so far in and out by noise: weather, bark, lumps.</summary>
-    /// <remarks>Where the noise is above zero everything gets thicker, a thin wall on both its sides, and where it is below, thinner. So give a wall that much more, or displace first and cut then.</remarks>
+    /// <remarks>Where the noise is above zero everything gets thicker, a thin wall on both its sides, and where it is below, thinner. So give a wall that much more, or displace first and cut then. It fades out from four to eight times its bound off the skin.</remarks>
     /// <param name="noise">The noise, in metres. Where it changes by more than half a metre a metre it folds the skin; keep it gentler.</param>
     /// <exception cref="InvalidOperationException">There is nothing to move yet.</exception>
     public void Displace(Fbm noise)
@@ -127,8 +134,7 @@ public sealed partial class ShapeDraft : IShapeField
         ArgumentNullException.ThrowIfNull(noise);
         NotEmpty();
         _steps.Add(new Step(StepKind.Displace, null, -1, 0, default, noise));
-        var bound = new Vector3((float)noise.Bound);
-        _bounds = (_bounds.Min - bound, _bounds.Max + bound);
+        Enclose();
     }
 
     /// <inheritdoc/>
@@ -144,9 +150,9 @@ public sealed partial class ShapeDraft : IShapeField
         {
             if (step.Kind == StepKind.Displace)
             {
-                // Far off it can't matter, and noise is dear.
-                var bound = step.Noise!.Bound;
-                f = Math.Abs(f) > 4 * bound ? f * 0.75 : f - step.Noise.Sample(new double3(x, y, z));
+                // Far off it can't matter, and noise is dear. It fades, as a later Blend may read the distance out there.
+                var share = ShapeMaths.Smooth(2 - (Math.Abs(f) / (4 * step.Noise!.Bound)));
+                f -= share > 0 ? share * step.Noise.Sample(new double3(x, y, z)) : 0;
                 continue;
             }
 
@@ -163,7 +169,7 @@ public sealed partial class ShapeDraft : IShapeField
 
                     f = Math.Min(f, d) - fillet;
                     break;
-                case StepKind.Cut when away < step.Blend - f:
+                case StepKind.Cut when away <= 0 || away < step.Blend - f:
                     f = Sheared(f, -Outside(step.Field!, away, x, y, z), step.Blend);
                     break;
                 case StepKind.Keep:
@@ -173,6 +179,21 @@ public sealed partial class ShapeDraft : IShapeField
         }
 
         return f;
+    }
+
+    /// <inheritdoc/>
+    double IShapeClearance.Clear(double x, double y, double z)
+    {
+        // Cuts only take away. What the parts gain, each by itself, is counted in.
+        var clear = double.MaxValue;
+        for (var i = 0; i < _parts.Count; i++)
+        {
+            var part = _parts[i];
+            var away = ToBox(part.Bounds, x, y, z) - _swells[i];
+            clear = away < clear ? Math.Min(clear, Math.Max(away, ShapeMaths.Clear(part.Field, x, y, z) - _swells[i])) : clear;
+        }
+
+        return clear;
     }
 
     /// <summary>Which parts made a place on the skin or near it: how much of it each one did, and where on it the place lies.</summary>
@@ -321,10 +342,57 @@ public sealed partial class ShapeDraft : IShapeField
 
     private void Shear(StepKind kind, IShapeField tool, float blend)
     {
-        ArgumentNullException.ThrowIfNull(tool);
+        tool = Frozen(tool);
         Width(blend, nameof(blend));
         NotEmpty();
         _steps.Add(new Step(kind, tool, -1, blend, tool.Bounds, null));
+    }
+
+    // How much each part may gain past its own form, and the box around them all. A Blend adds up to a quarter of its width to both its parts,
+    // and to a third one that lies where they meet; noise adds its bound to what was there before it.
+    private void Enclose()
+    {
+        _swells = new double[_parts.Count];
+        _bounds = (new Vector3(float.MaxValue), new Vector3(float.MinValue));
+        for (var i = 0; i < _parts.Count; i++)
+        {
+            for (var k = 0; k < _parts.Count; k++)
+            {
+                var (joined, near) = (_parts[k], new Vector3(2 * _parts[k].Blend));
+                _swells[i] += joined.Blend > 0 && (k == i || joined.Onto == i || (Meet(_parts[i].Bounds, joined.Bounds, near) && Meet(_parts[i].Bounds, _parts[joined.Onto].Bounds, near))) ? joined.Blend / 4 : 0;
+            }
+
+            for (var k = _parts[i].Step + 1; k < _steps.Count; k++)
+            {
+                _swells[i] += _steps[k].Noise?.Bound ?? 0;
+            }
+
+            var swell = new Vector3((float)_swells[i]);
+            _bounds = (Vector3.Min(_bounds.Min, _parts[i].Bounds.Min - swell), Vector3.Max(_bounds.Max, _parts[i].Bounds.Max + swell));
+        }
+
+        static bool Meet(in (Vector3 Min, Vector3 Max) a, in (Vector3 Min, Vector3 Max) b, Vector3 near)
+        {
+            var gap = Vector3.Max(a.Min - b.Max, b.Min - a.Max) - near;
+            return gap.X <= 0 && gap.Y <= 0 && gap.Z <= 0;
+        }
+    }
+
+    // A draft goes in as it is now. So it can't change behind the back of the boxes above, nor come to hold itself.
+    private static IShapeField Frozen(IShapeField field)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        if (field is not ShapeDraft draft)
+        {
+            return field;
+        }
+
+        draft.NotEmpty();
+        var copy = new ShapeDraft();
+        copy._steps.AddRange(draft._steps);
+        copy._parts.AddRange(draft._parts);
+        copy.Enclose();
+        return copy;
     }
 
     private void NotEmpty() => _ = Bounds;

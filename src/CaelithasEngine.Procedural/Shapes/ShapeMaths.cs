@@ -5,6 +5,10 @@ namespace CaelithasEngine.Procedural.Shapes;
 [Deterministic]
 internal static class ShapeMaths
 {
+    /// <summary>How much room a field leaves around a point, in metres: never more than there is, 0 inside.</summary>
+    public static double Clear(IShapeField field, double x, double y, double z) =>
+        Math.Max(field is IShapeClearance form ? form.Clear(x, y, z) : field.Distance(x, y, z) / 2, 0);
+
     /// <summary>From 0 at 0 to 1 at 1, level at both ends, and no further.</summary>
     public static double Smooth(double t)
     {

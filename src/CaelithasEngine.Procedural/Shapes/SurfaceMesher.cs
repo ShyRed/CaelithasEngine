@@ -48,10 +48,10 @@ internal static class SurfaceMesher
     /// <param name="cell">A cell's side in metres.</param>
     /// <param name="aim">How many triangles larger cells should give.</param>
     /// <param name="most">Past how many triangles the cells grow.</param>
-    /// <param name="isLarge">
-    /// For a grid too large for scratch memory: takes memory that the run's threads share, samples on all of them and skips ahead where the
-    /// field says that nothing is near, keeps every piece, and leaves it to the caller to see whether the mesh is closed. Otherwise only the
-    /// largest piece stays.
+    /// <param name="memory">
+    /// For a grid too large for scratch memory: memory that the run's threads share, used again by a later try. Then the grid is sampled on all
+    /// of them, skipping what is free, every piece is kept, and the caller sees whether the mesh is closed. Null for scratch memory, and only
+    /// the largest piece.
     /// </param>
     /// <param name="from">The try to begin with: how far the grid is moved.</param>
     /// <param name="context">Scratch memory for all of it, and cancellation.</param>
@@ -61,7 +61,7 @@ internal static class SurfaceMesher
     /// <returns>The field and the cell it was meshed with.</returns>
     /// <exception cref="InvalidOperationException">No grid gave a closed surface.</exception>
     public static Meshed<TField> Mesh<TSource, TField>(
-        scoped in TSource source, scoped in Room room, double cell, double aim, double most, bool isLarge, int from, scoped in GenContext context,
+        scoped in TSource source, scoped in Room room, double cell, double aim, double most, Shared? memory, int from, scoped in GenContext context,
         out Span<Vector3> positions, out Span<int> indices, out Span<Corner> corners)
         where TSource : struct, IShapeSource<TField>
         where TField : IShapeField
@@ -69,12 +69,11 @@ internal static class SurfaceMesher
         var scratch = context.Scratch;
         var grid = new Grid(Cells(room.X, cell), Cells(room.Y, cell), Cells(room.Z, cell), cell);
         var points = (grid.X + 1) * (grid.Y + 1) * (grid.Z + 1);
-        var shared = isLarge ? context.Rent<float>(points) : default;
-        var samples = isLarge ? shared.Span : scratch.Take<float>(points);
+        var samples = memory is null ? scratch.Take<float>(points) : Shared.Need(ref memory.Samples, points, context);
         var table = scratch.Take<byte>(SurfaceNets.TableBytes);
         SurfaceNets.Patches(table);
-        var masks = Take<byte>(context, isLarge, grid.X * grid.Y * grid.Z);
-        var first = Take<int>(context, isLarge, grid.X * grid.Y * grid.Z);
+        var masks = memory is null ? scratch.Take<byte>(grid.X * grid.Y * grid.Z) : Shared.Need(ref memory.Masks, grid.X * grid.Y * grid.Z, context);
+        var first = memory is null ? scratch.Take<int>(grid.X * grid.Y * grid.Z) : Shared.Need(ref memory.First, grid.X * grid.Y * grid.Z, context);
 
         // A retry reuses the last attempt's buffers and takes larger ones only when it needs them, as the scratch cannot
         // give memory back.
@@ -89,9 +88,9 @@ internal static class SurfaceMesher
                 room.Middle.X + ((-grid.X * cell * 0.5) + shift),
                 room.Middle.Y + ((-grid.Y * cell * 0.5) + (0.61 * shift)),
                 room.Middle.Z + ((-grid.Z * cell * 0.5) + (0.37 * shift)));
-            if (isLarge)
+            if (memory is not null)
             {
-                SampleOnAll(field, grid, origin, shared, context);
+                SampleOnAll(field, grid, origin, memory.Samples, context);
             }
             else
             {
@@ -110,28 +109,28 @@ internal static class SurfaceMesher
 
             if (positionBuffer.Length < vertexCount)
             {
-                positionBuffer = Take<Vector3>(context, isLarge, vertexCount);
-                parent = isLarge ? default : scratch.Take<int>(vertexCount);
-                counts = isLarge ? default : scratch.Take<int>(vertexCount);
+                positionBuffer = memory is null ? scratch.Take<Vector3>(vertexCount) : Shared.Need(ref memory.Positions, vertexCount, context);
+                parent = memory is null ? scratch.Take<int>(vertexCount) : default;
+                counts = memory is null ? scratch.Take<int>(vertexCount) : default;
             }
 
             if (indexBuffer.Length < triangleCount * 3)
             {
-                indexBuffer = Take<int>(context, isLarge, triangleCount * 3);
-                corners = Take<Corner>(context, isLarge, triangleCount * 3);
+                indexBuffer = memory is null ? scratch.Take<int>(triangleCount * 3) : Shared.Need(ref memory.Indices, triangleCount * 3, context);
+                corners = memory is null ? scratch.Take<Corner>(triangleCount * 3) : Shared.Need(ref memory.Corners, triangleCount * 3, context);
             }
 
             positions = positionBuffer[..vertexCount];
             indices = indexBuffer[..(triangleCount * 3)];
             SurfaceNets.Mesh(samples, grid.X, grid.Y, grid.Z, table, masks, origin, cell, first, positions, indices);
-            if (!isLarge)
+            if (memory is null)
             {
                 var (kept, keptIndices) = SurfaceNets.KeepLargest(positions, indices, parent[..vertexCount], counts[..vertexCount]);
                 positions = positions[..kept];
                 indices = indices[..keptIndices];
             }
 
-            if (isLarge || IsClosed(MemoryMarshal.Cast<int, uint>(indices), corners))
+            if (memory is not null || IsClosed(MemoryMarshal.Cast<int, uint>(indices), corners))
             {
                 return new Meshed<TField>(field, cell);
             }
@@ -428,14 +427,15 @@ internal static class SurfaceMesher
         }
     }
 
-    // The same on all threads of the run, a layer a chunk. A field is wrong by a factor of two at most, so half of what it says is free
-    // of surface, and so are the samples beside those points: they only need its sign. The border is outside, as the room holds the solid.
+    // The same on all threads of the run, a layer a chunk. Outside, the samples within the room around a point only need their sign, and so do
+    // those beside them. Inside, each is looked at. The border is outside, as the room holds the solid. A point on the skin counts as a hair
+    // outside: at exactly 0, the cells around it would all put their vertices on it, and a simplifier drops the triangles between those.
     private static void SampleOnAll<TField>(TField field, Grid grid, (double X, double Y, double Z) origin, Memory<float> shared, in GenContext context)
         where TField : IShapeField
         => context.For(grid.Z + 1, 1, (from, to) =>
         {
             var samples = shared.Span;
-            var outside = (float)grid.Cell;
+            var (outside, hair) = ((float)grid.Cell, 1e-3 * grid.Cell);
             for (var z = from; z < to; z++)
             {
                 for (var y = 0; y <= grid.Y; y++)
@@ -450,20 +450,20 @@ internal static class SurfaceMesher
                     row[0] = row[^1] = outside;
                     for (var x = 1; x < grid.X; x++)
                     {
-                        var d = field.Distance(origin.X + (x * grid.Cell), origin.Y + (y * grid.Cell), origin.Z + (z * grid.Cell));
-                        row[x] = (float)d;
-                        for (var free = Math.Min((Math.Abs(d) / (2 * grid.Cell)) - 1, grid.X - 1 - x); free >= 1; free--)
+                        var (px, py, pz) = (origin.X + (x * grid.Cell), origin.Y + (y * grid.Cell), origin.Z + (z * grid.Cell));
+                        var d = field.Distance(px, py, pz);
+                        row[x] = (float)(Math.Abs(d) < hair ? hair : d);
+                        if (d > 2 * grid.Cell)
                         {
-                            row[++x] = d < 0 ? -outside : outside;
+                            for (var free = Math.Min((ShapeMaths.Clear(field, px, py, pz) / grid.Cell) - 1, grid.X - 1 - x); free >= 1; free--)
+                            {
+                                row[++x] = outside;
+                            }
                         }
                     }
                 }
             }
         });
-
-    private static Span<T> Take<T>(scoped in GenContext context, bool isShared, int count)
-        where T : unmanaged
-        => isShared ? context.Rent<T>(count).Span : context.Scratch.Take<T>(count);
 
     /// <summary>
     /// Levels 1 to 3 from Level 0, each reduced from it with an error bound of its own and closed, and Level 0 itself, with the screen
@@ -598,6 +598,25 @@ internal static class SurfaceMesher
     }
 
     private static int Cells(double half, double cell) => (2 * (int)Math.Ceiling(half / cell)) + 4;
+
+    /// <summary>Memory for a large grid and its mesh, held until the run ends and used again by a later try.</summary>
+    public sealed class Shared
+    {
+        public Memory<float> Samples;
+        public Memory<byte> Masks;
+        public Memory<int> First;
+        public Memory<Vector3> Positions;
+        public Memory<int> Indices;
+        public Memory<Corner> Corners;
+
+        /// <summary>One of them, large enough.</summary>
+        public static Span<T> Need<T>(ref Memory<T> memory, int count, scoped in GenContext context)
+            where T : unmanaged
+        {
+            memory = memory.Length < count ? context.Rent<T>(count) : memory;
+            return memory.Span[..count];
+        }
+    }
 
     /// <summary>A box that holds a solid: its middle, and half its size along each axis, in metres.</summary>
     public readonly record struct Room((double X, double Y, double Z) Middle, double X, double Y, double Z);

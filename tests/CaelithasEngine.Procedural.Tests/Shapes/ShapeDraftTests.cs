@@ -16,24 +16,27 @@ public sealed partial class ShapeDraftTests
 
     public enum Kind
     {
-        Animal, Jug, Bottle, Chain,
+        Animal, Jug, Bottle, Chain, Block,
     }
 
     // Unlike solids: a body with thin legs that bends, a hollow thing with a handle, a bottle whose sizes change steeply from one Station to
-    // the next, and a form of a game's own, twice, moved by noise. Along the skin the field never changes faster than twice the way, as the
+    // the next, a form of a game's own, twice, moved by noise, and a turned box cut to a squarish egg, low-poly. Along the skin the field never changes faster than twice the way, as the
     // mesher counts on: a jump would show as a crack.
-    // Each level is closed and within its budget, Level 0 lies on the solid's skin and fills its volume, and the same comes out twice.
+    // Each level is closed and within its budget, Level 0 lies on the solid's skin and fills its volume, and the same comes out on one thread
+    // and on four. Its collider and mass are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData(Kind.Animal, 0.016f)]
-    [InlineData(Kind.Jug, 0.0045f)]
-    [InlineData(Kind.Bottle, 0.003f)]
-    [InlineData(Kind.Chain, 0.012f)]
-    public void Unlike_shapes_become_closed_levels_that_fill_them(Kind kind, float cell)
+    [InlineData(Kind.Animal, 0.0165f, "61ded7cc584d66f0a923af52cd67004a")]
+    [InlineData(Kind.Jug, 0.0045f, "2975229a0f70db6a8115b1bc8befb943")]
+    [InlineData(Kind.Bottle, 0.003f, "51b4a10509dc7e5188b67bfd3f165b37")]
+    [InlineData(Kind.Chain, 0.012f, "e43b9b5abc63642d35ba3c53e19322ab")]
+    [InlineData(Kind.Block, 0.012f, "9a550f7d2cc8dc81cf69dfc529f0573d")]
+    public void Unlike_shapes_become_closed_levels_that_fill_them(Kind kind, float cell, string collider)
     {
-        var budgets = new DetailBudgets(6_000, 2_400, 900, 360);
+        var budgets = new DetailBudgets(6_000, 2_400, 900, 360) { LowPoly = kind == Kind.Block };
         var shape = Make(kind);
 
-        var bundle = Bundle(out var volume);
+        var bundle = Build(kind, cell, budgets, new GenContext(new GenScratch(Scratch)), out var volume);
+        AssertInsideItsBounds(shape);
 
         var context = new GenContext(new GenScratch(Scratch));
         Assert.Equal(shape.Volume(cell, 0, context), volume, 0.02 * volume);
@@ -41,14 +44,14 @@ public sealed partial class ShapeDraftTests
         for (var n = 0; n < MeshBundle.LevelCount; n++)
         {
             Assert.InRange(bundle.Levels[n].Triangles, budgets.Of(n) / 2, budgets.Of(n));
-            ClosedMesh.Check(bundle.Levels[n], $"{kind} level {n}", mayTouch: true);
+            ClosedMesh.Check(bundle.Levels[n], $"{kind} level {n}", mayTouch: !budgets.LowPoly);
         }
 
         foreach (ref readonly var vertex in bundle.Levels[0].Vertices)
         {
             var (p, out_) = (vertex.Position, vertex.Position + (vertex.Normal * 0.3f * cell));
             Assert.InRange(shape.Distance(p.X, p.Y, p.Z), -0.1 * cell, 0.1 * cell);
-            Assert.True(shape.Distance(out_.X, out_.Y, out_.Z) > 0.1 * cell, $"{kind}: the normal {vertex.Normal} at {p} doesn't point outwards");
+            Assert.True(budgets.LowPoly || shape.Distance(out_.X, out_.Y, out_.Z) > 0.1 * cell, $"{kind}: the normal {vertex.Normal} at {p} doesn't point outwards");
         }
 
         var level = bundle.Levels[0];
@@ -65,40 +68,197 @@ public sealed partial class ShapeDraftTests
             }
         }
 
-        var again = Bundle(out _);
-        for (var n = 0; n < MeshBundle.LevelCount; n++)
+        using (var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal }))
+        using (var scheduler = new GenerationScheduler(new GenerationOptions { Team = true, ScratchBytes = Scratch }, pool: pool))
         {
-            Assert.Equal(bundle.Levels[n].Vertices, again.Levels[n].Vertices);
-            Assert.Equal(bundle.Levels[n].Indices, again.Levels[n].Indices);
+            var sink = new Sink();
+            var requests = scheduler.Add(new ShapeGenerator(), sink);
+            requests.Request(new ShapeRecipe(kind, cell, budgets), 1, out var request);
+            Eventually.Until(
+                () =>
+                {
+                    scheduler.Integrate();
+                    return sink.Bundle is not null || requests.HasFailed(request.Key);
+                },
+                "the Shape arrives");
+            for (var n = 0; n < MeshBundle.LevelCount; n++)
+            {
+                Assert.Equal(bundle.Levels[n].Vertices, sink.Bundle!.Levels[n].Vertices);
+                Assert.Equal(bundle.Levels[n].Indices, sink.Bundle.Levels[n].Indices);
+            }
         }
 
-        MeshBundle Bundle(out double filled)
+        using var hash = new GoldenHash();
+        Assert.Equal(collider, hash.Add(bundle.Physics.Mass).Add<Vector3>([bundle.Physics.CentreOfMass]).Add(bundle.Physics.Hulls[0].Points).ToString());
+    }
+
+    private static MeshBundle Build(Kind kind, float cell, in DetailBudgets budgets, in GenContext context, out double filled)
+    {
+        var shape = Make(kind);
+        var level0 = shape.ToMesh(new ShapeMeshing { Cell = cell, MaxTriangles = budgets.Of(0) }, context);
+        filled = SolidMesh.Volume(level0);
+        var physics = SolidMesh.Physics(level0, density: 1_000, context.Scratch);
+        Assert.Equal(1_000 * filled, physics.Mass, 1e-3 * physics.Mass);
+        if (kind != Kind.Animal)
         {
-            var context = new GenContext(new GenScratch(Scratch));
-            var level0 = shape.ToMesh(new ShapeMeshing { Cell = cell, MaxTriangles = budgets.Of(0) }, context);
-            filled = SolidMesh.Volume(level0);
-            var physics = SolidMesh.Physics(level0, density: 1_000, context.Scratch);
-            Assert.Equal(1_000 * filled, physics.Mass, 1e-3 * physics.Mass);
-            if (kind != Kind.Animal)
+            return SolidMesh.Levels(ref level0, budgets, physics, context);
+        }
+
+        // Bones by the part that made each vertex: they come along to every level.
+        Span<PartShare> shares = stackalloc PartShare[4];
+        Span<(int, float)> bones = stackalloc (int, float)[4];
+        for (var v = 0; v < level0.VertexCount; v++)
+        {
+            var count = shape.At(level0.Vertices[v].Position, shares);
+            for (var i = 0; i < count; i++)
             {
-                return SolidMesh.Levels(ref level0, budgets, physics, context);
+                bones[i] = (shares[i].Part, shares[i].Share);
             }
 
-            // Bones by the part that made each vertex: they come along to every level.
-            Span<PartShare> shares = stackalloc PartShare[4];
-            Span<(int, float)> bones = stackalloc (int, float)[4];
-            for (var v = 0; v < level0.VertexCount; v++)
-            {
-                var count = shape.At(level0.Vertices[v].Position, shares);
-                for (var i = 0; i < count; i++)
+            level0.Weigh(v, BoneWeights.Of(bones[..count]));
+        }
+
+        return SolidMesh.Levels(ref level0, budgets, physics, context, joints: [.. Enumerable.Repeat(Vector3.Zero, shape.Parts)]);
+    }
+
+    // What can't become the solid it was meant to be is refused where it is given, or where it is meshed, in words that say what is wrong.
+    [Fact]
+    public void Senseless_input_is_refused()
+    {
+        var (a, b) = (new Station(Vector3.Zero, Vector3.UnitY, 0.1f, 0.1f, 0.1f), new Station(Vector3.UnitX, Vector3.UnitY, 0.1f, 0.1f, 0.1f));
+        Refuses("finite", () => new Loft([a with { Up = new(0, float.NaN, 0) }, b]));
+        Refuses("turns over", () => new Loft([a, b with { Up = -Vector3.UnitY }]));
+        Refuses("runs along", () => new Loft([a, b with { Up = Vector3.UnitX }]));
+        Refuses("at most as round", () => new Loft([a, b], LoftEnds.Flat, edge: 0.2f));
+        Refuses("unit length", () => new RoundedBox(Vector3.Zero, Vector3.One, turn: new Quaternion(0, 0, 0, 2)));
+        Refuses("finite", () => new RoundedBox(new(float.NaN, 0, 0), Vector3.One));
+        Refuses("with onto", () => new ShapeDraft().Add(new RoundedBox(Vector3.Zero, Vector3.One), blend: 0.1f));
+
+        // A coin is thin along its Loft, not across. A thin part deep in another does no harm.
+        var coin = new ShapeDraft();
+        coin.Add(new Loft([Station.Round(Vector3.Zero, 0.1f), Station.Round(new(0, 0.002f, 0), 0.1f)], LoftEnds.Flat));
+        Refuses("2 mm thick", () => Mesh(coin));
+        coin.Add(new RoundedBox(Vector3.Zero, new(0.15f)));
+        Mesh(coin);
+        coin.Cut(new RoundedBox(Vector3.Zero, new(0.2f)));
+        Refuses("Nothing is left", () => Mesh(coin));
+        var rod = new ShapeDraft();
+        rod.Loft([Station.Round(Vector3.Zero, 0.02f), Station.Round(new(0.3f, 0, 0), 0.02f), Station.Round(new(0.6f, 0, 0), 0.02f), Station.Round(new(1, 0, 0), 0.02f)]);
+        rod.Displace(new Fbm(Seed.From(1), octaves: 1, frequency: 20, amplitude: 0.2));
+        Refuses("comes to nothing", () => Mesh(rod));
+
+        static int Mesh(ShapeDraft shape) => shape.ToMesh(new ShapeMeshing { Cell = 0.01f, MaxTriangles = 1_000 }, new GenContext(new GenScratch(Scratch))).Triangles;
+        static void Refuses(string words, Func<object> make) => Assert.Contains(words, Assert.ThrowsAny<Exception>(make).Message, StringComparison.Ordinal);
+    }
+
+    public enum Known
+    {
+        Nail, Bend, NoiseThenCut, BlendedBoxes, DraftInDraft,
+    }
+
+    // Solids whose answer is known, each once wrong: a thin stem under a wide head, however it lies on the grid; a tube round a bend without
+    // an up of its own; a wide edge cut into a rough block; a Blend that rises above both its boxes; a draft that grows after it was added.
+    [Theory]
+    [InlineData(Known.Nail)]
+    [InlineData(Known.Bend)]
+    [InlineData(Known.NoiseThenCut)]
+    [InlineData(Known.BlendedBoxes)]
+    [InlineData(Known.DraftInDraft)]
+    public void Solids_with_a_known_answer_get_it(Known kind)
+    {
+        var context = new GenContext(new GenScratch(Scratch));
+        switch (kind)
+        {
+            case Known.Nail:
+                // Stem, a flare that eases in and out, head.
+                var volume = Math.PI * ((0.1 * 0.005 * 0.005) + (0.004 * ((0.005 * 0.005) + (0.005 * 0.045) + (0.045 * 0.045 * 13 / 35))) + (0.016 * 0.05 * 0.05));
+                foreach (var way in (Vector3[])[Vector3.UnitX, Vector3.UnitY, -Vector3.UnitX])
                 {
-                    bones[i] = (shares[i].Part, shares[i].Share);
+                    var nail = new ShapeDraft();
+                    nail.Add(new Loft([Station.Round(Vector3.Zero, 0.005f), Station.Round(way * 0.1f, 0.005f), Station.Round(way * 0.104f, 0.05f), Station.Round(way * 0.12f, 0.05f)], LoftEnds.Flat));
+                    context.Scratch.Reset();
+                    Assert.Equal(volume, SolidMesh.Volume(nail.ToMesh(new ShapeMeshing { Cell = 0.0025f, MaxTriangles = 4_000 }, context)), 0.01 * volume);
+                    Assert.Equal(volume, nail.Volume(0.00125f, 0, context), 0.01 * volume);
                 }
 
-                level0.Weigh(v, BoneWeights.Of(bones[..count]));
-            }
+                break;
+            case Known.Bend:
+                foreach (var count in (int[])[5, 9])
+                {
+                    var stations = new Station[count];
+                    for (var i = 0; i < count; i++)
+                    {
+                        var (sin, cos) = MathF.SinCos(MathF.PI / 2 * i / (count - 1));
+                        stations[i] = Station.Round(new(0.5f * sin, 0.5f * (1 - cos), 0), 0.05f);
+                    }
 
-            return SolidMesh.Levels(ref level0, budgets, physics, context, joints: [.. Enumerable.Repeat(Vector3.Zero, shape.Parts)]);
+                    var tube = new Loft(stations);
+                    for (var degrees = 2; degrees < 90; degrees += 2)
+                    {
+                        var (sin, cos) = Math.SinCos(degrees * Math.PI / 180);
+                        foreach (var (out_, side) in ((double, double)[])[(1, 0), (-1, 0), (0, 1), (0, -1)])
+                        {
+                            var from = 0.5 + (0.05 * out_);
+                            Assert.InRange(tube.Distance(from * sin, 0.5 - (from * cos), 0.05 * side), -0.003, 0.003);
+                        }
+                    }
+                }
+
+                break;
+            case Known.NoiseThenCut:
+                var block = new ShapeDraft();
+                block.Add(new RoundedBox(Vector3.Zero, new(0.3f), 0.02f));
+                block.Displace(new Fbm(Seed.From(5), octaves: 2, frequency: 5, amplitude: 0.006));
+                block.Cut(new RoundedBox(new(0.3f, 0.3f, 0), new(0.15f, 0.15f, 0.5f)), blend: 0.05f);
+                for (var y = 0.08; y < 0.32; y += 0.01)
+                {
+                    var before = block.Distance(0, y, 0.01);
+                    for (var x = 0.0001; x < 0.4; x += 0.0001)
+                    {
+                        var here = block.Distance(x, y, 0.01);
+                        Assert.True(Math.Abs(here - before) < 0.0003, $"the field jumps from {before} to {here} at ({x}, {y})");
+                        before = here;
+                    }
+                }
+
+                break;
+            case Known.BlendedBoxes:
+                var boxes = new ShapeDraft();
+                boxes.Add(new RoundedBox(Vector3.Zero, new(0.5f)));
+                boxes.Add(new RoundedBox(new(0.7f, -0.1f, 0), new(0.5f)), onto: 0, blend: 0.4f);
+                AssertInsideItsBounds(boxes);
+                break;
+            default:
+                var inner = new ShapeDraft();
+                inner.Loft([Station.Round(Vector3.Zero, 0.1f)]);
+                var outer = new ShapeDraft();
+                outer.Add(inner);
+                var (bounds, far) = (outer.Bounds, outer.Distance(0.5, 0, 0));
+                inner.Loft([Station.Round(new(0.5f, 0, 0), 0.1f)]);
+                Assert.Equal((bounds, far), (outer.Bounds, outer.Distance(0.5, 0, 0)));
+
+                // To itself: what it was until then.
+                outer.Add(outer);
+                Assert.Equal((2, far), (outer.Parts, outer.Distance(0.5, 0, 0)));
+                break;
+        }
+    }
+
+    // No part of the solid lies outside the box it gives.
+    private static void AssertInsideItsBounds(ShapeDraft shape)
+    {
+        var (min, max) = shape.Bounds;
+        for (var i = 0; i <= 40; i++)
+        {
+            for (var j = 0; j <= 40; j++)
+            {
+                var (u, v) = (i / 40f, j / 40f);
+                foreach (var at in (Vector3[])[new(u, v, 0), new(u, v, 1), new(u, 0, v), new(u, 1, v), new(0, u, v), new(1, u, v)])
+                {
+                    var p = min + ((max - min) * at);
+                    Assert.True(shape.Distance(p.X, p.Y, p.Z) >= 0, $"the solid goes on past its Bounds at {p}");
+                }
+            }
         }
     }
 
@@ -187,7 +347,7 @@ public sealed partial class ShapeDraftTests
     [Theory]
     [InlineData(0.006f, "The wall left at")]
     [InlineData(0.004f, null)]
-    [InlineData(0.004f, "The wall left at", 0.002)]
+    [InlineData(0.004f, "The wall left at", 0.0015)]
     public void A_wall_too_thin_for_the_cell_is_refused(float cell, string? message, double noise = 0)
     {
         var jug = Make(Kind.Jug);
@@ -235,6 +395,11 @@ public sealed partial class ShapeDraftTests
                 break;
             case Kind.Jug:
                 return Jug();
+            case Kind.Block:
+                var (sin, cos) = MathF.SinCos(0.3f);
+                shape.Add(new RoundedBox(Vector3.Zero, new(0.3f, 0.2f, 0.25f), 0.03f, new Quaternion(0, sin, 0, cos)));
+                shape.Keep(new Loft([new(new(0, -0.02f, 0), Vector3.UnitY, 0.18f, 0.24f, 0.3f, 0.8f)]), blend: 0.03f);
+                break;
             case Kind.Bottle:
                 Span<(float Height, float Radius)> line =
                     [(0, 0.022f), (0.007f, 0.021f), (0.0135f, 0.022f), (0.0185f, 0.032f), (0.026f, 0.04f), (0.05f, 0.051f), (0.08f, 0.044f), (0.107f, 0.032f), (0.121f, 0.02f), (0.13f, 0.01f), (0.142f, 0.009f), (0.151f, 0.012f)];
@@ -267,6 +432,32 @@ public sealed partial class ShapeDraftTests
 
         static Station Round(float height, float radius) => Station.Round(new(0, height, 0), radius);
         static Station Grip(float x, float y) => new(new(x, y, 0), Vector3.UnitZ, 0.012f, 0.012f, 0.007f);
+    }
+
+    private readonly record struct ShapeRecipe(Kind Kind, float Cell, DetailBudgets Budgets) : IRecipe
+    {
+        public void Write(ref RecipeWriter writer)
+        {
+            writer.Write((int)Kind);
+            writer.Write(Cell);
+            Budgets.Write(ref writer);
+        }
+    }
+
+    private sealed class ShapeGenerator : Generator<ShapeRecipe, MeshBundle>
+    {
+        public override string Id => "test-shape";
+
+        public override int Version => 1;
+
+        public override MeshBundle Generate(in ShapeRecipe recipe, in GenContext context) => Build(recipe.Kind, recipe.Cell, recipe.Budgets, context, out _);
+    }
+
+    private sealed class Sink : IGenerationSink<ShapeRecipe, MeshBundle>
+    {
+        public MeshBundle? Bundle { get; private set; }
+
+        public void Integrate(UInt128 key, in ShapeRecipe recipe, MeshBundle output) => Bundle = output;
     }
 
     private sealed class Ring(Vector3 centre, float radius, float thickness) : IShapeField
