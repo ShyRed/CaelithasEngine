@@ -60,6 +60,9 @@ public sealed class LookoutSearch
     // and ahead of a planet's Bake, or somebody who asked to go there would wait for all that is still made elsewhere.
     private const float LookPriority = -2_000;
 
+    // Places whose ground is made ahead of their turn.
+    private const int Ahead = 5;
+
     // Two places nearer than this are one, in metres.
     private const double Apart = 40_000;
 
@@ -78,6 +81,9 @@ public sealed class LookoutSearch
     private (Lookout Look, Spot Spot)[] _likely = [];
     private int _next;
     private GroundWant[] _wants = [];
+
+    // The same, and what the places after it need when they are sure to be tried: asked for at once, as only the last Want counts.
+    private GroundWant[] _asks = [];
     private bool _isLooking;
 
     /// <summary>Begins to look.</summary>
@@ -142,7 +148,7 @@ public sealed class LookoutSearch
             return false;
         }
 
-        _ground.Want(_wants);
+        _ground.Want(_asks);
         foreach (var want in _wants)
         {
             if (_ground.StateOf(want.Node) == GroundState.Missing)
@@ -177,6 +183,11 @@ public sealed class LookoutSearch
         }
 
         _wants = NodesAround(MiddleOf(_likely[_next]));
+
+        // A search that takes the first good place would make this for nothing. One that wants the best tries them all, so their ground is made side by
+        // side; they are still judged one after another, so the place found is the same.
+        var tries = !double.IsPositiveInfinity(_wishes.Enough) ? 0 : Math.Min(Math.Min(Ahead, _wishes.Tries - Tried - 1), _likely.Length - _next - 1);
+        _asks = tries <= 0 ? _wants : [.. _wants, .. Enumerable.Range(_next + 1, tries).SelectMany(k => NodesAround(MiddleOf(_likely[k]))).Select(want => want with { Priority = Priority - 1 })];
     }
 
     private void End()
@@ -202,12 +213,12 @@ public sealed class LookoutSearch
             return;
         }
 
-        (IsDone, _wants, _seen, _looks, _likely) = (true, [], null, [], []);
+        (IsDone, _wants, _asks, _seen, _looks, _likely) = (true, [], [], null, [], []);
     }
 
     private void FailWithTheGround() => Fail(new InvalidOperationException("The body's ground can't be laid out, so there is no place on it. The log says why."));
 
-    private void Fail(Exception failure) => (Failure, IsDone, _wants) = (failure, true, []);
+    private void Fail(Exception failure) => (Failure, IsDone, _wants, _asks) = (failure, true, [], []);
 
     private void LookBeside()
     {

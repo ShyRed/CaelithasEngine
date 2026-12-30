@@ -71,6 +71,8 @@ public sealed class LookoutTests
     [InlineData("river", false)]
     [InlineData("islands", true)]
     [InlineData("islands", false)]
+    [InlineData("a wall beside a forest", true)]
+    [InlineData("a wall beside a forest", false)]
     [InlineData("crater", true)]
     [InlineData("crater", false)]
     public void Wish_ThatABodyCantMeet_IsNotAsWished(string wish, bool hasIt)
@@ -83,6 +85,10 @@ public sealed class LookoutTests
         {
             "islands" => (hasIt ? shallow with { Landforms = archipelago } : shallow, LookoutWishes.ManyIslands),
             "volcano" => (hasIt ? plain with { Landforms = volcano } : plain, LookoutWishes.Volcano),
+            "a wall beside a forest" => (plain with { Relief = 2, Landforms = new Landforms { YoungRanges = hasIt ? 1 : 0 } }, LookoutWishes.HighMountains with
+            {
+                Tall = 4, Least = new LookoutSight { Tallest = 0.3 }, Grounds = ["temperate forest", "woodland"], Enough = double.PositiveInfinity,
+            }),
             "crater" => (new BodyRecipe { Seed = 7, Radius = 1_737_400, Relief = 0.3, OceanShare = 0, Pressure = 0, Landforms = new Landforms { ResurfacingAge = hasIt ? 3_900 : 0 } }, LookoutWishes.CraterRim),
             _ => (Earth with { OceanShare = hasIt ? 0.6 : 0 }, LookoutWishes.LargeRiver),
         };
@@ -93,6 +99,7 @@ public sealed class LookoutTests
         {
             "volcano" => found.Sight.Volcano >= wishes.Least.Volcano,
             "river" => found.Sight.River >= wishes.Least.River,
+            "a wall beside a forest" => found.Sight.Tallest >= wishes.Least.Tallest && found.Sight.Ground is "temperate forest" or "woodland",
             "crater" => found.Sight.Below >= wishes.Least.Below,
             _ => found.Sight.Islands >= wishes.Least.Islands && found.Sight.Stands >= wishes.Least.Stands,
         });

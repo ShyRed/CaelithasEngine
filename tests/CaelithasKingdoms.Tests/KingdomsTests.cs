@@ -96,6 +96,7 @@ public sealed class KingdomsTests
         var low = graphics.Quality == CaelithasKingdoms.Game.GraphicsQuality.Low;
         Assert.Equal((low ? TerrainGrid.Half : TerrainGrid.Full, low, low ? 1f : 0f), (settings.TerrainGrid, settings.PlainImpostors, settings.FarDetailBias));
         Assert.Equal(!low && graphics.Quality != CaelithasKingdoms.Game.GraphicsQuality.Lavapipe, settings.HexTiling);
+        Assert.Equal(graphics.Quality is null or CaelithasKingdoms.Game.GraphicsQuality.High or CaelithasKingdoms.Game.GraphicsQuality.Ultra ? 4 : 1, settings.OrbitReach);
         Assert.Equal(
             (taa, scale, sharpness, shadows, grass, occlusion, clouds),
             (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion, settings.Clouds));
@@ -222,6 +223,7 @@ public sealed class KingdomsTests
     [InlineData("47", false, "edge", "coast, inland, belt, volcano, river")]
     [InlineData("47", false, "at:12,north", "latitude, longitude and azimuth")]
     [InlineData(null, false, "belt", "needs --body")]
+    [InlineData(null, false, "at:12,north", "latitude, longitude and azimuth")]
     [InlineData("home", false, "coast", "a body's Seed")]
     [InlineData("--quit", false, "coast", "a body's Seed")]
     public void A_run_on_a_generated_body_names_its_Seed_and_that_body_s_stops(string? body, bool isShape, string stop, string? wrong, ulong seed = 47)

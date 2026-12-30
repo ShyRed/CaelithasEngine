@@ -54,6 +54,9 @@ internal static class WorldGrounds
             .With("river bank", new ClassGround(soil, Mud))
             .With("scree", new ClassGround(rock, new float3(0.15f, 0.12f, 0.10f)) { IsTinted = true })
             .With("rock", cliff)
+            // Measured beside photographs of the Eiger and of the Arrigetch Peaks (docs/plans/worlds-results-mountains.md): loose stone is brighter and plainer than the walls.
+            .With("mountain rock", new ClassGround(rock, new float3(0.11f, 0.104f, 0.097f)) { IsTinted = true, Weathering = new RockWeathering { Strength = 0.55f, Width = 60, Longer = 7, Cracks = 0.35f } })
+            .With("mountain scree", new ClassGround(rock, new float3(0.14f, 0.1325f, 0.123f)) { IsTinted = true, Weathering = new RockWeathering { Strength = 0.28f, Width = 60, Longer = 7, Cracks = 0.18f } })
             .With("grey rock", new ClassGround(rock, Grey) { IsTinted = true })
             .With("grey regolith", new ClassGround(stony, Grey) { IsTinted = true })
 
@@ -62,6 +65,7 @@ internal static class WorldGrounds
             .With("steep forest", new ClassGround(stony, Woods) { IsTinted = true, IsWooded = true })
             .With("ice", Snow())
             .With("snow", Snow())
+            .With("snow on rock", Snow())
             .With("frost", Snow())
             .With("beach", new ClassGround(soil, Mud))
             .With("dry shore", new ClassGround(soil, Mud))
