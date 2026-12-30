@@ -88,7 +88,7 @@ internal sealed class MapGround : IHeightField
         Rivers!.Look(direction, isSparse, out var place);
         var strength = _shape.StrengthAt(direction, grid, out var rise);
         change += rise;
-        return Rivers.Height(ref place, strength, Smooth(direction, strength) + change, Noise(direction, strength) + change, out water);
+        return Rivers.Height(ref place, strength, Smooth(direction, strength) + change, Noise(direction, strength) + change, _shape.YoungAt(direction), out water);
     }
 
     /// <summary>The same for two changes, with one look at the rivers.</summary>
@@ -100,8 +100,9 @@ internal sealed class MapGround : IHeightField
         (change, changeBefore) = (change + rise, changeBefore + rise);
         var smooth = Smooth(direction, strength);
         var noise = Noise(direction, strength);
-        var before = Rivers.Height(ref place, strength, smooth + changeBefore, noise + changeBefore, out _);
-        return (Rivers.Height(ref place, strength, smooth + change, noise + change, out water), before);
+        var young = _shape.YoungAt(direction);
+        var before = Rivers.Height(ref place, strength, smooth + changeBefore, noise + changeBefore, young, out _);
+        return (Rivers.Height(ref place, strength, smooth + change, noise + change, young, out water), before);
     }
 
     /// <summary>How hills too small for a far Node's grid slope at a direction, per unit of it: for its light only
@@ -141,7 +142,7 @@ internal sealed class MapGround : IHeightField
             // Two quads a side, not 64: the grid of five levels up. There is one: samples lie as far apart as on Earth at least, so none so
             // close is above level 12.
             var level = node.Level - 5;
-            var off = OwnError(node, level) + _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills, rivers.Width)) + 0.05;
+            var off = OwnError(node, level) + YoungError(node, level, isUsual: false) + _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills, rivers.Width)) + 0.05;
             // A wide river may run between the nine, and on low land its bed is most of the relief: no deeper than the deepest, nor than
             // a bank falls over the Node.
             var (deepest, top) = rivers.LevelsIn(node);
@@ -162,6 +163,7 @@ internal sealed class MapGround : IHeightField
         var (low, high) = (mapMin + Math.Min(0, (broadMin + fineMin) * strongest) + least, mapMax + Math.Max(0, (broadMax + fineMax) * strongest) + most);
 
         // The hills' middle lies under the smooth ground, their highest tops 1.92 of their height over their foot; gullies and fine noise more.
+        var young = rivers.Size * YoungRanges.Highest(_shape.Young, hills);
         hills *= rivers.Size;
         var rough = Math.Min(45 * rivers.Size, 0.3 * hills) + 1;
         (low, high) = (low - (0.6 * hills), high + (1.4 * WideHills * hills));
@@ -171,7 +173,7 @@ internal sealed class MapGround : IHeightField
             (low, high) = (Math.Min(low, bed), Math.Max(high, water + (1.95 * WideHills * hills) + 30));
         }
 
-        return RockyGround.Padded(low - (1.9 * rough), high + rough);
+        return RockyGround.Padded(low - (1.9 * rough), high + rough + young);
     }
 
     // Only asked for where it counts.
@@ -228,12 +230,25 @@ internal sealed class MapGround : IHeightField
         return height + rise;
     }
 
-    /// <summary>As <see cref="ISurface.NodeError"/>: more where a steep volcano or islands stand, whose shape a level's error doesn't know of.</summary>
+    /// <summary>As <see cref="ISurface.NodeError"/>: more where a steep volcano, islands or young mountains stand, whose shape a level's
+    /// error doesn't know of.</summary>
     /// <param name="area">The part of the body.</param>
     /// <param name="level">The grid's.</param>
     /// <param name="ordinary">That level's error.</param>
     [HotPath]
-    public double NodeError(NodeId area, int level, double ordinary) => ordinary + OwnError(area, level);
+    public double NodeError(NodeId area, int level, double ordinary) => Math.Max(ordinary, YoungError(area, level, isUsual: true)) + OwnError(area, level);
+
+    // Of a level's grid on their walls; 0 where there are none.
+    private double YoungError(NodeId area, int level, bool isUsual)
+    {
+        if (_shape.Young == 0 || Rivers is not { } rivers)
+        {
+            return 0;
+        }
+
+        var (_, strongest) = _strength.Range(area);
+        return rivers.Size * YoungRanges.Off(rivers.SpacingOf(level), rivers.HillsOf(strongest), _shape.Young, isUsual);
+    }
 
     private double OwnError(NodeId area, int level) => (_steep?.ErrorIn(area, level) ?? 0) + (_islands?.ErrorIn(area, level) ?? 0);
 

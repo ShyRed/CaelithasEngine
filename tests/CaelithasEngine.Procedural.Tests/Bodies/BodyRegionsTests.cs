@@ -71,27 +71,33 @@ public sealed class BodyRegionsTests : IDisposable
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,
     // and heights wherever the two share one, inside a face, across a cube edge and at a corner, and its normals where both are of one level.
-    [Fact]
-    public void Ground_AcrossAnEdge_EqualsItsNeighboursToTheBit_ThoughTheirSolvesDiffer()
+    // Its water stands as high there too, so what a Node shows on the way to its parent lies among its own points, however far a level's grid is off.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Ground_AcrossAnEdge_EqualsItsNeighboursToTheBit_ThoughTheirSolvesDiffer(double young)
     {
         using var launch = new Launch(stages: [new RegionHeightStage(), new FakeStage { Adds = (region, cell) => 40 * MathF.Sin((region * 1.7f) + (cell * 0.01f)) }]);
-        var ground = launch.Regions.Of(Earth, Map(Earth), 1);
+        var recipe = Earth with { Relief = young > 0 ? 2 : 1, Landforms = new Landforms { YoungRanges = young } };
+        var ground = launch.Regions.Of(recipe, Map(recipe), 1);
         var regions = Enumerable.Range(0, ground.Cut.Count).ToArray();
         launch.UntilExact(ground, [.. regions.Select(ground.Cut.NodeOf)]);
 
         var shared = 0;
-        var seen = new Dictionary<double3, (float Height, double3 Point)>();
+        var seen = new Dictionary<double3, (float Height, double3 Point, double Water)>();
+        var waters = new LiquidSample[SurfaceChunk.TileLength];
         var normals = new Dictionary<(int, double3), uint>();
         var chunk = new SurfaceChunk();
-        foreach (var node in regions.Select(ground.Cut.NodeOf).SelectMany(top => (NodeId[])[top, .. Enumerable.Range(0, 4).Select(k => Corner(top, k, 5))]))
+        foreach (var node in regions.Select(ground.Cut.NodeOf).SelectMany(top => (NodeId[])[top, top.Child(0), .. Enumerable.Range(0, 4).Select(k => Corner(top, k, 5))]))
         {
             Assert.True(ground.TryGround(node, out var surface));
             surface.Build(node, chunk);
+            surface.BuildLiquid(node, waters);
             for (var n = 0; n < 4 * SurfaceChunk.Quads; n++)
             {
                 var (i, j) = OnEdge(n);
                 var index = SurfaceChunk.IndexOf(i, j);
-                var here = (chunk.Heights[index], chunk.Points[index]);
+                var here = (chunk.Heights[index], chunk.Points[index], waters[index].Level);
                 var direction = CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads);
                 Assert.Equal(here.Item1, (float)surface.Sample(direction).Height);
                 if (!seen.TryAdd(direction, here))
@@ -122,14 +128,20 @@ public sealed class BodyRegionsTests : IDisposable
     [InlineData(200_000, Stages.AtTheirLimit, 1.0)]
     [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.5)]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 2, 1.0)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 2, 0.3)]
+    [InlineData(6_371_000, Stages.AtTheirLimit, 0.0, Coarse, 2, 2.0)]
+    [InlineData(1_737_400, Stages.AtTheirLimit, 0.0, Coarse, 2, 1.0, 3_500.0)]
+    [InlineData(6_371_000, Stages.OfTheEngine, null, 256, 2, 1.0, Traits = ["Category", "Slow"])]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 0.03, Traits = ["Category", "Slow"])]
     [InlineData(1_000_000, Stages.OfTheEngine, 1.0, Traits = ["Category", "Slow"])]
     [InlineData(6_371_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
     [InlineData(12_742_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
-    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, Stages stages, double? valleys, int size = Coarse, double relief = 1)
+    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, Stages stages, double? valleys, int size = Coarse, double relief = 1, double young = 0, double age = 0)
     {
         var (changes, isReal) = (stages != Stages.None, stages == Stages.OfTheEngine);
-        var recipe = Earth with { Radius = radius, Valleys = valleys, Relief = relief };
+        var recipe = Earth with { Radius = radius, Valleys = valleys, Relief = relief, Landforms = new Landforms { YoungRanges = young, ResurfacingAge = age } };
+        recipe = age > 0 ? recipe with { OceanShare = 0, Pressure = 0 } : recipe; // with craters, which only a dry body has
         var map = SharedBodies.Bake(recipe, size);
         var most = (float)(radius * 3e-5);
         var rough = new FakeStage { Moves = new(2 * most, most), Adds = (region, cell) => ((((region * 7) + (cell * 13)) % 5) - 2) * most / 2 };
@@ -144,7 +156,7 @@ public sealed class BodyRegionsTests : IDisposable
         var coarse = new CoarseSurface(recipe, map);
         var random = new Random(5);
         var (chunk, plain) = (new SurfaceChunk(), new SurfaceChunk());
-        var (closest, over) = (0.0, 0);
+        var (closest, over, where) = (0.0, 0, default(NodeId));
         for (var n = 0; n < 100; n++)
         {
             var node = ground.Cut.NodeOf(regions[n % 2]);
@@ -161,6 +173,7 @@ public sealed class BodyRegionsTests : IDisposable
             Assert.Equal(!changes, chunk.Normals.SequenceEqual(plain.Normals));
             Assert.Equal(!changes, surface.LevelError(node.Level) == coarse.LevelError(node.Level));
             var bounds = surface.Bounds(node);
+            var error = surface.NodeError(node, node.Level);
             var points = chunk.Points;
             var scale = 1.0 / ((long)SurfaceChunk.Quads << node.Level);
             for (var m = 0; m < 200; m++)
@@ -172,16 +185,72 @@ public sealed class BodyRegionsTests : IDisposable
                 var drawn = (points[SurfaceChunk.IndexOf(i, j)] * (1 - Math.Max(u, v))) + (corner * Math.Abs(u - v)) + (points[SurfaceChunk.IndexOf(i + 1, j + 1)] * Math.Min(u, v));
                 var direction = CubeSphere.Direction(node.Face, (((long)node.X * SurfaceChunk.Quads) + i + u) * scale, (((long)node.Y * SurfaceChunk.Quads) + j + v) * scale);
                 var off = double3.Distance(drawn, direction * (radius + surface.Sample(direction).Height));
-                closest = Math.Max(closest, off / surface.LevelError(node.Level));
-                over += off <= surface.LevelError(node.Level) ? 0 : 1;
-                Assert.True(valleys != 0 || over == 0, $"{node}: {off:G4} m off, over {surface.LevelError(node.Level):G4} m");
+                (closest, where) = off / error > closest ? (off / error, node) : (closest, where);
+                over += off <= error ? 0 : 1;
+                Assert.True(valleys != 0 || young != 0 || over == 0, $"{node}: {off:G4} m off, over {error:G4} m");
             }
         }
 
         // The Bounds hold for every sample, the error for all but a few: what rivers make is searched for, not reckoned, and all but about one
-        // of 10,000 points keep to it (ValleyLimits).
-        Assert.True(over <= 5, $"{over} of 20,000 points lie farther off than their level's error, the farthest at {closest:P0} of it.");
+        // of 10,000 points keep to it (ValleyLimits), on walls one of 1,000, none of which lies more than three times as far off (YoungRanges).
+        Assert.True(young == 0 ? over <= 5 : over <= 20 && closest <= 3, $"{over} of 20,000 points lie farther off than their level's error, the farthest, in {where}, at {closest:P0} of it.");
         TestContext.Current.TestOutputHelper?.WriteLine($"A drawn point came to {closest:P0} of the error, {over} went over it");
+    }
+
+    // They stand on mountains alone: worn ranges and young lava keep their own shape, and a body that asks for no river's bed gets none with them.
+    [Fact]
+    public void YoungRanges_LeaveWornRangesAndYoungLavaAsTheyAre_AndBringNoRivers()
+    {
+        // So wide that the coarse map has cells in their middle with nothing else around them.
+        var soft = Plain with
+        {
+            Relief = 2, OceanShare = 0.3,
+            Landforms = new Landforms { Pins = [new LandformPin("worn", LandformKind.OldRange, 20, 40) { Width = 2e6, Length = 5e6, HeadingDegrees = 90 }, new LandformPin("lava", LandformKind.Volcano, -20, 160) { Height = 6_000, Width = 3e6 }] },
+        };
+        var steep = soft with { Landforms = soft.Landforms with { YoungRanges = 1 } };
+        var map = SharedBodies.Bake(steep, Coarse);
+        var (height, core, lava) = (map.Layer<float>("height"), map.Layer<byte>(OldRanges.Core), map.Layer<byte>(Volcanoes.Young));
+        int[] cells = [InTheMiddle(core, (byte)OldRanges.Hardest), InTheMiddle(lava, 255), Enumerable.Range(0, map.Grid.Count).Where(cell => AllAre(core, cell, 0) && AllAre(lava, cell, 0)).MaxBy(cell => height[cell])];
+        using var launch = new Launch();
+        var grounds = Array.ConvertAll([soft, steep], recipe => launch.Regions.Of(recipe, map, 1));
+        for (var k = 0; k < cells.Length; k++)
+        {
+            var place = map.Grid.Direction(cells[k]);
+            var node = CubeSphere.NodeAt(place, 12);
+            var most = 0.0;
+            Array.ForEach(grounds, ground => launch.UntilExact(ground, node));
+            Assert.True(grounds[0].TryGround(node, out var before) & grounds[1].TryGround(node, out var now));
+            for (var n = 0; n < 50; n++)
+            {
+                var beside = place + (new double3(Math.Sin(n), Math.Cos(2 * n), Math.Sin(3 * n)) * 1e-3);
+                beside *= 1 / beside.Length();
+                most = Math.Max(most, Math.Abs(now!.Sample(beside).Height - before!.Sample(beside).Height));
+            }
+
+            Assert.True(k < 2 ? most < 0.01 : most > 300, $"Young ranges move the ground by {most:F2} m at {height[cells[k]]:F0} m of height, where there {(k < 2 ? "should be none" : "should be some")}.");
+        }
+
+        // Around the largest river of the lowlands, had the body any.
+        var drained = map.Layer<float>(DrainageStage.Drained);
+        var low = Enumerable.Range(0, map.Grid.Count).Where(cell => height[cell] is > 20 and < 300 && AllAre(core, cell, 0) && AllAre(lava, cell, 0)).MaxBy(cell => drained[cell]);
+        var around = grounds[0].Cut.NodeOf(grounds[0].Cut.RegionOf(CubeSphere.NodeAt(map.Grid.Direction(low), 12)));
+        Array.ForEach(grounds, ground => launch.UntilExact(ground, around));
+        Assert.True(grounds[0].TryGround(around, out var dry) & grounds[1].TryGround(around, out var still));
+        var random = new Random(3);
+        for (var k = 0; k < 3_000; k++)
+        {
+            var place = map.Grid.Direction(low) + (new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5) * 0.02);
+            place *= 1 / place.Length();
+            if (grounds[0].Cut.RegionOf(CubeSphere.NodeAt(place, 12)) == grounds[0].Cut.RegionOf(CubeSphere.NodeAt(map.Grid.Direction(low), 12)))
+            {
+                Assert.Equal(dry!.SampleLiquid(place), still!.SampleLiquid(place));
+            }
+        }
+
+        // The highest of the cells which are all so with those around them.
+        int InTheMiddle(BodyLayer<byte> layer, byte value) => Enumerable.Range(0, map.Grid.Count).Where(cell => AllAre(layer, cell, value)).MaxBy(cell => height[cell]);
+
+        bool AllAre(BodyLayer<byte> layer, int cell, byte value) => layer[cell] == value && Enumerable.Range(0, 8).All(slot => map.Grid.Neighbour(cell, slot) is var next && (next < 0 || layer[next] == value));
     }
 
     // A later launch reads all solves back; a changed stage makes them again; and either way the ground is the same or new

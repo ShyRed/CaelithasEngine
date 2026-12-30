@@ -47,6 +47,7 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Smallest river | 1 m to 100 km wide (`SmallestRiver`), 10 m unless set (built for large rivers) | Wider than any: no river, only valleys | W5d |
 | Valleys | How far water has shaped the small hills, 0 to 1 (`Valleys`) (built for large rivers); by how much runs off the land unless set | 0: hills of noise, and no river has a bed | W5e |
 | Volcano chains; old ranges; heights of volcanoes; single ones by hand | 0 to 10 times Earth's each, 0 unless asked; 0 to 3 times; up to 64 pins (built, [rules](body-landforms.md)) | No volcano; no worn range | W3b |
+| Young ranges: walls and sharp crests | 0 to 2, 0 unless asked, 1 like the Alps (built, [rules](body-ranges.md#young-ranges)) | Mountains of soft hills | W5h |
 | Archipelagos; their islands' land, height, spacing, clumping, unevenness | 0 to 10 times Earth's, 0 unless asked; each in its own range; pins (built, [rules](body-landforms.md#archipelagos)) | No small islands; flat rocks or single mountains among them | W3b |
 | Craters: Resurfacing Age; how many, how worn, how large; single ones by hand | 0 to 4,200 million years, 0 unless asked; 0 to 3 times each (built) | No crater; the Moon's highlands | W3c |
 | Surface Class table | Up to 63 rows (`SurfaceClasses`, built, [rules](body-surface-classes.md)); Earth's Biomes, ice, lava and regolith unless set | One row: one kind of ground everywhere; none: no classes | W7a |

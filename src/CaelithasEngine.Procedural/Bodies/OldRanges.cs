@@ -38,6 +38,9 @@ internal sealed class OldRanges
     // How hard their rock is along the crest, from as elsewhere to the hardest. Without it rivers cut them into separate hills.
     private const double Hard = 0.4;
 
+    /// <summary>The largest value of <see cref="Core"/>, along a crest.</summary>
+    public const double Hardest = 255 * Hard;
+
     private const double Step = 60 * Km;
 
     // Enough for a pinned one as long as the radius.
@@ -174,7 +177,7 @@ internal sealed class OldRanges
 
                 height[cell] += (float)rise;
                 uplift[cell] += (float)rise;
-                core[cell] = (byte)Math.Round(255 * Hard * hard);
+                core[cell] = (byte)Math.Round(Hardest * hard);
             }
         });
         return core;
