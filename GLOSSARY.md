@@ -861,7 +861,7 @@ Where every bone of a Skeleton is in one Frame. Look only: it is worked out wher
 _Avoid_: animation state, keyframe
 
 **Clip**:
-A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size.
+A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size. Written in code, or cooked from what somebody recorded or animated.
 _Avoid_: animation (alone), motion, take
 
 **Pose Layer**:

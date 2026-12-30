@@ -85,7 +85,7 @@ A `Reach` bends a few bones so that their end gets to a place: a muzzle to the g
 - **`Go`** takes a place and, if wanted, a facing with a share of its own; it may be called each Frame with a place that moves. Beginning, ending and changing go on from the speed there is.
 - Several may be on one body, each with bones of its own. A leg is refused: feet would leave the ground.
 
-The sample's hinds use it (`Grazing`): while the habit is "graze" or "step on" the muzzle is in the grass 0.7 to 0.8 of her height ahead, head upright, and bites 54 times a minute, a few times at each tuft. Their shoulders don't come down as real ones do, so on bare ground the muzzle would end a hand's breadth above it.
+The sample's hinds use it (`Grazing`): while the habit is "graze" or "step on" the muzzle is in the grass 0.75 to 0.9 of her height ahead, head upright, and bites 54 times a minute, a few times at each tuft. **The place follows from the neck, not the neck from the place:** `Reach.Stretched` says where the muzzle gets to at the grass's height with the neck nearly straight from withers to nape, as on photographs, and how she tilts her head makes it nearer or farther. A place chosen first, 0.74 to 0.82 ahead, folded the neck by up to 70 degrees in its middle, more where the ground rises. Their shoulders don't come down as real ones do, so on bare ground the muzzle would end a hand's breadth above it.
 
 ## The hinds' trot
 
