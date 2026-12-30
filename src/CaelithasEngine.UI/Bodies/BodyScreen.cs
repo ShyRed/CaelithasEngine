@@ -198,7 +198,7 @@ public sealed class BodyScreen : IScreen
     }
 
     // Mild enough to walk on, and different each time: a Seed alone gives much the same warmth and sea in one place. With as many
-    // volcanoes and old ranges as it would have.
+    // volcanoes, old ranges and young mountains as it would have.
     private BodyChoice RandomChoice()
     {
         var seed = AnotherSeed();

@@ -44,7 +44,7 @@ public sealed class LandformTests
     [Fact]
     public void Report_WhereTheAmountIsLeftToTheBody_SaysTheOneItIsMadeWith()
     {
-        var open = new BodyRecipe { Seed = 5, Landforms = Landforms.Natural with { YoungRanges = null } };
+        var open = new BodyRecipe { Seed = 5, Landforms = Landforms.Natural };
         var told = open.Check().Landforms;
         Assert.InRange(told.VolcanoChains!.Value, 0.3, 2);
         Assert.InRange(told.SteepVolcanoes!.Value, 0.3, 2);

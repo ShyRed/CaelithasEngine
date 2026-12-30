@@ -35,7 +35,8 @@ Two of a body's Landforms, by the [rules](body-landforms.md#the-rules) all of th
 | They take the place of most of the hills and of all their gullies there | Two kinds of relief on each other were one of blobs, and cost twice |
 | Worn ranges (layer `core`), steep volcanoes and young lava have none, and towards them walls sink onto the hills | They have a shape of their own |
 | Bodies without rain have them too, on hills of noise, and so has a Recipe with `Valleys` 0, still without a river's bed | Their mountains rise the same way. What differs is the amount a game gives |
-| `Landforms.Natural`, and so the menu's random planets, asks for none yet | They would change planets a player knows. The maintainer decides then |
+| `Landforms.Natural`, and so the menu's random planets and "Everything as it comes", asks for as much as a body would have by itself: 0.6 to 1.4 by its Seed where it has plates | The maintainer, 2026-12-30, by pictures of three random planets: "Yes" |
+| A Recipe that says 0 or nothing keeps its ground to the bit | A planet a player has, or a game stored, was asked for without them. So only planets rolled from then on have them, and the worlds the build's commit picks (`HashedWorlds`) have none |
 
 ### The stated error
 
