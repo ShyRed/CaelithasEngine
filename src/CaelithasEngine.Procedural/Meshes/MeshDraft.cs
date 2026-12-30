@@ -338,6 +338,34 @@ public ref struct MeshDraft
     }
 
     /// <summary>
+    /// Adds a <see cref="Profile"/> with depth: a face at each end and sides all round, with exact edges, normals, and texture coordinates in metres.
+    /// </summary>
+    /// <remarks>It is closed. The middle of its depth lies at z = 0. For a coarser Detail Level give a larger error.</remarks>
+    /// <param name="profile">The outline and its holes.</param>
+    /// <param name="depth">How deep it is, along z, in metres.</param>
+    /// <param name="bevel">How much is taken off every edge of the two faces, at half a right angle; one no wider than the error is left out.</param>
+    /// <param name="error">How far a curve's pieces may lie off it, in metres. A hole no larger than twice that closes.</param>
+    /// <returns>The number of the first new vertex.</returns>
+    /// <exception cref="ArgumentException">Its lines cross, a hole touches another or the outline, or the bevel is wider than its narrowest place allows.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The depth is not above zero, the bevel is negative or takes all of the depth, or the error is too small.</exception>
+    /// <exception cref="InvalidOperationException">The draft is full; <see cref="Profile.MaxVertices"/> and <see cref="Profile.MaxTriangles"/> say what it needs.</exception>
+    public int Extrude(Profile profile, float depth, float bevel = 0, float error = 0.002f)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        if (!(depth > 0) || !float.IsFinite(depth))
+        {
+            throw new ArgumentOutOfRangeException(nameof(depth), depth, "The depth is above zero, in metres.");
+        }
+
+        if (!(bevel >= 0 && bevel < depth / 2))
+        {
+            throw new ArgumentOutOfRangeException(nameof(bevel), bevel, $"A bevel is 0 or more and less than half the depth of {depth} m.");
+        }
+
+        return ProfileMesher.Of(profile, error).Extrude(ref this, depth, bevel, error);
+    }
+
+    /// <summary>
     /// Joins vertices whose every byte is equal within a part, drops vertices no triangle uses, and drops triangles that
     /// then repeat a vertex. Keeps the order of first use.
     /// </summary>
