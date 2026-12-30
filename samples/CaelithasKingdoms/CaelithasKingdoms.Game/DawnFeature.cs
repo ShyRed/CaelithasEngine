@@ -663,8 +663,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     [LoggerMessage(8, LogLevel.Information, "Arrived over world {World}")]
     internal static partial void LogArrived(ILogger logger, string world);
 
-    [LoggerMessage(12, LogLevel.Information, "Found where to land on world {World} after {Seconds:F2} s, with {Tried} places tried on exact ground. Shows what it promises: {IsAsWished}. {Sight}")]
-    internal static partial void LogLanding(ILogger logger, string world, double seconds, int tried, bool isAsWished, CaelithasEngine.Procedural.Lookouts.LookoutSight sight);
+    [LoggerMessage(12, LogLevel.Information, "Found where to land on world {World} after {Seconds:F2} s, with {Tried} places tried on exact ground: {Place}. Shows what it promises: {IsAsWished}. {Sight}")]
+    internal static partial void LogLanding(ILogger logger, string world, double seconds, int tried, string place, bool isAsWished, CaelithasEngine.Procedural.Lookouts.LookoutSight sight);
 
     [LoggerMessage(9, LogLevel.Information, "The way to {Place}: its slowest Frame took {Slowest:F0} ms, all of it was there after {Seconds:F1} s, GPU memory went from {Before} to {After} MiB of the {Budget} it may use")]
     internal static partial void LogTrip(ILogger logger, string place, double slowest, double seconds, ulong before, ulong after, ulong budget);
