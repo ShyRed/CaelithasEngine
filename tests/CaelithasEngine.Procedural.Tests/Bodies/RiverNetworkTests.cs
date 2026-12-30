@@ -120,7 +120,7 @@ public sealed class RiverNetworkTests
 
             // A branch ends on the river it joins, to half a millimetre; a river goes on the way it came.
             var next = rivers.Reach(down);
-            var start = next.At(down == node - 1 ? 0 : rivers.PlaceOfJoint(down, rivers.CellOf(node), rivers.DischargeOf(node)));
+            var start = next.At(down == node - 1 ? 0 : rivers.PlaceOfJoint(down, node));
             Assert.True((start.Direction - end.Direction).Length() < 1e-10 && Math.Abs(start.Level - end.Level) < 1e-6, $"A gap below node {node}.");
             if (down == node - 1)
             {
@@ -132,9 +132,10 @@ public sealed class RiverNetworkTests
                     var (before, after) = (end.Direction - reach.At(1 - way).Direction, next.At(way).Direction - start.Direction);
                     return (before - after).Length() / before.Length();
                 });
-                // Only what joins there comes in at once, and at the few places where a river isn't its own.
+                // Only what joins there comes in, on the way to the next node so that the banks have no step, and at the few places where a river isn't its own.
                 var brought = Enumerable.Range(0, rivers.Rivers.Length).Where(k => rivers.Rivers[k].Joins == down && rivers.Rivers[k].Adds).Sum(k => rivers.DischargeOf(rivers.Rivers[k].First));
-                jumps += Math.Abs(end.Discharge + brought - start.Discharge) > 1e-6 * start.Discharge ? 1 : 0;
+                jumps += Math.Abs(end.Discharge + brought - rivers.DischargeOf(down)) > 1e-6 * rivers.DischargeOf(down) ? 1 : 0;
+                Assert.True(start.Width <= end.Width && start.Width > 0.999 * end.Width, $"A step below node {node}: {end.Width} m wide it comes, {start.Width} m wide it goes on.");
                 Assert.True(turns < 0.01, $"A corner below node {node}: the way turns by {turns:P1}.");
                 joints++;
             }
@@ -143,7 +144,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("362c1c3ae6e611a9d1daa39103f152a7", hash.ToString());
+        Assert.Equal("8e5430ea406d8c4a91b7f54607fb52ae", hash.ToString());
     }
 
     // Rivers wind, so a side river's bends come to the other's water before its course does. That is where it ends: at the edge of the
@@ -379,13 +380,13 @@ public sealed class RiverNetworkTests
         }
     }
 
-    // The body's waters, and its rivers from some width up.
+    // The body's waters, and its rivers from some width up, without dry valleys.
     private static (HeldWaters Waters, Func<double, BodyWaters> Body) Lay(BodyRecipe recipe, BodyMap? rested = null)
     {
         var map = rested ?? SharedBodies.Bake(recipe);
         var shape = new MapShape(recipe, map);
         var wear = CoarseWear.Of(recipe, map, shape)!;
         Assert.True(wear.Lay(int.MaxValue));
-        return (wear.Waters, least => new BodyWaters(recipe with { SmallestRiver = least }, BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size), shape, wear.Waters));
+        return (wear.Waters, least => new BodyWaters(recipe with { SmallestRiver = least, SmallestValley = least }, BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size), shape, wear.Waters, RiverField.ShareOf(recipe, map)));
     }
 }

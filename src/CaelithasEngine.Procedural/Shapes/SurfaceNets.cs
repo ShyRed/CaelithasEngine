@@ -1,7 +1,7 @@
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
 
-namespace CaelithasEngine.Procedural.Rocks;
+namespace CaelithasEngine.Procedural.Shapes;
 
 /// <summary>
 /// Surface nets over a grid of field samples: one vertex per surface patch in each cell, at the mean of the patch's

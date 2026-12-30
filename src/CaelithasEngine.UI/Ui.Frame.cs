@@ -61,8 +61,19 @@ public sealed unsafe partial class Ui
     // How many Frames drew a Screen: Scripted Run steps count them, so the splash doesn't use up their wait.
     internal long ScreenFrames { get; private set; }
 
-    // Puts a Scripted Run's pointer at a position in the window; the mouse becomes the Active Device.
-    internal void PointAt(float2 position) => _host.Input.PointAt(position);
+    // Puts a Scripted Run's pointer on a control of the last Frame; the mouse becomes the Active Device. One that a low window doesn't show
+    // is scrolled to its middle first, as a player's wheel would, and the next Frame has it elsewhere: point again.
+    internal void PointAt(in UiControl control)
+    {
+        var middle = (control.Min + control.Max) / 2f;
+        var (top, height) = (_screenWindow.Pos.Y, _screenWindow.Size.Y);
+        if (control.Window.Ptr == _screenWindow.Ptr && (middle.Y < top || middle.Y > top + height))
+        {
+            _wantScroll = MathF.Max(0f, _screenWindow.Scroll.Y + middle.Y - top - (height / 2f));
+        }
+
+        _host.Input.PointAt(middle);
+    }
 
     // The text the focused control showed when it was last drawn, for Scripted Run messages.
     internal ReadOnlySpan<char> FocusedText => _focusedText.AsSpan(0, _focusedTextLength);

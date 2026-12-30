@@ -386,7 +386,7 @@ public sealed class BodyMapTests
             hash.Add(min).Add(max);
         }
 
-        Assert.Equal("9bb5c2ae55227c4e112768170d9f4999", hash.ToString());
+        Assert.Equal("240cb1c6af087bb747599ecc7590fb22", hash.ToString());
     }
 
     internal static BodyField Field(BodyGrid grid, float[] values) => new(new BodyMap(grid, [new BodyLayer<float>("height", values)]), "height");

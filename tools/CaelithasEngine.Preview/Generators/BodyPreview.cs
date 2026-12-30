@@ -41,6 +41,7 @@ internal sealed record BodyFile(
     double? Rainfall = null,
     double? RainFactor = null,
     double? SmallestRiver = null,
+    double? SmallestValley = null,
     double? Valleys = null,
     double? VolcanoChains = null,
     double? VolcanoHeight = null,
@@ -242,6 +243,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                 Rainfall = file.Rainfall ?? recipe.Rainfall,
                 RainFactor = file.RainFactor ?? recipe.RainFactor,
                 SmallestRiver = file.SmallestRiver ?? recipe.SmallestRiver,
+                SmallestValley = file.SmallestValley ?? recipe.SmallestValley,
                 Valleys = file.Valleys ?? recipe.Valleys,
                 Landforms = new Landforms { VolcanoChains = file.VolcanoChains ?? (file.Natural ? null : 0), VolcanoHeight = file.VolcanoHeight ?? 1, SteepVolcanoes = file.SteepVolcanoes ?? (file.Natural ? null : 0), OldRanges = file.OldRanges ?? (file.Natural ? null : 0) },
                 Orbit = !hasOrbit ? null : earth with

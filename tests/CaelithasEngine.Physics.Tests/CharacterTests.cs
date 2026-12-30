@@ -558,6 +558,57 @@ public sealed class CharacterTests : IDisposable
         }
     }
 
+    // A ball of 0.2 m on its way to something 3 m off whose side is 0.45 m nearer, with the origin moved in between.
+    [Theory]
+    [InlineData("trunk", false)]
+    [InlineData("wall", false)]
+    [InlineData("wall", true)]
+    public void CastSphere_TowardSomething_StopsWhereItTouches(string what, bool moves)
+    {
+        var mine = Layers.Custom(3);
+        using var scene = Hall();
+        var place = At(new double3(3, 0, 0));
+        if (moves)
+        {
+            scene.AddMoving(Thing(what), place, layers: mine, scale: 1.5f);
+        }
+        else
+        {
+            scene.AddStatic(Thing(what), place, layers: mine, scale: 1.5f);
+        }
+
+        scene.Shift(new double3(-7, 2, 5));
+        var (from, east) = (At(new double3(0, 0.8, 0)), new double3(1, 0, 0));
+        var hit = Assert.NotNull(scene.CastSphere(from, east * 5, 0.2, mine));
+        Assert.Equal(2.35, hit.Distance, 0.01);
+        Assert.True(double3.Distance(new double3(2.55, 0.8, 0), hit.Position.Offset) < 0.02, $"It touches at {hit.Position.Offset}.");
+        Assert.True(double3.Distance(-east, hit.Normal) < 0.02, $"The way out is {hit.Normal}.");
+        Assert.Equal(mine, hit.Layers);
+
+        // Too short a way, layers it isn't on, and from inside, on the way in and on the way out.
+        Assert.Null(scene.CastSphere(from, east * 2.3, 0.2, mine));
+        Assert.Null(scene.CastSphere(from, east * 5, 0.2));
+        Assert.Equal(0, Assert.NotNull(scene.CastSphere(At(new double3(2.6, 0.8, 0)), east, 0.2, mine)).Distance);
+        Assert.Equal(0, Assert.NotNull(scene.CastSphere(At(new double3(2.6, 0.8, 0)), -east, 0.2, mine)).Distance);
+    }
+
+    // The ground of a body has no inside: a ball meets it from above and from below.
+    [Theory]
+    [InlineData(5, -1)]
+    [InlineData(-3, 1)]
+    public void CastSphere_TowardTheGround_MeetsItFromEitherSide(double height, int way)
+    {
+        const double Radius = 6_371_000;
+        var body = TestGround.Rolling(Radius, 0);
+        using var scene = new PhysicsScene(At(new double3(0, Radius, 0)), Gravity.OnSurface(Radius, 9.81));
+        var ground = scene.AddGround(body, _pool);
+        scene.AddCharacter(At(new double3(0, Radius, 0)));
+        Await(scene, ground);
+        var hit = Assert.NotNull(scene.CastSphere(At(new double3(0, Radius + height, 0)), new double3(0, 10 * way, 0), 0.2));
+        Assert.Equal(Math.Abs(height) - 0.2, hit.Distance, 0.02);
+        Assert.Equal(Layers.Ground, hit.Layers);
+    }
+
     private static UniversePosition At(double3 place) => new(default, place);
 
     private static PhysicsScene Hall(Gravity? gravity = null)

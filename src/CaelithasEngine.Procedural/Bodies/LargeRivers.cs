@@ -18,14 +18,16 @@ internal static class LargeRivers
     /// <param name="ground">Coarse ground on fine cells.</param>
     /// <param name="grid">The whole body's fine cells.</param>
     /// <param name="shape">How the body's rivers look.</param>
+    /// <param name="foot">What they come down to, where the water below lets them.</param>
     /// <param name="least">Narrower rivers are left out, in metres.</param>
-    public static RiverNetwork Of(HeldWaters waters, FineGround ground, BodyGrid grid, RiverShape shape, double least)
+    public static RiverNetwork Of(HeldWaters waters, FineGround ground, BodyGrid grid, RiverShape shape, HillsFoot foot, double least)
     {
         var water = Water(waters);
         var cells = new RiverCell[water.Length];
         for (var k = 0; k < cells.Length; k++)
         {
             var (cell, block, level) = waters.RiverAt(k);
+            level -= (float)foot.Below(cell, level, change: 0);
             var down = waters.DownOf(cell);
             var river = down < 0 ? -1 : waters.IndexOf(down);
             cells[k] = new RiverCell(cell, river, water[k], level) { Adds = river < 0 || Adds(waters, block, river) };

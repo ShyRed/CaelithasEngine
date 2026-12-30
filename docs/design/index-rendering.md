@@ -35,6 +35,7 @@ The Vulkan renderer: the device and the Frame, what is drawn, light and sky, and
 | [fsr-upscaler.md](fsr-upscaler.md) | AMD's FSR 3.1 as an upscaler plug-in: the pinned SDK, its native build, interop, which View it takes, sky motion and the reactive mask, sharpening, fallback to TAA |
 | [render-scale.md](render-scale.md) | The Render Scale: scaled targets, the Post Target, TAAU's reconstruction, mip bias, RCAS sharpening, and the upscaler seam FSR plugs into |
 | [temporal-aa.md](temporal-aa.md) | TAA: Halton jitter, the history and the resolve, resets and `View.Cut`, its order before the post passes, its known limits |
+| [follow-camera.md](follow-camera.md) | The Eye Camera at a body's eyes, the Follow Camera behind it, and what it does in tight places |
 | [views-and-depth.md](views-and-depth.md) | Camera and View, camera-relative hi/lo transforms, reversed-Z depth, the sky's depth test, the minimal mesh path, what Views share |
 | [atmosphere-and-sky.md](atmosphere-and-sky.md) | `AtmosphereDesc` and the Atmosphere Generator, the Hillaire tables per body and per View, the CPU reference, units |
 | [sky-objects.md](sky-objects.md) | The sun's disc, the moon, stars and the galaxy's glow drawn as light from outside the Atmosphere |

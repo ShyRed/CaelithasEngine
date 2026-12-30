@@ -333,6 +333,7 @@ public sealed class OtherWorldTests
         using var regions = new BodyRegions(pool);
         var planet = Planets.Examples.Single(planet => planet.Name == name);
         var tag = PlanetTag.Of(planet);
+        Assert.Equal(planet.Tag, tag); // Anything else would be ignored without a word.
         var wishes = tag?.Wishes ?? LookoutWishes.Default;
 
         // 100 minutes, in which most of them turn by 24 degrees and one as slow as the Moon by less than one.

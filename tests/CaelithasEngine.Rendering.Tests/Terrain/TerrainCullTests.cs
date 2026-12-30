@@ -169,7 +169,7 @@ public sealed class TerrainCullTests
 
     private sealed class NoUploads : ITileUploads
     {
-        public void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<byte> classes)
+        public void Write(int slot, SurfaceChunk chunk, ReadOnlySpan<byte> classes, ReadOnlySpan<long> drawn, long frame)
         {
         }
     }
