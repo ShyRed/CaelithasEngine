@@ -117,6 +117,8 @@ Built after [the design](../design/lakes.md#dry-beds), and seen on a trial plane
 
 Warm, 25 °C, dry, a third sea: the first planet of the menu with lakes (`Lakes.Natural`). The player lands on salt, with water and hills in view where there are any.
 
-- **The map has more salt than the ground.** A search for salt looked at 40 places up close at each of three hours, starting from the map's salt. At 27, 13 and 23 of them it found some within 5 km. That is no fair sample, as a search likes shores and the feet of mountains.
-- **So at one of six hours the player lands beside the salt,** on a dry shore. Seven of the eight best places then lie in one basin by the sea, as water in view counts: 16 to 73 m high on the map, and grass, a shore or sea on the ground. Inland there is salt at that hour too. Why that basin comes out otherwise up close isn't known.
+- **From orbit and up close the salt is the same, give or take a map's cell** of 39 km. Of the area of all 1,119 cells of salt on the map 83% is a bed or a lake on the ground, where only the lowest of a cell's sixteen parts are. 33 cells have none of it, and no basin of the 75 is without. (A first count said 63 of 120 places. Those were the landing search's, which likes shores.)
+- **Dry beds below the sea's level were called sea floor,** on the ground and on the map: flat and dry, but sand in place of salt. A landing at one hour found that. Now the liquid's own level decides, which there is lower than the sea's.
+- **The player lands above the sea's level.** With the beds below it as salt too, all six hours tried landed on salt, but the game's own landing went into a basin 104 m below the sea. There the sea's water hangs over the bank (#671). So this planet's wish gives such ground no points, and the landing is the one from before.
+- **At one of six hours that is a dry shore** and no salt: water in view counts, and the best places by the map lie in one basin by the sea whose floor is at −20 m.
 - **Tried and left out:** letting the search judge a place by the class of its own map cell. The hour stayed as it was, and four landings of two other planets moved.
