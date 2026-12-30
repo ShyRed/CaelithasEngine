@@ -43,7 +43,7 @@ internal sealed class HerdMembers(int members) : Benchmark
     {
         for (var i = 0; i < Ticks; i++)
         {
-            _herd.Tick([], 1.0 / 30);
+            _herd.Tick([], [], 1.0 / 30);
         }
     }
 

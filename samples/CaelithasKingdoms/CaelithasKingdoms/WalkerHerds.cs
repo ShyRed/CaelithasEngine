@@ -16,6 +16,9 @@ public static class WalkerHerds
     /// <summary>Head up, looking about.</summary>
     public const string LookUp = "look up";
 
+    /// <summary>Whom the hinds are shy of.</summary>
+    public const string Player = "player";
+
     /// <summary>Hinds on a meadow. When one walks on to better grass, those beside her soon do too.</summary>
     public static HerdPlan Hinds { get; } = new()
     {
@@ -27,6 +30,17 @@ public static class WalkerHerds
             new Habit(StepOn) { Seconds = (4, 8), Weight = 0.9, Pace = 0.3, Metres = (0.7, 1.8) },
             new Habit(LookUp) { Seconds = (4, 10), Weight = 0.13, Catching = 0.5 },
             new Habit("walk on") { Seconds = (10, 25), Weight = 0.02, Catching = 12, Pace = 0.75, Metres = (5, 11) },
+            new Habit("walk off") { Seconds = (5, 10), Weight = 0, Pace = 1, Metres = (5, 10) },
+            new Habit("hurry off") { Seconds = (5, 10), Weight = 0, Pace = 1.6, Metres = (5, 10) },
+        ],
+
+        // As shy as in a park (the maintainer, 2026-12-30): wild ones run from a walker at about 128 m.
+        Shy =
+        [
+            new Shyness(Player)
+            {
+                Notices = 25, Noticing = LookUp, Leaves = 15, Leaving = "walk off", Flees = 8, Fleeing = "hurry off", Fast = 2.2, FleesFromFast = 20, Safe = 32, Calm = (6, 12),
+            },
         ],
     };
 
