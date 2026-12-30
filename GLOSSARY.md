@@ -877,7 +877,7 @@ Chains side by side that hold on to each other by threads across, which may slac
 _Avoid_: cloth simulation, soft body, chain sheet (a Sheet is a mesh)
 
 **Chain Plan**:
-Which bones of a body are Chains and how each joint swings: its pull back, drag, weight, mass, air and flutter. Data that a game sets.
+Which bones of a body are Chains, how each joint swings (its pull back, drag, weight, mass, air, flutter and radius) and which capsules on bones they bump against, its shapes. Data that a game sets.
 _Avoid_: spring settings, chain config
 
 **Posed Mesh**:

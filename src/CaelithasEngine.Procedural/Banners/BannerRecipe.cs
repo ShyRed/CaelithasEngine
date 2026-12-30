@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Generation;
-using CaelithasEngine.Procedural.Creatures;
 
 namespace CaelithasEngine.Procedural.Banners;
 
@@ -90,9 +89,9 @@ public readonly record struct BannerRecipe(Seed Seed) : IRecipe
             throw new ArgumentException($"A banner is 0.05 to 20 m wide and 0.05 to 40 m long, with a Taper of 0.05 to 1.5, 0 to {MaxTails} Tails of 0 to 0.6 of its length, Folds of 0 to 0.1, Wear of 0 to 1 and a Weight above 0, not {this}.");
         }
 
-        if (!(Strips is >= 2 and <= 8 && Bones is >= 2 and <= 12 && Strips * Bones < Skeleton.MaxBones))
+        if (Strips is < 2 or > 8 || Bones is < 2 or > 12)
         {
-            throw new ArgumentException($"A banner has 2 to 8 Strips of 2 to 12 Bones, fewer than {Skeleton.MaxBones} in all, not {Strips} of {Bones}.");
+            throw new ArgumentException($"A banner has 2 to 8 Strips of 2 to 12 Bones, not {Strips} of {Bones}.");
         }
 
         var bands = Bands.IsDefault ? [] : Bands;
