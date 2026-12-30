@@ -92,7 +92,7 @@ public sealed class PlayerBodyTests
         {
             var eye = walker.Direction;
             Put();
-            player.Frame(walker, default, false, false, default, default, 0, look, 1.0 / 144);
+            player.Frame(walker, default, false, false, default, default, 0, look, behind: null, 1.0 / 144);
             var moved = Level(walker.Direction, eye) * ground.Radius * 144;
             Assert.True(gone < -1.7 || moved is > 0.7 and < 1.2, $"The eye moves at {moved:F2} m/s, {-gone:F2} m before the walker stands.");
         }
@@ -129,7 +129,7 @@ public sealed class PlayerBodyTests
         {
             for (var i = 0; i < frames; i++)
             {
-                player.Frame(walker, move, false, jumps, mouse, default, 0, look, Frame);
+                player.Frame(walker, move, false, jumps, mouse, default, 0, look, behind: null, Frame);
                 stepped += player.Stepped;
             }
         }
