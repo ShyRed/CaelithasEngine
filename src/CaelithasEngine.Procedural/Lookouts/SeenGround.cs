@@ -24,6 +24,9 @@ internal sealed class SeenGround
 
     // What is closer hides the view, what is farther is the view.
     private const double Near = 4_000;
+
+    // From how far on what stands counts as tall: a bank or a boulder beside one's feet doesn't.
+    private const double TallFrom = 1_500;
     private const double Eye = 1.7;
 
     // A single peak counts by its middle, up to a height at which it fills the picture.
@@ -112,6 +115,26 @@ internal sealed class SeenGround
         return OnMap(direction, out level);
     }
 
+    // Only where it counts: it takes some looks of its own.
+    private string? ClassAt(double3 place)
+    {
+        if (_exact.Length == 0)
+        {
+            return null;
+        }
+
+        var node = CubeSphere.NodeAt(place, _level);
+        foreach (var (known, ground) in _exact)
+        {
+            if (known == node)
+            {
+                return ground.SampleClass(place)?.Name;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>How steep the ground is about a place, in radians: over 20 m or over 100 m, whichever is more.</summary>
     public double SlopeAt(double3 place)
     {
@@ -142,7 +165,7 @@ internal sealed class SeenGround
     public Lookout Look(double3 place, ReadOnlySpan<double3> lights, LookoutWishes wishes, int ways = Ways, double3? towards = null)
     {
         var ground = At(place, out var level, out var isExact);
-        var (slope, isLit) = (SlopeAt(place), IsLit(place, lights, wishes));
+        var (slope, isLit, name) = (SlopeAt(place), IsLit(place, lights, wishes), ClassAt(place));
         if (!(ground >= level + 0.5))
         {
             var across = Across(place, lights);
@@ -183,7 +206,7 @@ internal sealed class SeenGround
                 continue;
             }
 
-            var (high, far, wet, river, shut, peak, volcano, deep, shown) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0UL);
+            var (high, far, wet, river, shut, peak, tallest, volcano, deep, shown) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0UL);
             for (var turn = -side; turn <= side; turn++)
             {
                 var k = (way + turn + ways) % ways;
@@ -197,7 +220,8 @@ internal sealed class SeenGround
                     (peak, volcano) = (Math.Max(peak, one.Stands), Math.Max(volcano, one.Volcano));
                 }
 
-                // At its very edge a picture shows no island whole.
+                // At its very edge a picture shows no island whole, nor much of a wall.
+                tallest = Math.Abs(turn) < side ? Math.Max(tallest, one.Tallest) : tallest;
                 shown |= Math.Abs(turn) < side ? 1UL << k : 0;
             }
 
@@ -211,8 +235,10 @@ internal sealed class SeenGround
             {
                 IsDry = true,
                 Height = ground,
+                Ground = name,
                 Slope = slope,
                 Stands = Math.Max(high, Math.Min(peak, HighPeak) * PeakShare),
+                Tallest = tallest,
                 Volcano = volcano,
                 Below = deep,
                 Reach = far,
@@ -288,7 +314,7 @@ internal sealed class SeenGround
 
     private Along LookAlong(double3 place, double3 heading, double eye, ReadOnlySpan<double> rings, int stride, Span<byte> kinds)
     {
-        var (line, near, high, volcano, reach, water, river, shore, deep) = (double.NegativeInfinity, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        var (line, near, high, tallest, volcano, reach, water, river, shore, deep) = (double.NegativeInfinity, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
         var (exact, end, isExact) = (ExactReach, Math.Min(Farthest, 0.3 * Radius), true);
         kinds.Clear();
         for (var ring = 0; ring < kinds.Length && rings[ring * stride] <= end; ring++)
@@ -325,6 +351,7 @@ internal sealed class SeenGround
                 line = slope;
             }
 
+            tallest = metres >= TallFrom && slope >= line ? Math.Max(tallest, slope) : tallest;
             kinds[ring] = isWet ? Wet : slope >= line && (ground - shore) / metres > LeastIsland ? SeenLand : Land;
             if (metres < Near)
             {
@@ -337,7 +364,7 @@ internal sealed class SeenGround
             }
         }
 
-        return new Along(DetMath.Atan(high), DetMath.Atan(volcano), reach, water + (river > water ? river - water : 0), river, DetMath.Atan(near), DetMath.Atan(line), DetMath.Atan(deep), isExact);
+        return new Along(DetMath.Atan(high), DetMath.Atan(tallest), DetMath.Atan(volcano), reach, water + (river > water ? river - water : 0), river, DetMath.Atan(near), DetMath.Atan(line), DetMath.Atan(deep), isExact);
     }
 
     // The angle that a river's water fills between two places on one way, as far as nothing nearer hides it.
@@ -483,7 +510,7 @@ internal sealed class SeenGround
 }
 
 /// <summary>What one way shows; angles in radians, lengths in metres.</summary>
-internal readonly record struct Along(double Stands, double Volcano, double Reach, double Water, double River, double Hidden, double Skyline, double Below, bool IsExact);
+internal readonly record struct Along(double Stands, double Tallest, double Volcano, double Reach, double Water, double River, double Hidden, double Skyline, double Below, bool IsExact);
 
 /// <summary>A piece of land across the water: a bit for each way in which it is seen, and its nearest and farthest step seen.</summary>
 internal readonly record struct Island(ulong Shown, int Near, int Far);

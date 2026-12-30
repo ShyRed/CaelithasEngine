@@ -81,13 +81,16 @@ public sealed record LookoutWishes
     /// <summary>Where to look.</summary>
     public LookoutKinds Kinds { get; init; } = LookoutKinds.Usual;
 
-    /// <summary>The Surface Classes it may lie on, by name, such as a forest's; none, the default, for any. By the body's map, so a place at a
-    /// border may lie just beyond it. Rivers, volcanoes and craters are looked at on any ground.</summary>
+    /// <summary>The Surface Classes it may lie on, by name, such as a forest's; none, the default, for any. The map says where to look, but for rivers, volcanoes and
+    /// craters, and exact ground whether a place really is of them; one that isn't gets a fifth of its points and is not as wished.</summary>
     /// <remarks>Where no land in the light is of these, any will do: some place is better than none.</remarks>
     public ImmutableArray<string> Grounds { get; init; } = [];
 
     /// <summary>The weight of what stands high over the horizon.</summary>
     public double High { get; init; } = 3;
+
+    /// <summary>The weight of the one highest thing in view, near or far, such as a wall beside a valley (<see cref="LookoutSight.Tallest"/>).</summary>
+    public double Tall { get; init; }
 
     /// <summary>The weight of land seen far away.</summary>
     public double Far { get; init; } = 0.05;
@@ -150,7 +153,8 @@ public sealed record LookoutWishes
     /// <summary>How many cells of the coarse map are looked at for each of <see cref="Kinds"/>.</summary>
     public int Cells { get; init; } = 100;
 
-    /// <summary>When a place will do: its points are at least this share of what the next one promises on the coarse map.</summary>
+    /// <summary>When a place will do: its points are at least this share of what the next one promises on the coarse map. Infinite to look at all
+    /// <see cref="Tries"/> and take the best, for wishes the map can't judge, such as walls: then their ground is made side by side.</summary>
     public double Enough { get; init; } = 0.75;
 
     /// <summary>The points of a sight.</summary>
@@ -169,23 +173,26 @@ public sealed record LookoutWishes
         // Water that fills a third of what lies before the feet is best; with nothing else there is less to see.
         var wet = Math.Min(sight.Water / LookoutSight.MuchWater, 1);
         var water = Math.Min(wet / 0.35, 1) * (1 - (0.5 * Math.Max(0, wet - 0.6) / 0.4));
-        var seen = (High * Math.Min(sight.Stands / LookoutSight.VeryHigh, 1)) + (Far * Math.Min(sight.Reach / LookoutSight.VeryFar, 1)) + (Water * water)
+        var seen = (High * Math.Min(sight.Stands / LookoutSight.VeryHigh, 1)) + (Tall * Math.Min(sight.Tallest / LookoutSight.VeryTall, 1)) + (Far * Math.Min(sight.Reach / LookoutSight.VeryFar, 1)) + (Water * water)
             + (Volcanoes * Math.Min(sight.Volcano / LookoutSight.VeryHigh, 1)) + (Rivers * Math.Min(sight.River / LookoutSight.MuchRiver, 1)) + (Islands * Math.Min(sight.Islands / LookoutSight.ManyIslands, 1))
             + (Below * Math.Min(sight.Below / LookoutSight.VeryDeep, 1));
-        return seen * (1 - (Hidden * Math.Min(sight.Hidden / LookoutSight.AllHidden, 1))) * (1 - (ShutIn * Math.Min(sight.ShutIn / LookoutSight.AllShutIn, 1))) * sight.Light;
+        return seen * (1 - (Hidden * Math.Min(sight.Hidden / LookoutSight.AllHidden, 1))) * (1 - (ShutIn * Math.Min(sight.ShutIn / LookoutSight.AllShutIn, 1))) * sight.Light * (IsOnIts(sight) ? 1 : 0.2);
     }
+
+    private bool IsOnIts(in LookoutSight sight) => sight.Ground is null || Grounds.Length == 0 || Grounds.Contains(sight.Ground);
 
     internal bool AsksForIslands => Islands > 0 || Least.Islands > 0;
 
     internal Lookout Rate(in Lookout look)
     {
         var points = PointsOf(look.Sight);
-        return look with { Points = points, IsAsWished = look.Sight.IsDry && look.Sight.IsLit && look.Sight.Slope <= SteepestGround && points >= LeastPoints && look.Sight.ShowsAll(Least) };
+        return look with { Points = points, IsAsWished = look.Sight.IsDry && look.Sight.IsLit && look.Sight.Slope <= SteepestGround && points >= LeastPoints && IsOnIts(look.Sight) && look.Sight.ShowsAll(Least) };
     }
 
     internal LookoutWishes Checked()
     {
         ThrowIfNoWeight(High, nameof(High), double.MaxValue);
+        ThrowIfNoWeight(Tall, nameof(Tall), double.MaxValue);
         ThrowIfNoWeight(Far, nameof(Far), double.MaxValue);
         ThrowIfNoWeight(Below, nameof(Below), double.MaxValue);
         ThrowIfNoWeight(Water, nameof(Water), double.MaxValue);
@@ -197,7 +204,7 @@ public sealed record LookoutWishes
         ThrowIfNoWeight(SteepestGround, nameof(SteepestGround), Math.PI / 2);
         ThrowIfNoWeight(AgainstLight, nameof(AgainstLight), 1);
         ThrowIfNoWeight(WithLight, nameof(WithLight), 1);
-        ThrowIfNoWeight(Enough, nameof(Enough), 1);
+        ThrowIfNoWeight(Enough, nameof(Enough), double.PositiveInfinity);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Places, nameof(Places));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Tries, nameof(Tries));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Cells, nameof(Cells));

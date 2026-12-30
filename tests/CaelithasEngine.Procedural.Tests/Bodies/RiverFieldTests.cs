@@ -44,9 +44,12 @@ public sealed class RiverFieldTests
     // Also on a body of which all is smaller, as its cells are: these maps are coarse, so it has a sixteenth of Earth's radius.
     // Its rivers are steeper, and their water has the mean height of half their width.
     [Theory]
-    [InlineData(1, 0.05)]
-    [InlineData(0.0625, 0.3)]
-    public void Rivers_HoldTheirWaterInABed_AndTheGroundBesideThemNeverLeaps(double radius, double off)
+    [InlineData(1, 0.05, 0)]
+    [InlineData(1, 0.05, 1)]
+    [InlineData(1, 0.05, 2)]
+    [InlineData(0.0625, 0.3, 0)]
+    [InlineData(0.0625, 0.3, 1)]
+    public void Rivers_HoldTheirWaterInABed_AndTheGroundBesideThemNeverLeaps(double radius, double off, double young)
     {
         var body = Body.Of(radius);
         var size = body.Field.Size;
@@ -55,7 +58,7 @@ public sealed class RiverFieldTests
         for (var k = 0; k < 300; k++)
         {
             var (river, _) = body.OnARiver(random);
-            var (ground, water) = body.At(river.Direction, isSparse: true);
+            var (ground, water) = body.At(river.Direction, isSparse: true, young);
             dry += water < ground ? 1 : 0;
             high += Math.Abs(water - river.Level) > off * size ? 1 : 0;
         }
@@ -66,7 +69,8 @@ public sealed class RiverFieldTests
         for (var k = 0; k < 1_500; k++)
         {
             // Three metres, then always the half that differs more: what is left is a leap.
-            var a = body.BesideARiver(random, 330 * size);
+            // With walls also up on them, as far as a river reaches and beyond.
+            var a = body.BesideARiver(random, (young > 0 && k % 2 == 0 ? 4_500 : 330) * size);
             var b = Beside(a, random, 3 * size / body.Radius);
             Assert.True(Leap(a, b, isWater: false) < 0.02 * size && Leap(a, b, isWater: true) < 0.02 * size, $"The ground or its water leaps at {a}.");
         }
@@ -85,9 +89,9 @@ public sealed class RiverFieldTests
 
             return isWater && !(IsWet(a) && IsWet(b)) ? 0 : Math.Abs(up - low);
 
-            double Of(double3 place) => isWater ? body.At(place, true).Water : body.At(place, true).Height;
+            double Of(double3 place) => isWater ? body.At(place, true, young).Water : body.At(place, true, young).Height;
 
-            bool IsWet(double3 place) => body.At(place, true) is var (height, water) && water > height;
+            bool IsWet(double3 place) => body.At(place, true, young) is var (height, water) && water > height;
         }
     }
 
@@ -308,6 +312,49 @@ public sealed class RiverFieldTests
         Assert.Equal(0, allocated);
     }
 
+    // Young ranges are for mountain land alone: the sea and every river stay as they are, and where they stand the ground is as
+    // steep as the Alps, whose slope over 160 m is 0.52 in the mean (docs/research/fine-ground.md).
+    [Fact]
+    public void YoungRanges_MakeMountainsSteep_AndMoveNoShoreAndNoRiver()
+    {
+        var body = Body.Of(1);
+        var random = new Random(12);
+        for (var k = 0; k < 4_000; k++)
+        {
+            var place = k % 2 == 0 ? Anywhere(random) : body.BesideARiver(random, 400);
+            var (soft, water) = body.At(place, isSparse: true);
+            var (steep, waterNow) = body.At(place, isSparse: true, young: 1);
+            Assert.Equal(water, waterNow, 0.001);
+            if (soft < 0)
+            {
+                Assert.Equal(soft, steep, 0.001);
+            }
+
+            Assert.Equal(water > soft, waterNow > steep);
+        }
+
+        var (before, now, places) = (0.0, 0.0, 0);
+        while (places < 400)
+        {
+            var place = Anywhere(random);
+            if (body.StrengthAt(place) < 1_100 || body.At(place, isSparse: true).Height < 500)
+            {
+                continue;
+            }
+
+            var beside = place + (Anywhere(random) * (160 / body.Radius));
+            beside *= 1 / beside.Length();
+            var far = double3.Distance(place, beside) * body.Radius;
+            before += Math.Abs(body.At(place, true).Height - body.At(beside, true).Height) / far;
+            now += Math.Abs(body.At(place, true, 1).Height - body.At(beside, true, 1).Height) / far;
+            places++;
+        }
+
+        // A slope seen along any way is 2/π of itself.
+        var steepness = now / places * Math.PI / 2;
+        Assert.True(steepness is > 0.4 and < 0.7 && now > 1.6 * before, $"Mountains slope by {steepness:F2}, and by {before / places * Math.PI / 2:F2} without.");
+    }
+
     private static double3 Unit(double3 way) => way * (1 / way.Length());
 
     private static double3 Anywhere(Random random)
@@ -354,10 +401,12 @@ public sealed class RiverFieldTests
 
         public RiverField Field => _field;
 
-        public (double Height, double Water) At(double3 place, bool isSparse)
+        public double StrengthAt(double3 place) => _shape.Strength.Sample(place);
+
+        public (double Height, double Water) At(double3 place, bool isSparse, double young = 0)
         {
             _field.Look(place, null, null, isSparse, out var look);
-            var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var river);
+            var height = _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, new YoungRanges.Here(young, 1), out var river);
             return (height, river.Level);
         }
 
@@ -365,7 +414,7 @@ public sealed class RiverFieldTests
         public (double Height, double Least) InMountains(double3 place)
         {
             _field.Look(place, null, null, isSparse: true, out var look);
-            return (_field.Height(ref look, 1_500, 2_500, 0, out _), look.Least);
+            return (_field.Height(ref look, 1_500, 2_500, 0, default, out _), look.Least);
         }
 
         // Places on a river up to 800 m above where another one joins it that is at most three quarters as wide, and that one's end.
@@ -413,7 +462,7 @@ public sealed class RiverFieldTests
         public RiverWater River(double3 place, double grid = 0, bool isSparse = true)
         {
             _field.Look(place, null, null, isSparse, out var look);
-            _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, out var river, grid / Radius);
+            _field.Height(ref look, _shape.Strength.Sample(place), _shape.Map.Sample(place), 0, default, out var river, grid / Radius);
             return river;
         }
 

@@ -207,13 +207,14 @@ internal sealed class RiverField
     /// <param name="strength">How strong the ground's noise is there, in metres.</param>
     /// <param name="smooth">The ground's height without its small hills, in metres.</param>
     /// <param name="noise">Its height with hills of noise, which count where <see cref="Share"/> is under 1.</param>
+    /// <param name="young">How much of <see cref="YoungRanges"/> there is.</param>
     /// <param name="river">The nearest river's water, in metres. It stands there where its level is higher than the ground, and that goes
     /// on under the banks; <see cref="Dry"/> farther off.</param>
     /// <param name="grid">As for <see cref="Terrain.IHeightField"/>: for whose line a place is. 0 for the nearest river's.</param>
     /// <param name="rise">What of <paramref name="smooth"/> stands on the ground whatever that is, such as a steep volcano, in metres: a lake shapes what is
     /// beneath, so it rises out of the water as it is.</param>
     [HotPath]
-    public double Height(ref Place place, double strength, double smooth, double noise, out RiverWater river, double grid = 0, double rise = 0)
+    public double Height(ref Place place, double strength, double smooth, double noise, in YoungRanges.Here young, out RiverWater river, double grid = 0, double rise = 0)
     {
         var water = Dry;
         river = RiverWater.None;
@@ -227,15 +228,23 @@ internal sealed class RiverField
         }
 
         smooth /= _size;
-        var hills = new Hill(this, place, strength / _size, smooth);
-        var height = hills.Height();
+        if (Share == 0 && !place.IsNear)
+        {
+            return OnDryHills(place, strength / _size, smooth, noise / _size, young) * _size;
+        }
+
+        var hills = new Hill(this, place, strength / _size, smooth, young);
+        var height = hills.Height(out var walls);
         if (Share < 1)
         {
             // Beside a river it is water's all the same.
             var own = Math.Max(Share, place.IsNear ? Ease((1_600 - place.Least) / 1_200) : 0);
 
             // Two kinds of hills that know nothing of each other are only 0.7 times as rough half and half. These weights keep 0.9.
-            height = smooth + (((noise / _size) - smooth) * (1 - own)) + ((height - smooth) * (own * (2 - own)));
+            var share = own * (2 - own);
+
+            // Mountains don't ask what made the hills: they stand in full on any.
+            height = smooth + (((noise / _size) - smooth) * ((1 - own) * hills.Kept)) + ((height - smooth) * share) + (walls * (1 - share));
         }
 
         if (place.IsNear)
@@ -253,6 +262,15 @@ internal sealed class RiverField
         }
 
         return height * _size;
+    }
+
+    // Where water made nothing, mountains stand on hills of noise.
+    private double OnDryHills(in Place place, double strength, double smooth, double noise, in YoungRanges.Here young)
+    {
+        var tall = Tall(strength, smooth);
+        return !young.IsAny || smooth <= 0 || tall <= YoungRanges.From ? noise
+            : smooth + ((noise - smooth) * YoungRanges.HillsKept(tall, young))
+                + YoungRanges.Height(place.Direction, place.Direction * _radius, young, tall, double.MaxValue, 0, default, _key);
     }
 
     // How far the rivers are and what they are like, all near stretches together, nearer ones more: so nothing jumps where two are equally near.
@@ -681,15 +699,25 @@ internal sealed class RiverField
         private readonly double _tall;
         private readonly double _rough;
 
+        // How high they were before mountains took their place, and how much of those there is: none unless they stand here.
+        private readonly double _hills;
+        private readonly YoungRanges.Here _young;
+
         // How high the noise makes a hill, about 1, and how that rises.
         private readonly double _top;
         private readonly double3 _topRises;
 
-        public Hill(RiverField of, in Place place, double strength, double smooth)
+        public Hill(RiverField of, in Place place, double strength, double smooth, in YoungRanges.Here young)
         {
             (_of, _smooth) = (of, smooth);
             _place = ref place;
             _tall = Tall(strength, smooth);
+            if (young.IsAny && smooth > 0 && _tall > YoungRanges.From)
+            {
+                (_hills, _young) = (_tall, young);
+                _tall *= Kept;
+            }
+
             _rough = Math.Clamp(_tall / 160, 0.06, 1);
 
             // Round tops, and dry valleys where the noise passes nought.
@@ -699,8 +727,13 @@ internal sealed class RiverField
             _topRises = (place.Slopes.First * (TopBroad * first / a)) + (place.Slopes.Second * (TopNear * second / b));
         }
 
-        public double Height()
+        /// <summary>How much of the hills is left where mountains stand.</summary>
+        public double Kept => _young.IsAny ? YoungRanges.HillsKept(_hills, _young) : 1;
+
+        /// <summary>The ground, and how much of its height are <see cref="YoungRanges"/>.</summary>
+        public double Height(out double walls)
         {
+            walls = 0;
             ref readonly var place = ref _place;
             var open = Foot(_smooth, _tall) + (_tall * (Base + Crest + (Own * _top)));
 
@@ -720,7 +753,17 @@ internal sealed class RiverField
                 rise = valley.Rise + ((1 - valley.Rise) * leaves);
             }
 
-            height += Gullies(up, stands);
+            if (_young.IsAny)
+            {
+                var at = place.Direction * _of._radius;
+                walls = YoungRanges.Height(
+                    place.Direction, at, _young, _hills, place.IsNear ? place.Least : double.MaxValue, 0.5 * place.Width, place.Away, _of._key);
+                height += walls;
+            }
+
+            // Walls have ribs of their own, down to as fine ones.
+            var gullies = _young.IsAny ? 1 - YoungRanges.Taken(_hills, _young) : 1;
+            height += gullies <= 0 ? 0 : gullies * Gullies(up, stands);
             double fine = (Fine118 * place.Noise[4]) + (Fine57 * place.Noise[5]) + (Fine27 * place.Noise[6]) + (Fine13 * place.Noise[7]);
             return height + (Math.Min(_tall * FineOfHills, FineHills) * fine * (FineOnFloor + (FineOnSlope * rise)));
         }

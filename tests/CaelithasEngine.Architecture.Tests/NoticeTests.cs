@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace CaelithasEngine.Architecture.Tests;
 
@@ -160,6 +161,21 @@ public sealed class NoticeTests
             {
                 problems.Add($"{entry.Path}: needs an author or a copyright");
             }
+        }
+
+        // An Asset packed from many files has their Provenance in a file of its own beside this one, for the bytes that ship.
+        foreach (var file in Directory.GetFiles(folder, "provenance-*.json"))
+        {
+            using var packed = JsonDocument.Parse(File.ReadAllBytes(file));
+            var (name, asset) = (Path.GetFileName(file), packed.RootElement.GetProperty("asset"u8).GetString()!);
+            if (!byPath.TryGetValue(asset, out var entry) || entry.Sha256 != packed.RootElement.GetProperty("sha256"u8).GetString())
+            {
+                problems.Add($"{name}: is about other bytes than {asset} in provenance.json");
+            }
+
+            problems.AddRange(packed.RootElement.GetProperty("files"u8).EnumerateArray()
+                .Where(source => LicencePolicy.CheckAsset(source.GetProperty("licence"u8).GetString()!, "mesh", false, false) is not null || source.GetProperty("copyright"u8).GetString() is null or "")
+                .Select(source => $"{name}: {source.GetProperty("path"u8)} has no owner or no licence that allows it"));
         }
 
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));

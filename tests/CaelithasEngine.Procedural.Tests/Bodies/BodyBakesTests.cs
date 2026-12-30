@@ -462,7 +462,7 @@ public sealed class BodyBakesTests : IDisposable
         {
             Radius = BodyRecipe.MaxRadius * 2, Relief = 4, OceanShare = 1.01, Pressure = 11, MeanTemperature = 400, Rainfall = double.PositiveInfinity,
             SmallestRiver = 1e6, SmallestValley = 0, Valleys = 2, Orbit = new BodyOrbit { Tilt = 9 }, Tectonics = new() { Plates = 65, Strength = 3.5 },
-            Landforms = new() { VolcanoChains = 11, OldRanges = 11, SteepVolcanoes = 11, Archipelagos = 11, Islands = new() { Land = 2, Height = 9, Spacing = 0, Clumping = -1, SizeSpread = 2, Unevenness = 3, Cliffs = 3 }, VolcanoHeight = 4, Pins = [new LandformPin("wide", LandformKind.Volcano, 91, 0) { Height = 1e9, Width = 1, Age = -1 }] },
+            Landforms = new() { VolcanoChains = 11, OldRanges = 11, YoungRanges = 11, SteepVolcanoes = 11, Archipelagos = 11, Islands = new() { Land = 2, Height = 9, Spacing = 0, Clumping = -1, SizeSpread = 2, Unevenness = 3, Cliffs = 3 }, VolcanoHeight = 4, Pins = [new LandformPin("wide", LandformKind.Volcano, 91, 0) { Height = 1e9, Width = 1, Age = -1 }] },
         };
         var least = new BodyRecipe { Radius = 1, Relief = -1, OceanShare = -0.2, RainFactor = -1, Tectonics = new() { Plates = 0, Drift = -3 } };
         using var launch = new Launch(null, Plain());
@@ -474,7 +474,7 @@ public sealed class BodyBakesTests : IDisposable
                     SmallestRiver = 100_000, SmallestValley = 1, Valleys = 1, Orbit = new BodyOrbit { Tilt = Math.PI }, Tectonics = new() { Plates = 64, Strength = 3 },
                     Landforms = new()
                     {
-                        VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, SteepVolcanoes = Landforms.MostAmount, VolcanoHeight = 3,
+                        VolcanoChains = Landforms.MostAmount, OldRanges = Landforms.MostAmount, SteepVolcanoes = Landforms.MostAmount, YoungRanges = Landforms.MostYoungRanges, VolcanoHeight = 3,
                         Archipelagos = Landforms.MostAmount, Islands = new() { Land = 0.7, Height = 3, Spacing = 0.3, Clumping = 0, SizeSpread = 1.5, Unevenness = 1, Cliffs = 2 },
                         Pins = [new LandformPin("wide", LandformKind.Volcano, 90, 0) { Height = 30_000, Width = 120.0 / 6_371 * BodyRecipe.MaxRadius }],
                     },

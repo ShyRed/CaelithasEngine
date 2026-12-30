@@ -273,9 +273,10 @@ public sealed class LakeTests
     [InlineData(0.0625, 1, 64, 60_000, Traits = ["Category", "Slow"])]
     [InlineData(1, 4, 64, 60_000, Traits = ["Category", "Slow"])]
     [InlineData(1, 1, 256, 60_000, Traits = ["Category", "Slow"])]
-    public void Ground_WithLakes_HoldsThem_AndRiversMeetThemWithoutAStep(double size, double rain, int cellsAcross, int places)
+    [InlineData(1, 1, 64, 6_000, 1)]
+    public void Ground_WithLakes_HoldsThem_AndRiversMeetThemWithoutAStep(double size, double rain, int cellsAcross, int places, double young = 0)
     {
-        var recipe = new BodyRecipe { Seed = 1, Radius = size * 6_371_000, Rainfall = rain, Lakes = Lakes.Natural };
+        var recipe = new BodyRecipe { Seed = 1, Radius = size * 6_371_000, Rainfall = rain, Lakes = Lakes.Natural, Relief = 1 + young, Landforms = new Landforms { YoungRanges = young } };
         var map = SharedBodies.Bake(recipe, cellsAcross);
         var shape = new MapShape(recipe, map);
         var wear = CoarseWear.Of(recipe, map, shape)!;
@@ -451,16 +452,18 @@ public sealed class LakeTests
     }
 
     // What a Node promises, where it is hardest to keep: at the edges of lakes, on steep coasts and in flat land, from Nodes of a thousand kilometres to
-    // some metres. Both as for ground with rivers alone (ValleyLimits): bounds for every point, the error for all but one of 10,000.
+    // some metres. Both as for ground with rivers alone (ValleyLimits): bounds for every point, the error for all but one of 10,000, and of 1,000 where
+    // walls stand behind the shore (YoungRanges).
     [Theory]
     [InlineData(1, 1, 1)]
     [InlineData(0.0625, 1, 1)]
     [InlineData(1, 4, 2, Traits = ["Category", "Slow"])]
     [InlineData(1.5, 1, 3, Traits = ["Category", "Slow"])]
     [InlineData(1, 1, 1, true)]
-    public void BoundsAndErrors_AtShores_Hold(double size, double rain, ulong seed, bool hasVolcano = false)
+    [InlineData(1, 1, 1, false, 1)]
+    public void BoundsAndErrors_AtShores_Hold(double size, double rain, ulong seed, bool hasVolcano = false, double young = 0)
     {
-        var recipe = new BodyRecipe { Seed = seed, Radius = size * 6_371_000, Rainfall = rain, Lakes = Lakes.Natural };
+        var recipe = new BodyRecipe { Seed = seed, Radius = size * 6_371_000, Rainfall = rain, Lakes = Lakes.Natural, Relief = 1 + young, Landforms = new Landforms { YoungRanges = young } };
         var map = SharedBodies.Bake(recipe);
         if (hasVolcano)
         {
@@ -543,7 +546,7 @@ public sealed class LakeTests
         });
 
         Assert.True(outside == 0, $"{outside} heights lie outside their Node's Bounds: {first}.");
-        Assert.True(over <= 5 + (points / 10_000), $"{over} of {points} points lie farther off than the error says, the farthest {farthest:F1} times.");
+        Assert.True(over <= 5 + (points / (young > 0 ? 1_000 : 10_000)), $"{over} of {points} points lie farther off than the error says, the farthest {farthest:F1} times.");
 
         double Height(double3 place) => ground.Height(place, 0, null, null, isSparse: true, grid: 0, out _);
     }

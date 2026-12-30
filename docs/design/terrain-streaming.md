@@ -73,6 +73,7 @@ Fire Islands' mountain belt asks for more than the sample's 2,048 slots. Its pix
 | 3,072, 473 MiB | 11.7 px | 10.7 px | 10.7 px | 10.7 px |
 
 - **A larger pool isn't worth it.** At 10.7 px High uses 1,566 slots, but a step finer brings back a whole level and needs over 2,765. Let the ground come to rest before counting, up to 24 s on two building threads: earlier it looks better than it is.
+- **Nor in Giant Mountains,** where it does bring the error down at High: with 2,048, 2,560 and 3,072 slots 9.7, 8.0 and 8.0 px in one valley and 10.7, 8.0 and 8.0 in another, and 8.0 with any at two more places. But standing still 0.5% of the picture differs by more than 12 of 255, all of it at the edges of snow on one far crest, and nobody sees it who isn't told where to look.
 - **Neither is refining above 60 % of the pool.** The ground comes back to the error of a fresh arrival within some 6 to 12 s of a flight, a fast turn or a jump, and is at most a tenth coarser after a turn. A rule that refined from rest too brought nothing in these places, and needed three guards: it swung in every Frame where one step goes from under 60 % to over 90 %, unless it remembered the step that failed; and it never came to rest where it left out the Nodes held for outside the view.
 
 ## Level of detail and pool size

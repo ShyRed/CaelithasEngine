@@ -14,12 +14,14 @@ public sealed class SmallLakeTests
     [InlineData("like Earth", Traits = ["Category", "Slow"])]
     [InlineData("dry", Traits = ["Category", "Slow"])]
     [InlineData("every hollow full", Traits = ["Category", "Slow"])]
+    [InlineData("young mountains", Traits = ["Category", "Slow"])]
     public void Lakes_OfAllRegions_HoldTheirWater_AndAreOneOverEdges(string world)
     {
         var recipe = world switch
         {
             "dry" => new BodyRecipe { Seed = 1, OceanShare = 0.3, MeanTemperature = 298, Lakes = Lakes.Natural },
             "every hollow full" => new BodyRecipe { Seed = 1, Lakes = Lakes.Natural with { Evaporation = 0 } },
+            "young mountains" => new BodyRecipe { Seed = 1, Relief = 1.5, Landforms = new Landforms { YoungRanges = Landforms.MostYoungRanges }, Lakes = Lakes.Natural },
             _ => new BodyRecipe { Seed = 1, Lakes = Lakes.Natural },
         };
         var body = new Made(recipe);
