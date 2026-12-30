@@ -19,6 +19,10 @@ extern struct ShadingModel : IShadingModel;
 [[vk::constant_id(0)]] const uint Preset = 0;
 static const uint PresetAnime = 1;
 
+// Whether these Nodes, or their parents, have a third river (SurfaceChunk.ThirdLines). Pipelines of their own, as few Nodes do: an AMD integrated GPU
+// took up to 0.8 ms for asking at every wet one.
+[[vk::constant_id(5)]] const uint HasThirds = 0;
+
 static const uint WaveCount = 16;            // TerrainWater.Waves
 static const uint NoRow = 0xFFFFFFFFu;
 
@@ -101,13 +105,18 @@ RiverSide besideRiver(uint* lines, uint* thirds, uint at, float depth, float spa
     uint line = lines[at];
     float2 one = unpackedRiver(line);
     float2 other = unpackedRiver(line >> 15);
-    // Without a branch: the table's first number stands in where there is no third. Used in one alone, the compiler would read the row's address
-    // there, wherever it stands here.
-    uint slot = at / SlotSamples;
-    uint start = thirds[slot];
-    bool isThere = (line & HasThird) != 0u && start != 0u;
-    uint packed = thirds[isThere ? start + (at - (slot * SlotSamples)) : 0u];
-    float2 third = unpackedRiver(isThere ? packed : 0u);
+    // As unpackedRiver(0) gives it: no river.
+    float2 third = float2(0.0, -4096.0);
+    if (HasThirds != 0u)
+    {
+        // Without another branch: the table's first number stands in where there is no third. Used in one alone, the compiler would read the row's
+        // address there, wherever it stands here.
+        uint slot = at / SlotSamples;
+        uint start = thirds[slot];
+        bool isThere = (line & HasThird) != 0u && start != 0u;
+        uint packed = thirds[isThere ? start + (at - (slot * SlotSamples)) : 0u];
+        third = unpackedRiver(isThere ? packed : 0u);
+    }
 
     float3 width = float3(one.y, other.y, third.y);
     RiverSide o;
@@ -144,7 +153,6 @@ struct WaterVertex
     float3 up;
     RiverSide river;
     float slope;
-    uint hasThird;       // whether a third river may be there: of the Node and its parent
 };
 
 TerrainWater* waterOf(NodeRecord node)
@@ -172,7 +180,7 @@ float3 insideOf(float4 across, float4 halves)
 // Whether a pixel lies between two rivers of one kind and not at one: samples on either side go by different rivers there, and across passes 0
 // between them, but faster than at a river's own middle. By the triangle's slope along the ground as seen from above, so the same wherever the eye
 // is. now: the clip position's xyw, in metres but for the projection; up: in view space.
-bool3 isBetweenRivers(float4 across, float3 now, float3 up, bool hasThird)
+bool3 isBetweenRivers(float4 across, float3 now, float3 up)
 {
     float3 p = float3(now.xy / view->projection.xy, now.z);
     up = float3(up.x, -up.yz);
@@ -188,8 +196,7 @@ bool3 isBetweenRivers(float4 across, float3 now, float3 up, bool hasThird)
     float2 slope = (ax * ax * yy) - (2.0 * ax * ay * xy) + (ay * ay * xx);
     float steepest = SteepestAcross * SteepestAcross * ((xx * yy) - (xy * xy));
     bool isThird = false;
-    // The same for the whole triangle, so the pixels side by side are all here.
-    if (hasThird)
+    if (HasThirds != 0u)
     {
         float bx = ddx(across.z);
         float by = ddy(across.z);
@@ -246,7 +253,6 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
     WaterVertex o;
     o.river = besideRiver(lines, thirds, place.at.x, own, spacing * (1.0 + place.k), above);
     float3 lift = up * o.river.lift;
-    o.hasThird = lines[place.at.x] & HasThird;
     o.slope = steepnessOf(normal, up);
     // Where the parent has no liquid at one of the two, there is nothing to go to, and the depth stays until it takes over.
     if (place.k != 0.0 && min(a, b) >= NoLiquid)
@@ -256,7 +262,6 @@ WaterVertex placedWater(uint vertex, uint instance, bool last)
         float3 there = ((upA * sideA.lift) + (upB * sideB.lift)) * 0.5;
         lift = place.k == 1.0 ? there : lift + ((there - lift) * place.k);
         o.river = mixed(o.river, mixed(sideA, sideB, 0.5), place.k);
-        o.hasThird |= lines[coarser.x] & HasThird;
         o.slope += (((steepnessOf(normalA, upA) + steepnessOf(normalB, upB)) * 0.5) - o.slope) * place.k;
     }
 
@@ -287,7 +292,6 @@ struct WaterPrepassOut
     centroid float3 before : BEFORE;
     float4 across : ACROSS;           // packedAcross
     float4 halves : HALVES;           // packedHalves
-    nointerpolation uint hasThird : THIRD;
 };
 
 [shader("vertex")]
@@ -299,7 +303,6 @@ WaterPrepassOut waterPrepassVertex(uint vertex : SV_VertexID, uint instance : SV
     o.normal = toView(turned(w.up));
     o.across = packedAcross(w.river);
     o.halves = packedHalves(w.river);
-    o.hasThird = w.hasThird;
     o.now = w.position.xyw;
     o.before = terrainStill(nodes[instance]) ? w.position.xyw : placedWater(vertex, instance, true).position.xyw;
     return o;
@@ -310,7 +313,7 @@ WaterPrepassOut waterPrepassVertex(uint vertex : SV_VertexID, uint instance : SV
 PrepassOut waterPrepass(WaterPrepassOut input)
 {
     // Asked first and for every pixel: it compares pixels side by side, and those a branch has left have no numbers to compare.
-    bool3 isBetween = isBetweenRivers(input.across, input.now, normalize(input.normal), input.hasThird != 0u);
+    bool3 isBetween = isBetweenRivers(input.across, input.now, normalize(input.normal));
     if (isBesideWater(input.across, input.halves, isBetween))
     {
         discard;

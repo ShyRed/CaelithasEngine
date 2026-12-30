@@ -136,6 +136,9 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     // Where the table of third lines starts, likewise.
     public ulong ThirdAddress => DepthAddress == 0 ? 0 : LineAddress + ((ulong)_slots * LineBytes);
 
+    // Whether a slot has third lines.
+    public bool HasThird(int slot) => _thirdOf[slot] >= 0;
+
     // The unit TerrainPosition encodes this terrain's points and eye in.
     public double Unit => _unit;
 

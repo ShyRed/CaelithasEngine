@@ -9,10 +9,11 @@ using CaelithasEngine.Rendering.Shaders;
 namespace CaelithasEngine.Rendering.Terrain;
 
 // The terrains' liquid (engine/shaders/water.slang, docs/design/water.md): the same Nodes drawn again at the liquid's
-// level. Per View and terrain two batches more, after every ground batch: the Nodes along a shore on the ground's own
-// grid, which morph as the ground does so the shoreline holds, and the drowned Nodes on a coarse one, whose ground is not
-// drawn. A View and a terrain's place in the arrays is its ground batch's index; a liquid batch's is that plus _placed,
-// once or twice. Pipelines and shader modules exist only once a terrain that may have liquid
+// level. Per View and terrain three batches more, after every ground batch: the Nodes along a shore on the ground's own
+// grid, which morph as the ground does so the shoreline holds, the drowned Nodes on a coarse one, whose ground is not
+// drawn, and those of the first with a third river (SurfaceChunk.ThirdLines), by pipelines of their own.
+// A View and a terrain's place in the arrays is its ground batch's index; a liquid batch's is that plus _placed,
+// once to three times. Pipelines and shader modules exist only once a terrain that may have liquid
 // does, or a generated body is asked for.
 internal sealed unsafe partial class TerrainDraw
 {
@@ -27,11 +28,12 @@ internal sealed unsafe partial class TerrainDraw
     // The rows and columns between those a drowned Node's liquid draws: 8 x 8 quads.
     internal const int DrownedStep = 8;
 
-    // Ground, liquid along a shore, liquid over drowned ground.
-    private const int BatchKinds = 3;
+    // Ground, liquid along a shore, liquid over drowned ground, liquid along a shore with a third river.
+    private const int BatchKinds = 4;
+    private const int Drowned = 2, WithThirds = 3;
 
-    // Per preset, the shading and then the pre-pass.
-    private readonly VkPipeline[] _waterPipelines = new VkPipeline[2 * ShadingPreset.All.Length * 2];
+    // Per preset, the shading and then the pre-pass: without a third river and with one, and all of these again for a step.
+    private readonly VkPipeline[] _waterPipelines = new VkPipeline[4 * ShadingPreset.All.Length * 2];
     private VkShaderModule[] _waterModules = [];
     private TerrainWater[] _waters = new TerrainWater[8];
     private double _seconds;
@@ -100,11 +102,11 @@ internal sealed unsafe partial class TerrainDraw
         var bound = false;
         var sets = stackalloc VkDescriptorSet[2];
         var visible = new WorkLayout(_batchCount, _recordCount).Visible;
-        for (var first = _placed; first < _stepKind * _placed; first += _placed)
+        for (var kind = 1; kind < _stepKind; kind++)
         {
             for (var t = 0; t < _terrains; t++)
             {
-                var b = first + (view * _terrains) + t;
+                var b = (kind * _placed) + (view * _terrains) + t;
                 if (_batches[b].Count == 0)
                 {
                     continue;
@@ -119,7 +121,7 @@ internal sealed unsafe partial class TerrainDraw
                     table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
                 }
 
-                var pipeline = ((preset.Index + (_batches[b].Changing ? ShadingPreset.All.Length : 0)) * 2) + (prepass ? 1 : 0);
+                var pipeline = WaterPipelineOf(preset.Index, kind == WithThirds, prepass) + (_batches[b].Changing ? _waterPipelines.Length / 2 : 0);
                 if (_waterPipelines[pipeline].IsNull())
                 {
                     FinishSteps();
@@ -174,7 +176,7 @@ internal sealed unsafe partial class TerrainDraw
                 }
 
                 ref readonly var liquid = ref streamer.LiquidOf(node.Slot);
-                if (liquid.Coarse != (kind == 2))
+                if (kind != (liquid.Coarse ? Drowned : HasThirds(terrain.Pool, node) ? WithThirds : 1))
                 {
                     continue;
                 }
@@ -213,18 +215,27 @@ internal sealed unsafe partial class TerrainDraw
         }
     }
 
+    // Whether a Node shows a third river, or its parent does, which it morphs into.
+    private static bool HasThirds(TilePool pool, in TerrainNode node) => pool.HasThird(node.Slot) || (node.Coarser is { } coarser && pool.HasThird(coarser.Slot));
+
+    // A pipeline's place in one half of _waterPipelines.
+    private static int WaterPipelineOf(int preset, bool thirds, bool prepass) => ((preset + (thirds ? ShadingPreset.All.Length : 0)) * 2) + (prepass ? 1 : 0);
+
     // Fills one half of _waterPipelines. Stops early once work is stopped.
     private void CreateWaterPipelines(VkPipelineCache cache, VkShaderModule[] modules, Span<VkPipeline> into, bool step = false, StepWork? work = null)
     {
-        for (var preset = 0; preset < modules.Length && work is not { IsStopped: true }; preset++)
+        for (var k = 0; k < 2 * modules.Length && work is not { IsStopped: true }; k++)
         {
+            var (preset, thirds) = (k % modules.Length, k >= modules.Length);
             if (work is not null && work.Skips(preset))
             {
                 continue;
             }
 
-            into[preset * 2] = CreatePipeline(cache, modules[preset], preset, "waterVertex\0"u8, "waterFragment\0"u8, TerrainPipeline.Shading, step: step);
-            into[(preset * 2) + 1] = CreatePipeline(cache, modules[preset], preset, "waterPrepassVertex\0"u8, "waterPrepass\0"u8, TerrainPipeline.Prepass, step: step);
+            into[WaterPipelineOf(preset, thirds, prepass: false)] =
+                CreatePipeline(cache, modules[preset], preset, "waterVertex\0"u8, "waterFragment\0"u8, TerrainPipeline.Shading, step: step, thirds: thirds);
+            into[WaterPipelineOf(preset, thirds, prepass: true)] =
+                CreatePipeline(cache, modules[preset], preset, "waterPrepassVertex\0"u8, "waterPrepass\0"u8, TerrainPipeline.Prepass, step: step, thirds: thirds);
         }
     }
 

@@ -395,7 +395,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             new DrawCommand { IndexCount = (uint)SparseIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount + DrownedIndexCount) });
         if (_stepKind > 1)
         {
-            _commandTemplate.AsSpan(4 * _placed, 2 * _placed).Fill(new DrawCommand { IndexCount = (uint)DrownedIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount) });
+            _commandTemplate.AsSpan(2 * Drowned * _placed, 2 * _placed).Fill(new DrawCommand { IndexCount = (uint)DrownedIndexCount, FirstIndex = (uint)(IndexCount + CasterIndexCount) });
         }
 
         _records.AsSpan(0, _recordCount).CopyTo(new Span<NodeRecord>(ring.Mapped, _recordCount));
@@ -1473,7 +1473,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the
     // ground bit; the shading draws' into the Scene Target, testing depth EQUAL and writing neither; or the wireframe's
     // lines over it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false, bool thirds = false)
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
@@ -1481,20 +1481,22 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
         {
-            // terrain.slang's Preset, HasFarField, HasHexTiles and HasClasses, and terrain-nodes.slang's HasStep.
-            var values = stackalloc uint[5];
+            // terrain.slang's Preset, HasFarField, HasHexTiles and HasClasses, terrain-nodes.slang's HasStep, and water.slang's HasThirds.
+            var values = stackalloc uint[6];
             values[0] = (uint)preset;
             values[1] = farField ? 1u : 0u;
             values[2] = step ? 1u : 0u;
             values[3] = hexTiled ? 1u : 0u;
             values[4] = classes ? 1u : 0u;
-            var entries = stackalloc VkSpecializationMapEntry[5];
+            values[5] = thirds ? 1u : 0u;
+            var entries = stackalloc VkSpecializationMapEntry[6];
             entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[2] = new VkSpecializationMapEntry { ConstantID = 2, Offset = (Brutal.ByteSize32)(2 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[3] = new VkSpecializationMapEntry { ConstantID = 3, Offset = (Brutal.ByteSize32)(3 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
             entries[4] = new VkSpecializationMapEntry { ConstantID = 4, Offset = (Brutal.ByteSize32)(4 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 5, MapEntries = entries, DataSize = (Brutal.ByteSize64)(5 * sizeof(uint)), Data = values };
+            entries[5] = new VkSpecializationMapEntry { ConstantID = 5, Offset = (Brutal.ByteSize32)(5 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 6, MapEntries = entries, DataSize = (Brutal.ByteSize64)(6 * sizeof(uint)), Data = values };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
             stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
             stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
