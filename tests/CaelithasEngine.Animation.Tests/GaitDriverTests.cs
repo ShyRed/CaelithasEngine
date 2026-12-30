@@ -193,41 +193,50 @@ public sealed class GaitDriverTests
         }
     }
 
-    // In a steady walk each foot steps once a stride and stands as long as the gait says, and one that sets off again, wherever in its
-    // stride it stopped, doesn't fall into its first steps: its trunk comes down by less than a twentieth of the height of its hips.
+    // In a steady walk each foot lifts once a stride, no more of them are in the air at once than the gait has there, and each stands
+    // as long as the gait says. One that sets off again, wherever in its stride it stopped, doesn't fall into its first steps: a stone
+    // walker's trunk comes down by less than a twentieth of the height of its hips.
     [Theory]
     [InlineData(2)]
     [InlineData(4)]
     [InlineData(6)]
     [InlineData(4, "animal")]
-    public void Feet_step_as_often_and_stand_as_long_as_the_gait_says(int legs, string body = "stones")
+    [InlineData(4, "hind")]
+    public void Feet_lift_once_a_stride_and_stand_as_long_as_the_gait_says(int legs, string body = "stones")
     {
         var ground = new HillySurface(6_371_000, height: 0, length: 20);
         var walker = Walker(legs, 1);
-        var (skeleton, gait) = body == "animal" ? Animal() : (walker.Skeleton, walker.Gait);
+        var (skeleton, gait) = body switch { "animal" => Animal(), "hind" => Hind(), _ => (walker.Skeleton, walker.Gait) };
+        var most = Enumerable.Range(0, 100).Max(at => gait.Phases.Count(phase => ((at / 100.0) + 1 - phase) % 1 > gait.Duty));
         for (var stop = 0; stop < 6; stop++)
         {
             var driver = new GaitDriver(skeleton, gait);
-            var (at, speed, landings, stands, lowest, again) = (0.0, 0.0, 0, 0, 9f, 900 + (stop * 11));
+            var (at, speed, stands, lowest, again) = (0.0, 0.0, 0, 9f, 900 + (stop * 11));
+            var lifts = new List<int>[legs];
             for (var frame = 0; frame < again + 330; frame++)
             {
+                var wasDown = driver.Feet.ToArray().Select(static foot => foot.IsDown).ToArray();
                 speed += Math.Clamp((frame < again || frame >= again + 200 ? gait.Speed : 0) - speed, -Frame, Frame);
                 at += speed * Frame / ground.Radius;
                 var (sin, cos) = Math.SinCos(at);
                 driver.Advance(ground, new CreatureMotion(new double3(cos, sin, 0), new double3(-sin, cos, 0), speed, 0, null), Frame);
-                foreach (var foot in frame is >= 300 and < 900 ? driver.Feet : [])
+                for (var i = 0; i < legs && frame is >= 300 and < 900; i++)
                 {
-                    landings += foot.HasLanded ? 1 : 0;
-                    stands += foot.IsDown ? 1 : 0;
+                    stands += driver.Feet[i].IsDown ? 1 : 0;
+                    if (wasDown[i] && !driver.Feet[i].IsDown)
+                    {
+                        (lifts[i] ??= []).Add(frame);
+                    }
                 }
 
+                Assert.True(frame is < 300 or >= 900 || driver.Feet.ToArray().Count(static foot => !foot.IsDown) <= most, $"Frame {frame}: more than {most} feet in the air");
                 lowest = frame < again + 200 ? lowest : Math.Min(lowest, driver.Pose.Bones[0].Position.Y);
             }
 
-            var strides = 600 * Frame * gait.Speed / gait.Stride;
-            Assert.InRange(landings / (double)legs, strides - 1, strides + 1);
+            var stride = gait.Stride / (gait.Speed * Frame);
+            Assert.All(lifts, foot => Assert.InRange((foot[^1] - foot[0]) / (foot.Count - 1) / stride, 0.97, 1.03));
             Assert.InRange(stands / (600.0 * legs), gait.Duty - 0.03, gait.Duty + 0.03);
-            Assert.True(body == "animal" || skeleton.Bones[0].Position.Y - lowest < 0.05f * skeleton.Bones[0].Position.Y, $"stop {stop}: its trunk falls by {(skeleton.Bones[0].Position.Y - lowest) * 100:F1} cm as it sets off");
+            Assert.True(body != "stones" || skeleton.Bones[0].Position.Y - lowest < 0.05f * skeleton.Bones[0].Position.Y, $"stop {stop}: its trunk falls by {(skeleton.Bones[0].Position.Y - lowest) * 100:F1} cm as it sets off");
         }
     }
 
@@ -276,6 +285,23 @@ public sealed class GaitDriverTests
         }
 
         return (new Skeleton(bones.ToImmutable(), legs.ToImmutable()), new Gait { Phases = [0, 0.25f, 0.5f, 0.75f], Duty = 0.65f, Stride = 0.9f, Speed = 0.8f, Lift = 0.08f, Bob = 0.01f, Sway = 0.01f });
+    }
+
+    // A red deer hind, 1.05 m at the shoulder: joints off a drawing and photographs, stride and speed after Froude's number, the order
+    // of the feet as measured for a white-tailed deer.
+    private static (Skeleton Skeleton, Gait Gait) Hind()
+    {
+        const float Tall = 1.05f;
+        var bones = ImmutableArray.CreateBuilder<Bone>();
+        var legs = ImmutableArray.CreateBuilder<Leg>();
+        bones.Add(new Bone(-1, new Vector3(0, 0.8f, 0) * Tall));
+        foreach (var side in (float[])[0.075f, -0.075f])
+        {
+            AddLeg(bones, legs, [new Vector3(side, 0.80f, -0.46f) * Tall, new Vector3(side, 0.57f, -0.29f) * Tall, new Vector3(side, 0.39f, -0.55f) * Tall, new Vector3(side, 0.11f, -0.49f) * Tall], new Vector3(side, 0, -0.455f) * Tall, Vector3.UnitZ);
+            AddLeg(bones, legs, [new Vector3(side, 0.70f, 0.50f) * Tall, new Vector3(side, 0.59f, 0.33f) * Tall, new Vector3(side, 0.34f, 0.36f) * Tall, new Vector3(side, 0.11f, 0.35f) * Tall], new Vector3(side, 0, 0.385f) * Tall, -Vector3.UnitZ);
+        }
+
+        return (new Skeleton(bones.ToImmutable(), legs.ToImmutable()), new Gait { Phases = [0, 0.31f, 0.5f, 0.81f], Duty = 0.68f, Stride = 1.31f, Speed = 1.16f, Lift = 0.09f, Bob = 0.01f, Sway = 0.01f });
     }
 
     private static (Skeleton Skeleton, Gait Gait) Insect()
