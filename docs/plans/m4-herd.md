@@ -19,7 +19,7 @@ Status: **accepted** on 2026-12-30, parts 1 to 4 built · Slice B6 of [M4](m4-bo
 | 3 | A second gait and going over from one to the other, for two legs as well as four: they trot away. Built | The same, faster |
 | 4 | Movements at rest: a flick of the tail, an ear that turns, as data for any body with named bones (maintainer, 2026-12-30). Built | They do it while they stand and graze; a stone walker that lifts an arm, in the tests |
 | 5 | A person's run, and shorter strides downhill, for two legs and four | A person |
-| 6 | Hinds that differ a little in size, girth and coat; a pale patch on the rump and a tail that stands out from it, brownish with a darker line | A herd, not eight copies |
+| 6 | Hinds that differ a little in size, girth and coat; a pale patch on the rump and a tail that stands out from it, reddish with a darker line. Built | A herd, not eight copies |
 
 ## Budget
 

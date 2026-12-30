@@ -10,10 +10,10 @@ public sealed class AnimalGeneratorTests
 {
     // An animal's bones, its gait and what others run into are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData("hind", 1.05f, "e333980829ec1e007fb8c429d34f9e5c")]
-    [InlineData("barrel", 0.7f, "37a39717bf29bb9df81b7f543d097ad7")]
+    [InlineData("hind", 1.05f, "1a5a0f27f916e7bab7db8fd25c8760d2")]
+    [InlineData("barrel", 0.7f, "ec34bab8539f0f392785113fbd39fbde")]
     public void Bones_and_gait_are_pinned(string kind, float height, string hash) =>
-        GoldenTest.Check(new AnimalGenerator(), AnimalRecipe.From(Plan(kind), height, Seed.From(7)), version: 3, hash, static (animal, golden) =>
+        GoldenTest.Check(new AnimalGenerator(), AnimalRecipe.From(Plan(kind), height, Seed.From(7)), version: 4, hash, static (animal, golden) =>
         {
             foreach (var bone in animal.Skeleton.Bones)
             {
@@ -48,7 +48,7 @@ public sealed class AnimalGeneratorTests
     [InlineData("barrel", 0.7f)]
     public void An_animal_is_one_closed_body_that_moves_with_its_own_bones(string kind, float height)
     {
-        var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0 };
+        var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
         var context = new GenContext(new GenScratch(16 << 20));
         var animal = new AnimalGenerator().Generate(recipe, context);
         var skin = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, kind == "hind" ? Coat with { Zones = Coat.Zones.Add(new("eye", new(0.01f))) } : Coat), context);
@@ -120,7 +120,7 @@ public sealed class AnimalGeneratorTests
     [InlineData("barrel", 0.7f)]
     public void Hair_lies_along_every_part(string kind, float height)
     {
-        var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0 };
+        var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
         var coat = Coat with { MetresPerTile = 0.5f };
         var context = new GenContext(new GenScratch(16 << 20));
         var plain = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, Coat), context);
@@ -169,6 +169,21 @@ public sealed class AnimalGeneratorTests
     }
 
     // A plan with more bones than a body has room for is refused for that, and at once: the mesh is never begun.
+    // 300 hinds weigh as unlike as measured ones do, 12 to 14% about their mean (docs/design/creatures.md), and the coats of a few lie between a redder and a greyer one.
+    [Fact]
+    public void Hinds_of_a_herd_differ_as_real_ones_do()
+    {
+        var context = new GenContext(new GenScratch(64 << 20));
+        var masses = Enumerable.Range(0, 300).Select(i => (double)new AnimalGenerator().Generate(AnimalRecipe.From(AnimalPlan.RedDeerHind, 1.05f, Seed.From((ulong)i)), context).Physics.Mass).ToArray();
+        var mean = masses.Average();
+        Assert.InRange(Math.Sqrt(masses.Average(mass => (mass - mean) * (mass - mean))) / mean, 0.11, 0.15);
+
+        // Red against blue, over all of the coat.
+        var hues = Enumerable.Range(0, 6).Select(i => new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(AnimalRecipe.From(AnimalPlan.RedDeerHind, 1.05f, Seed.From((ulong)i)), AnimalCoat.RedDeerSummer), context))
+            .Select(static mesh => mesh.Levels[1].Vertices.ToArray().Average(static vertex => (vertex.Color & 0xFF) / (1.0 + ((vertex.Color >> 16) & 0xFF)))).ToArray();
+        Assert.True(hues.Max() > 1.15 * hues.Min(), $"All are alike: {string.Join(", ", hues.Select(static hue => hue.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)))}");
+    }
+
     [Fact]
     public void A_plan_with_too_many_bones_is_refused_before_its_mesh_is_made()
     {

@@ -521,7 +521,7 @@ public sealed class GaitDriverTests
     // short legs, with three bones behind and two ahead.
     private static (Skeleton Skeleton, Gait Gait) Planned(AnimalPlan plan, float height)
     {
-        var animal = new AnimalGenerator().Generate(AnimalRecipe.From(plan, height, Seed.From(1)) with { Variety = 0 }, new GenContext(new GenScratch(0)));
+        var animal = new AnimalGenerator().Generate(AnimalRecipe.From(plan, height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 }, new GenContext(new GenScratch(0)));
         return (animal.Skeleton, animal.Gait);
     }
 
