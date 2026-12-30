@@ -65,8 +65,10 @@ internal static class WorldGrounds
             .With("lava", new ClassGround(rock, new float3(0.045f, 0.043f, 0.042f)) { IsTinted = true, Weathering = Flow })
             .With("old lava", new ClassGround(rock, new float3(0.045f, 0.037f, 0.030f)) { IsTinted = true, Weathering = Flow })
             .With("ash", new ClassGround(soil, new float3(0.055f, 0.043f, 0.036f)) { IsTinted = true, Weathering = Cinder })
-            .With("lava rock", new ClassGround(rock, new float3(0.034f, 0.030f, 0.027f)) { IsTinted = true, Weathering = Wall })
-            .With("volcano rock", new ClassGround(rock, new float3(0.034f, 0.030f, 0.027f)) { IsTinted = true, Weathering = Wall })
+
+            // A wall of broken lava is half as bright as cinder beside it, much of it by the shade between its blocks. Nothing casts that here, so the colour has it.
+            .With("lava rock", new ClassGround(rock, new float3(0.020f, 0.018f, 0.016f)) { IsTinted = true, Weathering = Wall })
+            .With("volcano rock", new ClassGround(rock, new float3(0.020f, 0.018f, 0.016f)) { IsTinted = true, Weathering = Wall })
             .With("lava scree", new ClassGround(rock, new float3(0.040f, 0.033f, 0.028f)) { IsTinted = true, Weathering = Cinder })
             .With("volcano scree", new ClassGround(rock, new float3(0.040f, 0.033f, 0.028f)) { IsTinted = true, Weathering = Cinder })
             .With("polar desert", new ClassGround(stony, Mix(Bare, Mud, 0.5f)) { IsTinted = true })
