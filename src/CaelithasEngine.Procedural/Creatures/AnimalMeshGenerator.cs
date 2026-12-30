@@ -1,19 +1,21 @@
 using System.Numerics;
+using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Shapes;
 
 namespace CaelithasEngine.Procedural.Creatures;
 
 /// <summary>
-/// The mesh of an <see cref="AnimalRecipe"/>'s animal: one closed mesh that bends on the bones of the <see cref="AnimalGenerator"/>'s, in
+/// The mesh of an <see cref="AnimalMeshRecipe"/>'s animal: one closed mesh that bends on the bones of the <see cref="AnimalGenerator"/>'s, in
 /// four Detail Levels (docs/design/creatures.md). It takes two or three seconds of a worker. Visual Output: nothing of it decides a game's rules.
 /// </summary>
 /// <remarks>Which bones a place on the skin hangs on follows from which part made it and where along it that is, so no weights are painted.</remarks>
 [Deterministic]
-public sealed class AnimalMeshGenerator : Generator<AnimalRecipe, MeshBundle>
+public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle>
 {
     // A cell of the grid it is meshed on, as a share of the height: a lower leg is four across.
     private const double Cell = 0.0095;
@@ -34,17 +36,21 @@ public sealed class AnimalMeshGenerator : Generator<AnimalRecipe, MeshBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 1;
+    public override int LookRevision => 2;
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException">The plan is broken, or a part is too thin to mesh.</exception>
+    /// <exception cref="ArgumentException">The plan is broken, a part is too thin to mesh, or the coat names a part the plan hasn't.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The height, the girth, the variety or gravity is out of range.</exception>
-    public override MeshBundle Generate(in AnimalRecipe recipe, in GenContext context)
+    public override MeshBundle Generate(in AnimalMeshRecipe recipe, in GenContext context)
     {
-        var plan = recipe.Plan;
+        // First, so that a broken plan is refused before the mesh is made.
+        var animal = recipe.Animal;
+        var joints = new AnimalGenerator().Generate(animal, context).Skeleton.Joints;
+        var plan = animal.Plan;
         var layout = new AnimalLayout(plan);
-        var body = ShapeOf(recipe, layout);
-        var (height, _) = recipe.Own();
+        var body = ShapeOf(animal, layout);
+        var (height, _) = animal.Own();
+        var paint = recipe.Coat is { } coat ? new Paint(coat, animal, height) : null;
         var level0 = body.ToMesh(new ShapeMeshing { Cell = (float)(Cell * height), MaxTriangles = Budgets.Of(0) }, context);
         Span<PartShare> shares = stackalloc PartShare[ShapeDraft.MaxParts];
         Span<double> weights = stackalloc double[Skeleton.MaxBones];
@@ -66,10 +72,14 @@ public sealed class AnimalMeshGenerator : Generator<AnimalRecipe, MeshBundle>
             }
 
             level0.Weigh(v, BoneWeights.Of(carried[..count]));
+            if (paint is not null)
+            {
+                ref var vertex = ref level0.Vertices[v];
+                vertex = vertex with { Color = paint.At(layout, given, at) };
+            }
         }
 
-        var skeleton = new AnimalGenerator().Generate(recipe, context).Skeleton;
-        return SolidMesh.Levels(ref level0, Budgets, PhysicsDescription.None, context, joints: skeleton.Joints);
+        return SolidMesh.Levels(ref level0, Budgets, PhysicsDescription.None, context, joints: joints);
     }
 
     // The animal as a Shape, one part a limb and in their order.
@@ -151,5 +161,58 @@ public sealed class AnimalMeshGenerator : Generator<AnimalRecipe, MeshBundle>
     {
         x = Math.Clamp(x, 0, 1);
         return x * x * (3 - (2 * x));
+    }
+
+    // The coat at a place: each part's colour there by its say, and brightness that varies from tuft to tuft, longer along the body than across.
+    [VisualOutput]
+    private sealed class Paint
+    {
+        private readonly AnimalCoat _coat;
+        private readonly CoatZone[][] _zones;
+        private readonly Fbm _tufts;
+        private readonly double _height;
+        private readonly double _bright;
+
+        public Paint(AnimalCoat coat, in AnimalRecipe animal, double height)
+        {
+            var parts = animal.Plan.Parts;
+            foreach (var zone in coat.Zones)
+            {
+                if (!parts.Any(part => part.Name == zone.Part))
+                {
+                    throw new ArgumentException($"The coat has a zone on \"{zone.Part}\", and the plan has no such part. It has {string.Join(", ", parts.Select(static part => part.Name))}.", nameof(coat));
+                }
+            }
+
+            var own = animal.Seed.Derive("coat");
+            _coat = coat;
+            _zones = [.. parts.Select(part => coat.Zones.Where(zone => zone.Part == part.Name).ToArray())];
+            _tufts = new Fbm(own.Derive("tufts"), octaves: 3, frequency: 9, amplitude: 1);
+            _height = height;
+            _bright = 1 + (coat.Variety * ((2 * own.ToUnitDouble()) - 1));
+        }
+
+        public uint At(AnimalLayout layout, ReadOnlySpan<PartShare> shares, Vector3 at)
+        {
+            var (sum, whole) = (Vector3.Zero, 0f);
+            foreach (var share in shares)
+            {
+                var limb = layout.Limbs[share.Part];
+                var colour = _coat.Colour;
+                foreach (var zone in _zones[limb.Part])
+                {
+                    // Around counts to the right of a part, which is towards the other one for the left of a pair.
+                    colour = Vector3.Lerp(colour, zone.Colour, (float)zone.At(share.Along, limb.Side * share.Around / Math.PI, limb.IsPaired));
+                }
+
+                (sum, whole) = (sum + (colour * share.Share), whole + share.Share);
+            }
+
+            var tuft = _tufts.Sample(new double3(at.X, at.Y, 0.55 * at.Z) / _height);
+            sum *= (float)(_bright * Math.Max(0, 1 + (_coat.Mottle * tuft))) / whole;
+            return Byte(sum.X) | (Byte(sum.Y) << 8) | (Byte(sum.Z) << 16) | 0xFF000000;
+        }
+
+        private static uint Byte(float value) => (uint)Math.Clamp((value * 255) + 0.5f, 0, 255);
     }
 }

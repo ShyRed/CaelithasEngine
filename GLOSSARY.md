@@ -840,6 +840,10 @@ _Avoid_: golem, stone golem, rock monster
 One kind of animal as numbers alone: its parts with their cross-sections, its joints, which parts are legs, its mass and how it walks. All lengths are shares of its height. `AnimalPlan` holds it, and another kind is another plan.
 _Avoid_: archetype, species (that is what it is of), template
 
+**Coat**:
+The colours of an animal's fur as data: one all over, and zones on the parts of its Body Plan. Look only. `AnimalCoat` holds it.
+_Avoid_: skin (a Skin is a UI theme), pelt, livery
+
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
 _Avoid_: rig, armature

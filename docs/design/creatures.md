@@ -1,6 +1,6 @@
 # Creatures
 
-Status: the stone walker is built (M4 slice B2), and animals from a body plan (B5) but for their coat; people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
+Status: the stone walker is built (M4 slice B2), and animals from a body plan with their coats (B5), which the sample doesn't show yet; people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
 
 How creatures are made and walk, and how an entity gets from the Authority's Tick into a Frame. Clips, blending and skinning are in [animation.md](animation.md).
 
@@ -30,6 +30,7 @@ An `AnimalPlan` is one kind of animal as numbers alone: parts with their cross-s
 - **Two Generators, one Recipe.** `AnimalGenerator` makes bones, names, gait and what others run into in microseconds: Gameplay Output, with golden hashes. `AnimalMeshGenerator` makes the Posed Mesh in four Detail Levels in 1.6 to 3 s of a worker: look only, so an Authority never waits for it.
 - **The mesh** is one closed surface, a Loft a part, blended where they meet ([shapes.md](shapes.md)). Legs grow out of the trunk without a seam, which tubes pushed into one another don't.
 - **Bone Weights are worked out, not painted:** which part made a place and how far along it that is say which bones it hangs on. Where a part grows out of another, the one below gives way, or the trunk would hold half of a thigh back. A part of a pair has no say beyond the middle of the body, or the trunk between two legs would join each to the other's bones.
+- **A coat is data too** (`AnimalCoat`): one colour and zones on the plan's parts, each from where to where along and around it. It is look only, so it isn't in the `AnimalRecipe` but beside it, in the `AnimalMeshRecipe`. It becomes vertex colours, a few centimetres fine on a deer. What is finer comes from the material: `MaterialTemplate.Fur` is a grey to multiply it by. A small thing with a colour of its own, such as an eye, is a part of the plan without a joint.
 - **The weight is checked:** without 2 cm of coat a plan's body holds as many litres as it has kilograms, 15% less to 10% more. A side view alone doesn't show it: the first hind fitted three photographs and held 167 litres.
 
 What to keep to in a plan:
@@ -37,6 +38,8 @@ What to keep to in a plan:
 - **End a trunk bluntly,** at nearly its full height, and let its round end close it. A trunk that tapers to a point looks nearer to the neck around it than it is, and the blend swells to a collar there.
 - **Begin a leg small and deep** inside the trunk. A leg ends flat at both ends, so a wide beginning shows as a shelf over the thigh.
 - **Reach** is how far a joint pulls the surface around it along: 0.15 to 0.2 of the height at a hip, or the flank folds sharply before the thigh.
+
+The red deer's summer coat is set by photographs, none of them calibrated, so only relations count: red : green : blue of the back 0.54 : 0.27 : 0.19 and 0.56 : 0.27 : 0.17, the neck 1.15 to 1.26 times as bright as the back and greyer, brightness within the back varying by 41 to 54%, and the back 0.6 and 0.95 times as bright as green grass beside it.
 
 ## The walk
 

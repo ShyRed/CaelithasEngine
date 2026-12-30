@@ -113,6 +113,10 @@ public ref struct MeshDraft
     // keeps the shape at rest less well. A rope gains little.
     private const float BoneWeight = 0.3f;
 
+    // How much a change of brightness counts beside the same, on a mesh with bones: a deer's eyes and nose are a few dark vertices on a
+    // smooth head, and by shape alone the coarser levels lose them. On one of a single colour it isn't counted, so nothing changes.
+    private const float BrightnessWeight = 0.3f;
+
     private const int Alignment = 16;
 
     private readonly Span<MeshFileVertex> _vertices;
@@ -710,16 +714,17 @@ public ref struct MeshDraft
                 continue;
             }
 
-            var vertexCount = 0;
+            var (vertexCount, isColoured) = (0, false);
             for (var v = 0; v < VertexCount; v++)
             {
                 if (map[v] == p)
                 {
                     placed[v] = vertexCount;
+                    isColoured |= _hasBones && vertexCount > 0 && _vertices[v].Color != local[0].Color;
 
                     // With bones, the simplifier reads what a vertex hangs on beside its normal, where the copy's tangent is, and the
-                    // reserved word finds the vertex again.
-                    local[vertexCount++] = _hasBones ? _vertices[v] with { Tangent = Hung(_vertices[v]), Reserved = (uint)v } : _vertices[v];
+                    // reserved word finds the vertex again; and its brightness, where the texture coordinates are.
+                    local[vertexCount++] = _hasBones ? _vertices[v] with { Tangent = Hung(_vertices[v]), TexCoord0 = new Vector2(Brightness(_vertices[v].Color), 0), Reserved = (uint)v } : _vertices[v];
                 }
             }
 
@@ -728,7 +733,7 @@ public ref struct MeshDraft
                 localIndices[k - first] = (uint)placed[(int)_indices[k]];
             }
 
-            var count = SimplifyPart(local[..vertexCount], localIndices[..(end - first)], result, partTarget, maxError, lockBorder, _hasBones, out var achieved);
+            var count = SimplifyPart(local[..vertexCount], localIndices[..(end - first)], result, partTarget, maxError, lockBorder, _hasBones ? isColoured ? 8 : 7 : 3, out var achieved);
             error = Math.Max(error, achieved);
             if (destination.IndexCount + count > destination._indices.Length)
             {
@@ -831,18 +836,19 @@ public ref struct MeshDraft
         return dropped;
     }
 
-    // Simplifies one part's compact copy into result, at most target indices; returns the index count.
-    private static unsafe int SimplifyPart(Span<MeshFileVertex> vertices, Span<uint> indices, Span<uint> result, long target, float maxError, bool lockBorder, bool hasBones, out float error)
+    // Simplifies one part's compact copy into result, at most target indices; returns the index count. It counts the first attributes of a
+    // vertex: 3 for its normal, 7 with its bones, 8 with its brightness too.
+    private static unsafe int SimplifyPart(Span<MeshFileVertex> vertices, Span<uint> indices, Span<uint> result, long target, float maxError, bool lockBorder, int attributes, out float error)
     {
         fixed (uint* to = result)
         fixed (uint* from = indices)
         fixed (MeshFileVertex* v = vertices)
         {
             var stride = (Brutal.ByteSize64)sizeof(MeshFileVertex);
-            var weights = stackalloc float[7];
+            var weights = stackalloc float[8];
             weights[0] = weights[1] = weights[2] = NormalWeight;
             weights[3] = weights[4] = weights[5] = weights[6] = BoneWeight;
-            var attributes = hasBones ? 7 : 3;
+            weights[7] = BrightnessWeight;
             var options = SimplifyErrorAbsolute | (lockBorder ? SimplifyLockBorder : 0);
             float achieved;
             var count = (int)(long)MeshOptimizer.SimplifyWithAttributes((int*)to, (int*)from, indices.Length, (float*)v, vertices.Length, stride, (float*)v + 3, stride, weights, attributes, null, target, maxError, options, &achieved);
@@ -867,6 +873,10 @@ public ref struct MeshDraft
             return count;
         }
     }
+
+    // A linear vertex colour's brightness, about as evenly as an eye sees it.
+    private static float Brightness(uint colour) =>
+        MathF.Sqrt(((0.2126f * (colour & 0xFF)) + (0.7152f * ((colour >> 8) & 0xFF)) + (0.0722f * ((colour >> 16) & 0xFF))) / 255);
 
     // What a vertex hangs on as four numbers that a simplifier can compare: each bone has a place in a unit cube of four dimensions,
     // far from that of the bones numbered next to it, and a vertex lies between its bones' places by their shares. The numbers stay
