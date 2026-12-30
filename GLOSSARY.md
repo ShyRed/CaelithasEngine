@@ -692,6 +692,10 @@ _Avoid_: walk camera, FPS camera
 A Camera at a body's eyes, turned by mouse and stick, that follows the body's feet and glides over steps.
 _Avoid_: first-person camera, FPS camera, head camera
 
+**Follow Camera**:
+A Camera behind a body that hangs on its Eye Camera and looks where that looks, and comes nearer when something is in the way.
+_Avoid_: third-person camera, chase camera, spring arm, camera boom
+
 **Terrain Material**:
 The ground a Surface is drawn with: a Terrain Layer each for shore, flat ground, gentle slopes and steep ground, picked by height and slope rules, projected along the body's own axes and tiled at a set size in metres.
 _Avoid_: splat map (that paints weights per texel), terrain shader
