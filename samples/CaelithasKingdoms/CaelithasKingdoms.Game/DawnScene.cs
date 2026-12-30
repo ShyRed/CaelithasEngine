@@ -750,7 +750,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             // Around each class's own colour, a meadow a little warmer where it is bright, as dust is.
             far = far with { Dry = new float3(0.545f, 0.53f, 0.515f), Wet = new float3(0.46f, 0.47f, 0.485f), Brightness = 0.22f };
-            far = quality.HexTiling ? far : far with { PatchesFrom = 14, PatchSize = 90 };
+            far = quality.HexTiling ? far with { Brightness = PlanetTag.Of(world.Planet)?.Patches ?? far.Brightness } : far with { PatchesFrom = 14, PatchSize = 90 };
         }
         else if (!quality.HexTiling)
         {

@@ -96,7 +96,7 @@ internal static class Planets
             About = "Small, without air or water. Craters of four billion years.",
 
             // Once round in as long as the Moon takes: the sun hardly moves while somebody is there, so all of a visit has low light.
-            Tag = new PlanetTag(LookoutWishes.CraterRim with { HighestLight = 22 * Math.PI / 180 }) { Turn = TimeSpan.FromDays(27.32) },
+            Tag = new PlanetTag(LookoutWishes.CraterRim with { HighestLight = 22 * Math.PI / 180 }) { Turn = TimeSpan.FromDays(27.32), Patches = 0.07f },
         },
     ];
 
@@ -120,6 +120,10 @@ internal sealed record PlanetTag(LookoutWishes Wishes)
 {
     // Once round itself against the stars. Null for what all planets of the menu have, 25.1 hours.
     public TimeSpan? Turn { get; init; }
+
+    // How much brighter its ground is from patch to patch, seen from afar. Null for what other worlds have, 0.22: on the walls of craters, which face
+    // who looks at them, those lay as a net. At Low they stay, as they hide there that the textures repeat.
+    public float? Patches { get; init; }
 
     public static PlanetTag? Of(BodyChoice? planet) => planet?.Tag as PlanetTag;
 
