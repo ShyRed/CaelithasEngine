@@ -832,6 +832,10 @@ _Avoid_: outfit (that is all of them), cloth (a material), skin, proxy
 A Creature of 12 to 20 loose rocks on two, four or six legs. Every stone is rigid and hangs on one bone, so nothing bends. `StoneWalkerGenerator` makes it.
 _Avoid_: golem, stone golem, rock monster
 
+**Body Plan**:
+One kind of animal as numbers alone: its parts with their cross-sections, its joints, which parts are legs, its mass and how it walks. All lengths are shares of its height. `AnimalPlan` holds it, and another kind is another plan.
+_Avoid_: archetype, species (that is what it is of), template
+
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
 _Avoid_: rig, armature
