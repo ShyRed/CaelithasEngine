@@ -66,7 +66,7 @@ Giant Mountains at Low on an AMD integrated GPU (RDNA 2), 1280x720, reached thro
 
 All stay under the 33.3 ms of Low. Shadows take 0.1 to 0.4 ms more, the rest is ground: most likely because more of the picture is rock, which is textured from three sides and weathered. That was not measured apart. The main thread takes 0.2 to 0.3 ms more a Frame.
 
-**To make,** with other work beside it: a Surface Chunk takes 4.7 to 5.2 ms among walls, one after another on one thread, and 2.7 to 3.2 ms on the same places without them. Exact ground is there as fast, in 0.3 to 0.9 s, as solves know nothing of walls. The way down from orbit has Chunks still to come in 621 to 770 of its Frames at High, where main has 265 to 450. TOUCHDOWN
+**To make,** with other work beside it: a Surface Chunk takes 4.7 to 5.2 ms among walls, one after another on one thread, and 2.7 to 3.2 ms on the same places without them. Exact ground is there as fast, in 0.3 to 0.9 s, as solves know nothing of walls. The way down from orbit takes 20 s, some 1,160 Frames, and has Chunks still to come in 621 to 876 of them at High, where main has 260 to 450. At touchdown all is there: stills then, 1 s and 5 s later are the settled one, at the landing that loaded longest. Put at a place at once, without the way down, all of it is there after 4 to 27 s, 1.2 to 1.5 times as long as without walls.
 
 ## Weak spots
 
