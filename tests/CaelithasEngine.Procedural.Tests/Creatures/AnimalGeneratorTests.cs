@@ -10,8 +10,8 @@ public sealed class AnimalGeneratorTests
 {
     // An animal's bones, its gait and what others run into are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData("hind", 1.05f, "00000000000000000000000000000000")]
-    [InlineData("barrel", 0.7f, "00000000000000000000000000000000")]
+    [InlineData("hind", 1.05f, "3deb7b4a977dae5a4c31bdfb1e894094")]
+    [InlineData("barrel", 0.7f, "95d50c9db7a752340d02c329c45227c9")]
     public void Bones_and_gait_are_pinned(string kind, float height, string hash) =>
         GoldenTest.Check(new AnimalGenerator(), AnimalRecipe.From(Plan(kind), height, Seed.From(7)), version: 1, hash, static (animal, golden) =>
         {
