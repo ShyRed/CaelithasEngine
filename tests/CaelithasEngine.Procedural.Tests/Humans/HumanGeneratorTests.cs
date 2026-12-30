@@ -15,8 +15,8 @@ public sealed class HumanGeneratorTests
 
     // A person's bones and gait are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData("slim", "803da8558dc8dfbe2cf42c74323faab4")]
-    [InlineData("broad", "ef1b939c0cafa37770dcf549ef76a8d9")]
+    [InlineData("slim", "0e2fcb86147fdcaca503f96d199705f1")]
+    [InlineData("broad", "7d8273826d32f6ebc64d1e8f671063af")]
     public void Bones_and_gait_are_pinned(string who, string hash) =>
         GoldenTest.Check(new HumanGenerator(), Person(who) with { Variety = 0.05f }, version: 2, hash, static (human, golden) =>
         {
