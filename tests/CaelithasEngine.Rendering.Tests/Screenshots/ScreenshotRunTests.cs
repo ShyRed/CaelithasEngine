@@ -94,7 +94,7 @@ public sealed class ScreenshotRunTests
     // window; --record writes consecutive Frames of that target as numbered PNGs with the clock stepped, then gives the
     // clock back. The clear colour's red follows the game's clock, which the fake time never moves: only the steps do, so
     // the recorded Frame k shows k steps of 1/30 s, which pins the order and the step at once. A recording's Frames
-    // allocate nothing.
+    // allocate nothing. With an ffmpeg on the PATH an .mp4 comes too, and of its folder only what was there before is left.
     [Fact]
     public void A_Scripted_Run_records_numbered_Frames_and_a_still_at_the_output_size_and_recording_allocates_nothing()
     {
@@ -102,13 +102,18 @@ public sealed class ScreenshotRunTests
         var clip = folder.Combine("out", "clip");
         var still = folder.Combine("out", "still.png");
         var timings = folder.Combine("out", "timings.json");
+        var encoded = folder.Combine("out", "encoded.mp4");
+        var hasEncoder = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Any(static path => File.Exists(Path.Combine(path, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg")));
+        var beside = folder.Combine("out", "encoded", "notes.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(beside)!);
+        File.WriteAllText(beside, "not the recording's");
         using var host = TestHost.Start(
             builder => builder
                 .UseClient()
                 .UsePlatform()
                 .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.GpuCache() })
                 .UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = Title, Size = new(64, 48) }, Validation = true, NoBrutalSplash = "Engine test, not distributed" }),
-            ["--output-size", "96x40", "--wait", "2", "--record", $"3f:{clip}", "--screenshot", still, "--gpu-timing", timings, "--quit", "--timeout", "60"]);
+            ["--output-size", "96x40", "--wait", "2", "--record", $"3f:{clip}", .. hasEncoder ? (string[])["--record", $"3f:{encoded}"] : [], "--screenshot", still, "--gpu-timing", timings, "--quit", "--timeout", "60"]);
         var renderer = host.Game.Rendering;
         renderer.Hdr = HdrMode.Sdr;
         host.Client.Add(new ClearFromClock(renderer));
@@ -126,6 +131,10 @@ public sealed class ScreenshotRunTests
             Assert.Equal((96, 40, 8), (png.Width, png.Height, png.BitDepth));
             Assert.True(png.Samples.Select((s, i) => Math.Abs(s - expected[i % 3])).Max() <= 1, $"{frames[k]} is not the clear colour of {k} steps.");
         }
+
+        Assert.Equal(hasEncoder, new FileInfo(encoded) is { Exists: true, Length: > 0 });
+        Assert.Equal([beside], Directory.GetFileSystemEntries(Path.GetDirectoryName(beside)!));
+        TestContext.Current.TestOutputHelper?.WriteLine(hasEncoder ? "The clip was encoded and its PNGs are gone." : "No ffmpeg on the PATH: the encoded clip wasn't tried.");
 
         var shot = PngImage.Read(still);
         Assert.Equal((96, 40), (shot.Width, shot.Height));
