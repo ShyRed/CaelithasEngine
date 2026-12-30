@@ -1,6 +1,6 @@
 # Gameplay systems
 
-Status: designed, nothing built yet · Packages: `CaelithasEngine.Gameplay` (headless; depends on Physics, Networking, AI and Procedural; hosts the LLM Dialogue writer adapter over AI)
+Status: steering and herds built ([herds.md](herds.md), M4 slice B6); the rest designed · Packages: `CaelithasEngine.Gameplay` (headless; depends on Physics, Networking, AI and Procedural; hosts the LLM Dialogue writer adapter over AI)
 
 The systems most games need, so a game does not rewrite them: pathfinding over any **Surface**, **Dialogue**, **Stats**, interaction, inventory, NPC behaviour, saves, quests and a calendar driven by **Rails** time. All of it runs on the **Authority** and replicates only what each player needs ([networking.md](networking.md)). Everything is testable headless.
 
@@ -33,6 +33,7 @@ The systems most games need, so a game does not rewrite them: pathfinding over a
 - **Dynamic obstacles** (doors, buildings, felled trees) cut holes in tiles with a bounded rebuild: at most 2 tile rebuilds per tick on `Paths`, nearest players first. Agents re-path when their path touches a changed tile.
 - **Budgets.** `Paths` scheduler default: 8 searches and 4000 node expansions per tick for the whole Authority. A search that hits its cap returns the best partial path and flags it. One request in flight per agent; a new request replaces the old one.
 - **Synchronous mode** for tests: `PathQueue.RunSync` runs the same code on the calling thread, with no timing dependence.
+- **Steering over open ground** without a path is built: `Steering`, and `Herd` for what keeps together ([herds.md](herds.md)). A path will be the way it wants.
 - **Crowd steering.** Local avoidance (reciprocal velocity obstacles) for agents within 12 m of a player, simple separation beyond. Agents only steer; physics moves them.
 
 ### Dialogue
