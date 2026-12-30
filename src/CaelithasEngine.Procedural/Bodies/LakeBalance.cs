@@ -12,14 +12,17 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// </para>
 /// <para>
 /// Hollows lie inside hollows. So lakes are judged from the sources down, all that don't run over get an end, and the ground is routed again, with
-/// the smaller lakes that show then. Amounts are whole numbers and the order is fixed, so nothing depends on threads.
+/// the smaller lakes that show then. Amounts are whole numbers and the order is fixed, so nothing depends on threads. Its memory is the run's.
 /// </para>
 /// </remarks>
 [Deterministic]
 internal sealed class LakeBalance
 {
-    /// <summary>Whole units for a metre of water a year; times <see cref="BodyGrid.Area"/> they are amounts. A whole body with ten metres still fits.</summary>
+    /// <summary>Whole units for a metre of water a year; times <see cref="BodyGrid.Area"/> they are amounts.</summary>
     public const double UnitsPerMetre = 16_384;
+
+    /// <summary>The most metres a year a cell may give or lose. With 40.7 over a whole body an amount would run out of whole numbers.</summary>
+    public const double MostMetres = 40;
 
     /// <summary>How often the ground is routed again at most: hollows in hollows were at most seven deep on nine bodies.</summary>
     public const int Rounds = 10;
@@ -28,12 +31,16 @@ internal sealed class LakeBalance
     private readonly GenContext _context;
     private readonly Drainage _drainage;
     private readonly ReadOnlyMemory<float> _height;
-    private readonly long[] _gives;
-    private readonly long[] _loses;
-    private readonly float[] _held;
-    private readonly long[] _water;
-    private readonly int[] _endOf;
-    private int[] _order = [];
+    private readonly ReadOnlyMemory<long> _gives;
+    private readonly ReadOnlyMemory<long> _loses;
+    private readonly Memory<float> _held;
+    private readonly Memory<long> _water;
+    private readonly Memory<int> _endOf;
+    private readonly Memory<long> _loss;
+    private readonly Memory<int> _lowest;
+    private readonly Memory<int> _donors;
+    private readonly Memory<int> _order;
+    private int _ordered;
 
     /// <param name="grid">A whole body's cells.</param>
     /// <param name="routing">The Seed of its drainage.</param>
@@ -41,17 +48,20 @@ internal sealed class LakeBalance
     /// <param name="gives">What each cell gives to rivers as land.</param>
     /// <param name="loses">By how much less it gives under a lake: that and what the lake loses there.</param>
     /// <param name="context">The run.</param>
-    public LakeBalance(BodyGrid grid, Seed routing, ReadOnlyMemory<float> height, long[] gives, long[] loses, GenContext context)
+    public LakeBalance(BodyGrid grid, Seed routing, ReadOnlyMemory<float> height, ReadOnlyMemory<long> gives, ReadOnlyMemory<long> loses, GenContext context)
     {
         (_grid, _context, _height, _gives, _loses) = (grid, context, height, gives, loses);
         _drainage = new Drainage(grid, routing, context);
         _drainage.FindOutlets(height);
-        (_held, _water, _endOf) = (new float[grid.Count], new long[grid.Count], new int[grid.Count]);
+        (_held, _water, _endOf) = (context.Rent<float>(grid.Count), context.Rent<long>(grid.Count), context.Rent<int>(grid.Count));
+        (_loss, _lowest, _donors, _order) = (context.Rent<long>(grid.Count), context.Rent<int>(grid.Count), context.Rent<int>(grid.Count), context.Rent<int>(grid.Count));
+        Full = new int[grid.Count];
+        var held = _held.Span;
         var hasSea = false;
-        for (var cell = 0; cell < _held.Length; cell++)
+        for (var cell = 0; cell < held.Length; cell++)
         {
             var isEnd = _drainage.IsOutlet(cell);
-            _held[cell] = isEnd ? Math.Max(0, height.Span[cell]) : float.NaN;
+            held[cell] = isEnd ? Math.Max(0, height.Span[cell]) : float.NaN;
             hasSea |= isEnd && height.Span[cell] < 0;
             if (isEnd && height.Span[cell] >= 0)
             {
@@ -78,10 +88,10 @@ internal sealed class LakeBalance
     public ReadOnlyMemory<int> Receiver => _drainage.Receiver;
 
     /// <summary>What goes on from a cell, or arrives where water ends.</summary>
-    public ReadOnlySpan<long> Water => _water;
+    public ReadOnlySpan<long> Water => _water.Span;
 
     /// <summary>For each cell of a lake that runs over the lowest number of its cells, −1 elsewhere.</summary>
-    public int[] Full { get; private set; } = [];
+    public int[] Full { get; }
 
     /// <summary>The surface of land, full lakes and the sea.</summary>
     public ReadOnlyMemory<float> Surface => _drainage.Water;
@@ -94,7 +104,7 @@ internal sealed class LakeBalance
             _drainage.Route(_height);
             _drainage.Accumulate(_gives);
             Routed++;
-            Full = _drainage.Lakes(_height.Span);
+            _drainage.Lakes(_height.Span, Full);
             var closed = Judge();
             if (closed.Count == 0 || round == Rounds)
             {
@@ -106,10 +116,10 @@ internal sealed class LakeBalance
             foreach (var end in closed)
             {
                 Ends.Add(end);
-                _held[end] = _height.Span[end];
+                _held.Span[end] = _height.Span[end];
             }
 
-            _drainage.HoldOutlets(_held);
+            _drainage.HoldOutlets(_held.Span);
         }
     }
 
@@ -118,20 +128,24 @@ internal sealed class LakeBalance
     {
         var receiver = _drainage.Receiver.Span;
         var heights = _height.Span;
-        var (loss, lowest) = (new long[_grid.Count], new int[_grid.Count]);
+        var loss = _loss.Span;
+        var lowest = _lowest.Span;
+        var loses = _loses.Span;
+        var water = _water.Span;
+        loss.Clear();
         for (var cell = 0; cell < loss.Length; cell++)
         {
             if (Full[cell] is >= 0 and var lake)
             {
-                loss[lake] += _loses[cell];
+                loss[lake] += loses[cell];
                 lowest[lake] = lake == cell || heights[cell] < heights[lowest[lake]] ? cell : lowest[lake];
             }
         }
 
         var closed = new List<int>();
-        _gives.CopyTo(_water, 0);
-        _order = SourcesFirst(receiver);
-        foreach (var cell in _order)
+        _gives.Span.CopyTo(water);
+        SortSourcesFirst(receiver);
+        foreach (var cell in _order.Span[.._ordered])
         {
             var next = receiver[cell];
             if (next == Drainage.Outlet)
@@ -142,16 +156,16 @@ internal sealed class LakeBalance
             if (Full[cell] is >= 0 and var lake && Full[next] != lake)
             {
                 // The one way out: all the lake's cells are above it. One that gets nothing is dry, also where the air takes nothing.
-                var isDry = _water[cell] == 0;
-                _water[cell] -= loss[lake];
-                if (isDry || _water[cell] < 0)
+                var isDry = water[cell] == 0;
+                water[cell] -= loss[lake];
+                if (isDry || water[cell] < 0)
                 {
                     closed.Add(lowest[lake]);
-                    _water[cell] = 0;
+                    water[cell] = 0;
                 }
             }
 
-            _water[next] += _water[cell];
+            water[next] += water[cell];
         }
 
         closed.Sort();
@@ -162,15 +176,19 @@ internal sealed class LakeBalance
     private void FindEnds()
     {
         var receiver = _drainage.Receiver.Span;
-        for (var k = _order.Length - 1; k >= 0; k--)
+        var endOf = _endOf.Span;
+        var order = _order.Span;
+        for (var k = _ordered - 1; k >= 0; k--)
         {
-            _endOf[_order[k]] = receiver[_order[k]] is >= 0 and var next ? _endOf[next] : _order[k];
+            endOf[order[k]] = receiver[order[k]] is >= 0 and var next ? endOf[next] : order[k];
         }
     }
 
-    private int[] SourcesFirst(ReadOnlySpan<int> receiver)
+    private void SortSourcesFirst(ReadOnlySpan<int> receiver)
     {
-        var (donors, order) = (new int[receiver.Length], new int[receiver.Length]);
+        var donors = _donors.Span;
+        var order = _order.Span;
+        donors.Clear();
         foreach (var next in receiver)
         {
             if (next >= 0)
@@ -196,7 +214,7 @@ internal sealed class LakeBalance
             }
         }
 
-        return order;
+        _ordered = count;
     }
 
     /// <summary>How far an end's water spreads: from its lowest cell outwards over what lies lowest, as long as the air takes no more than comes.</summary>
@@ -207,7 +225,11 @@ internal sealed class LakeBalance
     public (double Level, double Part) Spread(int end, double times, List<int> cells)
     {
         var surface = _drainage.Water.Span;
-        var left = (long)(_water[end] * times);
+        var loss = _loses.Span;
+        var endOf = _endOf.Span;
+
+        // A bed over the whole body loses less than this, the most that still is a whole number.
+        var left = (long)Math.Min(_water.Span[end] * times, 9.2e18);
         var waiting = new PriorityQueue<int, (float Level, int Cell)>();
         var seen = new HashSet<int> { end };
         waiting.Enqueue(end, (surface[end], end));
@@ -215,7 +237,7 @@ internal sealed class LakeBalance
         while (left > 0 && waiting.TryDequeue(out var cell, out var at))
         {
             // A lake on the way has lost its share already.
-            var loses = Full[cell] >= 0 ? 0 : _loses[cell];
+            var loses = Full[cell] >= 0 ? 0 : loss[cell];
             if (loses > left)
             {
                 var part = (double)left / loses;
@@ -227,7 +249,7 @@ internal sealed class LakeBalance
             for (var slot = 0; slot < BodyGrid.Slots; slot++)
             {
                 // Not over the divide: there other water stands lower.
-                if (_grid.Neighbour(cell, slot) is >= 0 and var other && seen.Add(other) && _endOf[other] == end)
+                if (_grid.Neighbour(cell, slot) is >= 0 and var other && seen.Add(other) && endOf[other] == end)
                 {
                     waiting.Enqueue(other, (Math.Max(surface[other], at.Level), other));
                 }

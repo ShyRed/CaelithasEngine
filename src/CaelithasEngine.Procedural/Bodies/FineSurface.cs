@@ -120,7 +120,7 @@ internal sealed class FineSurface : ISurface
         }
 
         var height = _ground.Height(direction, isSparse: true, hasSmall: true, grid: 0, out var water);
-        level = Math.Max(water.Level, _sea.Level);
+        level = water.Highest(_sea.Level);
         return height;
     }
 

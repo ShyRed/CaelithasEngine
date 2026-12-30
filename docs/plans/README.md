@@ -56,7 +56,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-rain.md](worlds-results-rain.md): what W4b, wind and rain, measured against Earth, on other bodies, and its weak spots.
 - [worlds-results-erosion.md](worlds-results-erosion.md): what W5b, the erosion of the whole body, measured: slopes, lakes, coasts, rivers against the grid, time.
 - [worlds-results-region-erosion.md](worlds-results-region-erosion.md): what W5c, the erosion of a region, measured: slopes and peaks at 10 km cells, edges, what was tried, waits, and its weak spots.
-- [worlds-results-lakes.md](worlds-results-lakes.md): what W5g, lakes and dry basins, built and measured: how full lakes are on nine bodies against Earth.
+- [worlds-results-lakes.md](worlds-results-lakes.md): what W5g, lakes and dry basins, built and measured: how full lakes are on nine bodies against Earth, and what tests found of lakes in the ground.
 - [worlds-results-many-bodies.md](worlds-results-many-bodies.md): what W2g built and measured: sizes of a body, memory and cache budgets.
 - [worlds-results-rivers.md](worlds-results-rivers.md): what W5d, the River Network, built and measured, part by part.
 - [worlds-results-river-ground.md](worlds-results-river-ground.md): what W5e, the ground that rivers carve, built and measured.

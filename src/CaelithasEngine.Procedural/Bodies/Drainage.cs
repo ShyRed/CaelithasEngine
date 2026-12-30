@@ -417,6 +417,13 @@ internal sealed class Drainage
     public int[] Lakes(ReadOnlySpan<float> height)
     {
         var lake = new int[_grid.Count];
+        Lakes(height, lake);
+        return lake;
+    }
+
+    /// <summary>The same into an array there is, for who asks again and again.</summary>
+    public void Lakes(ReadOnlySpan<float> height, Span<int> lake)
+    {
         var root = Room(ref _next, _basins + 1);
         var first = Room(ref _start, _basins + 1);
         first.Fill(-1);
@@ -440,8 +447,6 @@ internal sealed class Drainage
                 lake[cell] = number;
             }
         }
-
-        return lake;
     }
 
     // The factor by which a drop over the diagonal counts against one over the edge, for one of the two sectors beside the

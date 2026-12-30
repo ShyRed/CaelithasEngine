@@ -104,5 +104,6 @@ The most is waiting for the GPU to go idle before a terrain's memory is freed, 4
 - **`--body 47:fresh`** makes its exact ground anew in every run, and logs how far each change moved it in the picture.
 - **`--ground hold` and `--ground go`** hold exact ground back and let it come.
 - **`--body 47:noise`** has hills of noise and no river's bed (`BodyRecipe.Valleys` 0): the same places without what water made of them.
+- **`--body 47:lakes`** has water in its lakes, as much as its rain and its air leave there ([`Lakes.Natural`](lakes.md)).
 - **`--body giant-mountains`** is an example of the planet menu by its name, as large as the home. Such a body is drawn without its Surface Classes, so it shows a planet's shape and neither its look nor its cost: go there with `--go` for those.
 - **Its stops** are `coast`, `inland`, `belt` (low land before the steepest mountain front), `volcano` (12 km from a steep one that stands free), `river`, `brook` and `valley` (on a bank, looking along the water), `orbit` and `globe` (from 7,000 km), found by fixed rules (`BodyPlaces`) at 150 minutes after sunrise there, `globe` near noon. The three at rivers need the ground to have them, so `--settle` comes first. `at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes after sunrise>]]]` is any place, and the log says where a stop is.

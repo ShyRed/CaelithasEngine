@@ -101,6 +101,9 @@ public readonly record struct BodyRecipe : IRecipe
     /// and no river has a bed. Null for what the rain gives: a body with any to speak of has 1, one without 0.</summary>
     public double? Valleys { get; init; }
 
+    /// <summary>How full its lakes are: every hollow to its sill unless asked for something else, such as <see cref="Lakes.Natural"/>.</summary>
+    public Lakes Lakes { get; init; } = new();
+
     /// <summary>The body's plates.</summary>
     public Tectonics Tectonics { get; init; } = new();
 
@@ -149,6 +152,12 @@ public readonly record struct BodyRecipe : IRecipe
         {
             writer.Write("valleys");
             writer.Write(valleys);
+        }
+
+        if (Lakes != new Lakes())
+        {
+            writer.Write("lakes");
+            Lakes.Write(ref writer);
         }
 
         Landforms.Write(ref writer);
@@ -214,6 +223,7 @@ public readonly record struct BodyRecipe : IRecipe
             SmallestRiver = Within(name, nameof(SmallestRiver), SmallestRiver, 1, 100_000),
             SmallestValley = Within(name, nameof(SmallestValley), SmallestValley, 1, 100_000),
             Valleys = Within(name, nameof(Valleys), Valleys, 0, 1),
+            Lakes = Lakes.Nearest(name),
             Tectonics = Tectonics.Nearest(name),
             Landforms = Landforms.Nearest(name, Within(name, nameof(Radius), Radius, MinRadius, MaxRadius)),
         };

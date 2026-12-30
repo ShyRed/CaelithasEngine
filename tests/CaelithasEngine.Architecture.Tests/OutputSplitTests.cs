@@ -26,6 +26,7 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Bodies.ClassEdges",
         "CaelithasEngine.Procedural.Bodies.FineSurface",
         "CaelithasEngine.Procedural.Bodies.HillsFoot",
+        "CaelithasEngine.Procedural.Bodies.LakeField",
         "CaelithasEngine.Procedural.Bodies.RegionRivers",
         "CaelithasEngine.Procedural.Bodies.RiverCells",
         "CaelithasEngine.Procedural.Bodies.RiverContact",

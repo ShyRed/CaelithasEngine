@@ -134,11 +134,11 @@ public sealed partial class BodyRegions : IDisposable
     /// body's. What two bodies need alike is solved once.</summary>
     internal BodyGround New(BodyBake bake) => New(bake.Recipe, bake.Coarse!, KeyOf(bake));
 
-    // Of all a region reads of the coarse map: drainage is the last stage that gives some of it. What comes behind may change without
-    // any region being solved again.
+    // Of all a region reads of the coarse map: drainage is the last stage that gives some of it, or the lakes' where a body asks for any but full
+    // ones. What comes behind may change without any region being solved again.
     private static UInt128 KeyOf(BodyBake bake)
     {
-        var last = Array.FindLastIndex(bake.Steps, step => step.Stage is DrainageStage);
+        var last = Array.FindLastIndex(bake.Steps, step => step.Stage is DrainageStage || (step.Stage is LakeStage && bake.Recipe.Lakes.Evaporation != 0));
         return bake.Steps[last < 0 ? ^1 : last].Key;
     }
 
