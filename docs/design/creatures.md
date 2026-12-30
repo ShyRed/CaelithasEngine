@@ -1,6 +1,6 @@
 # Creatures
 
-Status: the stone walker is built (M4 slice B2); animals and people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
+Status: the stone walker is built (M4 slice B2), and animals from a body plan (B5) but for their coat; people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
 
 How creatures are made and walk, and how an entity gets from the Authority's Tick into a Frame. Clips, blending and skinning are in [animation.md](animation.md).
 
@@ -20,7 +20,23 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 
 - **By the Recipe:** Seed, 2, 4 or 6 legs, the hips' height, gravity, the pace for its size, and how round, rough and broken its round and its flat stones are (`StoneLook`), within limits at which a test holds the joints closed.
 - **By its own code:** a `StoneWalker` of its own arrangement of rocks on bones. The stones' Material, moss and tint, how many there are and where they go, all of it the sample's. `Skeleton`, `Gait` and `GaitDriver` know nothing of stones: a body of a game's own, up to 64 bones and 1 to 8 legs of two or three bones each, walks and stands by them, and `Pose.Place` puts any mesh on a bone.
-- **Not yet:** a Stone Walker's proportions, the number and size of its stones, its head, other numbers of legs. They are fixed in `StoneWalkerGenerator`. Its private `Plan` (bones, parts between two joints, legs, swinging arms) is what a body plan as data grows from, with the deer (B5), which shows what the two share: parts that are no stones.
+- **An animal:** all of it, by its Body Plan (below).
+- **Not yet:** a Stone Walker's proportions, the number and size of its stones, its head, other numbers of legs. They are fixed in `StoneWalkerGenerator`.
+
+## Animals
+
+An `AnimalPlan` is one kind of animal as numbers alone: parts with their cross-sections as a side view shows them, joints, which parts are legs, mass and gait. Another kind is another plan, not other code: the tests hold a lean one on long legs (`AnimalPlan.RedDeerHind`) and a barrel on short ones without shoulder blades to the same rules. All lengths are shares of the shoulder height, so a Recipe sets size, girth, how much single ones differ, and gravity.
+
+- **Two Generators, one Recipe.** `AnimalGenerator` makes bones, names, gait and what others run into in microseconds: Gameplay Output, with golden hashes. `AnimalMeshGenerator` makes the Posed Mesh in four Detail Levels in 1.6 to 3 s of a worker: look only, so an Authority never waits for it.
+- **The mesh** is one closed surface, a Loft a part, blended where they meet ([shapes.md](shapes.md)). Legs grow out of the trunk without a seam, which tubes pushed into one another don't.
+- **Bone Weights are worked out, not painted:** which part made a place and how far along it that is say which bones it hangs on. Where a part grows out of another, the one below gives way, or the trunk would hold half of a thigh back. A part of a pair has no say beyond the middle of the body, or the trunk between two legs would join each to the other's bones.
+- **The weight is checked:** without 2 cm of coat a plan's body holds as many litres as it has kilograms, 15% less to 10% more. A side view alone doesn't show it: the first hind fitted three photographs and held 167 litres.
+
+What to keep to in a plan:
+
+- **End a trunk bluntly,** at nearly its full height, and let its round end close it. A trunk that tapers to a point looks nearer to the neck around it than it is, and the blend swells to a collar there.
+- **Begin a leg small and deep** inside the trunk. A leg ends flat at both ends, so a wide beginning shows as a shelf over the thigh.
+- **Reach** is how far a joint pulls the surface around it along: 0.15 to 0.2 of the height at a hip, or the flank folds sharply before the thigh.
 
 ## The walk
 
