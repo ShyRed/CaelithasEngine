@@ -87,8 +87,9 @@ public readonly record struct RubbleGround()
     /// <summary>How much longer than wide stones on such a plain are on average, from 1 to 3.</summary>
     public double Longer { get; init; } = 1.35;
 
-    /// <summary>How deep the deepest of them sit in it, from 0, all on top, to 1, up to their tops: 0.65 by default, so that some stand out and others hardly do.</summary>
-    public double Buried { get; init; } = 0.65;
+    /// <summary>How deep the deepest of them sit in it, from 0, all on top, to 1, up to their tops: 0.3 by default. The more, the more unlike
+    /// their rims are, and the more dust shows.</summary>
+    public double Buried { get; init; } = 0.3;
 
     /// <summary>The mean colour of that dust or sand.</summary>
     public float3 Fine { get; init; } = new(0.36f, 0.25f, 0.15f);
@@ -474,7 +475,15 @@ public static class GroundMaterials
         var lichen = Lichen(g, grain, ground.Lichen, 3, Cells(1.7 * ground.Smallest), g.Levels(stones, 0.2, 0.5), 10, isPlain);
         colour = Grown(g, colour, grain, lichen);
         var dust = Shade(g, Shade(g, Even(g, ground.Fine), g.Levels(grit, 0.2, 0.8), 0.68, 1.32), g.Levels(soil, 0.3, 0.7), 0.9, 1.1);
-        return Built(g, g.Blend(BlendMode.Lerp, dust, colour, bare), height, height, g.Constant(0.85), ground.DepthMetres / tile, 0.2 * ground.Largest / tile, isPlain, deepest: 0.5);
+        colour = g.Blend(BlendMode.Lerp, dust, colour, bare);
+        if (isPlain)
+        {
+            // Where no hexagons hide the repeat, a place with more dust or paler stones than others would come back in rows. So it is darkened, and one with less lifted.
+            var tone = g.Blur(g.Blend(BlendMode.Lerp, g.Constant(1), g.Levels(g.Waves(numbers, 7), 0, 1, 0.12, 0.44), bare), 0.07);
+            colour = Shade(g, colour, g.Levels(tone, 0.4, 0.7), 1.32, 0.78);
+        }
+
+        return Built(g, colour, height, height, g.Constant(0.85), ground.DepthMetres / tile, 0.2 * ground.Largest / tile, isPlain, deepest: 0.5);
     }
 
     private static TextureNode Even(TextureGraphBuilder g, float3 colour) => g.Map(g.Constant(0), [Stop(0, colour), Stop(1, colour)]);
