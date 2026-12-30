@@ -398,6 +398,7 @@ public sealed partial class PhysicsScene : IDisposable
         _shapes.Clear();
         _statics.Clear();
         _moving.Clear();
+        EndQueries();
         _anyShape.Dispose();
         _anyBody.Dispose();
         _anyTree.Dispose();

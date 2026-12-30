@@ -65,6 +65,9 @@ internal sealed class ObjectLayers : IDisposable
         return (ushort)index;
     }
 
+    /// <summary>The layers that things of an object layer are on.</summary>
+    public LayerMask On(ushort layer) => _used[layer].On;
+
     public DefaultObjectLayerFilter Filter(ushort layer) => DefaultObjectLayerFilter.Create(_pairs, layer);
 
     public void Dispose()
