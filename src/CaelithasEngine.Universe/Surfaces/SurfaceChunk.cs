@@ -162,7 +162,7 @@ public sealed class SurfaceChunk
     public ReadOnlySpan<float> LiquidDepths => _hasDepths ? _depths : [];
 
     /// <summary>How each sample lies to two rivers near it, border included, 15 bits each (<see cref="PackRiver"/>): the lowest to one that isn't
-    /// <see cref="LiquidSample.IsOddRiver"/>, the next to one that is. The highest is <see cref="LiquidSample.IsRiver"/>, the one before it whether
+    /// <see cref="LiquidSample.IsJoining"/>, the next to one that is. The highest is <see cref="LiquidSample.IsRiver"/>, the one before it whether
     /// there are <see cref="ThirdLines"/>. As long as <see cref="LiquidDepths"/>.</summary>
     public ReadOnlySpan<uint> RiverLines => _hasDepths ? _lines : [];
 
@@ -205,7 +205,7 @@ public sealed class SurfaceChunk
     private static uint Line(in LiquidSample sample)
     {
         var (one, other) = (PackRiver(sample.Across, sample.RiverWidth), PackRiver(sample.OtherAcross, sample.OtherWidth));
-        return (sample.IsOddRiver ? other | (one << 15) : one | (other << 15)) | (sample.IsRiver ? 1u << 31 : 0);
+        return (sample.IsJoining ? other | (one << 15) : one | (other << 15)) | (sample.IsRiver ? 1u << 31 : 0);
     }
 
     /// <summary>Whether a river too narrow for the Node's grid runs beside a sample, border left out: then triangles there may show it, wet or
@@ -311,15 +311,15 @@ public sealed class SurfaceChunk
     // kinds have such a pair, the one that has it at more samples.
     private void FindThird(LiquidSample[] liquid)
     {
-        var (even, odd) = (0, 0);
+        var (through, joining) = (0, 0);
         for (var i = 0; i < TileLength; i++)
         {
             ref readonly var sample = ref liquid[i];
-            even += sample.IsCrowded.Even && IsLine(sample.Narrowest.Even.Across, sample.Narrowest.Even.Width, _spacing) ? 1 : 0;
-            odd += sample.IsCrowded.Odd && IsLine(sample.Narrowest.Odd.Across, sample.Narrowest.Odd.Width, _spacing) ? 1 : 0;
+            through += sample.IsCrowded.Through && IsLine(sample.Narrowest.Through.Across, sample.Narrowest.Through.Width, _spacing) ? 1 : 0;
+            joining += sample.IsCrowded.Joining && IsLine(sample.Narrowest.Joining.Across, sample.Narrowest.Joining.Width, _spacing) ? 1 : 0;
         }
 
-        _hasThird = even + odd > 0;
+        _hasThird = through + joining > 0;
         if (!_hasThird)
         {
             return;
@@ -333,8 +333,8 @@ public sealed class SurfaceChunk
         for (var i = 0; i < TileLength; i++)
         {
             ref readonly var sample = ref liquid[i];
-            var (isCrowded, narrowest) = odd > even ? (sample.IsCrowded.Odd, sample.Narrowest.Odd) : (sample.IsCrowded.Even, sample.Narrowest.Even);
-            var own = sample.IsOddRiver == odd > even;
+            var (isCrowded, narrowest) = joining > through ? (sample.IsCrowded.Joining, sample.Narrowest.Joining) : (sample.IsCrowded.Through, sample.Narrowest.Through);
+            var own = sample.IsJoining == joining > through;
             var side = isCrowded ? narrowest : own ? new RiverSide(sample.Across, sample.RiverWidth) : new RiverSide(sample.OtherAcross, sample.OtherWidth);
             _thirds[i] = PackRiver(side.Across, side.Width);
             _lines[i] |= HasThird;

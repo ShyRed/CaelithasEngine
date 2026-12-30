@@ -69,8 +69,8 @@ static const float LineLift = 2e-4;
 static const float SteepestAcross = 1.4143;
 
 // A sample beside rivers, as it is drawn. Where samples lie farther apart than half a river's width they miss its bed, and it would break
-// into pieces. There the water lies on the ground, and a pixel within half a width of the river's middle shows it. Of two rivers that join one is of
-// the first kind and one of the second (LiquidSample.IsOddRiver), so a sample knows both and each is drawn whole, right into the other.
+// into pieces. There the water lies on the ground, and a pixel within half a width of the river's middle shows it. A river
+// on its last way into another one is of the second kind (LiquidSample.IsJoining), so a sample knows both and each is drawn whole, right into the other.
 // A third is there only in a Node where two of one kind come near each other.
 struct RiverSide
 {

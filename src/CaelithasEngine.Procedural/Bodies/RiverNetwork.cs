@@ -53,7 +53,6 @@ internal sealed class RiverNetwork
     // Mouths that lie on a river of another network, and where its curve passes there; by node.
     private readonly Dictionary<int, Joint> _onOthers = [];
 
-    private readonly bool[] _isOdd;
     private readonly bool _isPiece;
 
     // The last nodes of those that go on as a river of the other network: of all that come to its source, or bring more than it has, the largest.
@@ -169,20 +168,17 @@ internal sealed class RiverNetwork
             }
         }
 
-        // One that feeds another's source goes on as that one.
-        _isOdd = new bool[_rivers.Length];
-        for (var river = 0; river < _rivers.Length; river++)
-        {
-            var (first, joins) = (_rivers[river].First, _rivers[river].Joins);
-            _isOdd[river] = joins >= 0 ? !_isOdd[_riverOf[joins]] : _onOthers.TryGetValue(first, out var on) && others!.IsOdd(on.Node) == _feeds.Contains(first + 1);
-        }
-
         _mouths = [.. _rivers.Where(river => river.End == RiverEnd.Water).Select(river => (_cells[river.First], river.First + 1)).Order()];
     }
 
-    /// <summary>Whether a node's river comes to the sea, a lake or the edge of what is known by an odd number of other rivers. So two that join always
-    /// differ.</summary>
-    public bool IsOdd(int node) => _isOdd[_riverOf[node]];
+    /// <summary>Whether the reach from a node leads into another river and ends beside it. One that goes on as the other, from its source, doesn't.</summary>
+    /// <remarks>It says nothing of what comes farther down, which nobody may know yet: every region that has the reach says the same.</remarks>
+    public bool Joins(int node) => !_feeds.Contains(node) && _rivers[_riverOf[node]] is var river && (river.Joins >= 0 ? node == river.First : node == river.First + 1 && _onOthers.ContainsKey(river.First));
+
+    /// <summary>The place on a river's reach into another one from which on it is drawn as a side river (<see cref="LiquidSample.IsJoining"/>): halfway
+    /// between the last place where it may take in side rivers of its own and its end.</summary>
+    /// <param name="end">Where the reach ends (<see cref="RiverReach.End"/>).</param>
+    public static double TurnsAt(double end) => (Math.Min(FarthestOnTheLast, end / 2) + end) / 2;
 
     /// <summary>How wide the river is that a node's river joins, there; 0 where it ends in no other.</summary>
     public double IntoOf(int node)

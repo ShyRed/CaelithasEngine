@@ -58,11 +58,11 @@ internal sealed class RiverSurface(double radius, double3 ahead, double3 left, d
         var isCrowded = radius * Math.Asin(double3.Dot(direction, ahead)) > CrowdedFrom;
         var (isOne, isTwo) = (Math.Abs(one.Across) < Reach, Math.Abs(two.Across) < Reach);
         var (other, otherWide) = isOne ? one : two;
-        var isOdd = Math.Abs(other) - (otherWide / 2) < Math.Abs(across) - (wide / 2);
-        ((across, wide), (other, otherWide)) = isOdd ? ((other, otherWide), (across, wide)) : ((across, wide), (other, otherWide));
+        var isJoining = Math.Abs(other) - (otherWide / 2) < Math.Abs(across) - (wide / 2);
+        ((across, wide), (other, otherWide)) = isJoining ? ((other, otherWide), (across, wide)) : ((across, wide), (other, otherWide));
         return new(LiquidKind.Water, 0)
         {
-            Across = (float)across, RiverWidth = Math.Abs(across) < Reach ? (float)wide : 0, IsRiver = true, IsOddRiver = isOdd,
+            Across = (float)across, RiverWidth = Math.Abs(across) < Reach ? (float)wide : 0, IsRiver = true, IsJoining = isJoining,
             OtherAcross = (float)other, OtherWidth = Math.Abs(other) < Reach ? (float)otherWide : 0,
             Narrowest = (default, isCrowded ? new RiverSide((float)(2 * width), (float)width) : new RiverSide((float)two.Across, (float)two.Width)), IsCrowded = (false, isCrowded || (isOne && isTwo)),
         };

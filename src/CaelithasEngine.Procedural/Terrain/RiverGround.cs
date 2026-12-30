@@ -228,13 +228,13 @@ internal static class RiverGround
             Across = water.Across,
             RiverWidth = water.Width,
             IsRiver = water.Level > sea.Level,
-            IsOddRiver = water.IsOdd,
+            IsJoining = water.IsJoining,
             OtherAcross = water.OtherAcross,
             OtherWidth = water.OtherWidth,
             Inside = water.Inside,
             OtherInside = water.OtherInside,
-            Narrowest = water.IsOdd ? (water.OtherNarrow, water.Narrow) : (water.Narrow, water.OtherNarrow),
-            IsCrowded = water.IsOdd ? (water.IsOtherCrowded, water.IsCrowded) : (water.IsCrowded, water.IsOtherCrowded),
+            Narrowest = water.IsJoining ? (water.OtherNarrow, water.Narrow) : (water.Narrow, water.OtherNarrow),
+            IsCrowded = water.IsJoining ? (water.IsOtherCrowded, water.IsCrowded) : (water.IsCrowded, water.IsOtherCrowded),
         };
 
     private static Room Open(IRiverGround ground, NodeId node)

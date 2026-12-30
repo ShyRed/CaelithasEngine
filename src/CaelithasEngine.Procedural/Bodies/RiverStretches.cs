@@ -216,8 +216,13 @@ internal sealed class RiverStretches
         /// <summary>Which river it is of: two with one number are of the same.</summary>
         public int River { get; set; }
 
-        /// <summary>As <see cref="RiverNetwork.IsOdd"/>.</summary>
-        public bool IsOdd { get; set; }
+        /// <summary>How many pieces of it a river goes on for until it is drawn as a side river (<see cref="RiverNetwork.TurnsAt"/>), counted from its
+        /// first one: under 0 where it is one already, infinity where it never is.</summary>
+        public double Turns { get; set; }
+
+        /// <summary>Pieces a metre of the reach's course has, and how far its river may swing from that, in metres: how far before and after
+        /// <see cref="Turns"/> it is both.</summary>
+        public (double PerMetre, double Swings) Course { get; set; }
 
         /// <summary>How wide the river is that its own one joins at the end of this reach (<see cref="RiverNetwork.IntoOf"/>); 0 for none.</summary>
         public float Into { get; set; }
@@ -272,8 +277,12 @@ internal sealed class RiverStretches
         /// <summary>As <see cref="Bend.River"/>.</summary>
         public int River { get; set; }
 
-        /// <summary>As <see cref="RiverNetwork.IsOdd"/>.</summary>
-        public bool IsOdd { get; set; }
+        /// <summary>Where on the reach its river goes over to being drawn as a side river (<see cref="RiverNetwork.TurnsAt"/>); infinity for
+        /// nowhere.</summary>
+        public double Turns { get; set; }
+
+        /// <summary>How long its course is, and how far its river may swing from that, in metres.</summary>
+        public (double Metres, double Swings) Size { get; set; }
 
         /// <summary>How wide the river is that its own one joins at the end of this reach (<see cref="RiverNetwork.IntoOf"/>); 0 for none.</summary>
         public float Into { get; set; }
@@ -638,13 +647,19 @@ internal sealed class RiverStretches
             var width = RiverShape.WidthOf(reach.Most) / of._size;
             (course.Reach, course.Middle) = (reach, places[stretches / 2]);
             course.River = (2 * ends.Rivers.RiverOf(node & int.MaxValue)) + (node < 0 ? 1 : 0);
-            course.IsOdd = ends.Rivers.IsOdd(node & int.MaxValue);
+            course.Turns = ends.Rivers.Joins(node & int.MaxValue) ? RiverNetwork.TurnsAt(reach.End) : double.PositiveInfinity;
             course.Into = reach.IsLast ? (float)(ends.Rivers.IntoOf(node & int.MaxValue) / of._size) : 0;
             course.IsSpring = ends.Rivers.AboveOf(node & int.MaxValue) is var above && (above < 0 || !ends.HasWater(above));
             Span<double> lengths = stackalloc double[stretches];
             Span<double> turns = stackalloc double[stretches + 1];
             Measure(of, places, lengths, turns);
+            var length = 0.0;
+            foreach (var stretch in lengths)
+            {
+                length += stretch * of._radius;
+            }
 
+            course.Size = (length, reach.Swings / of._size);
             var far = 0.0;
             for (var k = 0; k <= stretches; k++)
             {
@@ -1032,7 +1047,9 @@ internal sealed class RiverStretches
 
             (bend.Steps, bend.Widest, bend.Laid, bend.Farthest) = (steps, widest, 0, 0);
             (bend.Count, bend.Banks, bend.Deep) = ((steps + Lanes - 1) / Lanes, (float)(BanksOf(reach) / of._size), (float)(1.5 * RiverShape.DepthOf(reach.Most) / of._size));
-            (bend.River, bend.IsOdd, bend.Into) = (course.River, course.IsOdd, course.Into);
+            (bend.River, bend.Into) = (course.River, course.Into);
+            bend.Turns = ((course.Turns * course.Stretches) - stretch) * steps;
+            bend.Course = (course.Stretches * steps / course.Size.Metres, course.Size.Swings);
             bend.IsFirst = course.IsSpring && stretch == 0;
             bend.Last = reach.IsLast && at[Lanes - 1] >= reach.End ? Math.Min(steps, (int)Math.Ceiling(((reach.End * course.Stretches) - stretch) * steps)) - 1 : -1;
             bend.At = _pieces.Take(bend.Count * PieceRows);

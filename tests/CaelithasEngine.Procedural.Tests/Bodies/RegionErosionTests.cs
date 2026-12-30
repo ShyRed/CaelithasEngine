@@ -140,7 +140,12 @@ public sealed class RegionErosionTests
             kept += AssertSame(early, made[k]);
         }
 
-        Assert.True(shared > 100 && kept > 1_000, $"{shared} reaches in two regions, {kept} known early.");
+        // Here rivers join others only in ground whose solves come later: a sixteenth of them were side rivers to some and not to others, by what was there.
+        recipe = new BodyRecipe { Seed = 12 };
+        (wear, shape) = (Wear(recipe), new MapShape(recipe, SharedBodies.Bake(recipe)));
+        solves = cut.Needs(14).ToDictionary(region => region, region => Solve(recipe, region).Kept);
+        kept += AssertSame(Rivers(cut, wear, shape, 14, need => need % 2 == 0 ? solves[need] : null), Rivers(cut, wear, shape, 14, need => solves[need]));
+        Assert.True(shared > 100 && kept > 5_000, $"{shared} reaches in two regions, {kept} known early.");
     }
 
     // Water never runs up: from any place of a river of any size to the lake or the sea it ends in, over every joint. Rivers come down to the
@@ -224,7 +229,7 @@ public sealed class RegionErosionTests
             foreach (var other in others.GetValueOrDefault(cell, []))
             {
                 var there = two.Rivers.Reach(other);
-                found |= there.At(0) == reach.At(0) && there.At(0.3) == reach.At(0.3) && there.At(1) == reach.At(1) && two.RiverEnds.Reach(other).End == one.RiverEnds.Reach(node).End;
+                found |= there.At(0) == reach.At(0) && there.At(0.3) == reach.At(0.3) && there.At(1) == reach.At(1) && two.RiverEnds.Reach(other).End == one.RiverEnds.Reach(node).End && two.Rivers.Joins(other) == one.Rivers.Joins(node);
             }
 
             Assert.True(found, $"The river at cell {cell} isn't the same in both.");
