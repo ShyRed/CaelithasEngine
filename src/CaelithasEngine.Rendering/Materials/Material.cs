@@ -4,6 +4,17 @@ using CaelithasEngine.Rendering.Streaming;
 
 namespace CaelithasEngine.Rendering.Materials;
 
+/// <summary>What a ground read through hexagons shows where two of them meet, each of which has its texture from another place.</summary>
+public enum HexJoin
+{
+    /// <summary>Both, one fading into the other: for what is even or runs on, such as soil, rock or ripples in sand.</summary>
+    Mixed,
+
+    /// <summary>The one whose <see cref="Material.HeightTexture"/> is higher there: for single things on a ground, such as stones, which mixed show through each
+    /// other. Without a height map as <see cref="Mixed"/>, with a harder edge.</summary>
+    Higher,
+}
+
 /// <summary>How a material's alpha is used, as glTF 2.0's <c>alphaMode</c> without blending.</summary>
 public enum AlphaMode
 {
@@ -164,6 +175,9 @@ public sealed class Material
 
     /// <summary>How deep <see cref="HeightTexture"/> reaches below the surface, in texture repeats (after <see cref="TextureScale"/>): 0.02 by default, at most 0.25; 0 turns parallax off.</summary>
     public float HeightScale { get; init; } = 0.02f;
+
+    /// <summary>What shows where two hexagons of a hex-tiled ground meet (<see cref="Terrain.TerrainMaterial.HexTiled"/>). <see cref="HexJoin.Mixed"/> by default.</summary>
+    public HexJoin HexJoin { get; init; }
 
     /// <summary>Multiplies the texture coordinates of every texture, so a tileable map repeats this many times per unit. (1, 1) by default.</summary>
     public float2 TextureScale { get; init; } = new(1, 1);
