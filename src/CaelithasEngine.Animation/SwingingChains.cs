@@ -56,6 +56,16 @@ public sealed class SwingingChains
     private const float Give = 1.02f;
     private const float Skin = 0.04f;
 
+    // The rounds of a step in which bones are pushed out of shapes, one bit each: twice, and each time the threads have a round left to pull even
+    // again. Chains that aren't linked have two rounds and are pushed in both. How far off a shape a bone is still looked at, as it moves within the
+    // rounds. How near to where its chain hangs, as a share of its length, a first bone gives as hard as there: any nearer, a push would throw it.
+    // And how much a shape's skin slows what slides on it, a step.
+    private const int ShapeRounds = 0b010010;
+    private const int LooseRounds = 2;
+    private const float Nearby = 0.02f;
+    private const float Held = 0.3f;
+    private const float Rub = 0.1f;
+
     private readonly Skeleton _skeleton;
     private readonly Line[] _lines;
     private readonly Link[] _links;
@@ -80,6 +90,10 @@ public sealed class SwingingChains
 
     // How close joints of linked chains may come, as a share of the way between them at rest.
     private readonly float _closest;
+
+    // What the chains bump against, and which bones are near which shape in this step.
+    private readonly Shape[] _shapes;
+    private readonly (int Line, int Link, int Shape, float Keep)[] _near;
 
     private double3 _origin;
     private double _left;
@@ -145,6 +159,8 @@ public sealed class SwingingChains
         var most = _lines.Length == 0 ? 0 : _lines.Max(static line => line.Count);
         (_ways, _shares, _pulls) = (new Vector3[most], new float[most], new float[most]);
         _noise = NoiseKey.From(seed.Derive("swinging chains"));
+        _shapes = [.. plan.Shapes.Where(shape => names.IndexOf(shape.Bone) >= 0).Select(shape => new Shape { Bone = names.IndexOf(shape.Bone), Is = Fitting(shape) })];
+        _near = new (int, int, int, float)[_shapes.Length * _links.Length];
         _isLinked = plan.IsLinked && _lines.Length > 1;
         if (_isLinked)
         {
@@ -241,10 +257,17 @@ public sealed class SwingingChains
             lines.Add(new Line { First = first, Count = count, On = on, Root = bones[links[first].Bone].Position - bones[on].Position, Span = span, HasPullBack = hasPullBack });
         }
 
+        ChainShape Fitting(ChainShape shape)
+        {
+            var isRight = shape.FromRadius >= 0 && shape.ToRadius >= 0 && float.IsFinite(shape.FromRadius + shape.ToRadius) && float.IsFinite((shape.From + shape.To).LengthSquared());
+            return !isRight ? throw new ArgumentException($"{shape} has no size: its places are finite, and its radii 0 or more.", nameof(plan))
+                : swings[names.IndexOf(shape.Bone)] ? throw new ArgumentException($"A chain can't bump against '{shape.Bone}', which swings itself.", nameof(plan)) : shape;
+        }
+
         static ChainJoint Checked(ChainJoint joint, string bone)
         {
             var isRight = joint.PullBack is >= 0 and <= ChainJoint.MaxPullBack && joint.Drag >= 0 && float.IsFinite(joint.Weight) && joint.Mass > 0 && float.IsFinite(joint.Mass)
-                && joint.Air >= 0 && float.IsFinite(joint.Air) && joint.Flutter >= 0 && float.IsFinite(joint.Flutter);
+                && joint.Air >= 0 && float.IsFinite(joint.Air) && joint.Flutter >= 0 && float.IsFinite(joint.Flutter) && joint.Radius >= 0 && float.IsFinite(joint.Radius);
             return isRight ? joint : throw new ArgumentException(
                 $"'{bone}' has {joint}. Its mass is above 0, its pull back from 0 to {ChainJoint.MaxPullBack}, and nothing but its weight is below 0.", nameof(plan));
         }
@@ -287,7 +310,9 @@ public sealed class SwingingChains
         var bones = pose.Writable;
         TakeTurns(bones);
         var axes = Single(pose.Axes);
-        var isJump = Hang(bones, axes, Single(pose.Origin - _origin));
+        var moved = Single(pose.Origin - _origin);
+        var isJump = Hang(bones, axes, moved);
+        Place(bones, axes, moved, isNew: isJump || !_hasPose);
         _origin = pose.Origin;
         if (!_hasPose)
         {
@@ -348,6 +373,21 @@ public sealed class SwingingChains
         }
 
         return isJump;
+    }
+
+    // Where the shapes are now and where they were a Frame ago, both counted from the body's place now.
+    [HotPath]
+    private void Place(ReadOnlySpan<BoneTransform> bones, Quaternion axes, Vector3 moved, bool isNew)
+    {
+        foreach (ref var shape in _shapes.AsSpan())
+        {
+            ref readonly var on = ref bones[shape.Bone];
+            var (from, to) = (shape.To - moved, shape.ToEnd - moved);
+            shape.To = Vector3.Transform(on.Position + Vector3.Transform(shape.Is.From, on.Rotation), axes);
+            shape.ToEnd = Vector3.Transform(on.Position + Vector3.Transform(shape.Is.To, on.Rotation), axes);
+            (shape.From, shape.FromEnd) = isNew ? (shape.To, shape.ToEnd) : (from, to);
+            (shape.At, shape.End) = isNew ? (shape.To, shape.ToEnd) : (shape.At - moved, shape.End - moved);
+        }
     }
 
     // Everything as the pose has it, without speed.
@@ -411,10 +451,15 @@ public sealed class SwingingChains
 
         if (IsAtRest && IsAsItWas(pull, wind))
         {
-            // What it hangs on may creep, too slowly to wake it: the first step after its rest starts from here, not from where it fell asleep.
+            // What it hangs on and lies on may creep, too slowly to wake it: the first step after its rest starts from here, not from where it fell asleep.
             foreach (ref var line in _lines.AsSpan())
             {
                 line.StepPlace = line.Place;
+            }
+
+            foreach (ref var shape in _shapes.AsSpan())
+            {
+                (shape.At, shape.End) = (shape.To, shape.ToEnd);
             }
 
             return;
@@ -452,9 +497,19 @@ public sealed class SwingingChains
             }
 
             // Threads and lengths pull at each other, so by turns; the lengths have the last word.
-            for (var round = _isLinked ? 0 : Rounds; round < Rounds; round++)
+            var near = _shapes.Length > 0 ? Look(share) : 0;
+            for (var round = _isLinked ? 0 : near > 0 ? Rounds - LooseRounds : Rounds; round < Rounds; round++)
             {
-                Tie(isBackwards: (round & 1) == 1);
+                if (_isLinked)
+                {
+                    Tie(isBackwards: (round & 1) == 1);
+                }
+
+                if (near > 0 && (!_isLinked || ((ShapeRounds >> round) & 1) == 1))
+                {
+                    PushOut(_near.AsSpan(0, near));
+                }
+
                 foreach (ref readonly var line in _lines.AsSpan())
                 {
                     Straighten(line);
@@ -486,6 +541,11 @@ public sealed class SwingingChains
         foreach (ref readonly var link in _links.AsSpan())
         {
             isSame &= _turns[link.Bone] == _restTurns[link.Bone];
+        }
+
+        foreach (ref readonly var shape in _shapes.AsSpan())
+        {
+            isSame &= Vector3.DistanceSquared(shape.From, shape.To) < 1e-10f && Vector3.DistanceSquared(shape.FromEnd, shape.ToEnd) < 1e-10f;
         }
 
         _still = isSame ? _still : 0;
@@ -610,6 +670,121 @@ public sealed class SwingingChains
         }
     }
 
+    // Which bones are near a shape, with the shapes as they are at this step: boxes about whole chains first, then about single bones. Returns how
+    // many there are.
+    [HotPath]
+    private int Look(float share)
+    {
+        foreach (ref var shape in _shapes.AsSpan())
+        {
+            var (at, end) = (Vector3.Lerp(shape.From, shape.To, share), Vector3.Lerp(shape.FromEnd, shape.ToEnd, share));
+            (shape.Went, shape.EndWent, shape.At, shape.End) = (at - shape.At, end - shape.End, at, end);
+            var room = new Vector3(MathF.Max(shape.Is.FromRadius, shape.Is.ToRadius) + Nearby);
+            (shape.Low, shape.High) = (Vector3.Min(shape.At, shape.End) - room, Vector3.Max(shape.At, shape.End) + room);
+        }
+
+        var count = 0;
+        for (var l = 0; l < _lines.Length; l++)
+        {
+            ref readonly var line = ref _lines[l];
+            var root = line.StepPlace + line.Went;
+            var (low, high, thick) = (root, root, 0f);
+            for (var i = line.First; i < line.First + line.Count; i++)
+            {
+                var end = line.StepPlace + _points[i].Offset;
+                (low, high, thick) = (Vector3.Min(low, end), Vector3.Max(high, end), MathF.Max(thick, _links[i].Joint.Radius));
+            }
+
+            (low, high) = (low - new Vector3(thick), high + new Vector3(thick));
+            for (var s = 0; s < _shapes.Length; s++)
+            {
+                ref readonly var shape = ref _shapes[s];
+                if (!Meets(low, high, shape.Low, shape.High))
+                {
+                    continue;
+                }
+
+                var begin = root;
+                for (var i = line.First; i < line.First + line.Count; i++)
+                {
+                    var end = line.StepPlace + _points[i].Offset;
+                    var around = new Vector3(_links[i].Joint.Radius);
+                    if (Meets(Vector3.Min(begin, end) - around, Vector3.Max(begin, end) + around, shape.Low, shape.High))
+                    {
+                        // Where a chain hangs nearer to a shape than its joints keep, its first bone keeps only as far as it hangs, or it would be
+                        // thrown to and fro.
+                        var keep = _links[i].Joint.Radius;
+                        _near[count++] = (l, i, s, i == line.First ? MathF.Min(keep, Room(root, shape)) : keep);
+                    }
+
+                    begin = end;
+                }
+            }
+        }
+
+        return count;
+
+        static float Room(Vector3 at, in Shape shape)
+        {
+            var way = shape.End - shape.At;
+            var share = way.LengthSquared() is var size and > 1e-10f ? Math.Clamp(Vector3.Dot(at - shape.At, way) / size, 0, 1) : 0;
+            return Vector3.Distance(at, shape.At + (way * share)) - float.Lerp(shape.Is.FromRadius, shape.Is.ToRadius, share);
+        }
+
+        static bool Meets(Vector3 low, Vector3 high, Vector3 otherLow, Vector3 otherHigh) => Vector3.LessThanOrEqualAll(low, otherHigh) && Vector3.LessThanOrEqualAll(otherLow, high);
+    }
+
+    // Pushes each of these bones out of its shape where the two are nearest, both its ends by their share.
+    [HotPath]
+    private void PushOut(ReadOnlySpan<(int Line, int Link, int Shape, float Keep)> near)
+    {
+        foreach (var (l, i, s, keep) in near)
+        {
+            ref readonly var line = ref _lines[l];
+            ref readonly var shape = ref _shapes[s];
+            var isFirst = i == line.First;
+            var (begin, end) = (line.StepPlace + (isFirst ? line.Went : _points[i - 1].Offset), line.StepPlace + _points[i].Offset);
+            var (along, across) = Nearest(begin, end, shape.At, shape.End);
+            var gap = Vector3.Lerp(begin, end, along) - Vector3.Lerp(shape.At, shape.End, across);
+            var (distance, wanted) = (gap.Length(), keep + float.Lerp(shape.Is.FromRadius, shape.Is.ToRadius, across));
+            if (distance >= wanted || distance < 1e-6f)
+            {
+                continue;
+            }
+
+            // Where it hangs nothing gives way, so the nearer to there, the less a push may do.
+            var (first, second) = (isFirst ? 0 : _links[i - 1].Lightness, _links[i].Lightness);
+            var gives = isFirst ? second * MathF.Max(along * along, Held * Held) : (first * (1 - along) * (1 - along)) + (second * along * along);
+            var push = gap * ((wanted - distance) / (distance * gives));
+            _points[i].Offset += push * (second * along);
+            var touch = new Touch(gap / distance, Vector3.Lerp(shape.Went, shape.EndWent, across), Is: true);
+            _points[i].Touch = touch;
+            if (!isFirst)
+            {
+                _points[i - 1].Offset += push * (first * (1 - along));
+                _points[i - 1].Touch = touch;
+            }
+        }
+    }
+
+    // Where two stretches are nearest to each other, as shares of their ways (Ericson, Real-Time Collision Detection, 2005, 5.1.9).
+    [HotPath]
+    private static (float First, float Second) Nearest(Vector3 begin, Vector3 end, Vector3 otherBegin, Vector3 otherEnd)
+    {
+        var (way, other, apart) = (end - begin, otherEnd - otherBegin, begin - otherBegin);
+        var (size, otherSize, toBegin) = (way.LengthSquared(), other.LengthSquared(), Vector3.Dot(way, apart));
+        if (otherSize < 1e-10f)
+        {
+            return (Math.Clamp(-toBegin / size, 0, 1), 0);
+        }
+
+        var (both, fromOther) = (Vector3.Dot(way, other), Vector3.Dot(other, apart));
+        var under = (size * otherSize) - (both * both);
+        var first = under > 1e-6f * size * otherSize ? Math.Clamp(((both * fromOther) - (toBegin * otherSize)) / under, 0, 1) : 0.5f;
+        var second = ((both * first) + fromOther) / otherSize;
+        return second < 0 ? (Math.Clamp(-toBegin / size, 0, 1), 0) : second > 1 ? (Math.Clamp((both - toBegin) / size, 0, 1), 1) : (first, second);
+    }
+
     // The end of a step: how fast each point went, and all counted from where the chain hangs now. Returns the square of the fastest one's speed.
     [HotPath]
     private float Settle(ref Line line)
@@ -618,6 +793,15 @@ public sealed class SwingingChains
         foreach (ref var point in _points.AsSpan(line.First, line.Count))
         {
             point.Speed = (point.Offset - point.Before) / Step;
+            if (point.Touch.Is)
+            {
+                // It goes along with the shape, slides on it, and keeps no speed off it from the push, or it would hop.
+                var slides = point.Offset - point.Before - point.Touch.Went;
+                slides -= point.Touch.Off * MathF.Max(Vector3.Dot(slides, point.Touch.Off), 0);
+                point.Speed = (point.Touch.Went + (slides * (1 - Rub))) / Step;
+                point.Touch = default;
+            }
+
             point.Offset -= line.Went;
             most = MathF.Max(most, point.Speed.LengthSquared());
         }
@@ -809,5 +993,34 @@ public sealed class SwingingChains
 
         // Where the pose has it, in the axes of the bone its chain hangs on.
         public Vector3 Aim;
+
+        // The last shape that pushed it in this step.
+        public Touch Touch;
+    }
+
+    // A shape that pushed a point: which way off it is, and how far it went there in this step.
+    private readonly record struct Touch(Vector3 Off, Vector3 Went, bool Is);
+
+    // A capsule on a bone. Places are in the axes of the pose's origin and counted from it.
+    private struct Shape
+    {
+        public int Bone;
+        public ChainShape Is;
+
+        // Both its ends a Frame ago and now, and at this step.
+        public Vector3 From;
+        public Vector3 FromEnd;
+        public Vector3 To;
+        public Vector3 ToEnd;
+        public Vector3 At;
+        public Vector3 End;
+
+        // How far they went in this step.
+        public Vector3 Went;
+        public Vector3 EndWent;
+
+        // The box about it at this step.
+        public Vector3 Low;
+        public Vector3 High;
     }
 }

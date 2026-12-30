@@ -13,7 +13,7 @@ namespace CaelithasEngine.Procedural.Creatures;
 public sealed class Skeleton
 {
     /// <summary>The most bones a skeleton may have.</summary>
-    public const int MaxBones = 64;
+    public const int MaxBones = 128;
 
     /// <summary>The most legs a skeleton may have.</summary>
     public const int MaxLegs = 8;
