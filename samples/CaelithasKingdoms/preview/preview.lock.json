@@ -390,6 +390,15 @@
       "sheet": "2x2"
     },
     {
+      "out": "wood/bed.png",
+      "generator": "ember-bed",
+      "generatorVersion": 1,
+      "recipe": "wood/bed.json",
+      "recipeKey": "0b356884b96db0fd0246e69824fa0053",
+      "hash": "05fc69406ae23c96f20072d4a0b2ddcb",
+      "seed": 3
+    },
+    {
       "out": "wood/log.png",
       "generator": "wood",
       "generatorVersion": 1,
