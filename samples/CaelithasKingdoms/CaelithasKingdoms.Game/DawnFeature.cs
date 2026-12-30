@@ -52,6 +52,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--tour", value => new TourStep(scene, Tour.Parse(value)), example: "3:go,7:down:15,26:home");
         game.ScriptedRun.AddStep("--home", () => new HomeStep(scene));
         game.ScriptedRun.AddStep("--on-foot", () => new OnFootStep(scene));
+        game.ScriptedRun.AddStep("--behind", value => new BehindStep(scene, value), example: "3.5");
         game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
@@ -426,6 +427,33 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
 
             scene.HasBody = true;
             return scene.IsOnFoot ? StepStatus.Done : StepStatus.Waiting;
+        }
+    }
+
+    // --behind 3.5: looks from that many metres behind the player, whom it gives a body, and waits until their figure is there; --behind off
+    // goes back to their eyes.
+    private sealed class BehindStep : IScriptedStep
+    {
+        private readonly DawnScene _scene;
+        private readonly double? _metres;
+
+        public BehindStep(DawnScene scene, string value)
+        {
+            _scene = scene;
+            _metres = value == "off" ? null
+                : double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && metres is >= 1.5 and <= 6 ? metres
+                : throw new ArgumentException($"--behind needs metres from 1.5 to 6, such as --behind 3.5, or off, not '{value}'.", nameof(value));
+        }
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(_scene, "--behind") is { } status)
+            {
+                return status;
+            }
+
+            (_scene.RunBehind, _scene.HasBody) = (_metres, true);
+            return _metres is null || _scene.IsSeenFromBehind ? StepStatus.Done : StepStatus.Waiting;
         }
     }
 
