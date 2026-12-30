@@ -44,6 +44,8 @@ internal static class BenchmarkCatalog
         new PhysicsInForest(arrives: true),
         new ChainJoints(isTail: false),
         new ChainJoints(isTail: true),
+        new HerdMembers(8),
+        new HerdMembers(100),
         new GrassFieldNode(place: false),
         new GrassFieldNode(place: true),
         .. NoiseSample.All(),
