@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Shapes;
 
 namespace CaelithasEngine.Procedural.Meshes;
 
@@ -286,6 +287,50 @@ public ref struct MeshDraft
 
             _parts[_partCount++] = new Part(IndexCount, material);
         }
+    }
+
+    /// <summary>
+    /// Adds a <see cref="Sheet"/>: rows and columns laid on a surface, with normals, and texture coordinates in metres (u around, v along).
+    /// </summary>
+    /// <param name="sheet">How many rows and columns, which part of the surface, and how thick.</param>
+    /// <param name="surface">Where the surface lies: a <see cref="Loft.Skin"/>, a <see cref="Turned"/> line or the game's own, which must be pure.</param>
+    /// <param name="spots">
+    /// Receives where on the Sheet each new vertex lies, for its colour and its bones: <see cref="Sheet.MaxVertices"/> of them, or none.
+    /// </param>
+    /// <returns>The number of the first new vertex; those after it are the Sheet's too, to the last.</returns>
+    /// <exception cref="ArgumentException">
+    /// A part, a start or an end leaves nothing of it, the surface isn't finite or doesn't spread out, it bends more sharply than it is thick, or there are too few spots.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">It has too few rows or columns, or a thickness is below 0.</exception>
+    /// <exception cref="InvalidOperationException">The draft is full; <see cref="Sheet.MaxVertices"/> and <see cref="Sheet.MaxTriangles"/> say what it needs.</exception>
+    /// <example>
+    /// <code>
+    /// // A tunic, a little outside the body, open in front below the belt.
+    /// var tunic = new Sheet { Rows = 24, Columns = 32, Thickness = 0.004f, End = _ =&gt; 5, Keep = [3.2f, 3.5f], Part = along =&gt; Slit(along) };
+    /// mesh.Lay(tunic, (along, around) =&gt; body.Skin(along, around, 0.008f), spots);
+    /// </code>
+    /// </example>
+    public int Lay(Sheet sheet, SheetSurface surface, scoped Span<SheetSpot> spots = default)
+    {
+        if (sheet.Rows < 1 || sheet.Columns < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(sheet), (sheet.Rows, sheet.Columns), "A Sheet has a row and a column at least.");
+        }
+
+        if (!(sheet.Thickness >= 0) || !float.IsFinite(sheet.Thickness) || !(sheet.Lining is null or >= 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(sheet), (sheet.Thickness, sheet.Lining), "Thickness and Lining are 0 or more, in metres.");
+        }
+
+        if (!spots.IsEmpty && spots.Length < sheet.MaxVertices)
+        {
+            throw new ArgumentException($"There is room for {spots.Length} spots, and the Sheet may have {sheet.MaxVertices} vertices.", nameof(spots));
+        }
+
+        var offset = 0;
+        var nodes = (sheet.Rows + 1) * (sheet.Columns + 1);
+        EnsureVertices(VertexCount + nodes);
+        return SheetMesher.Lay(sheet, surface, ref this, Work<SheetMesher.Node>(ref offset, nodes), Work<float>(ref offset, SheetMesher.Lengths), Work<int>(ref offset, SheetMesher.Counts(sheet)), spots);
     }
 
     /// <summary>
@@ -1026,7 +1071,7 @@ public ref struct MeshDraft
             Math.Max((88L * maxIndices) + (8L * maxVertices), (68L * maxVertices) + (28L * maxIndices) + (1400L * maxParts)),
             (72L * maxVertices) + (8L * maxIndices)) + (16L * Alignment) + 4096;
 
-    private readonly Span<T> Work<T>(ref int offset, int count)
+    private readonly Span<T> Work<T>(scoped ref int offset, int count)
         where T : unmanaged
     {
         offset = (offset + (Alignment - 1)) & ~(Alignment - 1);

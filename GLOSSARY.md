@@ -305,6 +305,10 @@ _Avoid_: smoothing, fillet, smooth union
 A flat outline, with holes if need be, that is given depth, turned round an axis or swept along a curve into a solid with exact edges.
 _Avoid_: outline (the Anime preset's line), polygon, sketch
 
+**Sheet**:
+Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
+_Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
+
 **Shape Class**:
 The family a rock Recipe starts from (Boulder, Slab, Pebble or Cliff Chunk): which signed distance field its Generator builds, with that family's default size, fractures, strata and budgets.
 _Avoid_: rock type, archetype, preset (that is a Shading Preset)
