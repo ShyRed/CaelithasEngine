@@ -852,6 +852,14 @@ _Avoid_: animation (alone), motion, take
 Some bones of a body, such as an arm, that play a Clip over what a gait or an earlier layer makes of them.
 _Avoid_: animation track, override, slot
 
+**Chain**:
+Bones that hang one on another and swing: each lags behind what it hangs on, falls, takes the wind and may be pulled back to its place in the pose. A rope, a tail and a strip of a banner are Chains.
+_Avoid_: spring bone, jiggle bone, dynamic bone, physics bone
+
+**Chain Plan**:
+Which bones of a body are Chains and how each joint swings: its pull back, drag, weight, mass, air and flutter. Data that a game sets.
+_Avoid_: spring settings, chain config
+
 **Posed Mesh**:
 A mesh whose vertices hang on bones, drawn in the shape a Pose, or any other set of bones, bends it into. An animal, a rope and a crane's arm are alike to it.
 _Avoid_: skinned mesh, skeletal mesh, skin (a Skin is a UI theme)

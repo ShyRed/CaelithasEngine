@@ -42,6 +42,8 @@ internal static class BenchmarkCatalog
         new ScatterForestNode(corner: true),
         new PhysicsInForest(arrives: false),
         new PhysicsInForest(arrives: true),
+        new ChainJoints(isTail: false),
+        new ChainJoints(isTail: true),
         new GrassFieldNode(place: false),
         new GrassFieldNode(place: true),
         .. NoiseSample.All(),

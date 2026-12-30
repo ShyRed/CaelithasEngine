@@ -33,10 +33,11 @@ public sealed class Pose
     public ReadOnlySpan<BoneTransform> Bones => _bones;
 
     /// <summary>Where the creature's own origin is, from the body's centre in the body-fixed frame, in metres.</summary>
-    public double3 Origin { get; internal set; }
+    /// <remarks>A <see cref="GaitDriver"/> sets it each Frame. For what no gait moves, such as a rope on a crane, the game does.</remarks>
+    public double3 Origin { get; set; }
 
     /// <summary>The turn from the creature's axes to the body-fixed frame's.</summary>
-    public doubleQuat Axes { get; internal set; } = doubleQuat.Identity;
+    public doubleQuat Axes { get; set; } = doubleQuat.Identity;
 
     internal Span<BoneTransform> Writable => _bones;
 

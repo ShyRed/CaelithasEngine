@@ -1,6 +1,6 @@
 # B12: swinging chains, for hair, cloaks, tails and banners
 
-Status: **accepted** on 2026-12-30, not begun · Slice B12 of [M4](m4-bodies-in-motion.md), needed by B9. [M] measured, [S] from a source's summary, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-30; chains, the air at a place and the rope built ([swinging-chains.md](../design/swinging-chains.md)), banner, tail and ears next · Slice B12 of [M4](m4-bodies-in-motion.md), needed by B9. [M] measured, [S] from a source's summary, [calc] reckoned, [A] judgement.
 
 **At the end:** what hangs swings: a banner on the tower in the wind, the deer's tail and ears, the horse's mane, a cloak.
 
@@ -45,7 +45,7 @@ Later: ponytail, beard, mane, a hood's tail, a long skirt. **What a game sets** 
 
 ## Wind
 
-Today `Renderer.Wind` is one direction, speed and gusts for the whole picture, and only the foliage shader works out the gusts (its twin on the processor: `FoliageWind`). So the first part brings the air at a place and time by the same formula, or the banner blows against the grass. Linked chains take air by how squarely they face it, and flutter by our noise. M4's weather core later gives `IAtmosphere.Wind(position, altitude, time)`, handed in the same way.
+Today `Renderer.Wind` is one direction, speed and gusts for the whole picture, and only the foliage shader works out the gusts (its twin on the processor: `FoliageWind`). So the first part brings the air at a place (`Renderer.WindAt`), or the banner blows against the grass. It follows the gusts that travel over the grass, not the trees': those have a phase drawn by lot for each tree and know no place. Linked chains take air by how squarely they face it, and flutter by our noise. M4's weather core later gives `IAtmosphere.Wind(position, altitude, time)`, handed in the same way.
 
 ## Parts
 

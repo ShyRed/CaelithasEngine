@@ -215,10 +215,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     private int _nodeCount;
     private long _frame;
 
-    // The gust field's offset downwind, cells, and its last value, and per View the camera's place on the field.
-    private double _gustOffset;
-    private double _lastGustOffset;
-    private double _lastWindSeconds = double.NaN;
+    // Per View the camera's place on the gust field, cells.
     private double2[] _cameraPlaces = new double2[4];
     private double2[] _lastCameraPlaces = new double2[4];
     private bool _disposed;
@@ -521,7 +518,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     // In the Views pass's Prepare, once the groups' rows are known: the node table, and the gust field's offset from
     // the wind clock. meshCount is the GroupView table's first group row.
     [HotPath]
-    public void Prepare(int meshCount, Wind wind, double windSeconds, int atlasRow)
+    public void Prepare(int meshCount, int atlasRow)
     {
         _atlasRow = atlasRow < 0 ? AtlasNone : (uint)atlasRow;
         if (_nodeRecords.Length < _drawn.Count)
@@ -547,13 +544,6 @@ internal sealed unsafe class GrassDraw : IDisposable
                 East = new float4(slice.East, 0),
             };
         }
-
-        // The gust field moves downwind over the clock's step (GrassWind): integrated, so a change of speed never jumps
-        // it, and wrapped in double, so it never loses cells.
-        var step = GrassWind.Step(_lastWindSeconds, windSeconds);
-        _lastWindSeconds = windSeconds;
-        _lastGustOffset = _gustOffset;
-        _gustOffset = GrassWind.Advance(_gustOffset, wind.Speed, step);
     }
 
     // In the Views pass before any View records: buffers for every View in this slot, grown only here, never while
@@ -846,7 +836,7 @@ internal sealed unsafe class GrassDraw : IDisposable
             LayNow = lay.Now,
             LayBefore = inputs.Follows ? lay.Before : lay.Now,
             Planes = inputs.Planes,
-            Wind = new float4((float)_gustOffset, 0, (float)_lastGustOffset, 0),
+            Wind = new float4((float)_content.Gusts.Offset, 0, (float)_content.Gusts.LastOffset, 0),
             WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
             WindAxisY = new float4(axisY, (float)place.X),
             WindCamera = new float4((float)place.Y, 0, (float)last.X, (float)last.Y),
