@@ -62,7 +62,7 @@ internal static class WorldGrounds
 
             // Volcanic ground, with what VolcanicGrounds makes for it in place of these layers once that is there. How much each varies from some metres to
             // hundreds of them is measured on photographs (docs/research/volcanic-ground.md): lava is broken by clefts, a flank of cinder is nearly even.
-            .With("lava", new ClassGround(rock, new float3(0.045f, 0.043f, 0.042f)) { IsTinted = true, Weathering = Flow })
+            .With("lava", new ClassGround(rock, new float3(0.028f, 0.027f, 0.027f)) { IsTinted = true, Weathering = Flow })
             .With("old lava", new ClassGround(rock, new float3(0.045f, 0.037f, 0.030f)) { IsTinted = true, Weathering = Flow })
             .With("ash", new ClassGround(soil, new float3(0.055f, 0.043f, 0.036f)) { IsTinted = true, Weathering = Cinder })
 

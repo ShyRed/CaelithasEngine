@@ -3,7 +3,7 @@ using CaelithasEngine.Core.Generation;
 
 namespace CaelithasEngine.Procedural.Textures;
 
-/// <summary>Lava that flowed and set: humps with creases between them, a skin in wrinkles across the flow, some of it cracked, rusty or grown over.</summary>
+/// <summary>Lava that flowed and set: lobes that lie over one another, some with a skin in ropes round their front, rusty or grown over in places.</summary>
 /// <remarks>Lengths are in metres, colours linear, each part from 0 to 1. <see cref="GroundMaterials.Of(in LavaGround, Seed, int, bool)"/> makes its maps.</remarks>
 /// <example>
 /// <code>
@@ -16,23 +16,23 @@ public readonly record struct LavaGround()
     /// <summary>How much ground a tile covers, from 1 to 32: 4 by default, a terrain's.</summary>
     public double TileMetres { get; init; } = 4;
 
-    /// <summary>How wide its humps are, a sixteenth to half of a tile: about 1 by default.</summary>
-    public double HumpMetres { get; init; } = 1;
+    /// <summary>How wide its widest lobes are, a sixteenth to half of a tile: 1.6 by default. Others are down to an eighth of that.</summary>
+    public double LobeMetres { get; init; } = 1.6;
 
-    /// <summary>How far it is from one large wrinkle to the next: 0.11 by default. Finer ones lie between them.</summary>
+    /// <summary>How far it is from one large rope to the next: 0.11 by default. Finer ones lie between them.</summary>
     public double WrinkleMetres { get; init; } = 0.11;
 
-    /// <summary>From the deepest crease to the highest hump: 0.22 by default.</summary>
+    /// <summary>From the deepest crease to the highest lobe: 0.22 by default.</summary>
     public double DepthMetres { get; init; } = 0.22;
 
     /// <summary>The mean colour of its skin.</summary>
-    public float3 Skin { get; init; } = new(0.050f, 0.048f, 0.048f);
+    public float3 Skin { get; init; } = new(0.028f, 0.027f, 0.027f);
 
     /// <summary>How much of its creases is rusty, from 0 to 1.</summary>
     public double Rust { get; init; } = 0.4;
 
-    /// <summary>How much of its humps pale lichen covers, from 0 to 1: more with age.</summary>
-    public double Lichen { get; init; } = 0.35;
+    /// <summary>How much of its lobes pale lichen covers, from 0 to 1: more with age.</summary>
+    public double Lichen { get; init; } = 0.1;
 }
 
 /// <summary>Ground of loose stones lying on each other, large ones between small ones: cinder, broken lava, scree or a river's gravel.</summary>
@@ -127,7 +127,7 @@ public static class GroundMaterials
     public static MaterialRecipe Of(in LavaGround ground, Seed seed, int size, bool isPlain = false)
     {
         Range(ground.TileMetres, 1, 32, nameof(ground.TileMetres));
-        Range(ground.HumpMetres, ground.TileMetres / 16, ground.TileMetres / 2, nameof(ground.HumpMetres));
+        Range(ground.LobeMetres, ground.TileMetres / 16, ground.TileMetres / 2, nameof(ground.LobeMetres));
         Range(ground.WrinkleMetres, ground.TileMetres / 128, ground.TileMetres / 4, nameof(ground.WrinkleMetres));
         Range(ground.DepthMetres, 0, ground.TileMetres / 4, nameof(ground.DepthMetres));
         Range(ground.Rust, 0, 1, nameof(ground.Rust));
@@ -159,59 +159,64 @@ public static class GroundMaterials
         var g = new TextureGraphBuilder();
         var tile = ground.TileMetres;
         int Cells(double metres) => Math.Clamp((int)Math.Round(tile / metres), 1, 512);
-        var humps = Cells(ground.HumpMetres);
+        var across = Math.Max(2, (int)Math.Ceiling(tile / ground.LobeMetres));
 
-        // Borders of cells are straight, creases aren't.
-        var sway = g.Noise(NoiseKind.Fbm, Math.Max(2, humps - 1), 2, 1);
-        var frays = g.Noise(NoiseKind.Fbm, humps * 5, 3, 2);
-        TextureNode Bent(TextureNode input) => g.Warp(g.Warp(input, sway, 0.07 / humps), frays, 0.00006);
-        TextureNode Dome(int cells, uint seed, double wide, double round) =>
-            Rounded(g, g.Levels(Bent(g.Worley(WorleyKind.Edge, cells, seed)), 0, wide), round);
+        // Lobes of three sizes over a rough floor. Each is high at its front and runs out at its far end, so few creases go all the way round: with a crease
+        // round every hump it would look like dried mud. Its number and how far along it a place lies come from whichever lobe is on top there.
+        var form = g.Levels(g.Noise(NoiseKind.Fbm, across + 2, 3, 3), 0.3, 0.7, 0.08, 0.3);
+        var its = g.Constant(0);
+        var along = g.Levels(g.Noise(NoiseKind.Fbm, across, 2, 4), 0, 1, 0, 0.6);
+        ReadOnlySpan<(double Width, double Cover, double Top, double Stretch)> sizes = [(1, 2, 1, 2.1), (0.475, 1.2, 0.88, 2.3), (0.225, 1, 0.66, 1.9)];
+        for (var k = 0; k < sizes.Length; k++)
+        {
+            var (width, cover, top, stretch) = sizes[k];
+            var radius = 0.5 * width * ground.LobeMetres / tile;
+            var options = new SplatOptions
+            {
+                Shape = SplatShape.Lobe, Size = radius, SizeJitter = 0.45, Stretch = stretch, HeightJitter = 0.5, RotationJitter = 0.2, Seed = (uint)(5 + k),
+                Count = Math.Min(65_536, (int)Math.Round(cover / (Math.PI * stretch * 0.52 * radius * radius))),
+            };
+            var tops = g.Levels(g.Splat(options), 0, 1, 0, top);
+            var above = g.Levels(g.Blend(BlendMode.Subtract, tops, form), 0, 1e-5);
+            its = g.Blend(BlendMode.Lerp, its, g.Splat(options with { Output = SplatOutput.Number }), above);
+            along = g.Blend(BlendMode.Lerp, along, g.Splat(options with { Output = SplatOutput.Along }), above);
+            form = g.Blend(BlendMode.Max, form, tops);
+        }
 
-        // Every third hump or so has broken into smaller ones.
-        var hump = Dome(humps, 3, 0.95, 2.6);
-        var its = Bent(g.Worley(WorleyKind.Cell, humps, 3));
-        var lump = Dome((humps * 2) + 1, 4, 0.6, 2.6);
-        var lumps = Bent(g.Worley(WorleyKind.Cell, (humps * 2) + 1, 4));
-        var broken = g.Levels(its, 0.62, 0.66);
-        var pieces = Sum(g, (g.Blend(BlendMode.Multiply, hump, g.Levels(lump, 0, 1, 0.26, 0.75)), 1), (lumps, 0.1));
+        // No lobe is an ellipse.
+        var sway = g.Noise(NoiseKind.Fbm, across, 3, 1);
+        var frays = g.Noise(NoiseKind.Fbm, across * 5, 3, 2);
+        TextureNode Bent(TextureNode input) => g.Warp(g.Warp(input, sway, 0.27 / (across * across)), frays, 0.0054 / (across * across));
+        (form, its, along) = (Bent(form), Bent(its), Bent(along));
 
-        // In places they have run into each other: with a crease around each it would look paved.
-        var fused = g.Levels(g.Noise(NoiseKind.Fbm, humps + 1, 3, 17), 0.46, 0.56);
-        var swell = g.Levels(g.Noise(NoiseKind.Fbm, humps, 2, 18), 0.3, 0.7, 0.45, 1);
-        var form = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, hump, pieces, broken), swell, fused, opacity: isPlain ? 0.4 : 0.9);
+        // The skin was pushed into ropes round the front of its lobe, in bundles on some lobes and not at all on others, with threads between them.
+        var count = tile / (1.2 * ground.WrinkleMetres);
+        var push = Sum(g, (along, 1), (g.Noise(NoiseKind.Fbm, across * 2, 4, 8), 0.03), (g.Noise(NoiseKind.Fbm, across * 10, 3, 9), 0.006));
+        var ropes = Sum(g, (g.Waves(push, count), 0.45), (g.Waves(Sum(g, (push, 1), (g.Noise(NoiseKind.Fbm, across * 3, 3, 10), 2 / (2.9 * count))), 2.9 * count), 0.3),
+            (g.Levels(g.Noise(NoiseKind.Fbm, (across * 3) + 1, 3, 11, cellsDown: across * 23), 0.3, 0.7), 0.45), (g.Constant(1), -0.12));
+        var roped = g.Blend(BlendMode.Multiply, g.Levels(Sum(g, (its, 1), (g.Noise(NoiseKind.Fbm, across + 2, 3, 12), 0.7)), 0.75, 0.95),
+            g.Levels(g.Noise(NoiseKind.Fbm, (across * 2) + 1, 3, 13), 0.36, 0.6));
+        var raised = g.Blend(BlendMode.Multiply, roped, g.Levels(form, 0.15, 0.5));
+        var grain = g.Noise(NoiseKind.Fbm, Cells(0.065), 4, 14);
+        var lumps = g.Noise(NoiseKind.Fbm, Cells(0.29), 4, 15);
+        var height = g.Levels(Sum(g, (form, 0.76), (g.Noise(NoiseKind.Fbm, 2, 2, 16), 0.06), (g.Blend(BlendMode.Multiply, ropes, raised), 0.1), (raised, -0.05),
+            (lumps, 0.045), (grain, 0.035), (g.Constant(1), 0.02)), 0, 1);
 
-        // The skin wrinkles across the flow, on each hump in waves of its own, more in some places than in others.
-        var down = (int)Math.Round(0.75 * tile / ground.WrinkleMetres);
-        var bend = g.Noise(NoiseKind.Fbm, Math.Max(2, humps / 2), 3, 5);
-        var torn = g.Noise(NoiseKind.Fbm, humps * 2, 4, 6);
-        var push = Sum(g, (bend, 0.62), (its, 0.35), (torn, 0.05));
-        var wrinkles = Sum(g, (g.Waves(push, tile / ground.WrinkleMetres, down / 3, down), 0.4), (g.Waves(push, 2.7 * tile / ground.WrinkleMetres, down, 5 * down / 2), 0.6));
-        wrinkles = g.Blend(BlendMode.Multiply, wrinkles, g.Levels(g.Noise(NoiseKind.Fbm, humps * 5, 3, 7), 0.3, 0.6, 0.35, 1));
-        wrinkles = g.Blend(BlendMode.Multiply, wrinkles, g.Levels(g.Noise(NoiseKind.Fbm, humps + 1, 3, 8), 0.3, 0.55));
-        var grain = g.Noise(NoiseKind.Fbm, Cells(0.065), 4, 9);
-        var splits = g.Blend(BlendMode.Multiply, g.Levels(Bent(g.Worley(WorleyKind.Edge, humps * 3, 10)), 0, 0.045, 1, 0, LevelsCurve.Smooth),
-            g.Levels(g.Noise(NoiseKind.Fbm, humps + 1, 3, 11), 0.52, 0.62));
-        var height = Sum(g, (form, 0.6), (g.Noise(NoiseKind.Fbm, 2, 2, 12), 0.18), (its, 0.1),
-            (g.Blend(BlendMode.Multiply, wrinkles, g.Levels(form, 0.1, 0.5)), 0.05), (grain, 0.07), (splits, -0.12));
-        height = g.Levels(height, 0.09, 0.98);
-
-        // Nothing in a texture casts a shadow, and a narrow crack's sunny wall would look like a raised vein: cracks are dark, not deep.
-        var smooth = g.Levels(Sum(g, (height, 1), (splits, 0.11)), 0, 1);
-        var colour = Shades(g, height, ground.Skin, 0.2f, 1.15f, 1.65f, 2.2f);
-        colour = Shade(g, colour, its, isPlain ? 0.94 : 0.82, isPlain ? 1.06 : 1.18);
-        colour = Shade(g, colour, wrinkles, 0.6, 1.5);
-        colour = Shade(g, colour, g.Levels(grain, 0.3, 0.7), 0.35, 1.65);
+        var colour = Shades(g, height, ground.Skin, 0.15f, 0.65f, 1.15f, 1.5f);
+        colour = Shade(g, colour, its, isPlain ? 0.88 : 0.72, isPlain ? 1.12 : 1.28);
+        colour = g.Blend(BlendMode.Lerp, colour, Shade(g, colour, ropes, 0.65, 1.35), roped);
+        colour = Shade(g, colour, g.Levels(grain, 0.3, 0.7), 0.72, 1.28);
+        colour = Shade(g, colour, g.Levels(lumps, 0.35, 0.65), 0.75, 1.25);
 
         // Where the glassy skin is still on it is pale and a little blue.
-        var glass = g.Levels(g.Noise(NoiseKind.Fbm, humps + 2, 5, 13), 0.44, 0.58);
-        colour = g.Blend(BlendMode.Lerp, colour, g.Blend(BlendMode.Multiply, colour, Flat(g, new float3(1.5f, 1.6f, 1.75f))), glass, opacity: isPlain ? 0.2 : 0.5);
-        var rust = g.Blend(BlendMode.Multiply, g.Levels(g.Noise(NoiseKind.Fbm, humps * 2, 4, 14), 0.66 - (0.12 * ground.Rust), 0.78 - (0.12 * ground.Rust)), g.Levels(form, 0.3, 0.8, 1, 0));
-        colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.2, new float3(0.026f, 0.018f, 0.014f)), Stop(0.8, new float3(0.105f, 0.058f, 0.040f))]), rust, opacity: 0.6);
-        var lichen = Lichen(g, grain, ground.Lichen, humps, Cells(0.17), g.Levels(form, 0.3, 0.7), 15, isPlain);
-        colour = Shade(g, Grown(g, colour, grain, lichen), splits, 1, 0.12);
+        var glass = g.Levels(g.Noise(NoiseKind.Fbm, across + 4, 5, 17), 0.46, 0.58);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Blend(BlendMode.Multiply, colour, Flat(g, new float3(1.5f, 1.6f, 1.8f))), glass, opacity: isPlain ? 0.2 : 0.38);
+        var rust = g.Blend(BlendMode.Multiply, g.Levels(g.Noise(NoiseKind.Fbm, across * 4, 4, 18), 0.67 - (0.12 * ground.Rust), 0.77 - (0.12 * ground.Rust)), g.Levels(form, 0.35, 0.75, 1, 0));
+        colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.2, new float3(0.020f, 0.013f, 0.010f)), Stop(0.8, new float3(0.085f, 0.045f, 0.030f))]), rust, opacity: 0.6);
+        var lichen = Lichen(g, grain, ground.Lichen, across + 2, Cells(0.17), g.Levels(form, 0.4, 0.7), 19, isPlain);
+        colour = Grown(g, colour, grain, lichen);
         var roughness = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, g.Constant(0.88), g.Constant(0.62), glass), g.Constant(0.95), lichen);
-        return Built(g, colour, height, smooth, roughness, ground.DepthMetres / tile, 0.2 / humps, isPlain);
+        return Built(g, colour, height, height, roughness, ground.DepthMetres / tile, 0.125 * ground.LobeMetres / tile, isPlain);
     }
 
     private static TextureGraph Rubble(RubbleGround ground, bool isPlain)
@@ -272,14 +277,6 @@ public static class GroundMaterials
         var open = g.HeightToAO(height, Math.Clamp(reach, 0.002, 0.25), depth);
         var shaded = Shade(g, colour, g.Levels(open, 0.35, 0.9), isPlain ? 0.1 : 0.3, 1);
         return g.Build(new MaterialChannels(shaded, g.HeightToNormal(smooth, depth), height, roughness, isPlain ? g.Constant(1) : open, g.Constant(0)));
-    }
-
-    // 1 − (1 − t)^power by a ramp: steep at a hump's foot and flat on top.
-    private static TextureNode Rounded(TextureGraphBuilder g, TextureNode t, double power)
-    {
-        // Two smooth halves come close enough: up to 1 % of the height.
-        var low = g.Levels(t, 0, 1 / power, 0, 0.66);
-        return g.Blend(BlendMode.Add, low, g.Levels(t, 1 / power, 1, 0, 0.34, LevelsCurve.Smooth));
     }
 
     private static TextureNode Sum(TextureGraphBuilder g, params ReadOnlySpan<(TextureNode Node, double Share)> parts)

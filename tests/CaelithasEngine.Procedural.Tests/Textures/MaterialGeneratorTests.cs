@@ -171,11 +171,14 @@ public sealed class MaterialGeneratorTests
             var cinder = Seen(GroundMaterials.Of(RubbleGround.Cinder, seed, size));
             var gravel = Seen(GroundMaterials.Of(RubbleGround.RiverGravel, seed, size));
             foreach (var (name, seen, least, most) in (ReadOnlySpan<(string, Ground, double, double)>)
-                [("lava", lava, 0.035, 0.075), ("broken lava", broken, 0.025, 0.060), ("cinder", cinder, 0.030, 0.070), ("gravel", gravel, 0.12, 0.26)])
+                [("lava", lava, 0.018, 0.045), ("broken lava", broken, 0.025, 0.060), ("cinder", cinder, 0.030, 0.070), ("gravel", gravel, 0.12, 0.26)])
             {
                 Assert.True(seen.Brightness >= least && seen.Brightness <= most, $"{name}, seed {number}: {seen.Brightness:0.000} bright");
                 Assert.True(seen.Varies is > 0.3 and < 1.1, $"{name}, seed {number}: varies by {seen.Varies:0.00}");
             }
+
+            // On a photograph at noon a lava field is as bright as cinder beside it, within a tenth.
+            Assert.True(lava.Brightness / cinder.Brightness is > 0.65 and < 1.3, $"seed {number}: lava {lava.Brightness:0.000} beside cinder {cinder.Brightness:0.000}");
 
             // Lava's skin is grey, cinder has red-brown grains.
             Assert.True(lava.RedToBlue < 1.25 && cinder.RedToBlue > 1.4, $"seed {number}: red to blue {lava.RedToBlue:0.00} and {cinder.RedToBlue:0.00}");
@@ -205,11 +208,13 @@ public sealed class MaterialGeneratorTests
         return new Ground(mean, Math.Sqrt(Math.Max(0, (squares / (albedo.Length / 4)) - (mean * mean))) / mean, red / blue);
     }
 
-    // Sand in ripples: what a game builds from Waves and Cell itself, nothing like lava.
+    // Low dunes of sand with ripples that follow each: what a game builds from Lobe, Along, Waves and Cell itself, nothing like lava.
     private static MaterialRecipe RippledSand(Seed seed, int size)
     {
         var g = new TextureGraphBuilder();
-        var height = g.Waves(g.Noise(NoiseKind.Fbm, cells: 3, octaves: 3), count: 6, down: 12);
+        var dunes = new SplatOptions { Shape = SplatShape.Lobe, Count = 24, Size = 0.2, Stretch = 0.6, RotationJitter = 0.05, Seed = 2 };
+        var ripples = g.Waves(g.Splat(dunes with { Output = SplatOutput.Along }), count: 40);
+        var height = g.Blend(BlendMode.Lerp, g.Splat(dunes), ripples, opacity: 0.2);
         var plates = g.Worley(WorleyKind.Cell, cells: 6, seed: 1);
         var colour = g.Blend(BlendMode.Multiply, g.Map(height, [ColourStop.FromSrgb(0, 150, 120, 84), ColourStop.FromSrgb(1, 204, 176, 132)]), g.Levels(plates, 0, 1, 0.9, 1));
         return new MaterialRecipe(seed, g.Build(new MaterialChannels(
