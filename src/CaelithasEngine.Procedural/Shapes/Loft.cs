@@ -293,6 +293,34 @@ public sealed class Loft : IShapeField, IShapeClearance
         return clear;
     }
 
+    /// <summary>A place on its skin, or a little off it: where a <see cref="Sheet"/> is laid as a garment, a band or bark.</summary>
+    /// <param name="along">Which cross-section, in Stations: 2.5 is halfway between the third and the fourth. Past an end it is that end.</param>
+    /// <param name="around">Where round it, in radians from up towards the side: as <see cref="PartShare.Around"/>.</param>
+    /// <param name="outside">How far outside the skin, in metres, measured within the cross-section; below 0 inside.</param>
+    /// <exception cref="ArgumentOutOfRangeException">It lies deeper inside than the Loft is thick there.</exception>
+    public Vector3 Skin(float along, float around, float outside = 0)
+    {
+        Span<double> v = stackalloc double[Values];
+        Span<double> slope = stackalloc double[Values];
+        At(Math.Clamp((double)along, 0, _stations - 1), v, slope);
+        var (nx, ny, nz) = Ahead(v, slope);
+        var (ux, uy, uz) = Unit(v[3], v[4], v[5]);
+        var (wx, wy, wz) = ((ny * uz) - (nz * uy), (nz * ux) - (nx * uz), (nx * uy) - (ny * ux));
+        var (up, side) = (DetMath.Cos(around), DetMath.Sin(around));
+        var (a, b) = ((up >= 0 ? v[6] : v[7]) + outside, v[8] + outside);
+        if (!(a > 0 && b > 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(outside), outside, $"The Loft is only {Math.Min(a, b) - outside} m thick at along {along}.");
+        }
+
+        // The form of a cross-section grows evenly from its middle, so how far the skin lies that way is one over what it gives at one metre.
+        var (x2, y2) = (up * up / (a * a), side * side / (b * b));
+        var oval = Math.Sqrt(x2 + y2);
+        var far = 1 / (oval + ((Math.Sqrt(Math.Sqrt((x2 * x2) + (y2 * y2))) - oval) * v[9]));
+        (up, side) = (up * far, side * far);
+        return new Vector3((float)(v[0] + (up * ux) + (side * wx)), (float)(v[1] + (up * uy) + (side * wy)), (float)(v[2] + (up * uz) + (side * wz)));
+    }
+
     /// <summary>Where along and around it a point lies: along in Stations, so 2.5 is halfway between the third and the fourth.</summary>
     /// <remarks>
     /// On the inner side of a bend two places are equally near, and the nearest one jumps from one to the other. So all places count
