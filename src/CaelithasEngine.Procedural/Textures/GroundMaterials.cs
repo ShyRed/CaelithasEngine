@@ -122,7 +122,7 @@ public static class GroundMaterials
     /// <param name="seed">Picks where everything lies.</param>
     /// <param name="size">Texels along each side (<see cref="MaterialRecipe.Size"/>).</param>
     /// <param name="isPlain">For weak GPUs: its gaps are dark in the colour itself, so that colour and normal map are enough, with
-    /// <see cref="MaterialTextures.MeanRoughness"/> for all of it. False by default.</param>
+    /// <see cref="MaterialTextures.MeanRoughness"/> for all of it. It is also more even, as nothing hides its repeat there. False by default.</param>
     /// <exception cref="ArgumentOutOfRangeException">A value of <paramref name="ground"/> is out of its range.</exception>
     public static MaterialRecipe Of(in LavaGround ground, Seed seed, int size, bool isPlain = false)
     {
@@ -179,7 +179,7 @@ public static class GroundMaterials
         // In places they have run into each other: with a crease around each it would look paved.
         var fused = g.Levels(g.Noise(NoiseKind.Fbm, humps + 1, 3, 17), 0.46, 0.56);
         var swell = g.Levels(g.Noise(NoiseKind.Fbm, humps, 2, 18), 0.3, 0.7, 0.45, 1);
-        var form = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, hump, pieces, broken), swell, fused, opacity: 0.9);
+        var form = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, hump, pieces, broken), swell, fused, opacity: isPlain ? 0.4 : 0.9);
 
         // The skin wrinkles across the flow, on each hump in waves of its own, more in some places than in others.
         var down = (int)Math.Round(0.75 * tile / ground.WrinkleMetres);
@@ -199,16 +199,16 @@ public static class GroundMaterials
         // Nothing in a texture casts a shadow, and a narrow crack's sunny wall would look like a raised vein: cracks are dark, not deep.
         var smooth = g.Levels(Sum(g, (height, 1), (splits, 0.11)), 0, 1);
         var colour = Shades(g, height, ground.Skin, 0.2f, 1.15f, 1.65f, 2.2f);
-        colour = Shade(g, colour, its, 0.82, 1.18);
+        colour = Shade(g, colour, its, isPlain ? 0.94 : 0.82, isPlain ? 1.06 : 1.18);
         colour = Shade(g, colour, wrinkles, 0.6, 1.5);
         colour = Shade(g, colour, g.Levels(grain, 0.3, 0.7), 0.35, 1.65);
 
         // Where the glassy skin is still on it is pale and a little blue.
         var glass = g.Levels(g.Noise(NoiseKind.Fbm, humps + 2, 5, 13), 0.44, 0.58);
-        colour = g.Blend(BlendMode.Lerp, colour, g.Blend(BlendMode.Multiply, colour, Flat(g, new float3(1.5f, 1.6f, 1.75f))), glass, opacity: 0.5);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Blend(BlendMode.Multiply, colour, Flat(g, new float3(1.5f, 1.6f, 1.75f))), glass, opacity: isPlain ? 0.2 : 0.5);
         var rust = g.Blend(BlendMode.Multiply, g.Levels(g.Noise(NoiseKind.Fbm, humps * 2, 4, 14), 0.66 - (0.12 * ground.Rust), 0.78 - (0.12 * ground.Rust)), g.Levels(form, 0.3, 0.8, 1, 0));
         colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.2, new float3(0.026f, 0.018f, 0.014f)), Stop(0.8, new float3(0.105f, 0.058f, 0.040f))]), rust, opacity: 0.6);
-        var lichen = Lichen(g, grain, ground.Lichen, humps, Cells(0.17), g.Levels(form, 0.3, 0.7), 15);
+        var lichen = Lichen(g, grain, ground.Lichen, humps, Cells(0.17), g.Levels(form, 0.3, 0.7), 15, isPlain);
         colour = Shade(g, Grown(g, colour, grain, lichen), splits, 1, 0.12);
         var roughness = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, g.Constant(0.88), g.Constant(0.62), glass), g.Constant(0.95), lichen);
         return Built(g, colour, height, smooth, roughness, ground.DepthMetres / tile, 0.2 / humps, isPlain);
@@ -247,7 +247,8 @@ public static class GroundMaterials
 
         // Lumps and holes, on the stones alone.
         var on = g.Levels(stones, 0.05, 0.2);
-        var holes = g.Levels(g.Worley(WorleyKind.F1, Cells(0.57 * ground.Smallest), 6), 0.12, 0.5, 1, 0);
+        var holes = g.Levels(g.Worley(WorleyKind.F1, Cells(0.4 * ground.Smallest), 6), 0.08, 0.42, 1, 0);
+        holes = g.Blend(BlendMode.Multiply, holes, g.Levels(g.Noise(NoiseKind.Fbm, Cells(3 * ground.Smallest), 3, 12), 0.47, 0.62));
         var lumps = g.Noise(NoiseKind.Ridged, Cells(2 * ground.Smallest), 4, 7);
         var rough = g.Blend(BlendMode.Multiply, Sum(g, (g.Constant(1), -0.35), (grain, 0.22), (holes, -0.13), (lumps, 0.30)), on);
         var height = g.Levels(Sum(g, (stones, 0.74), (g.Noise(NoiseKind.Fbm, 3, 3, 8), 0.26), (rough, ground.Roughness)), 0, 1);
@@ -259,7 +260,7 @@ public static class GroundMaterials
         colour = Shade(g, colour, g.Waves(numbers, 7), 0.5, 1.5);
         colour = Shade(g, colour, g.Levels(grain, 0.25, 0.75), 1 - (0.25 + (0.3 * ground.Roughness)), 1 + 0.25 + (0.3 * ground.Roughness));
         colour = Shade(g, colour, holes, 1, 1 - (0.55 * ground.Roughness));
-        var lichen = Lichen(g, grain, ground.Lichen, 3, Cells(1.7 * ground.Smallest), g.Levels(height, 0.32, 0.6), 10);
+        var lichen = Lichen(g, grain, ground.Lichen, 3, Cells(1.7 * ground.Smallest), g.Levels(height, 0.32, 0.6), 10, isPlain);
         colour = Grown(g, colour, grain, lichen);
         return Built(g, colour, height, height, g.Blend(BlendMode.Lerp, g.Constant(0.78 + (0.14 * ground.Roughness)), g.Constant(0.95), lichen), ground.DepthMetres / tile, 0.25 * ground.Largest / tile, isPlain);
     }
@@ -303,7 +304,7 @@ public static class GroundMaterials
     private static TextureNode Flat(TextureGraphBuilder g, float3 colour) => g.Map(g.Constant(0), [Stop(0, colour), Stop(1, colour)]);
 
     // Crusts with a crisp rim, in groups, only where there is light and air.
-    private static TextureNode Lichen(TextureGraphBuilder g, TextureNode grain, double share, int groups, int crusts, TextureNode where, uint seed)
+    private static TextureNode Lichen(TextureGraphBuilder g, TextureNode grain, double share, int groups, int crusts, TextureNode where, uint seed, bool isEven)
     {
         if (share <= 0)
         {
@@ -311,7 +312,7 @@ public static class GroundMaterials
         }
 
         var crust = g.Levels(g.Warp(g.Noise(NoiseKind.Fbm, crusts, 4, seed), grain, 0.004), 0.60 - (0.12 * share), 0.63 - (0.12 * share));
-        return g.Blend(BlendMode.Multiply, g.Blend(BlendMode.Multiply, crust, g.Levels(g.Noise(NoiseKind.Fbm, groups, 4, seed + 1), 0.42, 0.56)), where);
+        return g.Blend(BlendMode.Multiply, g.Blend(BlendMode.Multiply, crust, g.Levels(g.Noise(NoiseKind.Fbm, groups, 4, seed + 1), 0.42, 0.56, isEven ? 0.4 : 0, isEven ? 0.6 : 1)), where);
     }
 
     private static TextureNode Grown(TextureGraphBuilder g, TextureNode colour, TextureNode grain, TextureNode lichen) =>

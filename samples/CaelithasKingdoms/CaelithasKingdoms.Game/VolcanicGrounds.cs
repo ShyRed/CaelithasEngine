@@ -23,12 +23,12 @@ internal sealed partial class VolcanicGrounds : IDisposable
     private static readonly ImmutableArray<string> Broken = ["lava rock", "volcano rock", "lava scree", "volcano scree"];
 
     // Each with the class that wears it, the ground one repeat covers and how deep the eye looks into it, in repeats. That is less than the relief that is lit:
-    // where two hexagons meet the look into the depth fades, and from 0.05 on that smears.
+    // where two hexagons meet the look into the depth fades, and on steep ground that smears from 0.02 on.
     private static readonly ImmutableArray<Kind> Kinds =
     [
-        new("lava", 4, 0.02f, (size, isPlain) => GroundMaterials.Of(new LavaGround(), Seed.From(1), size, isPlain)),
-        new("old lava", 4, 0.02f, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
-        new("ash", 2, 0.012f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
+        new("lava", 4, 0.008f, (size, isPlain) => GroundMaterials.Of(new LavaGround(), Seed.From(1), size, isPlain)),
+        new("old lava", 4, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
+        new("ash", 2, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
     ];
 
     // TerrainMaterial.TileSize, which the sample leaves as it is.
