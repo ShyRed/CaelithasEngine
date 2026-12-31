@@ -53,6 +53,9 @@ public abstract record WeatherKind(string Name)
     /// or fast body. False for what is as large everywhere, such as a thunderstorm.</summary>
     public bool FollowsBelts { get; init; } = true;
 
+    /// <summary>How much of its rain falls as single <see cref="Showers"/>, 0 to 1, and the rest evenly.</summary>
+    public double Showery { get; init; }
+
     /// <summary>How often it comes to a place. Asked once for some thousand places when a <see cref="BodyWeather"/> is made.</summary>
     /// <param name="place">The place's Climate.</param>
     public abstract WeatherChance ComesTo(in WeatherPlace place);

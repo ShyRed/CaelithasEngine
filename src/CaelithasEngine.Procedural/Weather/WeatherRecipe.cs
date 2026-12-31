@@ -46,6 +46,12 @@ public sealed record WeatherRecipe
         ["boreal forest"] = 1, ["temperate forest"] = 1, ["temperate rain forest"] = 1, ["tropical seasonal forest"] = 1, ["tropical rain forest"] = 1.5,
     }.AsReadOnly();
 
+    /// <summary>The single showers in areas of rain; null for even rain in all of them, which costs less.</summary>
+    public Showers? Showers { get; init; } = new();
+
+    /// <summary>Times how often lightning strikes under showers, 0 to 10: 0 for never. What a strike does is the game's rule.</summary>
+    public double Lightning { get; init; } = 1;
+
     /// <summary>Times how far the day's afternoon and night lie apart, 0 to 3: 0 for the day's mean at every hour, which costs less.</summary>
     public double DaySwing { get; init; } = 1;
 

@@ -64,6 +64,8 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Weather.BodyWeather",
         "CaelithasEngine.Procedural.Weather.GustPattern",
         "CaelithasEngine.Procedural.Weather.GustPatterns",
+        "CaelithasEngine.Procedural.Weather.LightningSearch",
+        "CaelithasEngine.Procedural.Weather.LightningStrike",
         "CaelithasEngine.Procedural.Weather.SteadyWind",
         "CaelithasEngine.Procedural.Weather.WeatherAtmosphere",
         "CaelithasEngine.Procedural.Weather.WeatherSample",

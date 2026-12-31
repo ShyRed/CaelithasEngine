@@ -25,10 +25,22 @@ public sealed class WeatherTests
     private static readonly BodyMap Map = SharedBodies.Bake(Earthlike, 32);
     private static readonly BodyWeather Earths = new(Map, Earthlike);
 
-    // The hash is a Golden Test of Gameplay Output: other weather for the same body raises BodyWeather.Version.
-    [Fact]
-    public void Weather_OfAPlaceAndTime_HasTheSameBitsInAnyOrderOnAnyThread()
+    // The hash is a Golden Test of Gameplay Output: other weather for the same body raises BodyWeather.Version. A game that leaves a part out has
+    // the very bits it had before there was that part; with all three out they are those of the systems alone but for the year's angle, whose last bits
+    // come from the orbit since there is a day.
+    [Theory]
+    [InlineData("all", "2138402c2c4a0b7d7de2ee14eec45b0d")]
+    [InlineData("no showers", "5b69cd702fa603d841c00df745927fd3")]
+    [InlineData("no showers, day or seasons", "c3984f0c9d4bda4ad30e2bca74a682a4")]
+    public void Weather_OfAPlaceAndTime_HasTheSameBitsInAnyOrderOnAnyThread(string parts, string golden)
     {
+        var recipe = parts switch
+        {
+            "all" => new WeatherRecipe(),
+            "no showers" => new WeatherRecipe { Showers = null },
+            _ => new WeatherRecipe { Showers = null, DaySwing = 0, RainSeasons = 0 },
+        };
+        var weather = new BodyWeather(Map, Earthlike, recipe);
         var places = Places(2_000, 5);
         var alone = new WeatherSample[places.Length];
         var allocated = 0L;
@@ -37,13 +49,13 @@ public sealed class WeatherTests
             allocated = GC.GetAllocatedBytesForCurrentThread();
             for (var k = 0; k < places.Length; k++)
             {
-                alone[k] = Earths.At(places[k], 100, TimeOf(k));
+                alone[k] = weather.At(places[k], 100, TimeOf(k));
             }
 
             allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
         }
 
-        var (other, together) = (new BodyWeather(Map, Earthlike), new WeatherSample[places.Length]);
+        var (other, together) = (new BodyWeather(Map, Earthlike, recipe), new WeatherSample[places.Length]);
         Parallel.For(0, places.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, k => together[places.Length - 1 - k] = other.At(places[^(k + 1)], 100, TimeOf(places.Length - 1 - k)));
 
         Assert.Equal(alone, together);
@@ -54,7 +66,7 @@ public sealed class WeatherTests
             hash.Add(sample.Wind.X).Add(sample.Wind.Y).Add(sample.Wind.Z).Add(sample.Gusts).Add(sample.Temperature).Add(sample.Precipitation).Add(sample.SnowShare);
         }
 
-        Assert.Equal("5b69cd702fa603d841c00df745927fd3", hash.ToString());
+        Assert.Equal(golden, hash.ToString());
 
         // From 100 years before the epoch to 100 years after it.
         static UniverseTime TimeOf(int k) => new((k - 1_000) * 877L * Hour + (k * 1_234_567L));
@@ -123,12 +135,12 @@ public sealed class WeatherTests
     }
 
     // Walks along great circles over a pole, along the cube's edges and across every border of the rings that systems stand in, then on the spot
-    // through time, with a storm of the game's on the way.
+    // through time, with a storm of the game's on the way. Single showers are smaller than a step: they have walks of their own, with short ones.
     [Fact]
     public void Weather_AlongAnyWalk_NeverJumps()
     {
         var pole = new double3(0, 0, 1);
-        var weather = Earths.With(new WeatherOverride { Direction = pole, Radius = 900_000, Wind = new double3(20, 0, 0), Precipitation = 10 / Millimetres, Temperature = 250 });
+        var weather = new BodyWeather(Map, Earthlike, new WeatherRecipe { Showers = null }).With(new WeatherOverride { Direction = pole, Radius = 900_000, Wind = new double3(20, 0, 0), Precipitation = 10 / Millimetres, Temperature = 250 });
         var random = Places(80, 3);
         var (most, where, blown) = (new double3(0, 0, 0), new string[3], (Most: 0.0, Last: default(double3)));
         for (var walk = 0; walk < 18; walk++)
@@ -167,6 +179,20 @@ public sealed class WeatherTests
             }
         }
 
+        var (shower, rained) = (0.0, 0);
+        for (var walk = 0; walk < 80; walk++)
+        {
+            var last = 0.0;
+            for (var step = 0; step <= 600; step++)
+            {
+                // 20 m and 3 s a step, north or south.
+                var place = random[walk] + new double3(0, 0, step * 20 / Earthlike.Radius);
+                var now = Earths.At(place * (1 / Length(place)), 0, new UniverseTime((walk * 977L * Hour) + (step * 3_000_000L))).Precipitation * Millimetres;
+                (shower, rained, last) = (step > 0 ? Math.Max(shower, Math.Abs(now - last)) : shower, rained + (now > 5 ? 1 : 0), now);
+            }
+        }
+
+        Assert.True(rained > 100 && shower < 1, $"On a short walk the rain changes by {shower:F2} mm/h in a step; {rained} steps in heavy rain.");
         Assert.True(most.X < 4 && most.Y < 3 && most.Z < 1.5, $"Wind {where[0]}, temperature {where[1]}, rain {where[2]}.");
         Assert.True(blown.Most < 8, $"Over the ground the wind changes by {blown.Most:F1} m/s in a step.");
     }
