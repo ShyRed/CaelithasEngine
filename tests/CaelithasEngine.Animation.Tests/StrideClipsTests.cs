@@ -91,10 +91,12 @@ public sealed class StrideClipsTests
         var (skeleton, names) = Body(body);
         var ground = new Slope(degrees);
 
-        // A stone twice as tall goes faster by the same clips.
-        var (walk, run) = body == "stone" ? (new StrideClip(Clip("walk"), skeleton, names).Speed, new StrideClip(Clip("run"), skeleton, names).Speed) : (1.4f, 3f);
-        var frames = Walk(new GaitDriver(skeleton, Strides(skeleton, names, walk, run)), ground, speed, seconds: 13, walk, run, turns);
-        KeepsFeetAndBones(skeleton, names, frames, slides: body != "stone" ? 0.011f : degrees == 0 ? 0.02f : 0.025f, turns: 0.35f);
+        // A stone twice as tall goes faster by the same walk, and never runs.
+        var isStone = body == "stone";
+        var walk = isStone ? new StrideClip(Clip("walk"), skeleton, names).Speed : 1.4f;
+        var strides = isStone ? new StrideClips(skeleton, names).Add(walk, Clip("walk")) : Strides(skeleton, names);
+        var frames = Walk(new GaitDriver(skeleton, strides), ground, speed, seconds: 13, walk, isStone ? walk : 3, turns);
+        KeepsFeetAndBones(skeleton, names, frames, slides: isStone ? 0.02f : 0.011f, turns: 0.35f, atFirst: isStone && degrees > 0 ? 0.025f : null);
 
         TakesTurns(frames, speed == 0 ? [(1.6, 4), (4.8, 8), (8.8, 11)] : [(3, 13)]);
 
@@ -171,8 +173,8 @@ public sealed class StrideClipsTests
         Assert.Throws<ArgumentException>("strides", () => new GaitDriver(Body("tall").Skeleton, Strides(skeleton, names)));
     }
 
-    // Feet that stand stay where they are, but for so many metres, and no bone turns by more than so much in a sixtieth of a second.
-    private static void KeepsFeetAndBones(Skeleton skeleton, BoneNames names, List<Moment> frames, float slides, float turns)
+    // Feet that stand stay where they are, but for so many metres (atFirst: at the first steps from standing), and no bone turns by more than so much in a sixtieth of a second.
+    private static void KeepsFeetAndBones(Skeleton skeleton, BoneNames names, List<Moment> frames, float slides, float turns, float? atFirst = null)
     {
         var toes = skeleton.Legs.Select(leg => Enumerable.Range(0, skeleton.Bones.Length).FirstOrDefault(i => skeleton.Bones[i].Parent == leg.Foot, -1)).ToArray();
         var slid = new float[skeleton.Legs.Length];
@@ -190,7 +192,7 @@ public sealed class StrideClipsTests
             {
                 // It rolls from its heel over its ball to its tip, so of the three that one stands which moves least.
                 slid[leg] = before.Down[leg] && now.Down[leg] ? slid[leg] + Sole(skeleton, before, leg).Zip(Sole(skeleton, now, leg), static (a, b) => Along(b - a, b)).Min() : 0;
-                Assert.True(slid[leg] < slides, $"{i * Frame:F2} s: foot {leg} stands and slides, {slid[leg] * 100:F1} cm since it landed.");
+                Assert.True(slid[leg] < (i * Frame < 2.6 ? atFirst ?? slides : slides), $"{i * Frame:F2} s: foot {leg} stands and slides, {slid[leg] * 100:F1} cm since it landed.");
             }
         }
     }
