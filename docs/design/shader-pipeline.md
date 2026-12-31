@@ -54,6 +54,10 @@ Each permutation that compiled is recorded. `SavePermutations` stores the table 
 - Release order: BRUTAL's proxies are never released by the GC; every release is explicit and ordered.
 - Slang declares a sampled integer texture in its element type's 32-bit format (`Texture2D<uint2>` is `Rg32ui`). Loads through a view of another format are undefined, and validation only warns, so a texture with a narrower view declares its format, as `[format("rg8ui")]` on the thin G-buffer's material target.
 
+## Forms a new shader leaves out
+
+AMD's compiler for RDNA 1 and 2 gets some valid SPIR-V wrong ([rules](../plans/amd-safe-shaders.md#rules-for-shader-code)). `ShaderFormTests` reads every shader's SPIR-V on the processor and fails on more than its list allows: addresses taken out of buffers, loads of a whole struct that holds addresses, casts between address types, and any 8- or 16-bit load through an address. A new shader has none. A shader that loses some lowers its row, so the list only gets shorter.
+
 ## Tests and measurements
 
 Tests compile real shaders on the CPU, no GPU: layout, warm start without Slang, edits that must and must not recompile, two-worker byte stability, broken shaders, permutation replay, and the blob header against golden bytes and thirteen kinds of damage. The Bench measures `Shaders.ColdStart` and `Shaders.WarmStart`; numbers are in the [M1 slice notes](../plans/m1-slices-rendering-and-ui.md#6-shader-cache).

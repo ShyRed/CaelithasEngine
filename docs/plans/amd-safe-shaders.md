@@ -32,7 +32,7 @@ Rules 1, 3 and 5 are checked by a test. 2, 4 and 6 are for the review.
 | **Machine code:** every pipeline the engine can make, compiled by AMD's driver for null devices of RDNA 1 and 2, read by `AmdMachineCode` | By hand on a development machine before a first draw; on CI only if the licence allows it | AMD's `amdvlk64.dll`, no chip |
 | **First draw** | One scene in one process on the real chip | The procedure below |
 
-The forms test starts with a list of today's places, which may only get shorter. `AmdMachineCode` knows two faults by their look. It gets the general question: does every address in a load or store come from both halves of one 64-bit address? What it can't follow counts as a finding.
+The forms test (`ShaderFormTests`) starts with a list of today's places, which may only get shorter. `AmdMachineCode` knows two faults by their look. It gets the general question: does every address in a load or store come from both halves of one 64-bit address? What it can't follow counts as a finding.
 
 ## Steps
 
@@ -55,10 +55,10 @@ Each step is one pull request. S is up to a day of a session's work, M two or th
 
 **Most at risk in main today** ([counts](../research/amd-shader-compiler-spirv.md#main-today)):
 
-1. `starVertex` and `skyObjectsFragment`: the only load of a whole struct with addresses, behind other entry points, and lost before.
+1. `starVertex` and `skyObjectsFragment`: a load of a whole struct with addresses, and lost before.
 2. The water: `waterPrepassVertex` takes 17 addresses out of buffers, `waterFragment` 13 and follows them 172 times.
 3. The ground: `prepassVertex` 11, `texturedFragment` 9, with several casts, and lost or wrong twice before.
-4. The grass: two or three addresses in each of its large shaders, and a null one while nothing presses it.
+4. The grass: eight of its entry points load `GrassNode` whole, with two addresses, and it gets a null address while nothing presses it.
 
 They draw today, so main's form works by its present register assignment, not by a rule. Any change to them is a new shader.
 
