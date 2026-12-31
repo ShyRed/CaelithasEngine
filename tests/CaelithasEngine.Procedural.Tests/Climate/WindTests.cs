@@ -165,6 +165,9 @@ public sealed class WindTests
         Assert.InRange(At(10, meadow with { Above = -800 }).Y / 8, 0.4, 0.6);
         Assert.InRange(Length(At(10, meadow with { Above = 0.001 }) - At(10, meadow)) + Length(At(2, meadow with { Above = 0.001 }) - At(2, meadow)), 0, 1e-3);
 
+        // No kind of ground of the engine's own is forgotten.
+        Assert.All(SurfaceClasses.Default.Concat(SurfaceClasses.Lifeless), row => Assert.Contains(row.Name, WeatherRecipe.DefaultRoughness));
+
         // A body all of one level has the same open ground everywhere, and air over it is the weather's own.
         var flat = BodyRecipe.Ocean with { Seed = 2 };
         var ocean = new BodyWeather(SharedBodies.Bake(flat, 16), flat);
