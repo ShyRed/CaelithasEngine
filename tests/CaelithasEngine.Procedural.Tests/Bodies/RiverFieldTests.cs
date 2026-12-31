@@ -12,7 +12,7 @@ public sealed class RiverFieldTests
     // it has the bits it had when there was no choice.
     [Theory]
     [InlineData(0, "fabae85a0ab5547adfd460357318dd5b")]
-    [InlineData(1, "from CI")]
+    [InlineData(1, "638834e40fe0db0a87ab49bfb68181be")]
     public void Ground_HasTheSamePinnedBits_WhateverWasAskedBefore(double unevenness, string pinned)
     {
         var body = Body.Of(1, unevenness);

@@ -115,7 +115,7 @@ public sealed class RiverNetworkTests
     // when there was no choice.
     [Theory]
     [InlineData(0, "064d623bfd33a167d58e4b3508830d39")]
-    [InlineData(1, "from CI")]
+    [InlineData(1, "21eb78fe2f73152bb42bf35aff6ffca1")]
     public void Reaches_MeetWithoutAGapOrACorner_WindAsOnEarth_AndHaveThePinnedBits(double unevenness, string pinned)
     {
         // Again as for a body whose maps rested: from the map the Asset Cache gives back.

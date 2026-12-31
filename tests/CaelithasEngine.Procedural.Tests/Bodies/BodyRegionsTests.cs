@@ -36,7 +36,7 @@ public sealed class BodyRegionsTests : IDisposable
     // differ, as erosion's will, or a wrong mixture would go unseen. With even river banks it has the bits it had when there was no choice.
     [Theory]
     [InlineData(0, "80599a71664f9f828bfe1012cb3e4cdb")]
-    [InlineData(1, "from CI")]
+    [InlineData(1, "bad6fc80763eb6aec7b2e04d8f90620b")]
     public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits(double unevenness, string pinned)
     {
         var (map, recipe) = (Map(Earth), Earth with { Rivers = new Rivers { Unevenness = unevenness } });
