@@ -269,7 +269,7 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         return draft.Build();
     }
 
-    // Their bones, once they are there: how they walk and blink, and the arm for a torch.
+    // Their bones, once they are there: how they walk and blink, and the arm for a torch. They only walk faster when they run, until recorded strides bring a run (docs/plans/m4-people-clips.md).
     private void Take(Human human, CloakBundle cloak)
     {
         _bones = human.Skeleton.Bones.Length;

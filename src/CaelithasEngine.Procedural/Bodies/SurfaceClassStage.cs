@@ -43,7 +43,7 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
     public override string Id => "body-surface-classes";
 
     // Bump it when what a row is asked changes, and with every change of the default table: a Recipe that names none doesn't show it.
-    public override int Version => 9;
+    public override int Version => 11;
 
     protected override SurfaceClassParameters Read(BodyInput body) => new(
         body.Recipe.SurfaceClasses, body.Nature.Lapse, body.Nature.Pressure, body.Recipe.Lakes is { HaveWater: true, WetTimes: > 1 } ? DryBasins.Filled * HeightLimits.Of(body).Scale : 0);
@@ -79,7 +79,7 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
                     ground,
                     parameters.Pressure,
                     young is null ? 0 : young[cell] / 255.0,
-                    isWet ? SurfaceLiquid.Lake : ground < 0 ? SurfaceLiquid.Sea : SurfaceLiquid.None,
+                    isWet ? SurfaceLiquid.Lake : ground < 0 && !isBed ? SurfaceLiquid.Sea : SurfaceLiquid.None,
                     lakeBed: isBed ? 1 : double.NaN));
                 rows[cell] = row < 0 ? NoClass : (byte)row;
             }

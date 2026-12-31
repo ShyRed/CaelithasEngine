@@ -75,6 +75,13 @@ public sealed class HeldWatersTests
         foreach (var basin in basins)
         {
             var bed = Enumerable.Range(0, coarse.Count).Where(block => lakes[block] == basin.Id).ToArray();
+            if (waters.Taken.Contains(bed[0]))
+            {
+                // It lies under the sea's level and open to the sea, which fills it.
+                Assert.DoesNotContain(bed.SelectMany(CellsOf), cell => At(cell, out _) == Water.Lake);
+                continue;
+            }
+
             var comes = waters.WaterOf(bed.Single(block => downstream[block] == DrainageStage.Ends));
             var cells = bed.SelectMany(block => CellsOf(block).Select(cell => (IsWet: At(cell, out _) == Water.Lake, IsBeside: Around(fine, cell).Any(other => lakes[waters.BlockOf(other)] is >= 0 and var lake && lake != basin.Id), Loss: loses.LossIn(block) * Erosion.UnitsPerMetre * fine.Area(cell)))).ToArray();
             var (lost, one) = (cells.Where(cell => cell.IsWet).Sum(cell => cell.Loss), cells.Max(cell => cell.Loss));
@@ -96,7 +103,7 @@ public sealed class HeldWatersTests
         Assert.True(straight < 0.15 * rivers.Length, $"{straight} of {rivers.Length} cells of rivers lie on a way straight for five cells.");
 
         // Every large river is there, and every lake it leaves lets it out, if noise hasn't lifted all of the lake's end.
-        var large = Enumerable.Range(0, coarse.Count).Where(block => downstream[block] != DrainageStage.Ends && waters.WaterOf(block) >= Erosion.LargeRiver(coarse.Count)).ToArray();
+        var large = Enumerable.Range(0, coarse.Count).Where(block => downstream[block] != DrainageStage.Ends && !waters.Taken.Contains(block) && waters.WaterOf(block) >= Erosion.LargeRiver(coarse.Count)).ToArray();
         var kept = large.Count(block => waters.IsHeld(block) && CellsOf(block).Any(cell => At(cell, out _) is Water.River or Water.Lake));
         var outflows = large.Where(block => lakes[block] >= 0 && lakes[coarse.Neighbour(block, downstream[block])] < 0 && CellsOf(block).Any(cell => At(cell, out _) == Water.Lake)).ToArray();
         var open = outflows.Count(block => CellsOf(block).Any(cell => At(cell, out _) == Water.Lake && LetsOut(cell, lakes[block])));

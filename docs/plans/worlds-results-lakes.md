@@ -109,7 +109,8 @@ Built after [the design](../design/lakes.md#dry-beds), and seen on a trial plane
 - **What the first tries got wrong:** floors stood up to 6 m uneven, as a river's valley rises to its sides on level ground too. In deep basins three times today's water would have reached up to 610 m over its level, and all that ground would have been cut away: now 60 m at most. A large river on its way to one basin crossed the bed of another, dropped to its floor and rose again by up to 37 m.
 - **The shore in a bed** came out as a ruler's curve with teeth from 4 km up, with a floor level to 16 cm and a bank of half a metre in 30 m. With a floor level to 35 cm and a slope of half a metre over some hundred metres it runs in bays.
 - **Beside a photograph** of Lake Abert (USGS, towards the sun), at equal angles, High, two lakes: hills have 0.36 and 0.54 of the salt's brightness, and 0.19 there. The salt near by varies by 24 and 20% at 0.13°, and by 37% there.
-- **Not good yet:** a view full of salt is dark, as `AutoExposure.Landscape` darkens ground as bright as snow by day too. From 4 km up faint rows show in far salt. Where a lake's shore lies nearly level, a comb of short dashes runs along it, seen from 150 m up.
+- **Rougher close up** (2026-12-30, with the planet): cracks are longer, broken and ragged (`CrustGround.Ragged`), with a raised lip. With the exposure for bright ground the salt near by has 0.28 and 0.24 of white, and 0.31 there; it varies by 30 and 28% at 0.13°, at Low by 25 and 22%.
+- **Not good yet:** from 4 km up faint rows show in far salt. Where a lake's shore lies nearly level, a comb of short dashes runs along it, seen from 150 m up.
 
 **What it costs** (2026-12-31, nothing else running; Seed 1 at 256², a desktop with an RTX 5090, no GPU in use). A region's solve on one thread, mean of 30, with its rivers and lakes, mean of 4:
 
@@ -120,3 +121,24 @@ Built after [the design](../design/lakes.md#dry-beds), and seen on a trial plane
 
 - **Bodies without lakes pay nothing:** `BodyGround.Chunk` takes 4.46 ms, and 4.45 on main (five runs each in turn).
 - **To draw,** at Low and 1,280 × 720 on an AMD integrated GPU (RDNA 2), the middle of a Frame: from eye height desert 24.3 ms and salt 23.1; from 150 m up desert 28.3, salt 29.2 and salt with a lake 27.0. The goal is 33.3. What a view from 150 m costs more is the height's, as the desert pays it too; why isn't looked into. The 0.9 ms by which salt is dearer there are the water's passes, probably since a dry bed has a level of its own just under its floor.
+
+### The planet "Salt Lakes"
+
+Warm, 25 °C, dry, a third sea: the first planet of the menu with lakes (`Lakes.Natural`). The player lands on salt, with water and hills in view where there are any.
+
+- **From orbit and up close the salt is the same, give or take a map's cell** of 39 km. Of the area of all 1,119 cells of salt on the map 83% is a bed or a lake on the ground, where only the lowest of a cell's sixteen parts are. 33 cells have none of it, and no basin of the 75 is without. (A first count said 63 of 120 places. Those were the landing search's, which likes shores.)
+- **Dry beds below the sea's level were called sea floor,** on the ground and on the map: flat and dry, but sand in place of salt. A landing at one hour found that. Now the liquid's own level decides, which there is lower than the sea's.
+- **The player lands above the sea's level.** With the beds below it as salt too, all six hours tried landed on salt, but the game's own landing went into a basin 104 m below the sea. There the sea's water hung over the bank ([mended since](#the-sea-around-low-basins)). So this planet's wish gives such ground no points, and the landing is the one from before.
+- **At one of six hours that is a dry shore** and no salt: water in view counts, and the best places by the map lie in one basin by the sea whose floor is at −20 m.
+- **Tried and left out:** letting the search judge a place by the class of its own map cell. The hour stayed as it was, and four landings of two other planets moved.
+
+### The sea around low basins
+
+From inside a basin below the sea's level one saw the sea hang in the air (#671). [The rule](../design/lakes.md#dry-beds) mends it. On Salt Lakes, by the cells of 10 km:
+
+- **The sea takes 13 basins,** twelve that it touches and one behind a gap of 1.2 km. Eleven pieces of low ground stay dry, the largest of 874 cells.
+- **No wall is left** in 158 squares of 39 km of exact ground, 2.6 million places, 1.6 million of them below 0 m. Two tries before had some: dry ground ended at the borders of cells, where a hollow may lie. With a margin of 10 m one was left in 46 squares, with 40 m one in 158, up to 63 m deep. With 80 m the sea took three of the dry pieces. So at the edge the level now sinks over some hundred metres and doesn't jump.
+- **Water lies on a slope** at 26 of the 2.6 million places, in six of the squares. The hollow of 63 m looks like any lake.
+- **A river ends at the first sea of a taken basin.** At first it was laid on from one of the basin's map cells to the next, and pieces of river lay on the land between two arms of the sea.
+- **Large rivers end short of any sea,** by 2.25 km in the middle, also on this planet without lakes (#678). That isn't from this.
+- **The map still has salt in nine of the 13 basins,** in 17 of its cells. Only the search for a landing reads that; what is drawn, from orbit too, goes by the ground.
