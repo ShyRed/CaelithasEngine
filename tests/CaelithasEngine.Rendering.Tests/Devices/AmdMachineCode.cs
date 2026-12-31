@@ -15,7 +15,12 @@ namespace CaelithasEngine.Rendering.Tests.Devices;
 /// </para>
 /// <para>
 /// One form is right without a whole address: the driver hands in only the low half of where its own tables lie, the push constants and the descriptor
-/// sets, as they share their upper 32 bits with the code, and the shader takes those from the program counter.
+/// sets, as they share their upper 32 bits with the code, and the shader takes those from the program counter. A multisampled image has a second descriptor
+/// at the same place of a window of its own, whose upper 32 bits the driver writes into the shader as a number (PAL's <c>VaRange::ShadowDescriptorTable</c>).
+/// </para>
+/// <para>
+/// Where registers run out, the compiler keeps scalars in single lanes of a vector register, which are followed too, and other values in the thread's own
+/// memory (<c>scratch_</c>). What comes back from there is a number to this reader, so an address that was kept there is a finding where it is used.
 /// </para>
 /// Nothing found is no proof that a shader is right: it doesn't look at indices, offsets or descriptors, and so not at what goes through one either
 /// (<c>s_buffer_load</c>, <c>buffer_</c>, <c>image_</c>), whose range the GPU checks. A way to memory that it doesn't know is a finding.
@@ -25,6 +30,7 @@ internal static partial class AmdMachineCode
     // Where a register's value may come from. A Word is a definition's line and the number of the 32-bit word it wrote: an address is two that follow each other.
     private const long Constant = 0;
     private const long Number = 1;
+    private const long NotZero = 2;
     private const long FirstWord = 1 << 16;
 
     private const int Vcc = 106;
@@ -99,6 +105,9 @@ internal static partial class AmdMachineCode
 
         // What any thread that is on has in the vector register that this line reads for all.
         private readonly Dictionary<int, int> _firstLane = [];
+
+        // Scalars the compiler ran out of registers for, kept in single lanes of a vector register: where each such lane stands behind the registers in a state.
+        private readonly Dictionary<(int Register, string Lane), int> _lanes = [];
         private readonly HashSet<int> _programCounters = [];
         private readonly HashSet<int> _reached = [];
 
@@ -123,6 +132,11 @@ internal static partial class AmdMachineCode
                 else if (lines[i].Length > 0)
                 {
                     _lines[i] = Parse(lines[i]);
+                    if (_lines[i] is { Name: "v_writelane_b32" or "v_readlane_b32" } lane && lane.Operands[2].IsConstant)
+                    {
+                        _lanes.TryAdd((lane.Operands[lane.Name == "v_writelane_b32" ? 0 : 1].First, lane.Operands[2].Text), Registers + _lanes.Count);
+                    }
+
                     if (EndsBlock(_lines[i]!) && i + 1 < lines.Length)
                     {
                         starts.Add(i + 1);
@@ -144,12 +158,13 @@ internal static partial class AmdMachineCode
         public List<string> Read()
         {
             // What a register holds at the start belongs to the driver: each its own word, so that an address handed in is one.
-            var start = new State { Values = new int[Registers], Bits = new bool?[Scalars] };
+            var start = new State { Values = new int[Registers + _lanes.Count], Bits = new bool?[Scalars] };
             for (var r = 0; r < Registers; r++)
             {
                 start.Values[r] = Set(Word(-1, r));
             }
 
+            Array.Fill(start.Values, Set(Number), Registers, _lanes.Count);
             start.Bits[Exec] = true;
             Reach(0, start);
             Follow();
@@ -242,7 +257,7 @@ internal static partial class AmdMachineCode
             }
 
             var grew = false;
-            for (var r = 0; r < Registers; r++)
+            for (var r = 0; r < known.Values.Length; r++)
             {
                 var both = Union(known.Values[r], state.Values[r]);
                 grew |= both != known.Values[r];
@@ -320,6 +335,7 @@ internal static partial class AmdMachineCode
         {
             var (name, o) = (line.Name, line.Operands);
             var on = state.Bits[Exec] == true;
+            LoseLanes(line, state);
             if (name.StartsWith("global_", StringComparison.Ordinal))
             {
                 Access(i, line, state, on);
@@ -330,7 +346,7 @@ internal static partial class AmdMachineCode
                 {
                     // Whether this thread is on or off: a scalar load runs for all of them at once.
                     _reached.Add(i);
-                    CheckScalar(i, state.Values[o[1].First], state.Values[o[1].First + 1]);
+                    CheckScalar(i, state.Values[o[1].First], state.Values[o[1].First + 1], isDescriptor: name == "s_load_dwordx8");
                 }
 
                 WriteWords(i, o[0], state, on);
@@ -392,6 +408,19 @@ internal static partial class AmdMachineCode
 
                 Write(state, o[0].First, all);
             }
+            else if (name == "v_writelane_b32")
+            {
+                // One lane, whichever threads are on.
+                state.Values[o[0].First] = Set(Number);
+                if (o[2].IsConstant)
+                {
+                    state.Values[_lanes[(o[0].First, o[2].Text)]] = Read(state, o[1], 0);
+                }
+            }
+            else if (name == "v_readlane_b32" && o[2].IsConstant)
+            {
+                Write(state, o[0].First, state.Values[_lanes[(o[1].First, o[2].Text)]]);
+            }
             else if (name is "v_mov_b32_e32" or "v_mov_b32_e64" or "v_mov_b32_dpp" or "s_mov_b32" or "s_mov_b64" or "s_movk_i32")
             {
                 Copy(state, o, on, r => Read(state, o[1], r));
@@ -420,13 +449,34 @@ internal static partial class AmdMachineCode
                     Write(state, o[1].First, Set(Number));
                 }
 
-                if (name.StartsWith("s_", StringComparison.Ordinal))
+                if (name.StartsWith("s_", StringComparison.Ordinal) && !KeepsCarry().IsMatch(name))
                 {
                     state.Values[Scc] = Set(Number);
                 }
             }
+            else if (name.StartsWith("s_cmp", StringComparison.Ordinal) || name.StartsWith("s_bitcmp", StringComparison.Ordinal))
+            {
+                state.Values[Scc] = Set(Number);
+            }
 
             KeepMask(line, state, on);
+        }
+
+        // Any other use of a vector register that holds scalars in its lanes may have changed them, by threads this reader doesn't follow.
+        private void LoseLanes(Instruction line, State state)
+        {
+            if (_lanes.Count == 0 || (line.Name is "v_writelane_b32" or "v_readlane_b32" && line.Operands[2].IsConstant))
+            {
+                return;
+            }
+
+            foreach (var ((register, _), at) in _lanes)
+            {
+                if (line.Operands.Any(o => o.First <= register && register <= o.Last))
+                {
+                    state.Values[at] = Union(state.Values[at], Set(Number));
+                }
+            }
         }
 
         // Loads, stores and atomics: [what is loaded,] the address, [what is stored,] and a scalar address or "off".
@@ -461,11 +511,11 @@ internal static partial class AmdMachineCode
         }
 
         // The driver's own tables: a high half from the program counter, and a low one that was handed in or read from such a table, but is no pointer's.
-        private void CheckScalar(int i, int lowSet, int highSet)
+        private void CheckScalar(int i, int lowSet, int highSet, bool isDescriptor)
         {
             var (low, high) = (Sources(lowSet), Sources(highSet));
             if (low.Length > 0 && high.Length > 0
-                && high.All(source => source >= FirstWord && _programCounters.Contains(LineOf(source)))
+                && (high.All(source => source >= FirstWord && _programCounters.Contains(LineOf(source))) || (isDescriptor && high is [NotZero]))
                 && low.All(source => source >= FirstWord && !_addresses.Contains(source) && (LineOf(source) < 0 || _tables.Contains(LineOf(source)))))
             {
                 _tables.Add(i);
@@ -540,7 +590,7 @@ internal static partial class AmdMachineCode
             }
 
             // A path on which both high halves are constants has no address in it.
-            var none = Any(c, source => source == Constant) && Any(d, source => source == Constant);
+            var none = Any(c, source => source is Constant or NotZero) && Any(d, source => source is Constant or NotZero);
             var some = high.Any(source => source >= FirstWord) ? Set(Word(at, 1)) : high.Any(source => source == Number) ? Set(Number) : 0;
             return none ? Union(some, Set(Constant)) : some;
         }
@@ -708,7 +758,7 @@ internal static partial class AmdMachineCode
         }
 
         private int Read(State state, Operand operand, int word) =>
-            operand.IsConstant ? Set(Constant) : operand.IsRegister ? state.Values[Math.Min(operand.First + word, operand.Last)] : Set(Number);
+            operand.IsConstant ? Set(word > 0 || operand.Text is "0" or "0x0" or "null" ? Constant : NotZero) : operand.IsRegister ? state.Values[Math.Min(operand.First + word, operand.Last)] : Set(Number);
 
         // The scalar registers that are read at or after each block's start before they are written again.
         private HashSet<int>[] LiveScalars()
@@ -817,7 +867,7 @@ internal static partial class AmdMachineCode
     private static bool EndsBlock(Instruction line) =>
         WritesExec(line) || line.Name is "s_endpgm" or "s_branch" || line.Name.StartsWith("s_cbranch", StringComparison.Ordinal);
 
-    // What reads or writes memory, but not through a descriptor.
+    // What reads or writes memory, but not through a descriptor, nor at an offset into the thread's own memory (scratch).
     private static bool TakesAddress(string name) => Memory().IsMatch(name) && !Described().IsMatch(name);
 
     // Instructions whose first operand is read, or none at all.
@@ -868,12 +918,17 @@ internal static partial class AmdMachineCode
     [GeneratedRegex(@"^(?:global|flat|scratch|s_scratch)_|_load|_store|_atomic")]
     private static partial Regex Memory();
 
-    [GeneratedRegex(@"^(?:s_buffer_load|buffer|tbuffer|image)_")]
+    [GeneratedRegex(@"^(?:s_buffer_load|buffer|tbuffer|image|scratch)_")]
     private static partial Regex Described();
+
+    // The scalar instructions that leave the carry (SCC) alone, so they may stand between the two halves of a sum: "n" under "Sets SCC?" in the tables of AMD's "RDNA 2
+    // Instruction Set Architecture", chapter 5, and in LLVM's SOPInstructions.td. Moves and selects are followed on their own above.
+    [GeneratedRegex(@"^s_(?:mul|mulk|mul_hi|bfm|bitreplicate|bitset[01]|brev|cmov|cmovk|ff[01]|flbit|getreg|pack_[lh]{2}|sext)_")]
+    private static partial Regex KeepsCarry();
 
     [GeneratedRegex(@"_[bi](?:32|64)$")]
     private static partial Regex Width();
 
-    [GeneratedRegex(@"^(?:global_store|image_store|buffer_store|exp$|v_cmpx|v_illegal|v_nop|s_cmp|s_bitcmp|s_nop|s_clause|s_waitcnt|s_branch|s_cbranch|s_endpgm|s_code_end|s_inst_prefetch|s_setprio|s_sendmsg|s_version|s_denorm|s_round|s_barrier|s_setreg|s_sleep|s_ttrace|\.)")]
+    [GeneratedRegex(@"^(?:global_store|image_store|buffer_store|scratch_store|exp$|v_cmpx|v_illegal|v_nop|s_cmp|s_bitcmp|s_nop|s_clause|s_waitcnt|s_branch|s_cbranch|s_endpgm|s_code_end|s_inst_prefetch|s_setprio|s_sendmsg|s_version|s_denorm|s_round|s_barrier|s_setreg|s_sleep|s_ttrace|\.)")]
     private static partial Regex Silent();
 }
