@@ -97,7 +97,8 @@ static const float HeadCups[4] = { 0.2, 0.9, 0.3, -0.6 };
 // A head's mean radius in metres, for the flower cover the blades and the ground carry past the heads.
 static const float HeadRadius = 0.015;
 
-// One resident Node in this View (GrassDraw.NodeRecord), 64 bytes.
+// One resident Node in this View (GrassDraw.NodeRecord), 64 bytes. Read its fields through its pointer and never copy it whole: AMD's compiler has
+// hung a GPU over the load of a whole struct that holds addresses (docs/plans/amd-safe-shaders.md). Each address is taken once, before any branch.
 struct GrassNode
 {
     uint2* field;        // its Grass Field: FieldSide squared texels, two words each
@@ -220,18 +221,18 @@ float shareAt(float d)
     return d <= full ? 1.0 : d <= knee ? ring : d <= far ? past : 0.0;
 }
 
-float3 groundAt(GrassNode n, uint i, uint j)
+float3 groundAt(float4* ground, uint i, uint j)
 {
-    return n.ground[(j * Samples) + i].xyz;
+    return ground[(j * Samples) + i].xyz;
 }
 
 // BladePlacement.OnGround.
-float3 onGround(GrassNode n, uint x, uint y, float u, float v)
+float3 onGround(float4* ground, uint x, uint y, float u, float v)
 {
-    float3 p00 = groundAt(n, x, y);
-    float3 p10 = groundAt(n, x + 1, y);
-    float3 p01 = groundAt(n, x, y + 1);
-    float3 p11 = groundAt(n, x + 1, y + 1);
+    float3 p00 = groundAt(ground, x, y);
+    float3 p10 = groundAt(ground, x + 1, y);
+    float3 p01 = groundAt(ground, x, y + 1);
+    float3 p11 = groundAt(ground, x + 1, y + 1);
     return u >= v ? p00 + ((p10 - p00) * u) + ((p11 - p10) * v) : p00 + ((p11 - p01) * u) + ((p01 - p00) * v);
 }
 
@@ -257,16 +258,17 @@ void grassTiles(uint3 id : SV_DispatchThreadID)
     uint node = id.x / (Quads * Quads);
     uint tile = id.x % (Quads * Quads);
     bool valid = node < nodeCount;
-    GrassNode n = nodes[valid ? node : 0];
-    GroupView g = groups[n.group & IndexMask];
+    GrassNode* n = &nodes[valid ? node : 0];
+    float4* ground = n->ground;
+    GroupView g = groups[n->group & IndexMask];
     uint x = tile % Quads;
     uint y = tile / Quads;
 
     // The quad's corners from the camera, its box in frame axes, and its sphere grown by the tallest blade.
-    float3 c00 = relativeOf(g, groundAt(n, x, y));
-    float3 c10 = relativeOf(g, groundAt(n, x + 1, y));
-    float3 c01 = relativeOf(g, groundAt(n, x, y + 1));
-    float3 c11 = relativeOf(g, groundAt(n, x + 1, y + 1));
+    float3 c00 = relativeOf(g, groundAt(ground, x, y));
+    float3 c10 = relativeOf(g, groundAt(ground, x + 1, y));
+    float3 c01 = relativeOf(g, groundAt(ground, x, y + 1));
+    float3 c11 = relativeOf(g, groundAt(ground, x + 1, y + 1));
     float3 low = min(min(c00, c10), min(c01, c11));
     float3 high = max(max(c00, c10), max(c01, c11));
     float nearest = length(max(max(low, -high), float3(0.0)));
@@ -283,10 +285,10 @@ void grassTiles(uint3 id : SV_DispatchThreadID)
 
     // BladePlacement.Candidates and Visited.
     // From the Node-local corners, as the twin counts them: camera-relative ones would round differently as it moves.
-    float3 g00 = groundAt(n, x, y);
-    float3 g10 = groundAt(n, x + 1, y);
-    float3 g01 = groundAt(n, x, y + 1);
-    float3 g11 = groundAt(n, x + 1, y + 1);
+    float3 g00 = groundAt(ground, x, y);
+    float3 g10 = groundAt(ground, x + 1, y);
+    float3 g01 = groundAt(ground, x, y + 1);
+    float3 g11 = groundAt(ground, x + 1, y + 1);
     float area2 = (0.5 * length(cross(g10 - g00, g11 - g00))) + (0.5 * length(cross(g11 - g00, g01 - g00)));
     uint candidates = clamp(uint(round(settings->distances.x * area2)), 1u, MaxCandidates);
     uint visited = min(candidates, uint(ceil((float(candidates) * shareAt(nearest)) + 1e-3)));
@@ -496,11 +498,11 @@ uint packLay(float3 field, float2 facing, float2 aside, float2 east2, float2 nor
     return angle | (uint(round(((slope / LayClimb) * 63.0) + 63.0)) << 9u);
 }
 
-// What contacts do to a blade or stem at a root, for Blade.press and Blade.lay: ground, its lay as it stands, where
-// none pressed.
-uint2 pressedAt(GrassNode n, uint ground, float3 root, uint shape)
+// What contacts do to a blade or stem at a root, for Blade.press and Blade.lay: where none pressed, lay, which it has as it stands.
+uint2 pressedAt(GrassNode* n, uint lay, float3 root, uint shape)
 {
-    float2 place = n.place + (float2(dot(root, settings->layEast.xyz), dot(root, settings->layNorth.xyz)) * settings->layEast.w);
+    float4* ground = n->ground;
+    float2 place = n->place + (float2(dot(root, settings->layEast.xyz), dot(root, settings->layNorth.xyz)) * settings->layEast.w);
     float3 now = fieldAt(settings->layNow, place, settings->layShift.xy, settings->layLive);
     float3 before = float3(0.0, 0.0, 0.0);
     if (settings->atlas.y != 0u)
@@ -509,21 +511,21 @@ uint2 pressedAt(GrassNode n, uint ground, float3 root, uint shape)
         before = fieldAt(settings->layBefore, place + float2(settings->layShift.zw), settings->layShift.xy - settings->layShift.zw, settings->layLiveBefore);
     }
 
-    uint2 pressed = uint2(0u, ground);
+    uint2 pressed = uint2(0u, lay);
     if (max(now.z, before.z) > 0.0)
     {
         // The field's axes on the Node's own, and how the ground's triangle here climbs along them.
-        float3 up = n.up.xyz;
-        float3 east = n.east.xyz;
+        float3 up = n->up.xyz;
+        float3 east = n->east.xyz;
         float3 north = cross(up, east);
         float2 east2 = float2(dot(settings->layEast.xyz, east), dot(settings->layNorth.xyz, east));
         float2 north2 = float2(dot(settings->layEast.xyz, north), dot(settings->layNorth.xyz, north));
-        uint tile = ground & ~Folded;
+        uint tile = lay & ~Folded;
         uint x = tile % Quads;
         uint y = tile / Quads;
-        float3 p00 = groundAt(n, x, y);
-        float3 p11 = groundAt(n, x + 1, y + 1);
-        float3 normal = cross(p11 - p00, ((ground & Folded) == 0u ? groundAt(n, x + 1, y) : groundAt(n, x, y + 1)) - p00);
+        float3 p00 = groundAt(ground, x, y);
+        float3 p11 = groundAt(ground, x + 1, y + 1);
+        float3 normal = cross(p11 - p00, ((lay & Folded) == 0u ? groundAt(ground, x + 1, y) : groundAt(ground, x, y + 1)) - p00);
         float vertical = dot(normal, up);
         float2 climb = abs(vertical) > 1e-9 ? float2(dot(normal, east), dot(normal, north)) / -vertical : float2(0.0, 0.0);
         // Its own way of lying, from its shape's bits, the same in both Frames.
@@ -574,14 +576,17 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     uint visited = item.candidates >> 16;
     uint i = item.first + (thread.x % ItemCandidates);
     valid = valid && i < visited;
-    GrassNode n = nodes[item.node];
-    GroupView g = groups[n.group & IndexMask];
-    GroupView before = view->previousGroups[n.group & IndexMask];
+    GrassNode* n = &nodes[item.node];
+    uint2* field = n->field;
+    float4* ground = n->ground;
+    uint seeds = n->hash;
+    GroupView g = groups[n->group & IndexMask];
+    GroupView before = view->previousGroups[n->group & IndexMask];
     uint x = item.tile % Quads;
     uint y = item.tile / Quads;
 
     // BladePlacement.Place, candidate i.
-    uint h = bladeHash(bladeHash(n.hash, item.tile), i);
+    uint h = bladeHash(bladeHash(seeds, item.tile), i);
     precise float roll = (float(i) + unitOf(h)) / float(candidates);
     h = bladeHash(h, 1u);
     float u = unitOf(h);
@@ -594,17 +599,17 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     float tx = fx - float(ti);
     float ty = fy - float(tj);
     uint base = (tj * FieldSide) + ti;
-    uint a = n.field[base].x;
-    uint b = n.field[base + 1].x;
-    uint c = n.field[base + FieldSide].x;
-    uint d = n.field[base + FieldSide + 1].x;
+    uint a = field[base].x;
+    uint b = field[base + 1].x;
+    uint c = field[base + FieldSide].x;
+    uint d = field[base + FieldSide + 1].x;
     float top = float(a & 0xFFu) + ((float(b & 0xFFu) - float(a & 0xFFu)) * tx);
     float bottom = float(c & 0xFFu) + ((float(d & 0xFFu) - float(c & 0xFFu)) * tx);
     float density = (top + ((bottom - top) * ty)) * (1.0 / 255.0);
     float hTop = float((a >> 8) & 0xFFu) + ((float((b >> 8) & 0xFFu) - float((a >> 8) & 0xFFu)) * tx);
     float hBottom = float((c >> 8) & 0xFFu) + ((float((d >> 8) & 0xFFu) - float((c >> 8) & 0xFFu)) * tx);
     float height = (hTop + ((hBottom - hTop) * ty)) * HeightStep;
-    float3 root = onGround(n, x, y, u, v);
+    float3 root = onGround(ground, x, y, u, v);
     float3 r = relativeOf(g, root);
     float distance = length(r);
     float share = shareAt(distance) * density;
@@ -612,8 +617,8 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
 
     // Its clump (Voronoi, Ghost's): the nearest of the 3 x 3 jittered points on a ClumpCell grid in the Node's
     // ground plane owns its facing, height, lean and a colour offset, so blades gather in tufts that lean together.
-    float3 east = n.east.xyz;
-    float3 north = cross(n.up.xyz, east);
+    float3 east = n->east.xyz;
+    float3 north = cross(n->up.xyz, east);
     float2 plane = float2(dot(root, east), dot(root, north)) / ClumpCell;
     float2 cell = floor(plane);
     float best = 1e9;
@@ -623,7 +628,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
         for (int cx = -1; cx <= 1; cx++)
         {
             int2 c = int2(cell) + int2(cx, cy);
-            uint ch = bladeHash(bladeHash(n.hash ^ 0x5bd1e995u, uint(c.x)), uint(c.y));
+            uint ch = bladeHash(bladeHash(seeds ^ 0x5bd1e995u, uint(c.x)), uint(c.y));
             float2 point = float2(c) + float2(unitOf(ch), unitOf(bladeHash(ch, 9u)));
             float2 dd = plane - point;
             float d2 = dot(dd, dd);
@@ -633,7 +638,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     }
 
     // Its kind, by the Field's weights at the nearest texel.
-    uint weights = n.field[(uint(round(fy)) * FieldSide) + uint(round(fx))].y;
+    uint weights = field[(uint(round(fy)) * FieldSide) + uint(round(fx))].y;
     h = bladeHash(h, 8u);
     float pick = unitOf(h) * 255.0;
     float w0 = float(weights & 0xFFu);
@@ -679,7 +684,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             blade.size = packPair(height * jitter, width, SizeRange);
             // The sun's visibility, once per blade at 0.6 of its height, off the shadow maps (the maintainer's option A,
             // 2026-12-21): a per-pixel lookup cost about 1 ms on thin blades. Contact shadows stay per pixel.
-            float3 up = n.up.xyz;
+            float3 up = n->up.xyz;
             float3 mid = toView(relativeOf(g, root + (up * (0.6 * height * jitter))));
             float3 upView = toView(turn(g, up));
             float sun = sunLight(view, mid, upView);
@@ -687,7 +692,7 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             float3 push;
             float3 lastPush;
             pushAt(r, relativeOf(before, root), push, lastPush);
-            uint2 pushed = packPush(turn(g, n.east.xyz), turn(g, cross(up, n.east.xyz)), push, lastPush, rootLight(density, distance, settings->distances));
+            uint2 pushed = packPush(turn(g, n->east.xyz), turn(g, cross(up, n->east.xyz)), push, lastPush, rootLight(density, distance, settings->distances));
             blade.push = pushed.x;
             blade.shade = pushed.y;
             blade.shape = shape;
@@ -772,12 +777,13 @@ void grassCards(uint3 id : SV_DispatchThreadID)
         uint ch = seed.shape;
         float headroom = seed.root.x;
         float stem = seed.root.y;
-        GrassNode n = nodes[node];
-        GroupView g = groups[n.group & IndexMask];
-        GroupView before = view->previousGroups[n.group & IndexMask];
-        float3 at = onGround(n, tile % Quads, tile / Quads, unitOf(ch), unitOf(bladeHash(ch, 1u)));
+        GrassNode* n = &nodes[node];
+        float4* ground = n->ground;
+        GroupView g = groups[n->group & IndexMask];
+        GroupView before = view->previousGroups[n->group & IndexMask];
+        float3 at = onGround(ground, tile % Quads, tile / Quads, unitOf(ch), unitOf(bladeHash(ch, 1u)));
         float sizeHere = CardSizes[cardKind] * (0.8 + (0.4 * unitOf(bladeHash(ch, 4u))));
-        float3 up = n.up.xyz;
+        float3 up = n->up.xyz;
         float3 top = toView(relativeOf(g, at + (up * stem)));
         float sun = sunLight(view, top, toView(turn(g, up)));
         Blade card;
@@ -788,7 +794,7 @@ void grassCards(uint3 id : SV_DispatchThreadID)
         float3 push;
         float3 lastPush;
         pushAt(relativeOf(g, at), relativeOf(before, at), push, lastPush);
-        uint2 pushed = packPush(turn(g, n.east.xyz), turn(g, cross(up, n.east.xyz)), push, lastPush, 1.0);
+        uint2 pushed = packPush(turn(g, n->east.xyz), turn(g, cross(up, n->east.xyz)), push, lastPush, 1.0);
         card.push = pushed.x;
         card.shade = pushed.y;
         card.shape = bladeHash(ch, 5u);
@@ -841,7 +847,7 @@ void grassPress(uint3 id : SV_DispatchThreadID)
         uint node = blades[at].node;
         if ((node >> 16u) < 4u)
         {
-            uint2 pressed = pressedAt(nodes[node & 0xFFFFu], blades[at].lay, blades[at].root, blades[at].shape);
+            uint2 pressed = pressedAt(&nodes[node & 0xFFFFu], blades[at].lay, blades[at].root, blades[at].shape);
             if (pressed.x != 0u)
             {
                 blades[at].press = pressed.x;
@@ -942,15 +948,15 @@ struct Placed
 // then camera-relative through the group transform exactly as mesh.slang places a vertex.
 Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
 {
-    GrassNode n = nodes[blade.node & 0xFFFFu];
-    GroupView g = before ? view->previousGroups[n.group & IndexMask] : groups[n.group & IndexMask];
+    GrassNode* n = &nodes[blade.node & 0xFFFFu];
+    GroupView g = before ? view->previousGroups[n->group & IndexMask] : groups[n->group & IndexMask];
     float time = before ? view->previousWindTime.x : view->windTime.x;
     float2 size = unpackPair(blade.size, SizeRange);
     float headroom = unpackPair(blade.fade, FadeRange).x;
 
     // The blade's frame in the Node's axes: up, the facing it leans along, and the side its width spans.
-    float3 up = n.up.xyz;
-    float3 east = n.east.xyz;
+    float3 up = n->up.xyz;
+    float3 east = n->east.xyz;
     float3 north = cross(up, east);
     float facing = float(blade.shape & 0x3FFu) * (6.28318530718 / 1024.0);
     float3 forward = (east * cos(facing)) + (north * sin(facing));
@@ -964,7 +970,7 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
     float3 r0 = relativeOf(g, blade.root);
     float distance = length(r0);
     float far = settings->distances.w;
-    float leave = min(saturate(headroom / 0.05), saturate((far - distance) / (0.15 * far))) * n.up.w;
+    float leave = min(saturate(headroom / 0.05), saturate((far - distance) / (0.15 * far))) * n->up.w;
     float height = size.x * smoothstep(0.0, 1.0, leave);
     float widen = distance <= settings->distances.y ? 1.0 : min(distance, settings->distances.z) / settings->distances.y;
     float pixel = 2.0 * distance / (view->projection.y * float(area.y));
@@ -1177,20 +1183,20 @@ struct PlacedCard
 // its roll's headroom, and widens to at least 1.5 pixels. A leaf lies on the ground, twice as long as it is wide.
 PlacedCard placedCard(Blade card, uint vertex, bool before)
 {
-    GrassNode n = nodes[card.node & 0xFFFFu];
-    GroupView g = before ? view->previousGroups[n.group & IndexMask] : groups[n.group & IndexMask];
+    GrassNode* n = &nodes[card.node & 0xFFFFu];
+    GroupView g = before ? view->previousGroups[n->group & IndexMask] : groups[n->group & IndexMask];
     uint kind = (card.node >> 16u) & 0xFu;
     bool leaf = kind >= 4u;
     float2 size = unpackPair(card.size, SizeRange);
     float headroom = unpackPair(card.fade, FadeRange).x;
-    float3 up = n.up.xyz;
-    float3 east = n.east.xyz;
+    float3 up = n->up.xyz;
+    float3 east = n->east.xyz;
     float3 north = cross(up, east);
 
     float3 r0 = relativeOf(g, card.root);
     float distance = length(r0);
     float far = leaf ? settings->cards.w : settings->cards.z;
-    float leave = min(saturate(headroom / 0.05), saturate((far - distance) / (0.15 * far))) * n.up.w;
+    float leave = min(saturate(headroom / 0.05), saturate((far - distance) / (0.15 * far))) * n->up.w;
     float grow = smoothstep(0.0, 1.0, leave);
     float pixel = 2.0 * distance / (view->projection.y * float(area.y));
     // Area-preserving: as the share thins the cards, each grows by 1 / sqrt(share), so their cover holds to their far
