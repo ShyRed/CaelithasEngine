@@ -25,7 +25,7 @@ internal sealed unsafe partial class ViewPass
     private const float LevelMargin = 0.98f;
 
     private readonly Ring[] _boneRings = new Ring[Swapchain.FramesInFlight];
-    private VkShaderModule _posingModule;
+    private PipelineShader _posingModule = null!;
     private VkPipelineLayout _posingLayout;
     private VkPipeline _posingPipeline;
 
@@ -46,7 +46,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         CheckShader(shader, "posing", sizeof(PosingPush), nameof(PosingPush));
-        _posingModule = CreateModule(shader);
+        _posingModule = new PipelineShader(_device, shader);
         _posingLayout = CreateComputeLayout(null, 0, sizeof(PosingPush));
         _posingPipeline = CreateComputePipeline(_cache, _posingModule, _posingLayout, "main\0"u8, null);
         _hasPosing = true;
@@ -159,6 +159,7 @@ internal sealed unsafe partial class ViewPass
                 Target = (uint)shape.Bend(),
                 Count = (uint)count,
             };
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _posingLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(PosingPush), &push);
             table.vkCmdDispatch.Invoke(commands, (count + PosingGroup - 1) / PosingGroup, 1, 1);
             at += shape.Rows.Length * (long)sizeof(float4);
@@ -179,7 +180,6 @@ internal sealed unsafe partial class ViewPass
         ref var table = ref _device.PInvoke;
         table.vkDestroyPipeline.Invoke(_device.Handle, _posingPipeline, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _posingLayout, null);
-        table.vkDestroyShaderModule.Invoke(_device.Handle, _posingModule, null);
         foreach (var ring in _boneRings)
         {
             DestroyRing(ring);
@@ -188,7 +188,7 @@ internal sealed unsafe partial class ViewPass
 
     // posing.slang's push constants, cbuffer Bend.
     [StructLayout(LayoutKind.Sequential)]
-    private struct PosingPush
+    private struct PosingPush : IAddressRecord
     {
         public ulong Data;
         public ulong Bones;
@@ -196,5 +196,9 @@ internal sealed unsafe partial class ViewPass
         public uint Weights;
         public uint Target;
         public uint Count;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Data) || Data == zeros ? nameof(Data) :
+            GpuDevice.IsNull(Bones) ? nameof(Bones) : null;
     }
 }

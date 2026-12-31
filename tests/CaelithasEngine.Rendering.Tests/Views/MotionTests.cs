@@ -1059,7 +1059,7 @@ public sealed class MotionTests : IDisposable
             Motion.Arm();
             Materials.Arm();
             host.Client.RunFrame();
-            _renderer.Gpu.Device.WaitIdle();
+            _renderer.Gpu.WaitIdle();
         }
 
         public void Dispose()

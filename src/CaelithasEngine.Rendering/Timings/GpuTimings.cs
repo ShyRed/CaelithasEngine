@@ -79,7 +79,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     private readonly VkQueryPool[] _pools = new VkQueryPool[Slots];
     private readonly int[] _written = new int[Slots];
     private readonly ulong _validMask;
-    private readonly string _gpu;
+    private readonly GpuDevice _gpu;
     private readonly string _driver;
     private int _capacity;
     private ulong[] _results = [];
@@ -98,7 +98,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     internal GpuTimings(GpuDevice gpu, int timestampValidBits, float timestampPeriod, string driver)
     {
         _device = gpu.Device;
-        _gpu = gpu.Info.Name;
+        _gpu = gpu;
         _driver = driver;
         IsSupported = timestampValidBits > 0 && timestampPeriod > 0;
         _validMask = timestampValidBits >= 64 ? ulong.MaxValue : (1UL << timestampValidBits) - 1;
@@ -155,7 +155,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
 
         return new GpuTimingReport
         {
-            Gpu = _gpu,
+            Gpu = _gpu.Info.Name,
             Driver = _driver,
             TimestampPeriodNanoseconds = TimestampPeriodNanoseconds,
             Frames = Frames,
@@ -283,7 +283,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
                 (Brutal.ByteSize64)(2 * sizeof(ulong)), VkQueryResultFlags._64Bit | VkQueryResultFlags.WithAvailabilityBit);
             if (result != VkResult.Success && result != VkResult.NotReady)
             {
-                GpuDevice.Check(result, "vkGetQueryPoolResults");
+                _gpu.CheckDevice(result, "vkGetQueryPoolResults");
             }
         }
 
@@ -319,7 +319,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
                 VkQueryResultFlags._64Bit | VkQueryResultFlags.WithAvailabilityBit);
             if (result != VkResult.Success && result != VkResult.NotReady)
             {
-                GpuDevice.Check(result, "vkGetQueryPoolResults");
+                _gpu.CheckDevice(result, "vkGetQueryPoolResults");
             }
         }
 
@@ -359,7 +359,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
                 VkQueryResultFlags._64Bit | VkQueryResultFlags.WithAvailabilityBit);
             if (result != VkResult.Success && result != VkResult.NotReady)
             {
-                GpuDevice.Check(result, "vkGetQueryPoolResults");
+                _gpu.CheckDevice(result, "vkGetQueryPoolResults");
             }
         }
 
