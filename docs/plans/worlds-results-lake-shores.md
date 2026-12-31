@@ -40,6 +40,8 @@ What is left of shores with lower ground behind lies at the dry cell between two
 | -33.13, 33.93 | 332.5 | 142 → 165 | +16 % |
 
 - **Large lakes that are bays now,** as their gap lies under the sea's level: River Country's at 61.81, -27.02 (138,000 km²) and 47.11, -105.19 (136,000); Thousand Islands' at 0.26, -9.15 (164,000), 3.77, -12.58 (57,000) and -47.41, 150.32 (24,000). Their levels had stood 0.2 to 56 m over the sea.
+- **Salt Lakes' bays** are smaller. Four lakes of over 5,000 km² are open to the sea now: 42.97, -121.88 (17,500 km² at 34 m), 16.55, 14.43 (10,100 at 51 m) and 43.51, 96.20 (8,600 at 14 m) as a whole or nearly so, and -37.19, 162.38 (39,600 at 4 m) with a part of 4,600, while 31,500 stay a lake.
+- **No dam is left between a lake and the sea.** Strips of land one cell wide between the two: 282 before on the four planets, 103 of them with ground lower than the lake. Now 13, none lower than its lake. Before, 1,140 cells of lakes lay right beside the sea with no land between. Now none does.
 - **One Continent's ocean** stays: 2,110 and then 2,128 thousand km², at 276 and 264 m.
 
 **What it costs.** Two builds side by side, so only the ratio counts: a region's solve takes 0.96 to 1.00 times as long. A body's waters take 1.08 to 1.17 times as long, once a body, in more pieces. The longest piece is the last one, as before.
