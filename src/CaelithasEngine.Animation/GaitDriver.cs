@@ -301,7 +301,7 @@ public sealed partial class GaitDriver
             }
         }
 
-        Drift(body, seconds);
+        Drift(body, motion.TurnRate, seconds);
         _ground = ground;
         _place = body.Place;
         if (_leans)
@@ -371,7 +371,7 @@ public sealed partial class GaitDriver
         _pitch = new Spring(pitch);
         _roll = new Spring(roll);
         (_bob, _sink, _vault, _across, _along, _lookYaw, _lookPitch, _thud) = (default, default, default, default, default, default, default, 0);
-        (_lowering, _drift, _place) = (default, 0, body.Place);
+        (_lowering, _drift, _sinceTurn, _place) = (default, 0, double.PositiveInfinity, body.Place);
     }
 
     // Strides a second: by the way the body and, in a turn, the feet go, and on until every foot stands well.
@@ -438,7 +438,7 @@ public sealed partial class GaitDriver
             foot.LiftedRoll = Roll(leg, body, 0);
             foot.IsDown = false;
             foot.Swung = 0;
-            foot.Pace = isLeftBehind || window < 0 ? 1 / swing : 1 / (swing * (1 - window));
+            foot.Pace = _clips is not null ? FindsItsTurn(share, swing) : isLeftBehind || window < 0 ? 1 / swing : 1 / (swing * (1 - window));
             if (_clips is not null && window >= 0 && window * swing <= rate * seconds)
             {
                 // As far through the air as the clip is by now. Begun with this whole Frame, it would be ahead of the clip and land a Frame early: a jerk at either end.
@@ -726,7 +726,7 @@ public sealed partial class GaitDriver
             bones[i] = new BoneTransform(on.Position + Vector3.Transform(rest[i].Position - rest[rest[i].Parent].Position, on.Rotation), on.Rotation * turn);
             Swing(ref bones[i], i, _gait.From, 1 - _gait.Part);
             Swing(ref bones[i], i, _gait.To, _gait.Part);
-            if (share > 0 && _clips!.Clips[0].Moves(i))
+            if (share > 0 && _clips!.Moves(i))
             {
                 bones[i] = bones[i] with { Rotation = Quaternion.Slerp(bones[i].Rotation, Quaternion.Normalize(on.Rotation * ClipTurn(i) * turn), share) };
             }

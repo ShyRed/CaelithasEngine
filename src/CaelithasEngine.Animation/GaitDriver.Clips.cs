@@ -38,11 +38,21 @@ public sealed partial class GaitDriver
     private const float MostSunk = 0.14f;
     private const float MostDown = 0.03f;
 
+    // From how fast sideways, in metres a second, or how fast round, in radians a second, somebody turns sharply.
+    private const double Sideways = 0.3;
+    private const double Swift = 2;
+
+    // Up to which share of its time in the air a quick step may land for the foot to lift once more in time.
+    private const double QuickUntil = 0.25;
+
+    // For how long after that, in seconds, a foot may still be one that was left behind.
+    private const double StillLeft = 0.6;
+
     // How far ahead in time a leg that stands asks for what it will need at the first step, in seconds.
     private const float LooksAhead = 0.15f;
 
     // And how much of its length at most: a leg that has only stood so far isn't where the clip has it.
-    private const float MostAhead = 0.02f;
+    private const float MostAhead = 0.04f;
 
     // Within how many seconds somebody who turns faces their new way, and how far they turn in a step at most, in radians.
     private const double TurnsWithin = 0.15;
@@ -64,6 +74,7 @@ public sealed partial class GaitDriver
 
     // How fast the body goes to its left, in metres a second. Nobody walks sideways by these clips, but whoever turns faces where they are going only a moment later, and feet have to land where the body will be.
     private double _drift;
+    private double _sinceTurn = double.PositiveInfinity;
 
     /// <summary>A body that goes by clips, standing at rest once it is first advanced.</summary>
     /// <remarks>The gait goes on being the clock: it says when a foot lands and where on the real ground it stands. Hips, back, arms and hands, and how the legs swing, are the clips'. Bones no clip moves stay as they hang.</remarks>
@@ -194,11 +205,12 @@ public sealed partial class GaitDriver
         return part > 0 ? LegMoment.Mix(moment, second.Leg(leg, since, _gait.Duty), part) : moment;
     }
 
-    private void Drift(in BodyFrame body, double seconds)
+    private void Drift(in BodyFrame body, double turnRate, double seconds)
     {
         if (_clips is not null && seconds > 0)
         {
             _drift += ((-body.In(_place).X / seconds) - _drift) * (1 - Math.Exp(-seconds * 25));
+            _sinceTurn = Math.Abs(_drift) > Sideways || Math.Abs(turnRate) > Swift ? 0 : _sinceTurn + seconds;
         }
     }
 
@@ -208,8 +220,10 @@ public sealed partial class GaitDriver
     // How far it turns in a time. By clips no farther than somebody turns in a step: a turn on the heel is over long before the foot lands.
     private double Turns(double rate, double seconds) => _clips is null ? rate * seconds : Math.Clamp(rate * seconds, -MostTurn, MostTurn);
 
-    // Whether a foot that stands is so far off that the body would have to crouch for it: it lifts.
-    private bool IsOutOfReach(int leg) => _clips is not null && _clipFeet[leg].Short > MostDown * _legs.Length(leg);
+    // Whether somebody who turns has left a foot so far behind that the body would have to crouch for it: it lifts. Never on the way straight on, where a foot is out of reach for a moment at each step down a steep slope: it would
+    // lift before its time, and in a few strides both legs would swing together.
+    private bool IsOutOfReach(int leg) =>
+        _clips is not null && _sinceTurn < StillLeft && _clipFeet[leg].Short > MostDown * _legs.Length(leg);
 
     // A foot in the air turns on to where the body faces by now, by the share of what is left. Mixed between where it pointed and where it will, it would spin round at once when somebody turns back.
     private static double3 TurnsTo(double3 heading, in BodyFrame body, double part, double before)
@@ -217,6 +231,15 @@ public sealed partial class GaitDriver
         var way = body.Along(heading);
         var (sin, cos) = Math.SinCos(Math.Atan2(way.X, way.Z) * (1 - ((part - before) / Math.Max(1e-6, 1 - before))));
         return (body.Left * sin) + (body.Ahead * cos);
+    }
+
+    // How fast a foot that lifts at this share of its stride swings, in swings a stride: for it to land when its turn comes, or, where that is too far off, by a quick step before which it lifts once more. One that just took a quick step
+    // each time would land too early, stand for too long, be out of reach and lift too early again: somebody who turned once would limp for good.
+    private double FindsItsTurn(double share, double swing)
+    {
+        var quick = share + swing;
+        var isSoon = share < _gait.Duty ? quick - _gait.Duty > QuickUntil * swing : quick - 1 < (1 - QuickUntil) * swing;
+        return isSoon ? 1 / Math.Max(0.2 * swing, 1 - share) : 1 / swing;
     }
 
     // What feet have to keep up with: the way ahead and to the side.
@@ -360,9 +383,9 @@ public sealed partial class GaitDriver
                 by.Short = missing - (float)_lowering.Sunk;
                 need = MathF.Max(need, MathF.Min(missing - up, MostSunk * length));
 
-                // At the first step after standing also what it will be short of in a moment, by where the clip has the leg then and how the ground rises: uphill the hips have to be lower than somebody stands, and come too late if
+                // At each foot's first step after standing also what it will be short of in a moment, by where the clip has the leg then and how the ground rises: uphill the hips have to be lower than somebody stands, and come too late if
                 // they wait for it. Later on they are low enough from the strides before.
-                var (then, first) = (since + (LooksAhead * rate), (float)(1 - Smooth(Math.Clamp(_walked, 0, 1))));
+                var (then, first) = (since + (LooksAhead * rate), (float)(1 - Smooth(Math.Clamp(_walked / 1.5, 0, 1))));
                 if (then < _gait.Duty && first > 0)
                 {
                     var moment = ClipLeg(i, then).Down;

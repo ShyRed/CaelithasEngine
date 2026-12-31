@@ -25,13 +25,17 @@ public sealed class StrideClipsTests
     [InlineData("tall", "run")]
     [InlineData("broad", "walk")]
     [InlineData("broad", "run")]
-    public void Advance_AtAStridesOwnPace_MovesTheBodyAsRecorded(string body, string clip)
+    [InlineData("person", "run", HumanoidBones.LeftUpperArm)]
+    public void Advance_AtAStridesOwnPace_MovesTheBodyAsRecorded(string body, string clip, string? lacks = null)
     {
         var (skeleton, names) = Body(body);
 
         // Each body has a pace of its own for a clip: at the speed of whoever was recorded, short legs would have to go faster than theirs did.
         var stridden = new StrideClip(Clip(clip), skeleton, names);
-        var played = Walk(new GaitDriver(skeleton, new StrideClips(skeleton, names).Add(stridden.Speed, Clip(clip))), new Slope(0), stridden.Speed, seconds: 9).Skip((int)(5 / Frame)).ToArray();
+        // One row runs by the second of two clips whose first says nothing of an arm: the second's arm swings all the same.
+        var strides = new StrideClips(skeleton, names);
+        strides = (lacks is null ? strides : strides.Add(1.4f, Without(Clip("walk"), lacks))).Add(stridden.Speed, Clip(clip));
+        var played = Walk(new GaitDriver(skeleton, strides), new Slope(0), stridden.Speed, seconds: 9).Skip((int)(5 / Frame)).ToArray();
         var recorded = Recorded(skeleton, stridden);
         var (from, to) = Stride(played);
         var stride = played[from..to];
@@ -55,6 +59,11 @@ public sealed class StrideClipsTests
             Assert.True(thigh.Most < 1.5f * ownThigh.Most, $"The thigh of leg {skeleton.Legs.IndexOf(leg)} changes its speed by {thigh.Most:F0} degrees a second within 33 ms, {(double)thigh.At / stride.Length:F2} of a stride after the first foot landed; recorded was {ownThigh.Most:F0}.");
         }
 
+        // An arm swings as far as it did, to within 3 degrees.
+        var (upper, lower) = (names.IndexOf(HumanoidBones.LeftUpperArm), names.IndexOf(HumanoidBones.LeftLowerArm));
+        var (arm, ownArm) = (stride.Select(frame => Lean(frame.Bones[upper].Position, frame.Bones[lower].Position)).ToArray(), recorded.Select(pose => Lean(pose[upper], pose[lower])).ToArray());
+        Assert.Equal(ownArm.Max() - ownArm.Min(), arm.Max() - arm.Min(), 3f);
+
         // The stride begins as the first leg lands.
         var first = skeleton.Legs[0];
         var (knee, ownKnee) = (Knee(stride[0].Bones[first.Upper].Position, stride[0].Bones[first.Lower].Position, stride[0].Bones[first.Foot].Position), Knee(recorded[0][first.Upper], recorded[0][first.Lower], recorded[0][first.Foot]));
@@ -70,6 +79,7 @@ public sealed class StrideClipsTests
     [InlineData("person", 0, 1.2)]
     [InlineData("person", 0, 0, 0.7)]
     [InlineData("person", 0, 0, 2.2)]
+    [InlineData("person", 0, 0, 3.5)]
     [InlineData("short", 12)]
     [InlineData("tall", -12)]
     [InlineData("broad", -12)]
@@ -84,10 +94,11 @@ public sealed class StrideClipsTests
         // A stone twice as tall goes faster by the same clips.
         var (walk, run) = body == "stone" ? (new StrideClip(Clip("walk"), skeleton, names).Speed, new StrideClip(Clip("run"), skeleton, names).Speed) : (1.4f, 3f);
         var frames = Walk(new GaitDriver(skeleton, Strides(skeleton, names, walk, run)), ground, speed, seconds: 13, walk, run, turns);
-        KeepsFeetAndBones(skeleton, names, frames, slides: body == "stone" ? 0.02f : 0.011f, turns: 0.35f);
+        KeepsFeetAndBones(skeleton, names, frames, slides: body == "stone" ? 0.02f : 0.011f, turns: 0.35f, atFirst: body == "stone" ? 0.025f : 0.011f);
 
-        // From half a second on: a game that begins with somebody at full speed has them stand at first.
-        var push = Push([.. frames.Skip(60).Select(static frame => frame.Over)], Frame, isLoop: false);
+        TakesTurns(frames, speed == 0 ? [(1.6, 4), (4.8, 8), (8.8, 11)] : [(3, 13)]);
+
+        var push = Push([.. frames.Select(static frame => frame.Over)], Frame, isLoop: false);
         Assert.True(push is { Up: < 1.71f, Down: < 1.6f }, $"The hips are pushed by {push.Up:F2} g up and {push.Down:F2} g down.");
     }
 
@@ -103,7 +114,7 @@ public sealed class StrideClipsTests
         var driver = new GaitDriver(skeleton, Strides(skeleton, names));
         var (level, moments) = (new Slope(0), new List<Moment>());
         var (east, ahead, vx, vz, facing, turning) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-        for (var frame = 0; frame < 14 / Frame; frame++)
+        for (var frame = 0; frame < 18 / Frame; frame++)
         {
             // Another way every 1.7 s: a corner to the left, straight back, a corner to the right.
             var wanted = (int)(frame * Frame / 1.7) switch { 0 or 1 => 0.0, 2 => Math.PI / 2, 3 => -Math.PI / 2, 4 or 5 => Math.PI, 6 => 0, _ => Math.PI / 2 };
@@ -131,6 +142,10 @@ public sealed class StrideClipsTests
         var lowest = moments.Skip(60).MinBy(static moment => moment.Over)!;
         Assert.True(straight - lowest.Over < 0.08f, $"The hips are {(straight - lowest.Over) * 100:F0} cm lower than ever on the way straight on, {moments.IndexOf(lowest) * Frame:F2} s after it began.");
         KeepsFeetAndBones(skeleton, names, moments, slides: 0.025f, turns: 0.6f);
+
+        // Two strides after a turn at the latest its feet take turns again. A first try limped on for good.
+        var settled = 2 * new StrideClip(Clip(speed < 2 ? "walk" : "run"), skeleton, names).Seconds;
+        TakesTurns(moments, [(1.7, 3.3), (6.8 + settled, 10.1), (11.9 + settled, 17.9)]);
     }
 
     [Fact]
@@ -156,8 +171,8 @@ public sealed class StrideClipsTests
         Assert.Throws<ArgumentException>("strides", () => new GaitDriver(Body("tall").Skeleton, Strides(skeleton, names)));
     }
 
-    // Feet that stand stay where they are, but for so many metres, and no bone turns by more than so much in a sixtieth of a second.
-    private static void KeepsFeetAndBones(Skeleton skeleton, BoneNames names, List<Moment> frames, float slides, float turns)
+    // Feet that stand stay where they are, but for so many metres (atFirst: at the first steps from standing), and no bone turns by more than so much in a sixtieth of a second.
+    private static void KeepsFeetAndBones(Skeleton skeleton, BoneNames names, List<Moment> frames, float slides, float turns, float? atFirst = null)
     {
         var toes = skeleton.Legs.Select(leg => Enumerable.Range(0, skeleton.Bones.Length).FirstOrDefault(i => skeleton.Bones[i].Parent == leg.Foot, -1)).ToArray();
         var slid = new float[skeleton.Legs.Length];
@@ -175,24 +190,49 @@ public sealed class StrideClipsTests
             {
                 // It rolls from its heel over its ball to its tip, so of the three that one stands which moves least.
                 slid[leg] = before.Down[leg] && now.Down[leg] ? slid[leg] + Sole(skeleton, before, leg).Zip(Sole(skeleton, now, leg), static (a, b) => Along(b - a, b)).Min() : 0;
-                Assert.True(slid[leg] < slides, $"{i * Frame:F2} s: foot {leg} stands and slides, {slid[leg] * 100:F1} cm since it landed.");
+                Assert.True(slid[leg] < (i * Frame < 2.6 ? atFirst ?? slides : slides), $"{i * Frame:F2} s: foot {leg} stands and slides, {slid[leg] * 100:F1} cm since it landed.");
             }
         }
+    }
+
+    // While somebody goes at one speed the second foot lands about half way between two landings of the first. Down a slope a first try hopped along on both at once, and every other number was fine.
+    private static void TakesTurns(List<Moment> frames, (double From, double To)[] spans)
+    {
+        var strides = 0;
+        foreach (var (from, to) in spans)
+        {
+            var (first, second) = (Lands(0), Lands(1));
+            strides += Math.Max(0, first.Length - 1);
+            for (var i = 1; i < first.Length; i++)
+            {
+                var between = second.Where(at => at > first[i - 1] && at <= first[i]).Select(at => (at - first[i - 1]) / (double)(first[i] - first[i - 1])).ToArray();
+                Assert.True(between is [> 0.35 and < 0.65], $"Between {first[i - 1] * Frame:F2} and {first[i] * Frame:F2} s the other foot lands at {string.Join(" and ", between.Select(static share => share.ToString("F2", null)))} of the stride.");
+            }
+
+            int[] Lands(int leg) => [.. Enumerable.Range((int)(from / Frame), (int)((to - from) / Frame) - 1).Where(i => frames[i].Down[leg] && !frames[i - 1].Down[leg])];
+        }
+
+        Assert.True(strides > 2, $"Only {strides} strides to look at.");
     }
 
     private sealed record Moment(BoneTransform[] Bones, bool[] Down, double3 Origin, doubleQuat Axes, float Over);
 
     private static List<Moment> Walk(GaitDriver driver, Slope ground, double speed, double seconds, double walk = 1.4, double run = 3, double turns = 0)
     {
-        var (moments, way, now) = (new List<Moment>(), 0.0, speed);
+        var (moments, way, now) = (new List<Moment>(), 0.0, 0.0);
         var (up, ahead) = (new double3(0, 1, 0), new double3(0, 0, 1));
         for (var frame = 0; frame < seconds / Frame; frame++)
         {
             if (speed == 0)
             {
-                // Stands, walks, runs, walks and stands again, and goes over from one to the next by 4 m/s in a second, bigger bodies by more.
+                // Stands, walks, runs, walks and stands again, and goes over from one to the next by 12 m/s in a second as a game's body does.
                 var wish = (frame * Frame) switch { < 1 => 0, < 4 => walk, < 8 => run, < 11 => walk, _ => 0.0 };
-                now += Math.Clamp(wish - now, -4 * Frame * walk / 1.4, 4 * Frame * walk / 1.4);
+                now += Math.Clamp(wish - now, -12 * Frame, 12 * Frame);
+            }
+            else
+            {
+                // As a game's body does it from standing.
+                now = Math.Min(speed, now + (12 * Frame));
             }
 
             way += now * Frame;
@@ -300,6 +340,14 @@ public sealed class StrideClipsTests
 
     private static ClipFile Clip(string name) =>
         ClipFile.TryRead(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "strides", name + ".clip")), out var clip, out var problem) ? clip : throw new InvalidDataException(problem);
+
+    private static ClipFile Without(ClipFile clip, string bone)
+    {
+        var bones = clip.Bones.Remove(bone);
+        return new ClipFile(
+            bones, [.. Enumerable.Range(0, clip.Keys).SelectMany(key => bones.Select(name => clip.Turn(clip.Bones.IndexOf(name), key)))], clip.Roots, clip.Seconds, clip.IsLoop, clip.HipHeight,
+            [.. clip.Contacts.Select(contact => contact with { Bone = bones.IndexOf(clip.Bones[contact.Bone]) })], clip.Tags);
+    }
 
     private static (Skeleton Skeleton, BoneNames Names) Body(string body)
     {

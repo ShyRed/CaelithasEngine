@@ -14,7 +14,8 @@ namespace CaelithasEngine.Animation;
 /// </para>
 /// <para>
 /// What is mixed between two speeds is how far a leg goes while it stands and how long it is in the air, as with people who go faster: the way on the ground hardly changes. Below the slowest it mixes towards standing.
-/// Above the fastest strides get longer, as far as legs reach, and then quicker. A clip is best within a fifth of its own speed; farther off, list another.
+/// Above the fastest strides get longer, as far as legs reach, and then quicker. A clip is best within a fifth of its own speed; farther off, list another. By a run made
+/// for 3 m/s it gets hard from about 3.6 on, and at 5 the hips are thrown up and down with twice their weight.
 /// </para>
 /// </remarks>
 /// <example>
@@ -29,10 +30,19 @@ namespace CaelithasEngine.Animation;
 public sealed class StrideClips(Skeleton skeleton, BoneNames names)
 {
     private readonly BoneNames _names = names?.All.Length == skeleton?.Bones.Length ? names! : throw new ArgumentException("There has to be a name for each bone, empty for one no clip moves.", nameof(names));
+    // How much of what a slope takes from one side of the hips' reach feet make up for by standing farther up it. With all of it the hips stay as high as on the level, but somebody who runs downhill has both feet behind them and seems to
+    // fall; with a third they step as on the level, and lean by the same share.
+    private const float SlopeShare = 0.35f;
+
     private readonly List<StrideClip> _clips = [];
     private readonly List<Gait> _gaits = [];
 
+    // The bones that any of the clips moves: in one that doesn't, they hang as at rest.
+    private readonly bool[] _moves = new bool[skeleton?.Bones.Length ?? 0];
+
     internal Skeleton Skeleton => skeleton;
+
+    internal bool Moves(int bone) => _moves[bone];
 
     internal IReadOnlyList<StrideClip> Clips => _clips;
 
@@ -56,9 +66,14 @@ public sealed class StrideClips(Skeleton skeleton, BoneNames names)
         var stride = new StrideClip(clip, skeleton, _names);
         var (down, air) = (stride.Duty * stride.Stride / speed, (1 - stride.Duty) * stride.Stride / stride.Speed);
         _clips.Add(stride);
+        for (var i = 0; i < _moves.Length; i++)
+        {
+            _moves[i] |= stride.Moves(i);
+        }
+
         _gaits.Add(new Gait
         {
-            Phases = stride.Phases, Duty = down / (down + air), Stride = speed * (down + air), Speed = speed, Trail = stride.Trail, Leans = skeleton.Legs.Length == 2 ? 1 : 0, Lift = 0.1f * stride.Stride, Longest = 1.3,
+            Phases = stride.Phases, Duty = down / (down + air), Stride = speed * (down + air), Speed = speed, Trail = stride.Trail, Leans = skeleton.Legs.Length == 2 ? SlopeShare : 0, Lift = 0.1f * stride.Stride, Longest = 1.3,
         });
         return this;
     }

@@ -45,6 +45,8 @@ internal static class BenchmarkCatalog
         new ChainJoints(ChainJoints.Kind.Banner),
         new ChainJoints(ChainJoints.Kind.Tail),
         new ChainJoints(ChainJoints.Kind.Cloak),
+        new WalkingPerson(isByClips: true),
+        new WalkingPerson(isByClips: false),
         new HerdMembers(8),
         new HerdMembers(100),
         new HerdMembers(8, flees: true),
