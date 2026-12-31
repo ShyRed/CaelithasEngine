@@ -164,6 +164,14 @@ internal sealed class AnimalLayout
                 throw new ArgumentException($"The part \"{part.Name}\" needs two sections at least, and grows from one before it.", nameof(plan));
             }
 
+            foreach (var joint in part.Joints)
+            {
+                if (!(joint.Bend > 0) || !float.IsFinite(joint.Bend) || !float.IsFinite(joint.Later))
+                {
+                    throw new ArgumentException($"A joint of \"{part.Name}\" bends over {joint.Bend} sections and {joint.Later} later behind: the first is above 0, and both have an end.", nameof(plan));
+                }
+            }
+
             if (part.Leg is { } leg && JointsOf(part, leg) is not (3 or 4))
             {
                 throw new ArgumentException($"The leg \"{part.Name}\" has {part.Joints.Length} joints: it needs hip, knee and ankle, a hock before the ankle if it has one, a shoulder blade first if that swings, and a hoof last if that turns.", nameof(plan));

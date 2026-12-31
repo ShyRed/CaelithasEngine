@@ -35,6 +35,9 @@ internal sealed unsafe class ShaderCode
     // Whether the GPU does no work at all: pipelines are made, and every submit fails. For shaders that may lose the device.
     public bool CompilesOnly { get; init; }
 
+    // Called with the device once its functions are replaced, so a test may put its own before them.
+    public Action<Device>? Attached { get; init; }
+
     // Whether the device has the extension. Without it nothing is collected.
     public bool IsSupported => _query != null;
 
@@ -84,6 +87,8 @@ internal sealed unsafe class ShaderCode
         {
             table.vkQueueSubmit2 = new VkQueueSubmit2(&Refuse);
         }
+
+        Attached?.Invoke(device);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -141,8 +146,8 @@ internal sealed unsafe class ShaderCode
         return VkResult.ErrorFeatureNotPresent;
     }
 
-    // The entry point of the pipeline's last stage and its specialization constants, by id, which tell its forms apart.
-    private static string NameOf(in VkPipelineShaderStageCreateInfo stage)
+    // A stage's entry point and its specialization constants, by id, which tell its forms apart. A pipeline goes by its last stage's.
+    public static string NameOf(in VkPipelineShaderStageCreateInfo stage)
     {
         var name = new StringBuilder(Marshal.PtrToStringUTF8((nint)stage.Name));
         if (stage.SpecializationInfo is var values && values != null)

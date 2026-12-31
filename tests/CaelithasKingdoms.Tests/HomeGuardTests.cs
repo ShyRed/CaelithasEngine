@@ -6,6 +6,7 @@ using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Structures;
+using CaelithasKingdoms.Game;
 
 namespace CaelithasKingdoms.Tests;
 
@@ -65,6 +66,13 @@ public sealed class HomeGuardTests
             Assert.Equal(world.Ground.Radius + world.Ground.Sample(sole / sole.Length()).Height, sole.Length(), 0.005);
         }
 
+        // The spear stands on the ground too, by their right boot and not on it.
+        var hand = new StaffHand(human, StaffHand.RadiusOf(HomeGuard.Spear, human));
+        hand.Stand(driver.Pose, guard.Heading, world.Ground);
+        var spear = hand.Staff.Foot;
+        Assert.Equal(world.Ground.Radius + world.Ground.Sample(spear / spear.Length()).Height, spear.Length(), 0.005);
+        Assert.All(human.Skeleton.Legs, leg => Assert.InRange((driver.Pose.Place(leg.Foot, leg.Sole - human.Skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position - spear).Length(), 0.2, 0.9));
+
         Assert.True(HomeGuard.Look(human).Helm is { Closed: 1 }, "the guard's face shows");
 
         Vector3 Local(double3 point)
@@ -72,6 +80,69 @@ public sealed class HomeGuardTests
             var from = point - site.Origin;
             return new Vector3((float)double3.Dot(from, site.X), (float)double3.Dot(from, site.Y), (float)double3.Dot(from, site.Z));
         }
+    }
+
+    // The glove closes round the spear: the skin of palm, fingertips and thumb lies on the wood, nothing goes deeper into it than leather gives way, and the thumb closes over it to the index finger. Bones alone
+    // can't tell: with a grip made for them the glove went 18 mm into the shaft.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Their_glove_lies_on_the_spear_and_not_in_it()
+    {
+        var human = new HumanGenerator().Generate(HomeGuard.Person, new GenContext(new GenScratch(0)));
+        var level = new HumanMeshGenerator().Generate(new HumanMeshRecipe(HomeGuard.Person, HomeGuard.Look(human)), new GenContext(new GenScratch(64 << 20))).Levels[0];
+        var radius = StaffHand.RadiusOf(HomeGuard.Spear, human);
+        var hand = new StaffHand(human, radius);
+        var layers = new PoseLayers(human.Skeleton, human.Names);
+        layers.Add(HumanoidBones.RightUpperArm).Play(hand.Arm, fade: 0);
+        var pose = new Pose(human.Skeleton);
+        layers.Apply(pose, 0);
+        var wrist = pose.Bones[human.Names.IndexOf(HumanoidBones.RightHand)];
+        var (middle, way) = (wrist.Position + Vector3.Transform(hand.Grip, wrist.Rotation), Vector3.Transform(hand.Stick, wrist.Rotation));
+        var tips = new Dictionary<string, List<Vector3>> { ["rightIndexDistal"] = [], ["rightMiddleDistal"] = [], ["rightThumbDistal"] = [] };
+        foreach (var part in (string[])[HumanoidBones.RightHand, "rightIndexProximal", "rightIndexIntermediate", "rightIndexDistal", "rightMiddleProximal", "rightMiddleIntermediate", "rightMiddleDistal", "rightThumbProximal", "rightThumbDistal"])
+        {
+            var (bone, nearest) = (human.Names.IndexOf(part), float.MaxValue);
+            for (var v = 0; v < level.Vertices.Length; v++)
+            {
+                var (weights, at, most) = (level.Weights[v], Vector3.Zero, (Bone: -1, Share: 0));
+                for (var i = 0; i < BoneWeights.MaxBones; i++)
+                {
+                    var (on, share) = weights[i];
+                    most = share > most.Share ? (on, share) : most;
+                    at += share / 255f * (pose.Bones[on].Position + Vector3.Transform(level.Vertices[v].Position - human.Skeleton.Bones[on].Position, pose.Bones[on].Rotation));
+                }
+
+                if (most.Bone == bone)
+                {
+                    tips.GetValueOrDefault(part)?.Add(at);
+                    var from = at - middle;
+                    nearest = Math.Min(nearest, (from - (way * Vector3.Dot(from, way))).Length() - radius);
+                }
+            }
+
+            // The roots of thumb and index finger arch over it.
+            Assert.InRange(nearest, -0.004f, part is "rightIndexProximal" or "rightThumbProximal" ? 0.009f : 0.004f);
+        }
+
+        // The fingers go round it one way and the thumb comes over it the other: no shaft between index and middle finger, no thumb behind it. From the first of these joints to the tip, in radians.
+        Assert.InRange(Round("Index", "Proximal", "Intermediate", "Distal"), 1.6f, MathF.PI);
+        Assert.InRange(Round("Middle", "Proximal", "Intermediate", "Distal"), 1.6f, MathF.PI);
+        Assert.InRange(Round("Thumb", "Proximal", "Distal"), -MathF.PI, -1);
+
+        float Round(string finger, params string[] joints)
+        {
+            var tip = tips[$"right{finger}Distal"];
+            var chain = (Vector3[])[.. joints.Select(joint => Off(pose.Bones[human.Names.IndexOf($"right{finger}{joint}")].Position)), Off(tip.Aggregate(Vector3.Add) / tip.Count)];
+            var round = 0f;
+            for (var i = 1; i < chain.Length; i++)
+            {
+                round += MathF.Atan2(Vector3.Dot(Vector3.Cross(chain[i - 1], chain[i]), way), Vector3.Dot(chain[i - 1], chain[i]));
+            }
+
+            return round;
+        }
+
+        Vector3 Off(Vector3 at) => at - middle - (way * Vector3.Dot(at - middle, way));
     }
 
     // Cloth at the throat faces outwards in every Detail Level, or a fire before the guard leaves a black patch on it: a coarse level stands further off than the hollow under a chin is wide.

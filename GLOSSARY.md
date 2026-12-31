@@ -321,6 +321,10 @@ _Avoid_: patch, cloth (that is what it may look like), shell, surface (that is w
 A piece of timber sawn square: a bench's seat, a beam, a post, a door's board. `BoardGenerator` makes it; a round log or a split one is cut wood, `WoodGenerator`'s.
 _Avoid_: plank (one laid flat, in the sample), timber, lumber
 
+**Staff**:
+A long round shaft that stands on its foot, and what sits on it: a spear, a glaive, a paddle, or nothing on a walking staff. `StaffGenerator` makes it from its length, its head's outline and what is wound round it.
+_Avoid_: pole (a body's, or the way a knee points), weapon (a game's rule), polearm
+
 **Vessel**:
 A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
 _Avoid_: vase, container (that may hold items in a game), ship
@@ -889,7 +893,7 @@ Some bones of a body, such as an arm, that play a Clip over what a gait or an ea
 _Avoid_: animation track, override, slot
 
 **Hand Pose**:
-How the fingers of a person's hand are held, counted from straight ones: relaxed, a loose fist, a grip. It fits any body with fingers and becomes part of a Clip. `HandPose` holds it.
+How the fingers of a person's hand are held, counted from straight ones: relaxed, a loose fist, a grip, or closed round a pole that lies slantwise in the hand. It fits any body with fingers and becomes part of a Clip. `HandPose` holds it.
 _Avoid_: gesture, grasp, finger rig
 
 **Chain**:
