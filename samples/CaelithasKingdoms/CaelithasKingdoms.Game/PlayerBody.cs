@@ -74,6 +74,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
     public Footing Footing => _character?.Footing ?? Footing.Air;
 
+    // Whether nothing carries the player: in a leap or a fall.
+    public bool IsInAir => _character is { Footing: Footing.Air };
+
     // The camera behind the player; null while it stands at their eyes.
     public FollowCamera? Behind => _behind is { Reach: > 0 } ? _behind : null;
 
