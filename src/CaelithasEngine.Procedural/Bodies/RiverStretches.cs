@@ -201,8 +201,14 @@ internal sealed class RiverStretches
     /// farther from <paramref name="Middle"/>, in metres of a body of Earth's cells.</summary>
     internal readonly record struct Near(int Node, double3 Middle, double Within);
 
-    // A side arm's number, from one on, stands above its node's.
+    // A side arm's number, from one on, stands above its node's: up to 127, and a reach has RiverArms.Most at most. The node's has 24 bits. A body's map has 256
+    // cells a face whatever its Recipe says, so no more than 6,291,456 fine cells hold a river, and each of at most 393,216 rivers has a mouth and a source
+    // more: 7.1 million nodes of 16.7. Planets have under 100,000.
     private const int ArmShift = 24;
+
+    // What a place's number takes in a key at most: that of an arm's last stretch is the largest, under 2^36. Above it 33 million sets of small rivers can be told
+    // apart in one process.
+    private const int PlaceBits = 38;
 
     private static int NodeOf(int near) => near & ((1 << ArmShift) - 1);
 
@@ -583,7 +589,7 @@ internal sealed class RiverStretches
         }
 
         // One place holds different things for different small rivers: a region's change with the solves that are there.
-        private static long KeyOf(RiverCells? small, long place) => ((small?.Number ?? 0) << 32) | place;
+        private static long KeyOf(RiverCells? small, long place) => ((small?.Number ?? 0) << PlaceBits) | place;
 
         private void Grow(int count) => (Away, Along, Which) = (new Vector256<float>[count], new Vector256<float>[count], new int[count]);
 

@@ -58,6 +58,9 @@ internal readonly record struct RiverArm(double From, double To, double Share, d
 [GameplayOutput]
 internal readonly record struct RiverArms(double Often, double GrainSize)
 {
+    /// <summary>The most arms a reach has. Planets have 13 and room for 30, but a river that loses nearly all its water on the way would have room for hundreds.</summary>
+    public const int Most = 64;
+
     // Watts on a square metre of bed for grain of one metre to the power of 0.42: from the first on a river cuts chutes and has some arms, from the second
     // on it is braided.
     private const double Splits = 285;
@@ -119,7 +122,7 @@ internal readonly record struct RiverArms(double Often, double GrainSize)
             return;
         }
 
-        var places = Math.Max(1, (int)Math.Round(length / (Apart * width)));
+        var places = (int)Math.Clamp(Math.Round(length / (Apart * width)), 1, Most);
         for (var place = 0; place < places; place++)
         {
             var seed = own.At((ulong)place);
