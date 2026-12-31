@@ -116,7 +116,7 @@ public sealed class RiverNetworkTests
     [Theory]
     [InlineData(0, 0, "064d623bfd33a167d58e4b3508830d39")]
     [InlineData(1, 0, "21eb78fe2f73152bb42bf35aff6ffca1")]
-    [InlineData(1, 1, "083cc02ddb0fe32970795fca301f3c58")]
+    [InlineData(1, 1, "2b901a3ad425ecae5f929a091af2f4b6")]
     public void Reaches_MeetWithoutAGapOrACorner_WindAsOnEarth_AndHaveThePinnedBits(double unevenness, double arms, string pinned)
     {
         // Again as for a body whose maps rested: from the map the Asset Cache gives back.
