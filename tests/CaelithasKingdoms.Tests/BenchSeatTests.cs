@@ -26,7 +26,7 @@ public sealed class BenchSeatTests
         var human = new HumanGenerator().Generate(HumanRecipe.From(1.74f, Seed.From(7)) with { Male = 0.8f }, new GenContext(new GenScratch(0)));
         var (skeleton, names) = (human.Skeleton, human.Names);
         var moves = new TravellerMoves(skeleton, names, new GaitDriver(skeleton, new StrideClips(skeleton, names).Add(1.4f, TravellerMovesTests.Clip("strides", "walk")).Add(3, TravellerMovesTests.Clip("strides", "run"))), null, null, null);
-        var hasRoom = false;
+        var (hasRoom, turned) = (false, 0);
         var bench = new BenchSeat(place.Bench, world.Ground, (_, _) => hasRoom);
         bench.Fit(skeleton, names);
 
@@ -45,7 +45,11 @@ public sealed class BenchSeatTests
         {
             var isAsked = frame > 9 / Frame;
             hasRoom = frame > 10 / Frame;
-            var goes = bench.Frame(feet, heading, pressed: frame == 30, wants: isAsked && bench.IsSitting, Frame) ?? default;
+            // From the door's side they change their mind half way down, and half way up again.
+            var turnsBack = along > 1 && ((turned == 0 && bench.Share > 0.5) || (turned == 1 && bench.Share < 0.4));
+            turned += turnsBack ? 1 : 0;
+            hasRoom |= turned == 1;
+            var goes = bench.Frame(feet, heading, pressed: frame == 30 || turnsBack, wants: isAsked && bench.IsSitting, Frame) ?? default;
 
             // As the player's body and their figure do it.
             var change = (goes * 1.4) - velocity;
@@ -92,8 +96,9 @@ public sealed class BenchSeatTests
         TestContext.Current.TestOutputHelper?.WriteLine($"flame at least {near:F2} m from head, trunk and left arm");
         Assert.True(near > 0.35, $"The torch burns {near * 100:F0} cm from them.");
         Assert.Equal(isNear, sat);
+        Assert.Equal(along > 1 ? 2 : 0, turned);
         Assert.False(bench.IsBusy);
-        Assert.True(!isNear || sits > 3.5 / Frame, $"They sat for {sits * Frame:F1} s.");
+        Assert.True(!isNear || sits > (along > 1 ? 2.5 : 3.5) / Frame, $"They sat for {sits * Frame:F1} s.");
         Assert.True(slides < 0.003, $"A foot that stands slides by {slides * 1000:F0} mm in a Frame.");
     }
 }

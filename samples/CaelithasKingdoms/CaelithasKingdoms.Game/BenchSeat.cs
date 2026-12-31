@@ -54,6 +54,9 @@ internal sealed class BenchSeat
     private Seated? _seated;
     private Doing _doing;
     private double _time;
+
+    // Whether they are on their way up.
+    private bool _rises;
     private double3 _stands;
     private readonly double3[] _feet = new double3[2];
     private double3 _faces;
@@ -181,7 +184,7 @@ internal sealed class BenchSeat
                 if (_time > Stands)
                 {
                     seated.SitDown();
-                    _doing = Doing.Sits;
+                    (_doing, _rises) = (Doing.Sits, false);
                 }
 
                 return default(double3);
@@ -192,10 +195,14 @@ internal sealed class BenchSeat
                     return null;
                 }
 
-                // With something before the bench they stay, and may ask again.
-                if ((pressed || wants) && seated.IsSitting)
+                // On the way down they may change their mind, and on the way up too. With something before the bench they stay, and may ask again.
+                if (_rises)
                 {
-                    seated.GetUp(_hasRoom);
+                    _rises = !pressed || !seated.SitDown();
+                }
+                else if (pressed || wants)
+                {
+                    _rises = seated.GetUp(_hasRoom);
                 }
 
                 return default(double3);
