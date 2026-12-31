@@ -37,7 +37,7 @@ public sealed class BodyRegionsTests : IDisposable
     [Theory]
     [InlineData(0, 0, "80599a71664f9f828bfe1012cb3e4cdb")]
     [InlineData(1, 0, "bad6fc80763eb6aec7b2e04d8f90620b")]
-    [InlineData(1, 1, "from CI")]
+    [InlineData(1, 1, "a531a0f6ac2a39173b94f65a54a02351")]
     public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits(double unevenness, double arms, string pinned)
     {
         var (map, recipe) = (Map(Earth), Earth with { Rivers = new Rivers { Unevenness = unevenness, Arms = arms } });

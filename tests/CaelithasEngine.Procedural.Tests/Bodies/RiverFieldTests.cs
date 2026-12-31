@@ -13,7 +13,7 @@ public sealed class RiverFieldTests
     [Theory]
     [InlineData(0, 0, "fabae85a0ab5547adfd460357318dd5b")]
     [InlineData(1, 0, "638834e40fe0db0a87ab49bfb68181be")]
-    [InlineData(1, 1, "from CI")]
+    [InlineData(1, 1, "0b7bd6ea002765b89dd07b9288f4163e")]
     public void Ground_HasTheSamePinnedBits_WhateverWasAskedBefore(double unevenness, double arms, string pinned)
     {
         var body = Body.Of(1, unevenness, arms);

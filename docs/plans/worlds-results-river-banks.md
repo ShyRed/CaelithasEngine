@@ -58,19 +58,38 @@ River Country has 2,499 arms, Salt Lakes 4,650. Of 286 islands on the tests' bod
 
 **First views.** The same as with uneven banks alone.
 
-**What it costs,** as ratios, both steps against even banks:
+**What it costs,** processor only, as ratios of both steps against the build before them, by turns and the least of three rounds:
 
-| A point of ground | 40 m between points | 600 m |
+| | River Country | Salt Lakes |
 | --- | --- | --- |
-| Beside rivers over 1 km | 1.09 to 1.11 | 1.18 to 1.20 |
-| 300 to 1,000 m | 1.03 to 1.06 | 1.06 to 1.08 |
-| 100 to 200 m | 1.01 to 1.04 | 1.06 to 1.08 |
-| Far from any | 1.00 to 1.01 | 1.00 to 1.01 |
+| Until the first view stands: map, regions, landing place and every Node it wants | 1.05 | 1.05 |
+| A flight of 60 km along the middle of a wide river, 300 m over it, a stop each kilometre | 1.13 over 2.5 km of water | 1.03 over 1.2 km |
+| Where side rivers end, once a body | 1.07 | 1.16 |
 
-The builds ran by turns, the least of three rounds; side by side they gave a build against itself 0.75. Rivers over 1 km at 40 m scatter too much that way, so both ways ran in one process there. Of the 1.20 the banks are some 1.06, the arms the rest: they are more rivers to look at. Finding where side rivers end takes 1.10 times as long on River Country, 1.39 on Salt Lakes, once a body.
+A point of ground, for where that comes from:
+
+| | 40 m between points | 600 m |
+| --- | --- | --- |
+| Beside rivers over 1 km | 1.09 to 1.11 | 1.19 to 1.21 |
+| 300 to 1,000 m | 1.06 | 1.07 to 1.08 |
+| 100 to 200 m | 1.03 to 1.04 | 1.07 |
+| Far from any | 1.02 to 1.03 | 0.99 to 1.01 |
+
+Of the 1.2 the banks are some 1.06, the arms the rest: they are more rivers to look at. Rivers over 1 km at 40 m scatter too much between two builds, so there both ways ran in one process.
+
+**How much of a planet that is.** Nodes with a river over 1 km in them or within a kilometre of its banks, as a share of the land's:
+
+| Points lie apart | River Country | Salt Lakes |
+| --- | --- | --- |
+| 2,440 m | 2.7% | 3.6% |
+| 610 m | 0.7% | 0.9% |
+| 150 m | 0.2% | 0.3% |
+| 38 m | 0.1% | 0.1% |
 
 **What went wrong on the way**
 
 - Beside a river that took no notice of it an arm looked like a handle. The main arm gives way now, and the island is chosen before the arm.
 - With one bend on so short a way an arm had a corner. It winds only where there is room for some.
-- For uneven banks each stretch of a river was looked at as far out as banks can stray at most. That was most of what they cost. Now each has a bound from its own waves, and the same bits.
+- For uneven banks each stretch of a river was looked at as far out as banks can stray at most. Now each has a bound from its own waves, and the same bits.
+- A Node's lowest ground went by the deepest river of the whole planet, and uneven banks made that twice as deep. So Nodes near any river split earlier. It goes by the rivers near it now, each as deep as its own banks make it: 9% fewer Nodes in River Country's first view than before both steps.
+- Finding where a region's side rivers end took 1.35 times as long, and was most of a region's work already. It is 1.2 now. A search that left out more was faster, passed every test and moved 2 of 136,666 rivers' ends on three planets: where the bending of space folds the ground, two places side by side come from kilometres apart. So all ends were compared, and that search was given up.

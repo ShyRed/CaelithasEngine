@@ -242,7 +242,10 @@ internal readonly struct RiverReach
     internal RiverBanks Banks { get; init; }
 
     /// <summary>How far its water may reach beyond where it would with even banks, in metres: by its width and by where its middle lies.</summary>
-    public double Strays
+    public double Strays => LedAside + (Banks.IsAny ? RiverShape.WidthOf(Most) * ((RiverBanks.Most - 1) / 2) : 0);
+
+    /// <summary>How far uneven banks and its arms may lead its middle aside, in metres.</summary>
+    public double LedAside
     {
         get
         {
@@ -252,7 +255,7 @@ internal readonly struct RiverReach
                 most = Math.Max(most, arm.MostGiven);
             }
 
-            return most + (Banks.IsAny ? RiverShape.WidthOf(Most) * (((RiverBanks.Most - 1) / 2) + RiverBanks.MostAside) : 0);
+            return most + (Banks.IsAny ? RiverShape.WidthOf(Most) * RiverBanks.MostAside : 0);
         }
     }
 
@@ -279,6 +282,9 @@ internal readonly struct RiverReach
             }
         }
     }
+
+    /// <summary>How deep its bed is at most, in metres.</summary>
+    internal double Deepest => 1.5 * RiverShape.DepthOf(Most) * (Banks.IsAny ? Banks.DeepestOf(InWidths, Steps) : 1);
 
     /// <summary>How many whole bends it has, one to each side.</summary>
     public int Bends { get; }

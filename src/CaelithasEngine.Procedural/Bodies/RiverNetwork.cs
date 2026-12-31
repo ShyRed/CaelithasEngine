@@ -27,6 +27,9 @@ internal sealed class RiverNetwork
     // Cells by which a node may stand beside its cell's middle, along either axis. More would lead rivers through more hills.
     private const double Aside = 0.2;
 
+    // Up to what depth a river may count as deep as one can get by its banks, in metres.
+    private const double Shallow = 3;
+
     // How far along the next reach a branch may come in at most, how much of the river's own way it takes on before, and how far to a
     // side a river may set out, both against the way straight on.
     private const double Farthest = 0.9;
@@ -653,9 +656,25 @@ internal sealed class RiverNetwork
     /// <summary>How many times as wide as its water asks for a river may be.</summary>
     public double MostSwell => _shape.Deepest;
 
-    /// <summary>How deep a reach's bed is at most, in metres.</summary>
+    /// <summary>How deep the bed of a reach and those of its side arms are at most, in metres.</summary>
     /// <param name="node">A node that isn't a mouth.</param>
-    public double DeepestOf(int node) => 1.5 * RiverShape.DepthOf(MostOf(node)) * _shape.Deepest;
+    public double DeepestOf(int node)
+    {
+        // For small ones a metre more doesn't matter.
+        var usual = 1.5 * RiverShape.DepthOf(MostOf(node));
+        if (usual < Shallow)
+        {
+            return usual * _shape.Deepest;
+        }
+
+        var deepest = Reach(node).Deepest;
+        for (var arm = ArmsOf(node) - 1; arm >= 0; arm--)
+        {
+            deepest = Math.Max(deepest, Arm(node, arm).Deepest);
+        }
+
+        return deepest;
+    }
 
     /// <summary>The node from which a river's last reach goes: into the river it joins, or into the water it ends in.</summary>
     /// <param name="river">Its place in <see cref="Rivers"/>.</param>

@@ -91,24 +91,51 @@ internal readonly record struct RiverBanks(Seed From, Seed To, (double Upper, do
     [HotPath]
     public void MostAt(double length, int steps, Span<double> most)
     {
-        // Between two knots a wave has no more than at the farther one. By stretch what both banks have together, and what they differ by.
         Span<double> wide = stackalloc double[most.Length], aside = stackalloc double[most.Length];
+        Bound(length, steps, 1, wide, aside);
+        for (var k = 0; k < most.Length; k++)
+        {
+            most[k] = ((DetMath.Exp(Held(Math.Max(0, wide[k]))) - 1) / 2) + (Held(aside[k]) / 2) + 1e-6;
+        }
+    }
+
+    /// <summary>How many times as deep as usual the river is where it is narrowest, no less than anywhere on it.</summary>
+    /// <param name="length">The reach's, in widths.</param>
+    /// <param name="steps">The fewest straight pieces it is laid out in.</param>
+    public double DeepestOf(double length, int steps)
+    {
+        const int Stretches = 16;
+        Span<double> narrow = stackalloc double[Stretches], aside = stackalloc double[Stretches];
+        Bound(length, steps, -1, narrow, aside);
+        var (most, much) = (0.0, Math.Max(Much.Upper, Much.Lower));
+        foreach (var power in narrow)
+        {
+            most = Math.Max(most, power);
+        }
+
+        return DetMath.Exp(Held(most + (Mean * much * much))) + 1e-6;
+    }
+
+    // By stretch the most of what both banks have together, that so many times, and of what they differ by. Between two knots a wave has no more than
+    // at one of them.
+    private void Bound(double length, int steps, int times, Span<double> wide, Span<double> aside)
+    {
         wide.Clear();
         aside.Clear();
         var much = Math.Max(Much.Upper, Much.Lower);
         for (var wave = 0; wave < Waves; wave++)
         {
-            var knots = Math.Max(1, (int)Math.Round(length / Apart[wave]));
-            if (wave >= Short && 2 * knots > steps)
+            var knots = KnotsOf(wave, length, steps);
+            if (knots < 0)
             {
                 break;
             }
 
             // With more knots than stretches each of them has about as much as there can be.
             var strong = Strong[wave] / 2 * much;
-            if (knots > most.Length)
+            if (knots > wide.Length)
             {
-                for (var k = 0; k < most.Length; k++)
+                for (var k = 0; k < wide.Length; k++)
                 {
                     (wide[k], aside[k]) = (wide[k] + (2 * strong), aside[k] + (2 * strong));
                 }
@@ -117,23 +144,18 @@ internal readonly record struct RiverBanks(Seed From, Seed To, (double Upper, do
             }
 
             var last = default(Knot);
-            for (var k = 0; k < most.Length; k++)
+            for (var k = 0; k < wide.Length; k++)
             {
                 var (together, apart) = (-2.0, 0.0);
-                for (var knot = k * knots / most.Length; knot < knots && knot * most.Length <= (k + 1) * knots; knot++)
+                for (var knot = k * knots / wide.Length; knot < knots && knot * wide.Length <= (k + 1) * knots; knot++)
                 {
                     MoveTo(ref last, wave, knot, knots);
-                    together = Math.Max(together, Math.Max(last.Here.Left + last.Here.Right, last.There.Left + last.There.Right));
+                    together = Math.Max(together, Math.Max(times * (last.Here.Left + last.Here.Right), times * (last.There.Left + last.There.Right)));
                     apart = Math.Max(apart, Math.Max(Math.Abs(last.Here.Left - last.Here.Right), Math.Abs(last.There.Left - last.There.Right)));
                 }
 
                 (wide[k], aside[k]) = (wide[k] + (strong * together), aside[k] + (strong * apart));
             }
-        }
-
-        for (var k = 0; k < most.Length; k++)
-        {
-            most[k] = ((DetMath.Exp(Held(Math.Max(0, wide[k]))) - 1) / 2) + (Held(aside[k]) / 2) + 1e-6;
         }
     }
 
@@ -153,14 +175,20 @@ internal readonly record struct RiverBanks(Seed From, Seed To, (double Upper, do
         sums[..at.Length].Clear();
         for (var wave = 0; wave < Waves; wave++)
         {
-            var knots = Math.Max(1, (int)Math.Round(length / Apart[wave]));
-            if (wave >= Short && 2 * knots > steps)
+            ref var last = ref lasts[wave];
+            var knots = last.Of;
+            if (knots == 0)
+            {
+                knots = KnotsOf(wave, length, steps);
+                last = last with { Of = knots };
+            }
+
+            if (knots < 0)
             {
                 break;
             }
 
             // From piece to piece a river mostly stays between the same two knots, and its width and its place ask for the same.
-            ref var last = ref lasts[wave];
             var strong = Strong[wave] / 2;
             for (var k = 0; k < at.Length; k++)
             {
@@ -174,12 +202,16 @@ internal readonly record struct RiverBanks(Seed From, Seed To, (double Upper, do
         }
     }
 
+    // −1 for a wave that is left out, and so are all shorter ones.
+    private static int KnotsOf(int wave, double length, int steps) =>
+        Math.Max(1, (int)Math.Round(length / Apart[wave])) is var knots && wave >= Short && 2 * knots > steps ? -1 : knots;
+
     private void MoveTo(ref Knot last, int wave, int knot, int knots)
     {
         if (knot + 1 != last.Next)
         {
             var here = last.Next == knot && knot > 0 ? last.There : (Of(wave, 0, knot, knots), Of(wave, 1, knot, knots));
-            last = new Knot(knot + 1, here, (Of(wave, 0, knot + 1, knots), Of(wave, 1, knot + 1, knots)));
+            last = new Knot(knots, knot + 1, here, (Of(wave, 0, knot + 1, knots), Of(wave, 1, knot + 1, knots)));
         }
     }
 
@@ -190,8 +222,9 @@ internal readonly record struct RiverBanks(Seed From, Seed To, (double Upper, do
         private Knot _first;
     }
 
-    /// <summary>What both banks have at a knot and at the next one, which has this number; 0 for none.</summary>
-    internal readonly record struct Knot(int Next, (double Left, double Right) Here, (double Left, double Right) There);
+    /// <summary>What both banks have at a knot and at the next one, which has this number; 0 for none. The first is how many the wave has on the reach, 0
+    /// while nobody has asked.</summary>
+    internal readonly record struct Knot(int Of, int Next, (double Left, double Right) Here, (double Left, double Right) There);
 
     // A bank's number at a knot, −1 to 1. The first eight of a node are its own ones.
     private double Of(int wave, int bank, int knot, int knots)
