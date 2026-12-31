@@ -77,6 +77,33 @@ public sealed class ReachTests
         }
     }
 
+    // A hind's neck over grass that lies low, level and high, with her head hanging back or held ahead, and an arm that lays its hand on a board: the end gets
+    // there, and no joint between leaves the straight line by more than a twenty-fifth of its length.
+    [Theory]
+    [InlineData("muzzle", 0.05f, -0.1f)]
+    [InlineData("muzzle", 0.12f, 0.35f)]
+    [InlineData("muzzle", 0.35f, 0.1f)]
+    [InlineData("hand", 1.1f, 0.5f)]
+    public void Stretched_AtAnyHeight_IsWhereTheBonesAreNearlyStraight(string limb, float up, float ahead)
+    {
+        var (skeleton, names, plan, _, _, _) = Limb(limb);
+        var (reach, pose) = (new Reach(skeleton, names, plan), new Pose(skeleton));
+        var facing = Vector3.Normalize(new Vector3(0.1f, -1, ahead));
+        var place = reach.Stretched(pose, -0.1f, up, facing);
+        reach.Go(place, facing, fade: 0);
+        reach.Apply(pose, Frame);
+
+        var (from, end) = (pose.Bones[names.IndexOf(plan.From)].Position, pose.Bones[names.IndexOf(plan.To)]);
+        Assert.Equal(new Vector2(-0.1f, up), new Vector2(place.X, place.Y));
+        Assert.True(Vector3.Distance(end.Position + Vector3.Transform(plan.Tip, end.Rotation), place) < 0.005f);
+        var line = end.Position - from;
+        for (var bone = skeleton.Bones[names.IndexOf(plan.To)].Parent; bone != names.IndexOf(plan.From); bone = skeleton.Bones[bone].Parent)
+        {
+            var at = pose.Bones[bone].Position - from;
+            Assert.InRange(Vector3.Cross(at, line).Length() / line.LengthSquared(), 0, 0.04f);
+        }
+    }
+
     [Fact]
     public void New_AWrongBone_SaysWhich()
     {

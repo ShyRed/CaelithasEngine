@@ -291,6 +291,10 @@ public static class CookCommand
             {
                 problems.Add($"{entry.Path}: has two Provenance entries in provenance.json");
             }
+            else if (string.IsNullOrWhiteSpace(entry.Licence))
+            {
+                problems.Add($"{entry.Path}: its Provenance entry in provenance.json names no licence");
+            }
         }
 
         var optionsPath = Path.Combine(folder, CookSettingsFile.FileName);

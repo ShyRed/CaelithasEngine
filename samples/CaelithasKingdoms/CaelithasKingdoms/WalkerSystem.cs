@@ -150,13 +150,14 @@ public sealed class WalkerSystem : ITickSystem
     // The player as the hinds see them. How fast they go is worked out from where they were a Tick ago, evened out over some Ticks, as they are told of once a Frame.
     private ReadOnlySpan<Frightening> Frightens(WalkerGround ground, in PlayerState player, double seconds)
     {
-        if (Dot(player.Place, player.Place) == 0)
+        var from = Dot(player.Scare, player.Scare) > 0 ? player.Scare : player.Place;
+        if (Dot(from, from) == 0)
         {
             _player = null;
             return default;
         }
 
-        var place = ground.Map.PlaceAt(player.Place);
+        var place = ground.Map.PlaceAt(from);
         var way = place - (_player?.Place ?? place);
         var speed = _player?.Speed ?? 0;
         _player = (place, speed + ((Math.Sqrt(Dot(way, way)) / seconds) - speed) * 0.2);
