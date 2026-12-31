@@ -146,11 +146,19 @@ internal sealed unsafe class OutputPass : IDisposable
         writes[3] = writes[0] with { DstBinding = 3, ImageInfo = &gridImage };
         _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, 4, writes, 0, null);
 
-        if (!_pipelines.TryGetValue(outputFormat, out _pipeline))
+        _pipeline = MakePipeline(outputFormat);
+    }
+
+    // The pipeline for one output format, made at its first use.
+    internal VkPipeline MakePipeline(VkFormat format)
+    {
+        if (!_pipelines.TryGetValue(format, out var pipeline))
         {
-            _pipeline = CreatePipeline(outputFormat);
-            _pipelines.Add(outputFormat, _pipeline);
+            pipeline = CreatePipeline(format);
+            _pipelines.Add(format, pipeline);
         }
+
+        return pipeline;
     }
 
     public void Dispose()
