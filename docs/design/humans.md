@@ -61,7 +61,7 @@ MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, 
 - **What moves out from under a Garment is built all the same** (`Bared`): the arms under a cape, and whatever lies under a part of it that they move.
 - **What a Garment is made of** (`Garment.Material`, or a piece's own) is a material slot: cloth, leather, or a game's own from 3 on. All of one material is one draw, so a traveller takes three: cloth, leather with the skin, eyes. The colour comes with the mesh, and the textures are grey (`MaterialTemplate.Wool`, `MaterialTemplate.Leather`), so any number of people in clothes of any colour share them.
 - **The threads follow the cloth:** a loose Garment's texture runs round it and along it, a tight one's is laid from six sides, as a tight one has no way of its own.
-- **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A skirt that swings later would need its own bones, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
+- **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A [cloak](cloaks.md) hangs on bones of its own. A skirt that swings later would need some too, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
 - **A loose Garment asks only for points on a skin and what each hangs on** (`GarmentForm`), so one without a body works too: a scarecrow of two sticks wears the same tunic.
 
 ### Next to MakeClothes
