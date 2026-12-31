@@ -446,7 +446,8 @@ public sealed class LakeTests
         Assert.True(plain.TryGround(node, out var dry) && !dry.SampleLiquid(place).IsLake);
 
         // On a dry basin's floor lies salt, at each point of a Node and at a place alone, and no water: also where it lies under the sea's level.
-        var arid = new BodyRecipe { Seed = 6, OceanShare = 0.3, MeanTemperature = 298, Lakes = Lakes.Natural };
+        // Few bodies have a floor there: one of 14 Seeds.
+        var arid = new BodyRecipe { Seed = 14, OceanShare = 0.3, MeanTemperature = 298, Lakes = Lakes.Natural };
         var flat = launch.Regions.Of(arid, SharedBodies.Bake(arid), 3);
         launch.UntilExact(flat, new NodeId(0, 9, 0, 0));
         var beds = flat.Wear!.BodyWaters.Lakes!;
