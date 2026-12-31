@@ -273,9 +273,10 @@ public sealed partial class GaitDriver
 
         seconds = Math.Min(seconds, MaxSeconds);
         var body = new BodyFrame(motion.Direction, motion.Heading, ground.Radius);
-        if (!_stands || (body.Place - _place).Length() > 2 * _gait.Stride)
+        _begins = false;
+        if (_from is not null || !_stands || (body.Place - _place).Length() > 2 * _gait.Stride)
         {
-            Stand(ground, body);
+            Stand(ground, motion, body);
         }
 
         if (!ReferenceEquals(ground, _ground) && _ground is not null)
@@ -342,8 +343,8 @@ public sealed partial class GaitDriver
     // How much farther behind than ahead a foot stands here, as a share of its time on the ground.
     private double Trails() => _leans ? Math.Clamp(_gait.Trail + (_gait.Leans * _fall.Value), -0.3, MostTrail) : _gait.Trail;
 
-    // Puts every foot at its rest place, at once.
-    private void Stand(ISurface ground, in BodyFrame body)
+    // Puts every foot at its rest place, at once, or goes on from a pose.
+    private void Stand(ISurface ground, in CreatureMotion motion, in BodyFrame body)
     {
         _fall = new Spring(_leans ? Fall(ground, body) : 0);
         for (var i = 0; i < _feet.Length; i++)
@@ -359,6 +360,14 @@ public sealed partial class GaitDriver
         _gait.Phases.CopyTo(_phases, 0);
         _walked = 0;
         _activity = 0;
+        _drift = 0;
+        Array.Clear(_clipFeet);
+        if (_from is { } pose)
+        {
+            _from = null;
+            GoOn(pose, ground, motion, body);
+        }
+
         var (height, pitch, roll) = Footing(body);
         _height = new Spring(height);
         _pitch = new Spring(pitch);
@@ -1115,6 +1124,9 @@ public sealed partial class GaitDriver
         public double3 To;
         public double3 ToNormal;
     }
+
+    // The axes of a creature that stands upright at a place and faces a way.
+    internal static doubleQuat Upright(double3 place, double3 heading) => new BodyFrame(place, heading, 1).Axes;
 
     // The creature's axes where it is on the body, from its place on the reference sphere.
     private readonly struct BodyFrame

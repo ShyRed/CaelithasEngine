@@ -663,7 +663,7 @@ public sealed class GarmentTailor
 
             var row = (int)MathF.Round(Math.Clamp((best - _wrap.From) / (_wrap.To - _wrap.From), 0, 1) * MovedRows);
             var column = (int)MathF.Round(MathF.Atan2(Vector3.Dot(from, side), Vector3.Dot(from, ahead)) / MathF.Tau * MovedAround);
-            if (_moved[(row * MovedAround) + ((column + MovedAround) % MovedAround)] > 0.1f)
+            if (_moved[(row * MovedAround) + ((column + MovedAround) % MovedAround)] > 0.05f)
             {
                 return false;
             }

@@ -10,7 +10,7 @@ namespace CaelithasEngine.Animation;
 /// <remarks>
 /// <para>
 /// A bone's turn is from its turn at rest, seen from the bone it hangs on. So a clip has no lengths in it, and one of a tall body
-/// fits a short one. Bones are known by name: a body without one of them does the rest.
+/// fits a short one. Bones are known by name: a body without one of them does the rest. How far the hips move is in hip heights, so that a tall body sits down as far as a short one for its size.
 /// </para>
 /// <para>Keys lie <see cref="KeysPerSecond"/> to the second. Any thread may read a clip. Make one with <see cref="ClipDraft"/>.</para>
 /// </remarks>
@@ -23,9 +23,12 @@ public sealed class Clip
     private readonly Quaternion[] _turns;
     private readonly int _keys;
 
-    internal Clip(string name, ImmutableArray<string> bones, bool isLoop, int keys, Quaternion[] turns)
+    // Where the hips are at each key, from where they are at rest, in hip heights; none where they stay.
+    private readonly Vector3[] _hips;
+
+    internal Clip(string name, ImmutableArray<string> bones, bool isLoop, int keys, Quaternion[] turns, Vector3[] hips)
     {
-        (Name, Bones, IsLoop, _keys, _turns) = (name, bones, isLoop, keys, turns);
+        (Name, Bones, IsLoop, _keys, _turns, _hips) = (name, bones, isLoop, keys, turns, hips);
         Seconds = (keys - 1) / (double)KeysPerSecond;
     }
 
@@ -86,7 +89,7 @@ public sealed class Clip
             }
         }
 
-        return new Clip(name, [.. moved.Select(i => names.All[i])], file.IsLoop, file.Keys, turns);
+        return new Clip(name, [.. moved.Select(i => names.All[i])], file.IsLoop, file.Keys, turns, [.. file.Roots.Select(static root => root.Hips)]);
     }
 
     // The turn from how a bone points at rest to how it points in the stance the cooked clips turn from.
@@ -120,10 +123,31 @@ public sealed class Clip
     [HotPath]
     public Quaternion TurnAt(int bone, double seconds)
     {
+        var (key, part) = KeyAt(seconds);
+        var row = (key * Bones.Length) + bone;
+        return Quaternion.Slerp(_turns[row], _turns[row + Bones.Length], part);
+    }
+
+    /// <summary>How far the hips are from where they are at rest: to the left, up and ahead, in hip heights.</summary>
+    /// <remarks><see cref="PoseLayers"/> leave the hips to the gait; <see cref="BodyStates{T}"/> move them.</remarks>
+    /// <param name="seconds">When, as for <see cref="TurnAt"/>.</param>
+    [HotPath]
+    public Vector3 HipsAt(double seconds)
+    {
+        if (_hips.Length == 0)
+        {
+            return default;
+        }
+
+        var (key, part) = KeyAt(seconds);
+        return Vector3.Lerp(_hips[key], _hips[key + 1], part);
+    }
+
+    private (int Key, float Part) KeyAt(double seconds)
+    {
         var at = IsLoop ? seconds - (Math.Floor(seconds / Seconds) * Seconds) : Math.Clamp(seconds, 0, Seconds);
         var key = Math.Min((int)(at * KeysPerSecond), _keys - 2);
-        var row = (key * Bones.Length) + bone;
-        return Quaternion.Slerp(_turns[row], _turns[row + Bones.Length], (float)((at * KeysPerSecond) - key));
+        return (key, (float)((at * KeysPerSecond) - key));
     }
 }
 
@@ -145,6 +169,7 @@ public sealed class ClipDraft(string name, double seconds, bool isLoop = false)
 {
     private readonly List<string> _bones = [];
     private readonly List<List<(double At, Quaternion Turn)>> _keys = [];
+    private readonly List<(double At, Vector3 Place)> _hips = [];
 
     /// <summary>A bone is turned like this at a time. With one key it holds that turn all along.</summary>
     /// <param name="bone">Its name.</param>
@@ -162,14 +187,28 @@ public sealed class ClipDraft(string name, double seconds, bool isLoop = false)
             _keys.Add([]);
         }
 
-        var keys = _keys[index];
+        Check(at, _keys[index]);
+        _keys[index].Add((at, Quaternion.Normalize(turn)));
+        return this;
+    }
+
+    /// <summary>The hips are here at a time, as of somebody who sits. With one key they stay there all along.</summary>
+    /// <param name="at">When, from 0 to the clip's length.</param>
+    /// <param name="place">How far from where they are at rest: to the left, up and ahead, in hip heights, or in metres for a body without legs.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The time lies outside the clip, or not after the last one.</exception>
+    public ClipDraft Hips(double at, Vector3 place)
+    {
+        Check(at, _hips);
+        _hips.Add((at, place));
+        return this;
+    }
+
+    private void Check<T>(double at, List<(double At, T)> keys)
+    {
         if (!(at >= 0 && at <= seconds) || (keys.Count > 0 && at <= keys[^1].At))
         {
             throw new ArgumentOutOfRangeException(nameof(at), at, $"'{name}' lasts {seconds} s, and the keys of a bone come one after another.");
         }
-
-        keys.Add((at, Quaternion.Normalize(turn)));
-        return this;
     }
 
     /// <summary>The clip.</summary>
@@ -177,9 +216,9 @@ public sealed class ClipDraft(string name, double seconds, bool isLoop = false)
     public Clip Build()
     {
         var count = (int)Math.Round(seconds * Clip.KeysPerSecond) + 1;
-        if (_bones.Count == 0 || !(seconds > 0) || count < 2)
+        if (_bones.Count + _hips.Count == 0 || !(seconds > 0) || count < 2)
         {
-            throw new InvalidOperationException($"'{name}' needs at least one bone that turns, and {1.0 / Clip.KeysPerSecond:F3} s.");
+            throw new InvalidOperationException($"'{name}' needs at least one bone that turns or hips that move, and {1.0 / Clip.KeysPerSecond:F3} s.");
         }
 
         var turns = new Quaternion[count * _bones.Count];
@@ -187,14 +226,17 @@ public sealed class ClipDraft(string name, double seconds, bool isLoop = false)
         {
             for (var bone = 0; bone < _bones.Count; bone++)
             {
-                turns[(key * _bones.Count) + bone] = At(_keys[bone], isLoop && key == count - 1 ? 0 : key / (double)Clip.KeysPerSecond);
+                turns[(key * _bones.Count) + bone] = At(_keys[bone], When(key), Quaternion.Slerp);
             }
         }
 
-        return new Clip(name, [.. _bones], isLoop, count, turns);
+        Vector3[] hips = _hips.Count == 0 ? [] : [.. Enumerable.Range(0, count).Select(key => At(_hips, When(key), Vector3.Lerp))];
+        return new Clip(name, [.. _bones], isLoop, count, turns, hips);
+
+        double When(int key) => isLoop && key == count - 1 ? 0 : key / (double)Clip.KeysPerSecond;
     }
 
-    private Quaternion At(List<(double At, Quaternion Turn)> keys, double at)
+    private T At<T>(List<(double At, T Turn)> keys, double at, Func<T, T, float, T> between)
     {
         var next = keys.FindIndex(key => key.At > at);
         if (keys.Count == 1 || (!isLoop && next == 0))
@@ -212,6 +254,6 @@ public sealed class ClipDraft(string name, double seconds, bool isLoop = false)
         var (length, since) = (to.At - from.At, at - from.At);
         (length, since) = (length <= 0 ? length + seconds : length, since < 0 ? since + seconds : since);
         var part = since / length;
-        return Quaternion.Slerp(from.Turn, to.Turn, (float)(part * part * (3 - (2 * part))));
+        return between(from.Turn, to.Turn, (float)(part * part * (3 - (2 * part))));
     }
 }
