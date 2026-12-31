@@ -80,6 +80,10 @@ internal sealed class HeldWaters
     // a body without such a basin.
     private readonly HashSet<int>? _dryLow;
     private readonly HashSet<int>? _taken;
+
+    // Fine cells of the map's land that the sea reaches (SeaReach), and the coarse cells that end their rivers there; null for a body without a sea.
+    private readonly HashSet<int>? _reached;
+    private readonly HashSet<int>? _ending;
     private readonly bool[] _isLarge;
     private readonly bool[] _leavesSmall;
 
@@ -93,8 +97,10 @@ internal sealed class HeldWaters
     /// <param name="seed">Bends the rivers' ways where the ground is even.</param>
     /// <param name="noise">The share of the ground's small hills that noise makes, 0 to 1 (1 − <see cref="RiverField.Share"/>).</param>
     /// <param name="lakes">The body, where its lakes lose water to the air (<see cref="LakeStage"/>); null where every hollow is full.</param>
+    /// <param name="landAt">The finished ground without any river, in metres above the sea, which says how far the sea reaches into the map's land; null
+    /// for a body without a sea.</param>
     /// <remarks>Rivers have no way yet: <see cref="Lay"/>.</remarks>
-    public HeldWaters(BodyMap map, FineGround ground, HeightLimits limits, Seed seed, double noise, LakeParameters? lakes = null)
+    public HeldWaters(BodyMap map, FineGround ground, HeightLimits limits, Seed seed, double noise, LakeParameters? lakes = null, Func<double3, double>? landAt = null)
     {
         (_coarse, _ground, _limits, _seed, _noise) = (map.Grid, ground, limits, seed, noise);
         _fine = BodyGrid.Whole(_coarse.Size * Fineness);
@@ -142,6 +148,30 @@ internal sealed class HeldWaters
             {
                 // One to which nothing comes has no bed.
                 _isDryEnd[cell] = lakes is { Lakes.Evaporation: not 0 } && _next[cell] < 0 && height[cell] >= 0;
+            }
+        }
+
+        if (landAt is not null)
+        {
+            // Before any water is added up: what has come to the sea runs no farther.
+            (_reached, _ending, var opened) = EndAtTheSea(inLake, landAt);
+            if (opened.Count > 0)
+            {
+                _taken = [.. Enumerable.Range(0, _next.Length).Where(cell => inLake[cell] >= 0 && opened.Contains(inLake[cell]))];
+                all = [.. all.Where(lake => !opened.Contains(lake.Id))];
+                Array.Clear(isSill);
+                foreach (var lake in all)
+                {
+                    if (!lake.IsClosed)
+                    {
+                        isSill[lake.Spill] = true;
+                    }
+                }
+
+                foreach (var id in closed.Keys.Where(opened.Contains).Order().ToArray())
+                {
+                    closed.Remove(id);
+                }
             }
         }
 
@@ -200,14 +230,93 @@ internal sealed class HeldWaters
             }
         }
 
-        (_taken, _dryLow, DryPieces) = LowGroundOf(height, inLake, limits);
+        (_taken, _dryLow, DryPieces) = LowGroundOf(height, inLake, limits, _taken);
         _laying = new Laying(order, height, isSill);
     }
 
-    // What the sea takes loses its lake or bed, and then what hangs together may be another: so it is looked at until nothing more is taken.
-    private (HashSet<int>? Taken, HashSet<int>? Low, IReadOnlyList<(double Level, List<int> Cells)> Pieces) LowGroundOf(BodyLayer<float> height, BodyLayer<int> inLake, HeightLimits limits)
+    // Which fine cells of the map's land are the sea's, and what follows for the map: a coarse cell with one of them sends no water on, and a hollow with one is
+    // no lake but part of the sea, all of its cells with it.
+    private (HashSet<int> Reached, HashSet<int> Ending, HashSet<int> Opened) EndAtTheSea(BodyLayer<int> inLake, Func<double3, double> landAt)
     {
-        HashSet<int>? taken = null;
+        var (starts, isStart) = (new List<int>(), new HashSet<int>());
+        Span<int> cells = stackalloc int[BlockCells];
+        for (var block = 0; block < _next.Length; block++)
+        {
+            if (IsSea(block) || !IsAtTheSea(block))
+            {
+                continue;
+            }
+
+            CellsOf(block, cells);
+            foreach (var cell in cells)
+            {
+                if (At(cell, _ground.At(cell), out _) == Water.Sea && isStart.Add(cell))
+                {
+                    starts.Add(cell);
+                }
+
+                for (var slot = 0; slot < BodyGrid.Slots; slot++)
+                {
+                    if (_fine.Neighbour(cell, slot) is >= 0 and var other && IsSea(BlockOf(other)) && _ground.At(other) < 0 && isStart.Add(other))
+                    {
+                        starts.Add(other);
+                    }
+                }
+            }
+        }
+
+        var reached = SeaReach.From(_fine, starts, cell => IsSea(BlockOf(cell)), landAt);
+        var opened = new HashSet<int>();
+        foreach (var cell in reached)
+        {
+            var (block, height) = (BlockOf(cell), _ground.At(cell));
+            if (height < 0 && inLake[block] >= 0)
+            {
+                opened.Add(inLake[block]);
+            }
+        }
+
+        var ending = new HashSet<int>();
+        foreach (var cell in starts.Concat(reached))
+        {
+            // Rivers end where coarse ground lies under the sea's level too.
+            if (BlockOf(cell) is var block && !IsSea(block) && _ground.At(cell) < 0 && (inLake[block] < 0 || opened.Contains(inLake[block])))
+            {
+                ending.Add(block);
+            }
+        }
+
+        // The rest of an open hollow runs to those of its cells that have the sea, by the fewest steps, and no more over its sill.
+        var waiting = new Queue<int>(Enumerable.Range(0, _next.Length).Where(block => inLake[block] >= 0 && ending.Contains(block)));
+        var seen = new HashSet<int>(waiting);
+        while (waiting.TryDequeue(out var block))
+        {
+            for (var slot = 0; slot < BodyGrid.Slots; slot++)
+            {
+                if (_coarse.Neighbour(block, slot) is >= 0 and var other && inLake[other] >= 0 && opened.Contains(inLake[other]) && seen.Add(other))
+                {
+                    _next[other] = block;
+                    waiting.Enqueue(other);
+                }
+            }
+        }
+
+        for (var block = 0; block < _next.Length; block++)
+        {
+            if (inLake[block] >= 0 && opened.Contains(inLake[block]))
+            {
+                (_isLake[block], _surface[block], _isDryEnd[block]) = (false, 0, false);
+            }
+
+            _next[block] = ending.Contains(block) ? Drainage.Outlet : _next[block];
+        }
+
+        return ([.. reached], ending, opened);
+    }
+
+    // What the sea takes loses its lake or bed, and then what hangs together may be another: so it is looked at until nothing more is taken.
+    private (HashSet<int>? Taken, HashSet<int>? Low, IReadOnlyList<(double Level, List<int> Cells)> Pieces) LowGroundOf(BodyLayer<float> height, BodyLayer<int> inLake, HeightLimits limits, HashSet<int>? taken)
+    {
         while (HasLakes)
         {
             var basins = new List<int>();
@@ -286,12 +395,15 @@ internal sealed class HeldWaters
 
             return IsInBed(cell, ground) ? _flat![block].Ends < 0 ? LowKind.Basin : LowKind.Land
                 : ground >= 0 ? LowKind.Land
-                : height[block] < 0 && inLake[block] < 0 ? LowKind.Sea : LowKind.Low;
+                : (height[block] < 0 && inLake[block] < 0) || _reached?.Contains(cell) == true ? LowKind.Sea : LowKind.Low;
         }
     }
 
-    /// <summary>The coarse cells of basins under the sea's level that the sea takes: they have no lake and no bed, and their rivers end in the sea.</summary>
+    /// <summary>The coarse cells of hollows and basins that the sea takes: they have no lake and no bed, and their rivers end in the sea.</summary>
     public IReadOnlyCollection<int> Taken => _taken ?? (IReadOnlyCollection<int>)[];
+
+    /// <summary>Whether a coarse cell of the map's land holds a piece of the sea, in which all of its water ends. The next one gets none of it.</summary>
+    public bool EndsAtTheSea(int block) => _ending?.Contains(block) == true;
 
     /// <summary>The low ground about each basin under the sea's level, and that basin's cells, that the land keeps from the sea, with a level that lies under
     /// all of it.</summary>
@@ -445,7 +557,7 @@ internal sealed class HeldWaters
         }
 
         level = 0;
-        return height < 0 && IsAtTheSea(block) && _dryLow?.Contains(cell) != true ? Water.Sea : Water.None;
+        return height < 0 && (IsAtTheSea(block) || _reached?.Contains(cell) == true) && _dryLow?.Contains(cell) != true ? Water.Sea : Water.None;
     }
 
     /// <summary>The runoff of a coarse cell and all above it, in the units of <see cref="Erosion.Wear"/>.</summary>
@@ -545,7 +657,8 @@ internal sealed class HeldWaters
 
         for (var slot = 0; slot < BodyGrid.Slots; slot++)
         {
-            if (_coarse.Neighbour(block, slot) is >= 0 and var other && IsSea(other))
+            // One of the map's land that only holds a piece of the sea says nothing of the ground around it.
+            if (_coarse.Neighbour(block, slot) is >= 0 and var other && IsSea(other) && _ending?.Contains(other) != true)
             {
                 return true;
             }

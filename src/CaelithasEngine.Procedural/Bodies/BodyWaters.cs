@@ -32,10 +32,8 @@ internal sealed class BodyWaters
         Foot = new HillsFoot(shape, _grid, share);
         var (valley, water) = recipe.Narrowest;
         Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, Foot, valley);
-        var hasSea = BodyNature.Of(recipe).OceanShare is not 0;
-        var land = new MapGround(shape, new RiverField(recipe.Seed, recipe.Radius, _grid.Size, null, share, lakes, hasSea));
-        LandAt = place => land.Height(place, 0, null, null, isSparse: true, grid: 0, out var water) is var height && water is { Lake: null, Sea: null } ? height : double.PositiveInfinity;
-        OnLand = hasSea && share > 0 ? Rivers.MeetSea(LandAt, IsSea) : 0;
+        LandAt = LandOf(recipe, _grid, shape, share, lakes);
+        OnLand = HasSea(recipe, share) ? Rivers.MeetSea(LandAt, IsSea) : 0;
         if (lakes is not null)
         {
             // Those that come to a lake and those that leave one first: at its shore they aren't strangers.
@@ -62,6 +60,16 @@ internal sealed class BodyWaters
     /// <summary>The ground without any river, in metres above the sea: what is sea stays sea where a river comes to it. Infinity where a lake has a say or
     /// the land keeps the sea out.</summary>
     public Func<double3, double> LandAt { get; }
+
+    /// <summary><see cref="LandAt"/> for a body whose waters aren't laid out yet.</summary>
+    public static Func<double3, double> LandOf(in BodyRecipe recipe, BodyGrid grid, MapShape shape, double share, LakeField? lakes)
+    {
+        var land = new MapGround(shape, new RiverField(recipe.Seed, recipe.Radius, grid.Size, null, share, lakes, BodyNature.Of(recipe).OceanShare is not 0));
+        return place => land.Height(place, 0, null, null, isSparse: true, grid: 0, out var water) is var height && water is { Lake: null, Sea: null } ? height : double.PositiveInfinity;
+    }
+
+    /// <summary>Whether a body's rivers can come to a sea in the ground.</summary>
+    public static bool HasSea(in BodyRecipe recipe, double share) => BodyNature.Of(recipe).OceanShare is not 0 && share > 0;
 
     /// <summary>How many large rivers end on land, too far from the sea that they were to run into.</summary>
     public int OnLand { get; }
