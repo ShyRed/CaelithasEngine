@@ -80,6 +80,7 @@ Before M4's weather core was built. Read as abstracts, open texts and search sum
 | How often it rains on land, 0.1 mm/h and more | 10.5% of the year in one regional model | [S] https://arxiv.org/pdf/2610.26145 |
 | Waves in the trades | 7 to 9 m/s to the west, every 3 to 5 days, 2,000 to 6,000 km long | [S] https://headlines.ametsoc.org/2026/04/25/a-review-of-african-easterly-waves/ |
 | Spread of the wind over all seas, 10 m | 6.7 m/s east and west, 5.6 m/s north and south, about the mean of the whole globe; most common speed 7 m/s; remembers itself for 1 to 2 days | [V] Monahan 2006 http://web.uvic.ca/~monahana/wind_speed_pdf_I.pdf |
+| Mean wind at 10 m | 3.3 m/s at land stations, 6.6 at buoys. Stations among crops and trees (0.25 to 0.5 m) make that 3.9 to 4.3 over open grass, by the log law [calc] | [S] Archer & Jacobson 2005, doi:10.1029/2004JD005462 |
 
 The speed of lows, 10 to 15 m/s, is still [M].
 
