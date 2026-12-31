@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaelithasEngine.Procedural.Creatures;
 
 namespace CaelithasEngine.Cook.Clips;
 
@@ -25,6 +26,9 @@ internal sealed record ClipList
 
     /// <summary>A bone map of its own: for each of our names the file's.</summary>
     public Dictionary<string, string>? BoneMap { get; init; }
+
+    /// <summary>Who moves, if it isn't a person: which bones are its hips and its legs.</summary>
+    public ClipBody? Body { get; init; }
 
     /// <summary>Another file with the same bones in whose first moment the body simply stands, for one whose own rest is no stance.</summary>
     public string? Rest { get; init; }
@@ -54,6 +58,16 @@ internal sealed record ClipList
             throw new InvalidDataException("It needs a 'source', the file of movements, and at least one of 'clips'.");
         }
 
+        if (list.Body is { } body && (string.IsNullOrEmpty(body.Hips) || body.Legs is not { Length: >= 2 } legs || legs.Any(static leg => leg is not { Length: >= 2 } || leg.Any(string.IsNullOrEmpty))))
+        {
+            throw new InvalidDataException("A 'body' names its 'hips' and at least two 'legs', each by its bones from the hip to the foot.");
+        }
+
+        if (list.Body?.Low is { } low && !(low is > 0 and <= 0.2))
+        {
+            throw new InvalidDataException($"A foot that stands can't be up to {low} hip heights high: 'low' is more than 0 and at most 0.2.");
+        }
+
         if (list.Scale is { } scale && !(scale > 1e-6 && scale < 1e6))
         {
             throw new InvalidDataException($"A 'scale' of {scale} metres can't be.");
@@ -69,6 +83,31 @@ internal sealed record ClipList
 
         return list;
     }
+}
+
+/// <summary>Whose movement it is: a body with other bones or more legs than a person.</summary>
+/// <example>
+/// <code>
+/// "body": { "hips": "trunk", "legs": [["left hind leg", "left hind leg 2", "left hind leg 3", "left hind leg 4"], ["right hind leg", ...], ...] }
+/// </code>
+/// </example>
+internal sealed record ClipBody
+{
+    /// <summary>A person's, by the names of <see cref="HumanoidBones"/>.</summary>
+    public static ClipBody Person { get; } = new()
+    {
+        Hips = HumanoidBones.Hips,
+        Legs = [[HumanoidBones.LeftUpperLeg, HumanoidBones.LeftLowerLeg, HumanoidBones.LeftFoot], [HumanoidBones.RightUpperLeg, HumanoidBones.RightLowerLeg, HumanoidBones.RightFoot]],
+    };
+
+    /// <summary>The bone everything else hangs on, by our name.</summary>
+    public string? Hips { get; init; }
+
+    /// <summary>Each leg's bones by our names, from the hip to the foot; what hangs on the foot, toes or a hoof, is found by itself. The first two are a pair, left and right.</summary>
+    public string[][]? Legs { get; init; }
+
+    /// <summary>How far above where it lies a foot may be and still stand, in hip heights: 0.055 without it, as feet of a recording float. One that was traced or animated stands exactly, and lifts sooner with less.</summary>
+    public double? Low { get; init; }
 }
 
 /// <summary>One clip of a <see cref="ClipList"/>.</summary>

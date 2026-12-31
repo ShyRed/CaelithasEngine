@@ -7,6 +7,9 @@ namespace CaelithasEngine.Animation;
 // The legs of one skeleton, bent so that each foot is where it should be. Holds how they are at rest and nothing of the moment, so whoever has a pose and knows where its feet go can use it.
 internal sealed class LegIk
 {
+    // The least a joint gives for each radian of the other, however straight it is.
+    private const float LeastShare = 0.05f;
+
     private readonly Skeleton _skeleton;
 
     // Each leg's segments, and how far knee and hock are from straight at rest; Cannon is 0 for a leg of two segments.
@@ -69,9 +72,10 @@ internal sealed class LegIk
         return way.LengthSquared() > reach * reach ? way.Y - MathF.Sqrt(MathF.Max(0, (reach * reach) - flat)) : 0;
     }
 
-    // The same from how the leg is bent now: a foot that stays where it is leaves knee and hock as they are, however the pose folds them.
+    // The same from how the leg is bent now: a foot that stays where it is leaves knee and hock as they are, however the pose folds them. asBent: each of the two gives by as much of what the leg is too long or too short as it is
+    // bent. A horse stands on a foreleg whose lower joint is nearly straight, and a few millimetres shared out alike would bend that one by many degrees and back.
     [HotPath]
-    public void BendOn(int leg, Span<BoneTransform> bones, in BoneTransform foot, Vector3 towards)
+    public void BendOn(int leg, Span<BoneTransform> bones, in BoneTransform foot, Vector3 towards, bool asBent = false)
     {
         var (upper, lower, end, _, _, cannon, _, _, _, _) = _skeleton.Legs[leg];
         if (cannon < 0)
@@ -81,7 +85,8 @@ internal sealed class LegIk
         }
 
         var shank = bones[cannon].Position - bones[lower].Position;
-        Bend(leg, bones, foot, towards, 1, Angle(bones[lower].Position - bones[upper].Position, shank), Angle(shank, bones[end].Position - bones[cannon].Position));
+        var (atKnee, atHock) = (Angle(bones[lower].Position - bones[upper].Position, shank), Angle(shank, bones[end].Position - bones[cannon].Position));
+        Bend(leg, bones, foot, towards, asBent ? Math.Clamp(atHock / MathF.Max(atKnee, 1e-3f), LeastShare, 1) : 1, atKnee, atHock);
     }
 
     // Bends a leg from its hip, where the bones have it, to a foot. towards: where its knee points. folds: how far the second joint folds for each radian of the first, in a leg of three segments.
