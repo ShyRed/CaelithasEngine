@@ -861,7 +861,7 @@ Where every bone of a Skeleton is in one Frame. Look only: it is worked out wher
 _Avoid_: animation state, keyframe
 
 **Clip**:
-A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size.
+A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size. Written in code, or cooked from what somebody recorded or animated.
 _Avoid_: animation (alone), motion, take
 
 **Pose Layer**:
@@ -895,6 +895,10 @@ _Avoid_: walk cycle (it is no clip), locomotion
 **Reach**:
 A few bones of a body that bend so that their end gets to a place, over what gait and Pose Layers make of them: a muzzle in the grass, a palm on a door, a crane's hook at its load. A `ReachPlan` says which bones and with what.
 _Avoid_: IK target, look-at, effector
+
+**Rest Movement**:
+Something a body does by itself now and then while it has nothing better to do: an ear that turns, a flick of the tail, a hand through the hair. A `RestPlan` says which bones move, how and how often. For looks alone.
+_Avoid_: idle animation, fidget, tic
 
 **Steering**:
 How a body gets over open ground without running into anything: it takes the open way nearest to the one it wants, brakes in time and turns softly. It knows no goals. A `SteeringPlan` is one kind of body's room, speed and pushes.

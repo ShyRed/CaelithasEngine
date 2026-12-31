@@ -20,6 +20,11 @@ public abstract record Garment
     /// <summary>How uneven its colour is, as a share of it.</summary>
     public float Mottle { get; init; } = 0.12f;
 
+    /// <summary>What it is made of: the material slot its triangles are drawn with, <see cref="HumanMeshGenerator.Cloth"/> by default, <see cref="HumanMeshGenerator.Leather"/>,
+    /// or a game's own from 3 on.</summary>
+    /// <remarks>Its colour comes with the mesh, so the material's texture is grey, as <c>MaterialTemplate.Wool</c> and <c>MaterialTemplate.Leather</c> are.</remarks>
+    public uint Material { get; init; } = HumanMeshGenerator.Cloth;
+
     /// <summary>A shirt of linen or wool to the wrists and over the hips. Put on before the hose it is tucked in.</summary>
     public static TightGarment Shirt { get; } = new()
     {
@@ -41,14 +46,14 @@ public abstract record Garment
     /// <summary>Boots to below the calf.</summary>
     public static TightGarment Boots { get; } = new()
     {
-        Name = "boots", Colour = new(0.05f, 0.028f, 0.016f), Thickness = 0.009f, Folds = 0.004f, FoldSize = 0.04f, Bridging = 0.05f,
+        Name = "boots", Material = HumanMeshGenerator.Leather, Colour = new(0.05f, 0.028f, 0.016f), Thickness = 0.009f, Folds = 0.004f, FoldSize = 0.04f, Bridging = 0.05f,
         Covers = [.. Both("LowerLeg", from: 0.52f), .. Both("Foot"), .. Both("Toes")],
     };
 
     /// <summary>Gloves over the wrist.</summary>
     public static TightGarment Gloves { get; } = new()
     {
-        Name = "gloves", Colour = new(0.05f, 0.028f, 0.017f), Thickness = 0.002f,
+        Name = "gloves", Material = HumanMeshGenerator.Leather, Colour = new(0.05f, 0.028f, 0.017f), Thickness = 0.002f,
         Covers =
         [
             .. Both("LowerArm", from: 0.86f), .. Both("Hand"),
@@ -59,15 +64,24 @@ public abstract record Garment
     /// <summary>A linen cap over hair and ears, as worn under a hood or a helm.</summary>
     public static TightGarment Cap { get; } = new()
     {
-        Name = "cap", Colour = new(0.36f, 0.32f, 0.24f), Thickness = 0.006f, Folds = 0.002f, FoldSize = 0.05f, Bridging = 0.04f,
+        Name = "cap", Colour = new(0.36f, 0.32f, 0.24f), Thickness = 0.005f, Filling = 0.012f, Folds = 0.002f, FoldSize = 0.05f, Bridging = 0.04f,
         Covers = [new(HumanoidBones.Head, From: 0.52f), new(HumanoidBones.Head, To: 0.12f, Lean: MathF.PI / 2), new(HumanoidBones.Neck, From: 0.55f)],
     };
 
     /// <summary>A scarf round the neck and over mouth and nose.</summary>
-    public static TightGarment Scarf { get; } = new()
+    /// <remarks>It spans from the nose to the cheeks, so nothing of the mouth shows.</remarks>
+    public static LooseGarment Scarf { get; } = new()
     {
-        Name = "scarf", Colour = new(0.20f, 0.055f, 0.035f), Thickness = 0.008f, Folds = 0.006f, FoldSize = 0.04f, Bridging = 0.04f,
-        Covers = [new(HumanoidBones.Neck), new(HumanoidBones.Head, To: 0.17f, Lean: 0.12f)],
+        Name = "scarf", Colour = new(0.20f, 0.055f, 0.035f),
+        Wraps =
+        [
+            new()
+            {
+                Axis = [[HumanoidBones.Head], [HumanoidBones.Neck], [HumanoidBones.UpperChest]], Over = [HumanoidBones.Head, HumanoidBones.Neck],
+                From = -0.22f, To = 1.35f, Level = 0.75f, Spanning = 0.12f, FoldCount = 5, Grid = (14, 32),
+                Stops = [new(-0.22f, 0.006f), new(0.05f, 0.007f, 0.002f, 0.002f), new(0.45f, 0.008f, 0.003f, 0.007f), new(0.9f, 0.009f, 0.003f, 0.009f), new(1.2f, 0.007f, 0.002f, 0.004f), new(1.35f, -0.003f)],
+            },
+        ],
     };
 
     // What the Generator puts on everybody first, so that no Recipe makes a person without clothes. Under anything else it isn't built.
@@ -91,20 +105,21 @@ public abstract record Garment
                     HumanoidBones.Neck, HumanoidBones.UpperChest, HumanoidBones.Chest, HumanoidBones.Spine, HumanoidBones.Hips, HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg,
                     HumanoidBones.LeftShoulder, HumanoidBones.RightShoulder,
                 ],
-                From = 0.05f, To = 3.82f, Neckline = 0.24f, HangsFrom = 2.74f, Swings = (HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg), Uneven = 0.012f, Slit = (3.25f, 0.06f), LinedFrom = 2.9f, Grid = (40, 72),
+                From = 0.05f, To = 3.82f, Neckline = 0.24f, HangsFrom = 2.74f, Swings = (HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg), Uneven = 0.012f, Slit = (3.25f, 0.06f), LinedFrom = 2.9f, Grid = (40, 80),
                 Stops =
                 [
-                    new(0.05f, 0.008f), new(0.4f, 0.016f), new(1, 0.014f, 0.003f), new(2, 0.024f, 0.006f, 0.002f), new(2.3f, 0.030f, 0.008f, 0.003f), new(2.42f, 0.009f, 0.002f), new(2.7f, 0.009f, 0.002f),
-                    new(2.85f, 0.020f, 0.009f), new(3.82f, 0.036f, 0.022f),
+                    new(0.05f, 0.005f), new(0.4f, 0.007f), new(1, 0.009f, 0.002f), new(1.6f, 0.009f, 0.003f, 0, 0.003f), new(2.05f, 0.012f, 0.003f, 0.002f, 0.010f), new(2.26f, 0.014f, 0.002f, 0.002f, 0.013f),
+                    new(2.42f, 0.005f, 0, 0, 0.003f), new(2.7f, 0.005f, 0, 0, 0.003f), new(2.8f, 0.014f, 0.003f, 0, 0.013f), new(3.1f, 0.022f, 0.012f, 0, 0.005f), new(3.82f, 0.034f, 0.022f),
                 ],
+                Pulls = [new(0.95f, 1.2f, 0.24f, 0.006f), new(0.95f, -1.2f, 0.24f, 0.006f), new(0.95f, 2, 0.24f, 0.006f), new(0.95f, -2, 0.24f, 0.006f)],
             },
             Sleeve("left"), Sleeve("right"),
             new()
             {
                 Axis = [[HumanoidBones.Neck], [HumanoidBones.UpperChest], [HumanoidBones.Chest], [HumanoidBones.Hips], [HumanoidBones.LeftLowerLeg, HumanoidBones.RightLowerLeg]],
-                Over = [HumanoidBones.Chest, HumanoidBones.Spine, HumanoidBones.Hips, HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg], Colour = new(0.035f, 0.018f, 0.010f),
+                Over = [HumanoidBones.Chest, HumanoidBones.Spine, HumanoidBones.Hips, HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg], Colour = new(0.035f, 0.018f, 0.010f), Material = HumanMeshGenerator.Leather,
                 IsOnTop = true,
-                From = 2.42f, To = 2.72f, Stops = [new(2.42f, -0.004f), new(2.45f, 0.005f), new(2.69f, 0.005f), new(2.72f, -0.004f)], Grid = (6, 60),
+                From = 2.42f, To = 2.72f, Stops = [new(2.42f, -0.004f), new(2.45f, 0.005f), new(2.69f, 0.005f), new(2.72f, -0.004f)], Grid = (4, 48),
             },
         ],
     };
@@ -118,14 +133,28 @@ public abstract record Garment
         writer.Write(Colour.Y);
         writer.Write(Colour.Z);
         writer.Write(Mottle);
+        writer.Write((long)Material);
+    }
+
+    // The eyes' slot is only theirs: a coarse Detail Level takes all of it from a finer one.
+    private protected static void CheckMaterial(string name, uint? material)
+    {
+        if (material == HumanMeshGenerator.Eyes)
+        {
+            throw new ArgumentException($"The {name} can't have the material of the eyes ({nameof(HumanMeshGenerator)}.{nameof(HumanMeshGenerator.Eyes)}): take {nameof(HumanMeshGenerator.Cloth)}, {nameof(HumanMeshGenerator.Leather)} or a slot of the game's own from 3 on ({nameof(Material)}).", nameof(name));
+        }
     }
 
     private static GarmentWrap Sleeve(string side) => new()
     {
         Axis = [[side + "Shoulder"], [side + "UpperArm"], [side + "LowerArm"], [side + "Hand"]],
         Over = [side + "Shoulder", side + "UpperArm", side + "LowerArm"],
-        From = 0.5f, To = 2.95f, FoldCount = 5, Uneven = 0.004f, Grid = (30, 26),
-        Stops = [new(0.5f, 0.003f), new(0.85f, 0.012f), new(1.2f, 0.016f, 0.003f), new(2, 0.016f, 0.002f, 0.006f), new(2.6f, 0.014f, 0.002f, 0.004f), new(2.9f, 0.010f), new(2.95f, -0.003f)],
+        From = 0.5f, To = 2.95f, FoldCount = 5, Uneven = 0.004f, Slack = (side == "left" ? MathF.PI / 2 : -MathF.PI / 2, 0.75f), Creased = (0, 1.9f), Grid = (36, 18),
+        Stops =
+        [
+            new(0.5f, 0.003f), new(0.8f, 0.011f), new(1.15f, 0.015f, 0.003f), new(1.45f, 0.013f, 0.003f, 0.007f), new(1.75f, 0.011f, 0.002f, 0.005f), new(2, 0.009f, 0, 0.011f), new(2.3f, 0.008f, 0.002f, 0.005f), new(2.7f, 0.005f, 0, 0.004f),
+            new(2.9f, 0.005f), new(2.95f, -0.003f),
+        ],
     };
 
     private static GarmentCover[] Both(string bone, float from = GarmentCover.All, float to = -GarmentCover.All) => [new("left" + bone, from, to), new("right" + bone, from, to)];
@@ -156,6 +185,9 @@ public sealed record TightGarment : Garment
     /// <summary>How thick it is, in metres, from 0.001 to 0.05.</summary>
     public float Thickness { get; init; } = 0.003f;
 
+    /// <summary>How much further off it lies at the sides and behind than on top and in front, in metres, from 0 to 0.05: a cap over hair.</summary>
+    public float Filling { get; init; }
+
     /// <summary>How high its creases are, in metres, from 0 to 0.02.</summary>
     public float Folds { get; init; }
 
@@ -167,20 +199,22 @@ public sealed record TightGarment : Garment
 
     internal override void Check()
     {
+        CheckMaterial(Name, Material);
         if (Covers.IsDefaultOrEmpty)
         {
             throw new ArgumentException($"The {Name} covers nothing: name at least one bone.", nameof(Covers));
         }
 
-        if (!(Thickness is >= 0.001f and <= 0.05f) || !(Folds is >= 0 and <= 0.02f) || !(FoldSize is >= 0.005f and <= 1) || !(Bridging is >= 0 and <= 0.1f))
+        if (!(Thickness is >= 0.001f and <= 0.05f) || !(Filling is >= 0 and <= 0.05f) || !(Folds is >= 0 and <= 0.02f) || !(FoldSize is >= 0.005f and <= 1) || !(Bridging is >= 0 and <= 0.1f))
         {
             throw new ArgumentOutOfRangeException(
-                nameof(Thickness), $"The {Name}'s Thickness is 0.001 to 0.05 m, its Folds 0 to 0.02 m, FoldSize 0.005 to 1 m and Bridging 0 to 0.1 m, not {Thickness}, {Folds}, {FoldSize} and {Bridging}.");
+                nameof(Thickness), $"The {Name}'s Thickness is 0.001 to 0.05 m, its Filling 0 to 0.05 m, Folds 0 to 0.02 m, FoldSize 0.005 to 1 m and Bridging 0 to 0.1 m, not {Thickness}, {Filling}, {Folds}, {FoldSize} and {Bridging}.");
         }
     }
 
     internal override void Write(ref RecipeWriter writer)
     {
+        Check();
         writer.Write("tight");
         base.Write(ref writer);
         writer.Write(Covers.Length);
@@ -193,6 +227,7 @@ public sealed record TightGarment : Garment
         }
 
         writer.Write(Thickness);
+        writer.Write(Filling);
         writer.Write(Folds);
         writer.Write(FoldSize);
         writer.Write(Bridging);

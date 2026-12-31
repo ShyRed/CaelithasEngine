@@ -315,7 +315,7 @@ public sealed class OtherWorldTests
 
         // And only a world that needs one has a ground made for it: any with air and land that thaws may have deserts, green ones too.
         var fire = Planets.Examples.Single(planet => planet.Name == "Fire Islands").Recipe;
-        Assert.Equal(["old lava", "ash", "hot desert", "cold desert", "sand"], MadeGrounds.NeededBy(fire, WorldKind.Green));
+        Assert.Equal(["lava", "old lava", "ash", "hot desert", "cold desert", "sand"], MadeGrounds.NeededBy(fire, WorldKind.Green));
         Assert.Equal(["hot desert", "cold desert", "sand"], MadeGrounds.NeededBy(new BodyRecipe(), WorldKind.Green));
         Assert.Empty(MadeGrounds.NeededBy(new BodyRecipe(), WorldKind.Frozen));
     }

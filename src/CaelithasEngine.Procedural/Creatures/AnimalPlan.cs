@@ -27,6 +27,9 @@ public sealed partial record AnimalPlan
     /// <summary>For which share of a stride a foot is on the ground.</summary>
     public required float Duty { get; init; }
 
+    /// <summary>How much longer a stride gets at most when it walks faster (<see cref="Gait.Longest"/>).</summary>
+    public double Longest { get; init; } = 1.35;
+
     /// <summary>How high a foot lifts, as a share of the shoulder height.</summary>
     public float Lift { get; init; } = 0.085f;
 
@@ -35,6 +38,9 @@ public sealed partial record AnimalPlan
 
     /// <summary>How far a foot lands on its heel, in radians (<see cref="Gait.Strike"/>): 0 for one that walks on its toes or hooves, above for one on whole feet, such as a bear.</summary>
     public float Strike { get; init; }
+
+    /// <summary>Its gaits beyond the walk, such as a trot, the slowest first. None for one that only walks.</summary>
+    public ImmutableArray<AnimalGait> Faster { get; init; } = [];
 
     internal void Write(ref RecipeWriter writer)
     {
@@ -49,6 +55,57 @@ public sealed partial record AnimalPlan
         writer.Write(Stride);
         writer.Write(Duty);
         writer.Write(Lift);
+        writer.Write(Roll);
+        writer.Write(Strike);
+        writer.Write(Longest);
+        writer.Write(Faster.Length);
+        foreach (var gait in Faster)
+        {
+            gait.Write(ref writer);
+        }
+    }
+}
+
+/// <summary>A gait of an <see cref="AnimalPlan"/> beyond its walk. Speeds are squares over gravity and the height of its hips (Froude's number), lengths shares of the shoulder height.</summary>
+/// <param name="From">The speed from which on it takes over from the slower one.</param>
+/// <param name="Pace">The speed the numbers are for.</param>
+/// <param name="Stride">How far one stride goes at that speed.</param>
+/// <param name="Duty">For which share of a stride a foot is on the ground; below a half it is off the ground with all of them for moments.</param>
+/// <param name="Phases">When the left foot of each of the plan's leg parts lands, in their order, as a share of the stride. The right one's lands half a stride later. In a trot the feet that
+/// are across from each other land together.</param>
+[GameplayOutput]
+public sealed record AnimalGait(float From, float Pace, float Stride, float Duty, ImmutableArray<float> Phases)
+{
+    /// <summary>The speed below which the slower one takes over again; 0 is a tenth of the speed below where this one did.</summary>
+    public float Least { get; init; }
+
+    /// <summary>How high a foot lifts.</summary>
+    public float Lift { get; init; } = 0.12f;
+
+    /// <summary>How far the body goes up and down.</summary>
+    public float Bob { get; init; } = 0.04f;
+
+    /// <summary>How far a foot rolls over its toe before it lifts, in radians.</summary>
+    public float Roll { get; init; }
+
+    /// <summary>How far a foot lands on its heel, in radians.</summary>
+    public float Strike { get; init; }
+
+    internal void Write(ref RecipeWriter writer)
+    {
+        writer.Write(From);
+        writer.Write(Pace);
+        writer.Write(Stride);
+        writer.Write(Duty);
+        writer.Write(Phases.Length);
+        foreach (var phase in Phases)
+        {
+            writer.Write(phase);
+        }
+
+        writer.Write(Least);
+        writer.Write(Lift);
+        writer.Write(Bob);
         writer.Write(Roll);
         writer.Write(Strike);
     }
@@ -119,6 +176,7 @@ public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Secti
             writer.Write(leg.KneeAhead);
             writer.Write(leg.Blade);
             writer.Write(leg.Heel);
+            writer.Write(leg.Fold);
         }
 
         writer.Write(Loose is not null);
@@ -161,5 +219,6 @@ public readonly record struct AnimalJoint(float Ahead, float Up, float Side, flo
 /// <param name="KneeAhead">Whether the knee bends ahead, as a hind leg's does, and not back, as an elbow.</param>
 /// <param name="Blade">How far a shoulder blade swings with it, in radians (<see cref="Creatures.Leg.Blade"/>); 0 without one.</param>
 /// <param name="Heel">How far behind the sole its heel is.</param>
+/// <param name="Fold">How far its second joint, a hock or a foreleg's knee, folds for each degree of the first as it swings (<see cref="Creatures.Leg.Fold"/>).</param>
 [GameplayOutput]
-public sealed record AnimalLeg(float Phase, float Sole, float Toe, bool KneeAhead, float Blade = 0, float Heel = 0);
+public sealed record AnimalLeg(float Phase, float Sole, float Toe, bool KneeAhead, float Blade = 0, float Heel = 0, float Fold = 1);

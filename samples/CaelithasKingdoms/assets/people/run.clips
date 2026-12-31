@@ -1,0 +1,6 @@
+{
+  "source": "riglet-run.glb",
+  "clips": {
+    "easy": { "stride": true, "tags": ["ground"] }
+  }
+}
