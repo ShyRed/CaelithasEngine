@@ -167,6 +167,7 @@ internal sealed class TowerGuard : IDisposable
         guard.SetPose(pose.Bones);
         var (at, turn) = pose.Place(_on.Bone, _on.Offset, Quaternion.Identity);
         (helm.Position, helm.Rotation) = (new UniversePosition(_body, at), turn);
+        _shown[3].Rotation = _hand.Staff.Turn;
     }
 
     // Whether all of it is there; hands it to the renderer once it is.

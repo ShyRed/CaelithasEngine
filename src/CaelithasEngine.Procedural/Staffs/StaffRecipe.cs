@@ -108,7 +108,7 @@ public readonly record struct StaffRecipe(Seed Seed) : IRecipe
         {
             Socket = 0.13f, Lugs = new StaffLugs(0.0565f, 0.0475f, 0.041f, 0.016f, 0.0125f),
         },
-        Wrap = new StaffWrap(1.46f, 1.826f, new(0.03f, 0.022f, 0.017f), 6),
+        Wrap = new StaffWrap(1.66f, 1.826f, new(0.03f, 0.022f, 0.017f), 3),
     };
 
     /// <summary>How high the shaft itself ends, in metres above the ground: inside the head, if there is one.</summary>

@@ -56,8 +56,8 @@ public sealed class TorchHandTests
         double3 At(string bone) => driver.Pose.Place(human.Names.IndexOf(bone), default, Quaternion.Identity).Position;
     }
 
-    // Who stands with a staff keeps the fist round it for a minute, breathing and shifting their weight from leg to leg, while the staff stays where it stands: on the ground, on the right and off the head. The arm is at ease: elbow
-    // below the shoulder and out, forearm rising, wrist bent no further than one does.
+    // Who stands with a staff keeps the fist round it for a minute, breathing and shifting their weight from leg to leg, while the staff stays where it stands: on the ground, on the right and off the head. The fist slides neither along it nor
+    // round it. The arm is a guard's in a photograph of 1930: elbow low and out, forearm steep, hand about at the shoulder's height, and wrist and forearm in one line but for some 10 degrees.
     [Theory]
     [InlineData(1.55f, 0f, 0.013f)]
     [InlineData(1.85f, 1f, 0.018f)]
@@ -76,6 +76,7 @@ public sealed class TorchHandTests
         Assert.Equal(Radius, foot.Length(), 0.001);
         var way = new double3(2 * ((turn.X * turn.Y) - (turn.W * turn.Z)), 1 - (2 * ((turn.X * turn.X) + (turn.Z * turn.Z))), 2 * ((turn.Y * turn.Z) + (turn.W * turn.X)));
         var (right, wristBone) = (double3.Cross(ahead, up), human.Names.IndexOf(HumanoidBones.RightHand));
+        var (held, stuck) = (default(double3), default(double3));
         for (var frame = 0; frame < 60 * 60; frame++)
         {
             driver.Advance(new Flat(), stands, 1 / 60.0);
@@ -89,11 +90,33 @@ public sealed class TorchHandTests
             Assert.True(Off(At(HumanoidBones.Head)) > 0.15 * height, $"Frame {frame}: the staff is at the head");
             var (shoulder, elbow, wrist) = (At(HumanoidBones.RightUpperArm), At(HumanoidBones.RightLowerArm), At(HumanoidBones.RightHand));
             Assert.True(double3.Dot(shoulder - elbow, up) > 0.08 * height && double3.Dot(elbow - shoulder, right) > 0 && double3.Dot(wrist - elbow, up) > 0, $"Frame {frame}: the arm isn't at ease");
-            var (fore, palm) = (driver.Pose.Bones[human.Names.IndexOf(HumanoidBones.RightLowerArm)].Rotation, driver.Pose.Bones[human.Names.IndexOf(HumanoidBones.RightHand)].Rotation);
-            Assert.InRange(2 * Math.Acos(Math.Min(1, Math.Abs(Quaternion.Dot(fore, palm)))), 0, 1.15);
+            Assert.InRange(double3.Dot(grip - shoulder, up) / height, -0.02, 0.1);
+
+            // As the bones of forearm and hand lie at rest, hanging straight.
+            var bones = human.Skeleton.Bones;
+            var rests = Vector3.Normalize(bones[wristBone].Position - bones[human.Names.IndexOf(HumanoidBones.RightLowerArm)].Position);
+            var straight = driver.Pose.Place(wristBone, rests, Quaternion.Identity).Position - wrist;
+            var fore = (wrist - elbow) * (1 / (wrist - elbow).Length());
+            Assert.True(double3.Dot(fore, straight) > Math.Cos(13 * Math.PI / 180), $"Frame {frame}: the wrist is bent by {Math.Acos(double3.Dot(fore, straight)) * 180 / Math.PI:F0} degrees");
+
+            // Seen from the front, as the photograph shows it: 53 and 71 degrees there, to about 10.
+            Assert.InRange(Math.Atan2(double3.Dot(fore, up), Math.Abs(double3.Dot(fore, right))) * 180 / Math.PI, 45, 80);
+
+            // A mark on the staff at the thumb stays at the thumb.
+            var (stands_, turns) = hand.Staff;
+            var mark = Inverse(turns, driver.Pose.Place(wristBone, hand.Grip + new Vector3(0, 0, 0.02f), Quaternion.Identity).Position - stands_);
+            (held, stuck) = frame == 0 ? (grip, mark) : (held, stuck);
+            Assert.True((grip - held).Length() < 0.002 && (mark - stuck).Length() < 0.002, $"Frame {frame}: the fist slides on the staff");
         }
 
         double3 At(string bone) => driver.Pose.Place(human.Names.IndexOf(bone), default, Quaternion.Identity).Position;
+
+        static double3 Inverse(doubleQuat turn, double3 v)
+        {
+            var axis = new double3(-turn.X, -turn.Y, -turn.Z);
+            var twice = double3.Cross(axis, v) * 2;
+            return v + (twice * turn.W) + double3.Cross(axis, twice);
+        }
 
         double Off(double3 place)
         {

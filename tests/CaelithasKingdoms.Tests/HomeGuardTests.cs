@@ -82,7 +82,7 @@ public sealed class HomeGuardTests
         }
     }
 
-    // The glove closes round the spear: the skin of palm, fingertips and thumb lies on the wood, no further off than half a finger's thickness, and nothing goes deeper into it than leather gives way. Bones alone
+    // The glove closes round the spear: the skin of palm, fingertips and thumb lies on the wood, nothing goes deeper into it than leather gives way, and the thumb closes over it to the index finger. Bones alone
     // can't tell: with a grip made for them the glove went 18 mm into the shaft.
     [Fact]
     [Trait("Category", "Slow")]
@@ -98,6 +98,7 @@ public sealed class HomeGuardTests
         layers.Apply(pose, 0);
         var wrist = pose.Bones[human.Names.IndexOf(HumanoidBones.RightHand)];
         var (middle, way) = (wrist.Position + Vector3.Transform(hand.Grip, wrist.Rotation), Vector3.Transform(hand.Stick, wrist.Rotation));
+        var (thumb, index) = (new List<Vector3>(), new List<Vector3>());
         foreach (var part in (string[])[HumanoidBones.RightHand, "rightIndexProximal", "rightIndexIntermediate", "rightIndexDistal", "rightMiddleProximal", "rightMiddleIntermediate", "rightMiddleDistal", "rightThumbProximal", "rightThumbDistal"])
         {
             var (bone, nearest) = (human.Names.IndexOf(part), float.MaxValue);
@@ -113,13 +114,17 @@ public sealed class HomeGuardTests
 
                 if (most.Bone == bone)
                 {
+                    (part switch { "rightThumbDistal" => thumb, "rightIndexIntermediate" or "rightIndexDistal" => index, _ => null })?.Add(at);
                     var from = at - middle;
                     nearest = Math.Min(nearest, (from - (way * Vector3.Dot(from, way))).Length() - radius);
                 }
             }
 
-            Assert.InRange(nearest, -0.005f, 0.005f);
+            // The roots of thumb and index finger arch over it.
+            Assert.InRange(nearest, -0.004f, part is "rightIndexProximal" or "rightThumbProximal" ? 0.009f : 0.004f);
         }
+
+        Assert.True(thumb.Min(tip => index.Min(at => Vector3.Distance(tip, at))) < 0.01f, "the thumb doesn't close the grip with the index finger");
     }
 
     // Cloth at the throat faces outwards in every Detail Level, or a fire before the guard leaves a black patch on it: a coarse level stands further off than the hollow under a chin is wide.

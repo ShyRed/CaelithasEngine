@@ -31,11 +31,25 @@ After a western European one of the 15th century (Metropolitan Museum of Art, 14
 
 ## In a hand
 
-The sample's `StaffHand` sets a staff on the ground beside somebody who stands, and a [`Reach`](herds.md#grazing-and-other-reaches) brings the fist to it: **the staff stands still and the hand keeps to it**, while the body breathes and shifts its weight ([standing.md](standing.md)). The other way round its foot would slide over the ground.
+The sample's `StaffHand` sets a staff on the ground beside somebody who stands, and a [`Reach`](herds.md#grazing-and-other-reaches) brings the fist to it: **the staff stands still and the hand keeps to it**, while the body breathes and shifts its weight ([standing.md](standing.md)). The other way round its foot would slide over the ground. The fist slides neither along it nor round it: by the few degrees the arm turns, the staff turns along.
 
-Two halberdiers of 1930 (Josef B. Malina, public domain) show the arm: elbow out at the ribs, forearm steep, the shaft leaning a little off the head. They hold it at the chin. Ours holds it at the shoulder, 79% of the eyes' height: his fingers close square to the palm, so a higher hand bent the wrist by 90° instead of about 50° [M].
+**How it is held** is read off two halberdiers in a photograph of 1930 (Josef B. Malina, public domain), as far as cloth and metal show it, to about 10° [M]:
 
-**The fist** is a `HandPose` of its own, fitted by a search on the skin of the gloved hand: the staff lies a little across the palm, further out of it at the little finger, and the thicker it is the less the fingers bend. Fingertips, thumb and palm lie on the wood, and nothing goes deeper into it than about 4 mm, as leather gives way. The torch's grip, made for bones and a thinner stick, went 18 mm into it [M]. His free hand is `HandPose.Relaxed`.
+| Seen from the front | Right-hand guard | Left-hand guard | First try | Now |
+| --- | --- | --- | --- | --- |
+| Wrist bent | 17° | 38° | 65° | 4° |
+| Forearm rises | 71° | 53° | 64° | 63° |
+| Forearm to shaft | 12° | 26° | 23° | 20° |
+| Hand to shaft | 5° | 12° | 88° | 24° |
+| Shaft off upright | 7° | 11° | 3° | 7° |
+| Hand over the shoulder | 11 cm | 4 cm | -9 cm | 8 cm |
+
+- **The shaft lies slantwise in the hand,** from between thumb and index finger down across the palm. So wrist and forearm stay in one line while the shaft stands upright beside them. Square across the palm, as in the first try, the wrist takes the whole angle, 47° in space, and that looks awkward at once. Now it is 6 to 11° through a minute of breathing and shifting the weight [M].
+- **The slant is the grip's own** (`HandPose.Slant`, `HandPose.Pole`), for anybody who holds a pole. Fingers turn along by three fifths of it, and the index finger lies further up and more open. At 0, as for the torch, nothing changes.
+- **`HandPose.Pole` is fitted to the skin** of the gloved hand by a search: palm, fingertips and thumb lie on the wood, nothing goes deeper into it than about 3 mm, as leather gives way, and the thumb closes over it to the index finger. The torch's grip went 18 mm into it [M].
+- **The arm is worked out, not set by hand:** a fist round a shaft may still turn about it, and the elbow about the line from shoulder to wrist. Of all those arms `StaffHand` takes the one with the straightest wrist and the steepest forearm. The place of the hand counts from the shoulder in lengths of the arm, so it fits any build.
+
+His free hand is `HandPose.Relaxed`.
 
 ## Levels
 
@@ -43,7 +57,7 @@ Two halberdiers of 1930 (Josef B. Malina, public domain) show the arm: elbow out
 
 ## Tests
 
-`StaffGeneratorTests`: a spear, a winged one, a glaive, a paddle and a stick are closed in every level, as long as asked, and as heavy as real ones. `TorchHandTests`: for a small slim person and a tall broad one the fist stays within 2 mm of a staff for a minute, thin or thick, with fingers and thumb against it. `HomeGuardTests`: the guard's spear stands on the ground by their boot.
+`StaffGeneratorTests`: a spear, a winged one, a glaive, a paddle and a stick are closed in every level, as long as asked, and as heavy as real ones. `TorchHandTests`: for a small slim person and a tall broad one the fist stays within 2 mm of a staff for a minute, thin or thick, with a straight wrist and a steep forearm, and slides neither along nor round it. `HomeGuardTests`: the guard's spear stands on the ground by their boot, the glove's skin lies on it, and the thumb closes the grip. `HandPoseTests`: the fingers turn along with a slant.
 
 ## Limits
 

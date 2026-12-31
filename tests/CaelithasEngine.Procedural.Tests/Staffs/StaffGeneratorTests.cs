@@ -13,7 +13,7 @@ public sealed class StaffGeneratorTests
     // budget, as long as asked, stands on its foot, and is as wide as its blade or lugs, further to one side where it has one edge. Real ones weigh as much: the spear it is after 2.6 kg, the winged one 1.8 kg (Metropolitan
     // Museum of Art, 14.25.394 and 14.25.12). Collider and mass are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData("spear", 2.0, 3.0, 0.0475, 0.0475, 2, "a8434519307cd273d85591d3954052ec")]
+    [InlineData("spear", 2.0, 3.0, 0.0475, 0.0475, 2, "9818f134d2a668f52233b4b0885b17e5")]
     [InlineData("winged", 1.5, 2.3, 0.0855, 0.0855, 2, "b17006a2b7f30ec5f455b9a075a85766")]
     [InlineData("glaive", 1.6, 2.8, 0.055, 0.0178, 2, "9bdccdd868bf128dd937e9208c37e8bd")]
     [InlineData("paddle", 0.6, 1.6, 0.08, 0.08, 1, "5cad5ee2cfc347d49d12044e4b06474f")]

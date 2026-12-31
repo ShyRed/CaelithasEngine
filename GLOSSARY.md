@@ -885,7 +885,7 @@ Some bones of a body, such as an arm, that play a Clip over what a gait or an ea
 _Avoid_: animation track, override, slot
 
 **Hand Pose**:
-How the fingers of a person's hand are held, counted from straight ones: relaxed, a loose fist, a grip. It fits any body with fingers and becomes part of a Clip. `HandPose` holds it.
+How the fingers of a person's hand are held, counted from straight ones: relaxed, a loose fist, a grip, or closed round a pole that lies slantwise in the hand. It fits any body with fingers and becomes part of a Clip. `HandPose` holds it.
 _Avoid_: gesture, grasp, finger rig
 
 **Chain**:

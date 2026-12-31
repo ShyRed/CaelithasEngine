@@ -64,6 +64,35 @@ public sealed class HandPoseTests
         }
     }
 
+    // Closed round something slantwise the curled fingers turn along with it, on both hands: what they bend about leans to the fingertips at the index finger. The thumb stays where it was, and a pose without a slant is what it was.
+    [Fact]
+    public void AddTo_ASlantedGrip_TurnsTheFingersAlong()
+    {
+        var human = new HumanGenerator().Generate(HumanRecipe.From(1.8f, Seed.From(7)), new GenContext(new GenScratch(0)));
+        foreach (var side in (string[])["left", "right"])
+        {
+            var (square, slanted) = (Hinge(HandPose.Pole with { Slant = 0 }), Hinge(HandPose.Pole));
+            Assert.Equal(0, square.Angle, 0.02f);
+            Assert.InRange(slanted.Angle, 0.4f * HandPose.Pole.Slant, 0.8f * HandPose.Pole.Slant);
+            Assert.Equal(square.Thumb, slanted.Thumb);
+
+            (float Angle, Vector3 Thumb) Hinge(HandPose hand)
+            {
+                var layers = new PoseLayers(human.Skeleton, human.Names);
+                layers.Add(HandPose.Fingers).Play(hand.AddTo(new ClipDraft("hand", seconds: 1), 0, human.Skeleton, human.Names, side == "left").Build(), fade: 0);
+                var pose = new Pose(human.Skeleton);
+                layers.Apply(pose, 0);
+                Vector3 At(string bone) => pose.Bones[human.Names.IndexOf(side + bone)].Position;
+                var along = Vector3.Normalize(At("MiddleProximal") - At("Hand"));
+                var across = At("IndexProximal") - At("MiddleProximal");
+                across = Vector3.Normalize(across - (along * Vector3.Dot(across, along)));
+                var hinge = Vector3.Cross(At("MiddleIntermediate") - At("MiddleProximal"), At("MiddleDistal") - At("MiddleIntermediate"));
+                hinge *= MathF.Sign(Vector3.Dot(hinge, across));
+                return (MathF.Atan2(Vector3.Dot(hinge, along), Vector3.Dot(hinge, across)), At("ThumbDistal"));
+            }
+        }
+    }
+
     [Fact]
     public void AddTo_ABodyWithoutFingers_IsRefused()
     {
