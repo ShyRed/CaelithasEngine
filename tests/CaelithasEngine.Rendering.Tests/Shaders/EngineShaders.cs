@@ -16,9 +16,10 @@ internal static class EngineShaders
     // The noise probe's, which Compile leaves out: it asks by what the GPU offers, and takes no address. In both forms.
     public static IReadOnlyList<CompiledShader> CompileNoiseProbe(string cache) => Compile(
         cache,
-        [.. from floats in new[] { ShaderFloats.Precise, ShaderFloats.PreciseKeepDenormals }
-            from entry in new[] { "probeMain", "timeMain" }
-            select new ShaderRequest("engine/shaders/noise-probe.slang", entry) { Floats = floats }]);
+        [NoiseProbe("probeMain", ShaderFloats.Precise), NoiseProbe("probeMain", ShaderFloats.PreciseKeepDenormals),
+            NoiseProbe("timeMain", ShaderFloats.Precise), NoiseProbe("timeMain", ShaderFloats.PreciseKeepDenormals)]);
+
+    private static ShaderRequest NoiseProbe(string entry, ShaderFloats floats) => new("engine/shaders/noise-probe.slang", entry) { Floats = floats };
 
     private static IReadOnlyList<CompiledShader> Compile(string cache, List<ShaderRequest> requests)
     {
