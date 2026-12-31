@@ -442,7 +442,7 @@ internal static class MaterialTemplates
         var locks = g.Noise(NoiseKind.Fbm, cells: 34, octaves: 2, seed: 2, cellsDown: 1);
         var strands = g.Blend(BlendMode.Lerp, fine, locks, g.Constant(0.3));
         var left = g.Gradient(GradientKind.Vertical, centreX: 0.5, centreY: 0, scaleX: 1, scaleY: 0.5);
-        var dense = g.Blend(BlendMode.Subtract, g.Blend(BlendMode.Add, strands, g.Levels(left, 0, 0.8, -0.22, 0.24)), g.Levels(left, 0.86, 1, 0, 0.45));
+        var dense = g.Blend(BlendMode.Subtract, g.Blend(BlendMode.Add, strands, g.Levels(left, 0, 0.92, -0.22, 0.24)), g.Levels(left, 0.86, 1, 0, 0.45));
         var colour = g.Map(fine, [new ColourStop(0.3, 0.36, 0.32, 0.27), new ColourStop(0.48, 0.74, 0.71, 0.66), new ColourStop(0.68, 1, 1, 1)]);
         colour = g.Blend(BlendMode.Multiply, colour, g.Levels(locks, 0.32, 0.66, 0.7, 1));
         return g.Build(new MaterialChannels(

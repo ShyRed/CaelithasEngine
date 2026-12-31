@@ -218,11 +218,12 @@ public sealed record HairBundle(MeshBundle Mesh, Skeleton Skeleton, BoneNames Na
 
 /// <summary>A <see cref="LoosePart"/> that is covered with hair.</summary>
 /// <param name="Bone">Its first bone.</param>
-/// <param name="Radius">How far its hair reaches from its bones, in metres: so far it keeps off the body.</param>
-public readonly record struct LooseHair(string Bone, float Radius);
+/// <param name="Radii">How far each of its bones keeps off the body, in metres, as for a <see cref="HairChain"/>.</param>
+public readonly record struct LooseHair(string Bone, ImmutableArray<float> Radii);
 
 /// <summary>Bones of an animal's hair that hang one on another, from the root on.</summary>
 /// <param name="Bones">Their names.</param>
 /// <param name="Tip">From the last one's joint to its end.</param>
 /// <param name="How">How they swing.</param>
-public sealed record HairChain(ImmutableArray<string> Bones, Vector3 Tip, HairSwing How);
+/// <param name="Radii">How far each bone keeps off the body, in metres: as thick as the hair about it is, but no farther than it hangs at rest, or it would be pushed all the time.</param>
+public sealed record HairChain(ImmutableArray<string> Bones, Vector3 Tip, HairSwing How, ImmutableArray<float> Radii);

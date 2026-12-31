@@ -67,6 +67,8 @@ public sealed class HairGenerator : Generator<HairRecipe, HairBundle>
         var lay = new HairLay(recipe, animal);
         var (bones, names) = (animal.Skeleton.Bones.ToBuilder(), animal.Names.All.ToBuilder());
         var chains = lay.Hang(bones, names);
+        var body = lay.Body(bones);
+        chains = [.. chains.Select(chain => chain with { Radii = lay.Clear(chain, bones, names, body) })];
         var levels = new DetailLevel[MeshBundle.LevelCount];
         var most = new int[levels.Length];
         ImmutableArray<LooseHair> loose = [];
@@ -75,7 +77,7 @@ public sealed class HairGenerator : Generator<HairRecipe, HairBundle>
             context.ThrowIfCancelled();
             var fineness = level == 0 ? recipe.Fineness : 1;
             var (points, triangles) = lay.Lay(Share[level] * fineness, Wider[level] / fineness, Rows[level]);
-            loose = level == 0 ? lay.Loose(animal, points) : loose;
+            loose = level == 0 ? lay.Loose(animal, points, body) : loose;
 
             // Tangents may part a vertex in two.
             var mesh = MeshDraft.Take(new GenScratch((512 * points.Count) + (1 << 20)), (2 * points.Count) + 8, (3 * triangles.Count) + 24);
@@ -96,6 +98,6 @@ public sealed class HairGenerator : Generator<HairRecipe, HairBundle>
         }
 
         var skeleton = new Skeleton(bones.ToImmutable(), animal.Skeleton.Legs, animal.Skeleton.Head);
-        return new HairBundle(MeshBundle.Create(levels, new DetailBudgets(most[0], most[1], most[2], most[3]), PhysicsDescription.None, joints: skeleton.Joints), skeleton, new BoneNames(names.ToImmutable()), chains, loose, lay.Body(bones));
+        return new HairBundle(MeshBundle.Create(levels, new DetailBudgets(most[0], most[1], most[2], most[3]), PhysicsDescription.None, joints: skeleton.Joints), skeleton, new BoneNames(names.ToImmutable()), chains, loose, body);
     }
 }

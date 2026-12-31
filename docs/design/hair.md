@@ -41,10 +41,10 @@ The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided` and `Foliage
 
 By the same chains as everything else ([swinging-chains.md](swinging-chains.md)), each strip on the two nearest ones; the farther from its root, the more.
 
-- **A tail** has bones by the animal's plan. With long hair it takes the wind, and keeps off the legs by as much as nine tenths of its strips reach from its bones (`LooseHair`). Kept off by 8 cm instead of some 14, wind from behind pressed it 7 cm into the thighs.
+- **A tail** has bones by the animal's plan. With long hair it takes the wind (`LooseHair`).
 - **A chain is as long as the longest hair on it.** What reached past the end of a shorter one went through the neck.
-- **A chain is as thick as the hair about it.** At 1 cm, a side wind of 14 m/s pressed 9% of the mane more than 1 cm into the neck; at 3 cm it is under 1%.
-- **Held firmly at the root** (`PullBack` 2.5 for the mane). At 1.5 the chain beside the ear slipped over the crest as she turned her head in a storm, stayed on the other side, and what hung between it and the next went through the neck.
+- **A bone keeps off the body by as much as the hair about it is thick,** 2 cm for a mane and what nine tenths of a tail's strips reach, **but no farther than it hangs at rest** (`HairChain.Radii`). Thinner, wind from behind pressed the tail 7 cm into the thighs and a side wind of 14 m/s a tenth of the mane into the neck. Thicker than its place at rest, it was pushed all the time: the crest broke into steps, and the tail hung in an S.
+- **Held firmly at the root** (`PullBack` 3.5 for the mane). At 1.5 the chain beside the ear slipped over the crest as she turned her head in a storm, stayed on the other side, and what hung between it and the next went through the neck.
 - **Bones as short as the skin is curved.** With two for a forelock the straight bone cut through the brow, was pushed out, and the forelock stood up like a crest. Four do.
 - **Capsules fill the flat sections** of all parts the chains can reach, each as thick as fits inside the body. Too thick, they lift hair that lies on the skin; too thin, hair sinks in.
 - **Strays that fall to the other side** go with the skin: a chain on this side would pull them through the neck.
@@ -66,7 +66,7 @@ The card's clock wandered between windows, so these are the passes that hair tou
 
 ## Known limits
 
-- **Single strips still sink into the body:** up to 4 cm into neck or head in a side wind of 14 m/s, up to 6 cm of the tail into a hind leg that kicks back in a canter. Under 1% of all hair is more than 1 cm inside.
+- **Pressed on by a storm, some still sinks in:** in a side wind of 14 m/s some 2% of a mane goes 1 to 3 cm into the neck, and single strips of the tail up to 6 cm into the legs. In gaits and usual wind it is under half a percent.
 - **Strips don't push each other,** and hair doesn't meet a saddle or a rider yet.
 
 ## Tests

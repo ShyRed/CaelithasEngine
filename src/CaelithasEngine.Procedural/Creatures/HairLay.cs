@@ -20,6 +20,9 @@ internal sealed class HairLay
     private const float Off = 0.004f;
     private const float Layer = 0.005f;
 
+    // How far off the skin a chain hangs: in the middle of the hair about it and a little more, as strips lie on both its sides.
+    private const float Thick = 0.022f;
+
     // Over how many sections of a part a capsule goes at the most.
     private const float Piece = 1.5f;
 
@@ -86,7 +89,7 @@ internal sealed class HairLay
                 // As long as the longest that may hang on it: what reaches past a chain's end goes through what the chain keeps off.
                 var length = LengthAt(patch.Tuft with { Thins = 0 }, way) * (1 + (0.8f * patch.Tuft.Uneven));
                 var path = new Vector3[swing.Bones + 1];
-                Fall(patch, way, patch.Tuft.Around, length, new Fallen(Off + Layer, patch.Tuft.Side, default), path, new Vector3[path.Length]);
+                Fall(patch, way, patch.Tuft.Around, length, new Fallen(Thick, patch.Tuft.Side, default), path, new Vector3[path.Length]);
                 patch.Links[c] = length / swing.Bones;
                 _reach.Add((path[0], length));
                 var (own, on) = (ImmutableArray.CreateBuilder<string>(), Holder(patch, path[0]));
@@ -97,7 +100,7 @@ internal sealed class HairLay
                 }
 
                 names.AddRange(own);
-                chains.Add(new HairChain(own.ToImmutable(), path[^1] - path[^2], swing));
+                chains.Add(new HairChain(own.ToImmutable(), path[^1] - path[^2], swing, []));
             }
         }
 
@@ -129,7 +132,7 @@ internal sealed class HairLay
     }
 
     // What hangs loose by the animal's plan and carries hair, such as a tail, and how far nine tenths of its strips reach from its bones.
-    public ImmutableArray<LooseHair> Loose(Animal animal, List<(MeshFileVertex Vertex, BoneWeights Weights)> points)
+    public ImmutableArray<LooseHair> Loose(Animal animal, List<(MeshFileVertex Vertex, BoneWeights Weights)> points, ImmutableArray<BodyCapsule> body)
     {
         var loose = ImmutableArray.CreateBuilder<LooseHair>();
         foreach (var part in animal.Loose.Where(IsHairy))
@@ -144,10 +147,41 @@ internal sealed class HairLay
             }
 
             far.Sort();
-            loose.Add(new LooseHair(part.Bones[0], far.Count == 0 ? 0.01f : far[far.Count * 9 / 10]));
+            loose.Add(new LooseHair(part.Bones[0], Radii(joints, far.Count == 0 ? 0.01f : far[far.Count * 9 / 10], body, name => animal.Skeleton.Bones[animal.Names.IndexOf(name)].Position)));
         }
 
         return loose.ToImmutable();
+    }
+
+    // The same for a chain of the hair's own.
+    public ImmutableArray<float> Clear(HairChain chain, ImmutableArray<Bone>.Builder bones, ImmutableArray<string>.Builder names, ImmutableArray<BodyCapsule> body)
+    {
+        var joints = chain.Bones.Select(name => bones[names.IndexOf(name)].Position).ToArray();
+        return Radii([.. joints, joints[^1] + chain.Tip], Thick, body, name => bones[names.IndexOf(name)].Position);
+    }
+
+    // As thick as wanted, but no farther than each bone is from the body's capsules at rest.
+    private static ImmutableArray<float> Radii(Vector3[] joints, float wanted, ImmutableArray<BodyCapsule> body, Func<string, Vector3> joint)
+    {
+        var radii = ImmutableArray.CreateBuilder<float>();
+        for (var bone = 1; bone < joints.Length; bone++)
+        {
+            var room = wanted;
+            foreach (var part in body)
+            {
+                var (a, b) = (joint(part.Bone) + part.From, joint(part.Bone) + part.To);
+                foreach (var share in (ReadOnlySpan<float>)[0.25f, 0.5f, 0.75f, 1])
+                {
+                    var at = Vector3.Lerp(joints[bone - 1], joints[bone], share);
+                    var way = Vector3.Dot(at - a, b - a) / Math.Max((b - a).LengthSquared(), 1e-12f);
+                    room = Math.Min(room, Vector3.Distance(at, Nearest(at, a, b)) - float.Lerp(part.FromRadius, part.ToRadius, Math.Clamp(way, 0, 1)));
+                }
+            }
+
+            radii.Add(Math.Max(room, 0.004f));
+        }
+
+        return radii.ToImmutable();
     }
 
     private bool IsHairy(LoosePart part) => _patches.Any(patch => patch.Tuft.Swing is null && _names[_layout.Limbs[patch.Limb].FirstBone] == part.Bones[0]);
@@ -258,11 +292,13 @@ internal sealed class HairLay
             var colour = Vector3.Lerp(tuft.Root, tuft.Tip, Smooth(1.25f * v)) * tone;
             colour = tuft.FromCoat > 0 ? Vector3.Lerp(coat, colour, Smooth(v / tuft.FromCoat)) : colour;
             var weights = Weights(patch, path[r], way, v * length, isAstray);
+            // A lock is narrower at both of its ends.
+            var wideHere = (0.65f + (0.35f * Smooth(4 * v))) * (1 - (0.4f * v));
             foreach (var edge in (ReadOnlySpan<float>)[-1, 1])
             {
                 // One edge lies a little lower, under the next strip, as a tile does.
-                var place = Clear(at + (edge * half * across), (0.75f + (0.25f * edge)) * gap * Math.Min(1, 3 * v), out _);
-                points.Add((new MeshFileVertex(place, Vector3.Normalize(normal + (0.35f * edge * across)), default, new Vector2(left + (0.5f * edge * wide), 0.004f + (0.49f * v)), default, AnimalMeshGenerator.Paint.Rgba(colour), 0), weights));
+                var place = Clear(at + (edge * half * wideHere * across), (0.75f + (0.25f * edge)) * gap * Math.Min(1, 3 * v), out _);
+                points.Add((new MeshFileVertex(place, Vector3.Normalize(normal + (0.35f * edge * across)), default, new Vector2(left + (0.5f * edge * wide * wideHere), 0.004f + (0.49f * v)), default, AnimalMeshGenerator.Paint.Rgba(colour), 0), weights));
             }
 
             if (r > 0)
