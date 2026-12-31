@@ -23,7 +23,7 @@ public sealed class LongBodyTests : IDisposable
 
     public void Dispose() => _pool.Dispose();
 
-    // Two minutes in a wood of 60 trunks inside four walls, told a new way every two seconds and to back off now and then: whatever it is told, nothing is ever inside it, it goes only the way
+    // Two minutes in a wood of 60 trunks, ramps it can and can't go up, and ledges inside four walls, told a new way every two seconds and to back off now and then: whatever it is told, nothing is ever inside it, it goes only the way
     // it faces but for what pushes it aside, and it neither starts, stops nor bends harder than it can. And there is no place it can't leave: every ten seconds, wherever that finds it, some word gets it away.
     [Theory]
     [InlineData("horse", 1)]
@@ -36,6 +36,18 @@ public sealed class LongBodyTests : IDisposable
         using var scene = Hall();
         var random = new Random(seed);
         var trunks = Wood(scene, random, count: kind == "hull" ? 12 : 60, half: 20, clear: settings.Length);
+        foreach (var (x, z, degrees) in ((float, float, float)[])[(9, 9, 22), (-9, 9, 34), (9, -9, 45), (-9, -9, 12)])
+        {
+            // A roof of two slopes, 8 m long; the last is hardly more than a ledge.
+            var half = degrees > 30 ? 3 : 5;
+            foreach (var side in (int[])[1, -1])
+            {
+                var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)(side * degrees * Degree));
+                var top = new Vector3(x, half * MathF.Tan((float)(degrees * Degree)) * (degrees < 15 ? 0.6f : 0.9f), z);
+                scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(top + Vector3.Transform(new Vector3(0, -1, side * half / 2f), tilt), tilt, new Vector3(4, 1, half / 2f))]), At(default));
+            }
+        }
+
         var body = scene.AddLongBody(At(default), North, settings);
         var (went, backed, turnedStanding) = (0.0, 0.0, 0.0);
         for (var i = 0; i < 120 * PhysicsScene.StepsPerSecond; i++)
@@ -447,13 +459,20 @@ public sealed class LongBodyTests : IDisposable
         return trunks;
     }
 
-    // How far a trunk's middle is from the line along its middle, seen from above.
+    // How far a trunk's middle is from the line along its middle, seen from above: at its top, where it is longest, and at its underside between its feet. Tilted it is shorter, and its top leans.
     private static double Apart(LongBody body, LongBodySettings settings, double3 trunk)
     {
-        var half = (settings.Length / 2) - settings.Radius;
-        var way = trunk - body.Position.Offset - (body.Heading * settings.Ahead);
-        way -= body.Heading * Math.Clamp(double3.Dot(way, body.Heading), -half, half);
-        return Math.Sqrt((way.X * way.X) + (way.Z * way.Z));
+        var (sin, cos) = Math.SinCos(body.Pitch);
+        return Math.Min(
+            At((settings.Ahead * cos) - (settings.Height * sin), (settings.Length / 2 * cos) - settings.Radius),
+            At(-settings.StepHeight * sin, Math.Max((settings.Stance / 2 * cos) - settings.Radius, 0)));
+
+        double At(double ahead, double half)
+        {
+            var way = trunk - body.Position.Offset - (body.Heading * ahead);
+            way -= body.Heading * Math.Clamp(double3.Dot(way, body.Heading), -half, half);
+            return Math.Sqrt((way.X * way.X) + (way.Z * way.Z));
+        }
     }
 
     private static void Run(PhysicsScene scene, double seconds)

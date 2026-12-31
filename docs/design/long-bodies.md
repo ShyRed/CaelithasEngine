@@ -62,3 +62,26 @@ With a `Will` it looks ahead: at least 2.5 m, for 1.5 s, and half as far again a
 | It swims | Not built: `WadeDepth` ends its way |
 
 **Two that meet** go through each other today, as Characters do: none is a body to the others. A `MovingBody` for each, on a layer that the others collide with and it doesn't itself, keeps ten horses apart now, at a layer for each. Jolt has a hook for characters that meet (`SetCharacterVsCharacterCollision`), which would do it without layers. A `Will` would then have to look for others too, by where they go.
+
+## Cost
+
+A step of a sixtieth of a second, on one desktop processor, ten at a time at up to 4.5 m/s among the bench's trees with a new way every few seconds (`Physics.LongBodyInForest`, 2026-12-31) [M]:
+
+| | A body a step | From the heap |
+| --- | --- | --- |
+| A Character, for comparison | 3.7 µs | none |
+| A Long Body without a will | 10 µs | none |
+| With a will | 32 µs | none |
+
+Most of a will's part is the balls it sends ahead, about ten pairs in each step. A herd of ten under riders would take 0.3 ms.
+
+## Tests
+
+`LongBodyTests`, headless, for a horse, a hand cart that turns about its axle and is pushed and pulled, and a hull that must go to turn:
+
+- **Two minutes among trunks, ramps, ledges and walls** by random words: nothing is ever inside them, they go only the way they face, and every ten seconds some word gets them away from wherever they are.
+- **By its will** round a trunk at each of a horse's paces, softly up to it, or into it. In a corner; at a table's edge; pushed by a gate.
+- **Slopes** up, down and across; over a crest and through a hollow of 28 degrees; over hills and the seams of Surface Chunks on a small body; into water.
+- **The same ride at 30 and 240 Frames a second** ends within a centimetre, among trunks too: steps are the same sixtieths of a second at either rate.
+
+`PhysicsAllocationTests` has three of them beside its Characters.

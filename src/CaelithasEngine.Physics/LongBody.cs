@@ -88,6 +88,7 @@ public sealed partial class LongBody
         TurnUp(scene.Gravity.At(place));
         _heading = Level(heading) ?? throw new ArgumentException($"A Long Body faces along the ground, which {heading} doesn't.", nameof(heading));
         _before = (Place, _heading, 0, 0);
+        GroundNormal = _up;
         _filter = FilterOf(settings);
 
         // Upright sides and round ends, from the height of what passes below it on. Its corners stand out a little, so that no edge between two cuts into the round.
@@ -204,7 +205,7 @@ public sealed partial class LongBody
     public Footing Footing { get; private set; } = Footing.Air;
 
     /// <summary>The unit normal of the ground between its feet; <see cref="Up"/> without any.</summary>
-    public double3 GroundNormal { get; private set; } = new(0, 1, 0);
+    public double3 GroundNormal { get; private set; }
 
     /// <summary>How deep its deeper end is in liquid, in metres; 0 on dry ground.</summary>
     public double LiquidDepth => _stand.Depth;
@@ -234,6 +235,7 @@ public sealed partial class LongBody
         _heading = Level(heading) ?? throw new ArgumentException($"A Long Body faces along the ground, which {heading} doesn't.", nameof(heading));
         (Place, _pitch, _roll, _speed, _turnRate, _falls, _stand, Footing) = (place, 0, 0, 0, 0, 0, default, Footing.Air);
         _before = (Place, _heading, 0, 0);
+        GroundNormal = _up;
         _isPlaced = false;
         ForgetWay();
         _body.SetUp(Axes.ToFloat(_up));
