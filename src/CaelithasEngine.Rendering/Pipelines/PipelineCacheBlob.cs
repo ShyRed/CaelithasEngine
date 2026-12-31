@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Rendering.Shaders;
 
 namespace CaelithasEngine.Rendering.Pipelines;
 
@@ -43,13 +44,25 @@ public readonly record struct GpuIdentity
     /// <summary>The process's pointer size in bytes: a 32-bit and a 64-bit build of one game don't share a cache.</summary>
     public int PointerSize { get; init; } = IntPtr.Size;
 
-    /// <summary>The Asset Cache key of this GPU's pipeline cache, in <see cref="AssetCacheSection.Gpu"/>.</summary>
-    public AssetCacheKey CacheKey()
+    /// <summary>The Asset Cache key of this GPU's pipeline cache for a build's shaders, in <see cref="AssetCacheSection.Gpu"/>.</summary>
+    /// <remarks>
+    /// Vulkan can add to a pipeline cache but take nothing out. So each set of shaders has a cache of its own, or the
+    /// pipelines of every shader version there ever was would stay in it.
+    /// </remarks>
+    /// <param name="shaders">Every shader the build makes pipelines from, always in the same order.</param>
+    public AssetCacheKey CacheKey(IReadOnlyList<CompiledShader> shaders)
     {
-        using var builder = new AssetCacheKeyBuilder(AssetCacheSection.Gpu, "vk-pipeline-cache", producerVersion: 1);
+        ArgumentNullException.ThrowIfNull(shaders);
+        using var builder = new AssetCacheKeyBuilder(AssetCacheSection.Gpu, "vk-pipeline-cache", producerVersion: 2);
         Span<byte> uuid = stackalloc byte[16];
         BinaryPrimitives.WriteUInt128BigEndian(uuid, PipelineCacheUuid);
-        return builder.Add(VendorId).Add(DeviceId).Add(DriverVersion).Add(PointerSize).AddBytes(uuid).Build();
+        builder.Add(VendorId).Add(DeviceId).Add(DriverVersion).Add(PointerSize).AddBytes(uuid);
+        foreach (var shader in shaders)
+        {
+            builder.AddBytes(shader.Spirv.Span);
+        }
+
+        return builder.Build();
     }
 }
 
@@ -68,9 +81,9 @@ public readonly record struct GpuIdentity
 /// </remarks>
 /// <example>
 /// <code>
-/// var initialData = PipelineCacheBlob.TryLoad(game.Assets.Cache, gpu, out var data) ? data : [];
+/// var initialData = PipelineCacheBlob.TryLoad(game.Assets.Cache, gpu, shaders, out var data) ? data : [];
 /// // ... vkCreatePipelineCache with initialData; at exit vkGetPipelineCacheData, then:
-/// PipelineCacheBlob.Save(game.Assets.Cache, gpu, driverData);
+/// PipelineCacheBlob.Save(game.Assets.Cache, gpu, shaders, driverData);
 /// </code>
 /// </example>
 public static class PipelineCacheBlob
@@ -147,13 +160,13 @@ public static class PipelineCacheBlob
         return true;
     }
 
-    /// <summary>Reads <paramref name="gpu"/>'s pipeline-cache data from the Asset Cache, checked by <see cref="TryUnwrap"/>.</summary>
+    /// <summary>Reads <paramref name="gpu"/>'s pipeline-cache data for these shaders from the Asset Cache, checked by <see cref="TryUnwrap"/>.</summary>
     /// <returns>False when there is none, or it is damaged or another GPU's: then create an empty pipeline cache.</returns>
-    public static bool TryLoad(AssetCache cache, in GpuIdentity gpu, [NotNullWhen(true)] out byte[]? driverData)
+    public static bool TryLoad(AssetCache cache, in GpuIdentity gpu, IReadOnlyList<CompiledShader> shaders, [NotNullWhen(true)] out byte[]? driverData)
     {
         ArgumentNullException.ThrowIfNull(cache);
         driverData = null;
-        if (!cache.TryRead(gpu.CacheKey(), out var blob) || !TryUnwrap(gpu, blob, out var data))
+        if (!cache.TryRead(gpu.CacheKey(shaders), out var blob) || !TryUnwrap(gpu, blob, out var data))
         {
             return false;
         }
@@ -162,11 +175,11 @@ public static class PipelineCacheBlob
         return true;
     }
 
-    /// <summary>Stores <paramref name="gpu"/>'s pipeline-cache data in the Asset Cache; the last writer wins.</summary>
+    /// <summary>Stores <paramref name="gpu"/>'s pipeline-cache data for these shaders in the Asset Cache; the last writer wins.</summary>
     /// <remarks>Save at a clean exit and after warm-up, from one thread. Never throws for a disk problem.</remarks>
-    public static void Save(AssetCache cache, in GpuIdentity gpu, ReadOnlySpan<byte> driverData)
+    public static void Save(AssetCache cache, in GpuIdentity gpu, IReadOnlyList<CompiledShader> shaders, ReadOnlySpan<byte> driverData)
     {
         ArgumentNullException.ThrowIfNull(cache);
-        cache.Write(gpu.CacheKey(), Wrap(gpu, driverData));
+        cache.Write(gpu.CacheKey(shaders), Wrap(gpu, driverData));
     }
 }
