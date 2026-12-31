@@ -6,7 +6,7 @@ namespace CaelithasEngine.Procedural.Weather;
 
 /// <summary>Areas of rain without a front, from one to some hundred kilometres wide, as warm wet air has them: most of the tropics' rain, and what
 /// falls elsewhere beside the <see cref="Lows"/>.</summary>
-/// <remarks>Each is a long patch with thicker and thinner places. The single showers in it are not made yet.</remarks>
+/// <remarks>Each is a long patch with thicker and thinner places, in which most of the rain falls as single <see cref="Showers"/>.</remarks>
 [Deterministic]
 public sealed record RainAreas : WeatherKind
 {
@@ -17,6 +17,7 @@ public sealed record RainAreas : WeatherKind
         Radius = 600_000;
         Life = 86_400;
         Spacing = 1.4;
+        Showery = 0.85;
     }
 
     /// <inheritdoc/>

@@ -28,6 +28,7 @@ public sealed record Lows : WeatherKind
         Life = 4 * 86_400;
         Spacing = 1.5;
         Steering = 3;
+        Showery = 0.15;
         Wander = 3;
     }
 
