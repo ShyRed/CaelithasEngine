@@ -213,6 +213,7 @@ public sealed class LakeTests
         var grid = BodyGrid.Whole(64);
         var (levels, cells) = Scattered(grid);
         var field = new LakeField(grid, levels, cells, 1);
+        var beds = new LakeField(grid, [], [], 1) { Beds = field };
         var lakes = cells.ToDictionary(one => one.Cell, one => one.Lake);
         var random = new Random(4);
         var side = Math.PI / 2 / grid.Size;
@@ -250,6 +251,7 @@ public sealed class LakeTests
 
                 // A river in a valley stays in it all the way, a brook too: however far its level goes, the land beside goes no less.
                 Assert.True(here.Weight >= LakeField.Shore || here.River(500 + over - 2) <= here.Ground(500 + over, 250, byRiver: 1).Smooth + 1e-6, $"A river at {here.River(500 + over - 2)} m runs over its land at {a.Smooth} m, weight {here.Weight}.");
+                Assert.True(here.Weight >= LakeField.Shore || beds.At(place).River(500 + over - 2) <= beds.At(place).Filled(500 + over, byRiver: 1, 0, out _) + 1e-6, $"A river runs over the land beside a dry bed at {place}, weight {here.Weight}.");
                 Assert.True(here.Weight < LakeField.Holds || here.Weight > LakeField.Shore || Math.Abs(here.Level - here.River(here.Level)) < 1e-6, "A river has the lake's level at its shore.");
             }
 
