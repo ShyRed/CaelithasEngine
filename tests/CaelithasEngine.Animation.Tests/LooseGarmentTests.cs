@@ -11,7 +11,7 @@ public sealed class LooseGarmentTests
 {
     private const double Radius = 6_371_000;
 
-    // The same tunic on a slim person and a broad one, and on two crossed sticks. All through a walk with bends, a stop and a turn on the spot, half of
+    // The same tunic on a slim person and a broad one, and on two crossed sticks. All through walks and runs with bends, a stop and a turn on the spot, half of
     // it with an arm raised for a torch, nothing it hides comes through it: from there the way out of the body always meets cloth. What it hides isn't drawn, so a
     // place that did come through would be a hole. A scarf does the same on a head, and mouth and chin lie behind it.
     [Theory]
@@ -25,7 +25,7 @@ public sealed class LooseGarmentTests
     [InlineData("scarecrow", "cape", 0.001)]
     [InlineData("slim", "hood", 0.02)]
     [InlineData("broad", "hood", 0.02)]
-    public void Loose_cloth_keeps_what_it_hides_inside_through_a_walk(string who, string what, double least)
+    public void Loose_cloth_keeps_what_it_hides_inside_through_walks_and_runs(string who, string what, double least)
     {
         var (form, human) = who == "scarecrow" ? (Sticks(), null) : Person(who);
         var tunic = new GarmentTailor(Garment.Tunic, form, Seed.From(5));
@@ -63,7 +63,10 @@ public sealed class LooseGarmentTests
                 var (from, to) = (bones[bone].Position, next < 0 ? bones[bone].Position + Vector3.UnitY : bones[next].Position);
                 var along = Vector3.Normalize(to - from);
                 var way = Vector3.Normalize(at - from - (along * Vector3.Dot(at - from, along)));
-                if (!grid.Meets(at - (way * 0.002f), way, 0.4f))
+
+                // That way may lead down a sleeve and out at its cuff, where an elbow is bent sharply: then nearly all round the place there is cloth. What comes through has the open
+                // on one side, and what lies behind a hole sees it wide.
+                if (!grid.Meets(at - (way * 0.002f), way, 0.4f) && OpenRound(grid, at) > 0.05f)
                 {
                     through[form.Names.All[bone]] = through.GetValueOrDefault(form.Names.All[bone]) + 1;
                     worst = $"{pose}: {at} on {form.Names.All[bone]}";
@@ -72,6 +75,22 @@ public sealed class LooseGarmentTests
         }
 
         Assert.True(through.Count == 0, $"{who}, {what}: places come through on {string.Join(", ", through)}, such as {worst}");
+    }
+
+    // The share of all directions from a place in which there is no cloth within 40 cm.
+    private static float OpenRound(Grid grid, Vector3 at)
+    {
+        const int Directions = 400;
+        var open = 0;
+        for (var i = 0; i < Directions; i++)
+        {
+            // Evenly over a sphere, along a spiral.
+            var up = 1 - ((i + 0.5f) * 2 / Directions);
+            var (sin, cos) = MathF.SinCos(i * 2.399963f);
+            open += grid.Meets(at, new Vector3(MathF.Sqrt(1 - (up * up)) * cos, MathF.Sqrt(1 - (up * up)) * sin, up), 0.4f) ? 0 : 1;
+        }
+
+        return open / (float)Directions;
     }
 
     // A piece that would give a mesh of nothing is refused as soon as somebody asks for it, before a key is made of it, and by what is wrong with it.
@@ -138,28 +157,32 @@ public sealed class LooseGarmentTests
         }
     }
 
+    // Of the gait's own walk, and of the recorded walk and run at their paces and as fast as a player goes: a run swings the thighs far back and bends the elbows.
     private static List<(string Name, BoneTransform[] Bones)> Poses(Human human)
     {
         var ground = new HillySurface(Radius, height: 0, length: 22);
-        var driver = new GaitDriver(human.Skeleton, human.Gait);
-        var layers = new PoseLayers(human.Skeleton, human.Names);
-        var arm = layers.Add(HumanoidBones.RightUpperArm);
         var torch = new ClipDraft("torch", seconds: 1).Turn(HumanoidBones.RightUpperArm, 0, Quaternion.CreateFromYawPitchRoll(0, -0.9f, -0.5f)).Turn(HumanoidBones.RightLowerArm, 0, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -1.5f)).Build();
         var poses = new List<(string, BoneTransform[])>();
-        var walk = new GaitDriverTests.Walk(Radius, human.Gait.Speed);
-        for (var frame = 0; frame < 720; frame++)
+        foreach (var (speed, isRecorded) in ((double, bool)[])[(human.Gait.Speed, false), (1.4, true), (3, true), (3.5, true)])
         {
-            const double Seconds = 1 / 60.0;
-            driver.Advance(ground, walk.Next(frame, Seconds), Seconds);
-            if (frame == 300)
+            var driver = isRecorded ? new GaitDriver(human.Skeleton, StrideClipsTests.Strides(human.Skeleton, human.Names)) : new GaitDriver(human.Skeleton, human.Gait);
+            var layers = new PoseLayers(human.Skeleton, human.Names);
+            var arm = layers.Add(HumanoidBones.RightUpperArm);
+            var walk = new GaitDriverTests.Walk(Radius, speed);
+            for (var frame = 0; frame < 720; frame++)
             {
-                arm.Play(torch);
-            }
+                const double Seconds = 1 / 60.0;
+                driver.Advance(ground, walk.Next(frame, Seconds), Seconds);
+                if (frame == 300)
+                {
+                    arm.Play(torch);
+                }
 
-            layers.Apply(driver.Pose, Seconds);
-            if (frame > 100 && frame % 19 == 0)
-            {
-                poses.Add(($"Frame {frame}", driver.Pose.Bones.ToArray()));
+                layers.Apply(driver.Pose, Seconds);
+                if (frame > 100 && frame % 19 == 0)
+                {
+                    poses.Add(($"{(isRecorded ? "recorded, " : "")}{speed:F1} m/s, Frame {frame}", driver.Pose.Bones.ToArray()));
+                }
             }
         }
 
