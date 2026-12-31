@@ -15,12 +15,13 @@ using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
 
 // What the player sees of themselves from behind: a traveller (docs/plans/m4-person.md). Made only once somebody looks from behind. They
 // turn to where the player walks, not to where they look. Owned by the main thread; a Frame of theirs allocates nothing.
-internal sealed class PlayerFigure(GameContext game) : IDisposable
+internal sealed partial class PlayerFigure(GameContext game) : IDisposable
 {
     // How quickly they turn: a quarter turn takes about a third of a second. At once, the feet left behind would pull the body down.
     private const double TurnPull = 10;
@@ -40,9 +41,20 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
 
     private static readonly HumanRecipe Traveller = HumanRecipe.From(height: 1.74f, Seed.From(7)) with { Male = 0.8f };
 
+    // The speeds their recorded walk and run are played at as they are, in m/s; between and beyond them they are mixed and stretched.
+    private const float WalkPace = 1.4f;
+    private const float RunPace = 3;
+
     // Closed for a moment every few seconds. Upper lids do nearly all of it.
     private static readonly Clip Blink = Lids(new ClipDraft("blink", seconds: 4.3, isLoop: true), "left", "right");
 
+    private readonly ILogger _logger = game.Logging.CreateLogger("CaelithasKingdoms.Figure");
+    private Handle<ClipFile> _walk;
+    private Handle<ClipFile> _run;
+    private Human? _human;
+
+    // How they go, while another thread fits the clips to their body; null before and after.
+    private Task<GaitDriver>? _fitting;
     private GaitDriver? _driver;
     private PoseLayer? _arm;
     private TorchHand? _hand;
@@ -128,16 +140,22 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         if (_scheduler is null)
         {
             _scheduler = new GenerationScheduler(
-                new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Figure"), pool: game.Generation);
+                new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
+            (_walk, _run) = (game.Assets.Load<ClipFile>("people/walk.easy.clip"), game.Assets.Load<ClipFile>("people/run.easy.clip"));
             var sink = new Sink(this);
             _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
             _scheduler.Add(new HumanMeshGenerator(), sink).Request(new HumanMeshRecipe(Traveller, HumanLook.InHood), 0, out _);
             _cloths = _scheduler.Add(new MaterialTextureGenerator(), sink, MaterialTextures.Codec);
         }
 
-        if (_made is null || _driver is null || _wool is null || _leather is null)
+        if (_made is null || _human is null || _wool is null || _leather is null)
         {
             _scheduler.Integrate();
+        }
+
+        if (_driver is null && _human is { } human)
+        {
+            Fit(human);
         }
 
         _scene ??= game.Services.TryGet<DawnScene>(out var scene) ? scene : null;
@@ -223,10 +241,49 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         return draft.Build();
     }
 
-    // Their bones, once they are there: how they walk and blink, and the arm for a torch. They only walk faster when they run, until recorded strides bring a run (docs/plans/m4-people-clips.md).
-    private void Take(Human human)
+    // Once their bones and the recorded strides are there, how they go: fitted on another thread, as it takes longer than a Frame has to spare.
+    private void Fit(Human human)
     {
-        _driver = new GaitDriver(human.Skeleton, human.Gait);
+        if (_fitting is null)
+        {
+            if ((_walk.IsReady || _walk.HasFailed) && (_run.IsReady || _run.HasFailed))
+            {
+                var (walk, run) = (_walk.IsReady ? _walk.Value : null, _run.IsReady ? _run.Value : null);
+                _fitting = Task.Run(() => DriverOf(human, walk, run));
+            }
+        }
+        else if (_fitting.IsCompleted)
+        {
+            Take(human, _fitting.GetAwaiter().GetResult());
+            _fitting = null;
+        }
+    }
+
+    // By recorded strides, or by their own calculated walk where those can't be had.
+    private GaitDriver DriverOf(Human human, ClipFile? walk, ClipFile? run)
+    {
+        if (walk is not null && run is not null)
+        {
+            try
+            {
+                return new GaitDriver(human.Skeleton, new StrideClips(human.Skeleton, human.Names).Add(WalkPace, walk).Add(RunPace, run));
+            }
+            catch (ArgumentException exception)
+            {
+                LogUnfit(_logger, exception);
+            }
+        }
+
+        return new GaitDriver(human.Skeleton, human.Gait);
+    }
+
+    [LoggerMessage(1, LogLevel.Warning, "The traveller's walk and run don't fit their body; they go by a calculated walk")]
+    private static partial void LogUnfit(ILogger logger, Exception exception);
+
+    // How they blink, and the arm for a torch, over how they go.
+    private void Take(Human human, GaitDriver driver)
+    {
+        _driver = driver;
         _layers = new PoseLayers(human.Skeleton, human.Names);
         _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
         _arm = _layers.Add(HumanoidBones.RightUpperArm);
@@ -240,7 +297,7 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     // Both are made by workers: the first Human of a run unpacks the base body, which no Frame should wait for.
     private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>, IGenerationSink<MaterialRecipe, MaterialTextures>
     {
-        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => figure.Take(output);
+        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => figure._human = output;
 
         public void Integrate(UInt128 key, in HumanMeshRecipe recipe, MeshBundle output) => figure._made = output;
 
