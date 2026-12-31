@@ -16,6 +16,11 @@ internal sealed class WindRelief
     // Metres between the highest and the lowest land that count as relief.
     private const double Least = 1;
 
+    // What of the wind is left goes with this power of the roughness against the sea's. The law of a neutral boundary layer has half of it; the rest is what
+    // calm nights take from land.
+    private const double Drags = 0.045;
+    private static readonly double SeasLog = DetMath.Log(0.0002);
+
     private readonly BodyField? _height;
     private readonly BodyField? _around;
     private readonly BodyField? _rough;
@@ -23,6 +28,7 @@ internal sealed class WindRelief
     private readonly BodyField? _sinks;
     private readonly double _perRadius;
     private readonly WindGround _same;
+    private readonly double _sameLog;
 
     /// <summary>Works it out.</summary>
     /// <param name="map">The body.</param>
@@ -69,6 +75,7 @@ internal sealed class WindRelief
             (smoothest, roughest) = (Math.Min(smoothest, rough[cell]), Math.Max(roughest, rough[cell]));
         }
 
+        _sameLog = rough[0];
         _same = new WindGround { Roughness = DetMath.Exp(rough[0]), Heats = heats[0] };
         var means = new BodyMap(coarse, [new BodyLayer<float>("around", land), new BodyLayer<float>("rough", rough), new BodyLayer<float>("heats", heats), new BodyLayer<float>("sinks", sinks)]);
         if (highest - lowest >= Least)
@@ -101,6 +108,12 @@ internal sealed class WindRelief
 
         static BodyField Field(BodyMap map, string layer) => new(map, layer, unfinished: false, isForSamples: true);
     }
+
+    /// <summary>What the land around a place leaves of the weather's wind near the ground: all of it over a sea or anything as smooth.</summary>
+    /// <param name="direction">The unit direction.</param>
+    /// <param name="drag"><see cref="WeatherRecipe.GroundDrag"/>.</param>
+    [HotPath]
+    public double LeavesAt(double3 direction, double drag) => DetMath.Exp(-Drags * drag * Math.Max(0, (_rough?.Sample(direction, out _) ?? _sameLog) - SeasLog));
 
     /// <summary>The ground at a place.</summary>
     [HotPath]

@@ -15,7 +15,7 @@ internal sealed class LegIk
     private readonly Matrix4x4[] _lowersAtRest;
     private readonly Matrix4x4[] _cannonsAtRest;
 
-    // The bones that hang on a foot, each after the one it hangs on, and which leg's foot that is.
+    // The bones that hang on a foot, each after the one it hangs on, and which leg's foot that is. A hoof is one of them, but turns by itself.
     private readonly int[] _onFeet;
     private readonly int[] _whose;
 
@@ -116,7 +116,7 @@ internal sealed class LegIk
         bones[end] = new BoneTransform(ankle, foot.Rotation);
     }
 
-    // Toes, or a spur: what hangs on a foot goes where the foot is now.
+    // Toes, or a spur: what hangs on a foot goes where the foot is now, and turns with it. A hoof keeps the turn it was given.
     [HotPath]
     public void CarryToes(Span<BoneTransform> bones)
     {
@@ -124,7 +124,20 @@ internal sealed class LegIk
         foreach (var i in _onFeet)
         {
             ref readonly var on = ref bones[rest[i].Parent];
-            bones[i] = new BoneTransform(on.Position + Vector3.Transform(rest[i].Position - rest[rest[i].Parent].Position, on.Rotation), on.Rotation);
+            bones[i] = new BoneTransform(on.Position + Vector3.Transform(rest[i].Position - rest[rest[i].Parent].Position, on.Rotation), IsHoof(i) ? bones[i].Rotation : on.Rotation);
+        }
+
+        bool IsHoof(int bone)
+        {
+            foreach (ref readonly var leg in _skeleton.Legs.AsSpan())
+            {
+                if (leg.Hoof == bone)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 

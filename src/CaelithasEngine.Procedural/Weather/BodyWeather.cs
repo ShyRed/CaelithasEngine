@@ -43,7 +43,7 @@ namespace CaelithasEngine.Procedural.Weather;
 public sealed class BodyWeather : IGustSource
 {
     /// <summary>Goes up when the same body gets other weather.</summary>
-    public const int Version = 4;
+    public const int Version = 5;
 
     /// <summary>The most Kinds a body has.</summary>
     public const int MostKinds = 16;
@@ -326,6 +326,7 @@ public sealed class BodyWeather : IGustSource
         if (_tables.Ground is not null)
         {
             var mean = SystemsAt(direction, time, season, hasSystems, ref sum, out var swing, out _);
+            sum.Wind *= LeftNearGround(direction);
             rain = mean.Times(sum.Rain);
             temperature = Math.Max(BodyClimate.Least, temperature + sum.Warmer);
             if (hasSystems && _tables.DaySwing > 0)
@@ -429,6 +430,11 @@ public sealed class BodyWeather : IGustSource
             Blow(MomentOf(direction, time), times[..count], prevailing, chances, hasRain: hasWave || hasThermals, sums[..count]);
             (now, before, after) = (sums[0], sums[1], sums[2]);
             now.Gusts += PlainGusts;
+
+            // What drifts goes with the air near the ground at any height, or it would be torn.
+            var near = LeftNearGround(direction);
+            var aloft = now.Wind * (GroundWind.LeftAt(near, altitude) - near);
+            (now.Wind, before.Wind, after.Wind) = (now.Wind * near, before.Wind * near, after.Wind * near);
             if (hasWave || hasThermals)
             {
                 clouds = Rise(new MeanRain(year, _tables.Climate.RainAt(direction)).Times(now.Clouds) * MillimetresAnHour / Overcasts);
@@ -439,8 +445,10 @@ public sealed class BodyWeather : IGustSource
 
                 breeze *= wave * (1 - (Overcast * clouds));
                 (now.Wind, before.Wind, after.Wind) = (now.Wind + breeze, before.Wind + breeze, after.Wind + breeze);
-                thermals = hasThermals ? new ThermalAir(now.Wind, sums[3].Wind + breeze, sums[4].Wind + breeze, late, depth, _tables.Thermals * left) : default;
+                thermals = hasThermals ? new ThermalAir(now.Wind, (sums[3].Wind * near) + breeze, (sums[4].Wind * near) + breeze, late, depth, _tables.Thermals * left) : default;
             }
+
+            now.Wind += near < 1 ? aloft : default;
         }
 
         now.Gusts = Math.Min(1, now.Gusts);
@@ -459,7 +467,7 @@ public sealed class BodyWeather : IGustSource
                 {
                     thermals = thermals with
                     {
-                        Wind = now.Wind,
+                        Wind = thermals.Wind + ((wind - thermals.Wind) * weight),
                         Old = thermals.Old + ((wind - thermals.Old) * over.WeightAt(direction, _tables.Radius, longOld)),
                         Next = thermals.Next + ((wind - thermals.Next) * over.WeightAt(direction, _tables.Radius, longNext)),
                     };
@@ -483,6 +491,9 @@ public sealed class BodyWeather : IGustSource
         spread *= left * _tables.Gustiness * (now.Gusts < PlainGusts ? now.Gusts / PlainGusts : 1 + ((GustiestTimes - 1) * (now.Gusts - PlainGusts) / (1 - PlainGusts)));
         return WindGusts.At(_tables.GustSeed, Math.Max(0, altitude), when.Gusts, GroundWind.CarriesAt(before.Wind, ground), GroundWind.CarriesAt(after.Wind, ground), mean, spread);
     }
+
+    // How much of the weather's wind the ground leaves. Not of an Override's, which a game gives as it wants it, nor of what the sun moves.
+    private double LeftNearGround(double3 direction) => _tables is { GroundDrag: > 0, Relief: { } relief } ? relief.LeavesAt(direction, _tables.GroundDrag) : 1;
 
     private static WeatherMoment MomentOf(double3 direction, UniverseTime time) => new(
         direction,
@@ -571,6 +582,7 @@ public sealed class BodyWeather : IGustSource
             Ground = ground;
             Relief = new WindRelief(map, body, weather.Roughness, weather.Heating);
             Breezes = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Breezes), weather.Breezes, 0, 3);
+            GroundDrag = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.GroundDrag), weather.GroundDrag, 0, 3);
             SlopeWinds = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.SlopeWinds), weather.SlopeWinds, 0, 3);
             Thermals = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Thermals), weather.Thermals, 0, 3);
             Coasts = Breezes > 0 && Sun.Strength > 0 ? SunWinds.Of(map, Radius) : null;
@@ -622,6 +634,8 @@ public sealed class BodyWeather : IGustSource
         public double Breezes { get; }
 
         public double SlopeWinds { get; }
+
+        public double GroundDrag { get; }
 
         public double Thermals { get; }
 

@@ -860,6 +860,10 @@ _Avoid_: archetype, species (that is what it is of), template
 The colours of an animal's fur as data: one all over, and zones on the parts of its Body Plan. Look only. `AnimalCoat` holds it.
 _Avoid_: skin (a Skin is a UI theme), pelt, livery
 
+**Crest**:
+A part of a Body Plan without bones that lies along another part and bends with it, such as a cropped mane on a neck. `AnimalCrest` says from where to where.
+_Avoid_: ridge (a landform), comb
+
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
 _Avoid_: rig, armature
@@ -875,6 +879,10 @@ _Avoid_: animation (alone), motion, take
 **Pose Layer**:
 Some bones of a body, such as an arm, that play a Clip over what a gait or an earlier layer makes of them.
 _Avoid_: animation track, override, slot
+
+**Hand Pose**:
+How the fingers of a person's hand are held, counted from straight ones: relaxed, a loose fist, a grip. It fits any body with fingers and becomes part of a Clip. `HandPose` holds it.
+_Avoid_: gesture, grasp, finger rig
 
 **Chain**:
 Bones that hang one on another and swing: each lags behind what it hangs on, falls, takes the wind and may be pulled back to its place in the pose. A rope, a tail and a strip of a banner are Chains.

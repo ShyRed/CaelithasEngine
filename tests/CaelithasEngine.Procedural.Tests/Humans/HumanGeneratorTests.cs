@@ -138,6 +138,66 @@ public sealed class HumanGeneratorTests
         Assert.InRange(bundle.BoundsMax.Y, recipe.Height - 0.002f, recipe.Height + (wears.Contains("hood", StringComparison.Ordinal) ? 0.1f : 0.04f));
     }
 
+    // A hood stays whole however coarse it is: from above and ahead one meets nothing but its cloth, never the cap beneath, and seen from behind it is lit as what faces the eye.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("slim")]
+    [InlineData("broad")]
+    [InlineData("traveller")]
+    public void A_hood_has_no_hole_and_no_dark_back_in_any_level(string who)
+    {
+        var recipe = who == "traveller" ? HumanRecipe.From(1.74f, Seed.From(7)) with { Male = 0.8f } : Person(who);
+        var head = At(Make(recipe), HumanoidBones.Head) + new Vector3(0, 0.05f * recipe.Height, 0);
+        var bundle = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.InHood), new GenContext(new GenScratch(64 << 20)));
+        for (var level = 0; level < MeshBundle.LevelCount; level++)
+        {
+            var (vertices, indices) = (bundle.Levels[level].Vertices.ToArray(), bundle.Levels[level].Indices.ToArray());
+            for (var turn = -60; turn <= 60; turn += 6)
+            {
+                for (var rise = 35; rise <= 80; rise += 3)
+                {
+                    var colour = First(Out(turn, rise)).Color;
+                    var (red, green) = (colour & 255, (colour >> 8) & 255);
+                    Assert.True(green > red, $"{who}, level {level}: what is under the hood shows at {turn} degrees round and {rise} up");
+                }
+
+                for (var rise = -10; rise <= 30; rise += 5)
+                {
+                    var way = Out(180 + turn, rise);
+                    var facing = Vector3.Dot(Vector3.Normalize(First(way).Normal), way);
+                    Assert.True(level == 0 || facing > 0.35f, $"{who}, level {level}: the hood's back at {turn} degrees round and {rise} up is lit as if it faced away ({facing:F2})");
+                }
+            }
+
+            // From far off towards the head's middle: the corner values of the first triangle that faces that way, mixed where it is met.
+            (Vector3 Normal, uint Color) First(Vector3 way)
+            {
+                var (from, nearest, found) = (head + way, float.MaxValue, (Normal: Vector3.Zero, Color: 0u));
+                for (var i = 0; i < indices.Length; i += 3)
+                {
+                    var (a, b, c) = (vertices[indices[i]], vertices[indices[i + 1]], vertices[indices[i + 2]]);
+                    var (first, second) = (b.Position - a.Position, c.Position - a.Position);
+                    var h = Vector3.Cross(-way, second);
+                    var size = Vector3.Dot(first, h);
+                    var w = Vector3.Cross(from - a.Position, first);
+                    var (u, v, far) = (Vector3.Dot(from - a.Position, h) / size, Vector3.Dot(-way, w) / size, Vector3.Dot(second, w) / size);
+                    if (size > 1e-12f && u >= 0 && v >= 0 && u + v <= 1 && far > 0 && far < nearest)
+                    {
+                        (nearest, found) = (far, ((a.Normal * (1 - u - v)) + (b.Normal * u) + (c.Normal * v), a.Color));
+                    }
+                }
+
+                return found;
+            }
+        }
+
+        static Vector3 Out(float turn, float rise)
+        {
+            var ((sin, cos), (up, level)) = (MathF.SinCos(turn * MathF.PI / 180), MathF.SinCos(rise * MathF.PI / 180));
+            return new Vector3(sin * level, up, cos * level);
+        }
+    }
+
     private static HumanRecipe Person(string who) => who == "slim"
         ? HumanRecipe.From(1.55f, Seed.From(3)) with { Male = 0, Muscle = 0.35f, Weight = 0.2f, Variety = 0 }
         : HumanRecipe.From(1.85f, Seed.From(4)) with { Male = 1, Muscle = 0.85f, Weight = 0.65f, Shoulders = 1.06f, Variety = 0 };

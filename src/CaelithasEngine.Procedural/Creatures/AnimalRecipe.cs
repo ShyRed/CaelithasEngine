@@ -31,7 +31,7 @@ public readonly record struct AnimalRecipe(Seed Seed, AnimalPlan Plan) : IRecipe
     /// <summary>Gravity where it walks, in m/s²: under less of it an animal walks slower.</summary>
     public float Gravity { get; init; }
 
-    /// <summary>An animal of a plan at a height, 6% more or less, and 14% in girth: what a herd differs by (docs/design/creatures.md).</summary>
+    /// <summary>An animal of a plan at a height, 6% more or less, and 14% in girth: what a herd differs by (docs/design/animals.md).</summary>
     public static AnimalRecipe From(AnimalPlan plan, float height, Seed seed) => new(seed, plan) { Height = height, Girth = 1, Variety = 0.06f, GirthVariety = 0.14f, Gravity = 9.81f };
 
     /// <inheritdoc/>

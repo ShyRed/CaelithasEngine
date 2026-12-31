@@ -6,6 +6,8 @@ What moves and what is built: physics under characters, animation, Creatures and
 
 | Write-up | Covers |
 | --- | --- |
+| [amd-shader-compiler.md](amd-shader-compiler.md) | Why AMD's Windows compiler for RDNA 1 and 2 breaks shaders that read through device addresses: our six cases against its tracker, what the design and each check would avoid, why a hang can end in a restart, other engines; every source in [amd-shader-compiler-sources.md](amd-shader-compiler-sources.md) |
+| [amd-shader-compiler-spirv.md](amd-shader-compiler-spirv.md) | What Slang makes of the shaders that failed, before and after their mends; one entry point per module: size, time, count; AMD's null device and licence |
 | [character-on-a-planet.md](character-on-a-planet.md) | Jolt against its C# alternatives, `CharacterVirtual` on a sphere, mesh against height field for collision, seams between Surface Chunks, measured walking speeds by slope, wading and swimming, a third-person camera |
 | [creature-generators.md](creature-generators.md) | How others generate Creatures, skin weights from the skeleton, coats, which Creature first, measured sizes and strides of red deer and horses, options and licences for a first person-shaped figure |
 | [horse-and-riding.md](horse-and-riding.md) | A horse's bones and gaits in numbers, which recorded horse movement may ship, tracing Muybridge's plates, how a rider's hips and hands follow, bends and slopes |

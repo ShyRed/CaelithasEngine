@@ -90,6 +90,9 @@ internal sealed class TravellerMoves
     // Their feet on the ground, for the grass: none in the air.
     public ReadOnlySpan<FootContact> Feet => _states.TakesPose ? _driver.Feet : default;
 
+    // Whether the clip of what they do bends their fingers; their gait leaves those as they are.
+    public bool BendsFingers => !_states.TakesPose;
+
     // What they do now, for tests and the log.
     public string State => _states.Now.Name;
 
