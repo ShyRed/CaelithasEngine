@@ -64,7 +64,7 @@ public sealed partial record AnimalPlan
                 new(-0.393f, 0.32f, -0.475f, 0.325f, 0.034f, 0.098f), new(-0.396f, 0.24f, -0.462f, 0.235f, 0.029f, 0.096f), new(-0.388f, 0.168f, -0.462f, 0.152f, 0.031f, 0.095f),
                 new(-0.37f, 0.13f, -0.48f, 0.108f, 0.041f, 0.095f), new(-0.342f, 0.09f, -0.457f, 0.067f, 0.0365f, 0.095f), new(-0.324f, 0.055f, -0.427f, 0.03f, 0.043f, 0.095f),
                 new(-0.306f, 0.002f, -0.418f, -0.002f, 0.048f, 0.095f),
-            ], [new(-0.36f, 0.8f, 0.095f, 0.5f), new(-0.225f, 0.596f, 0.095f, 2.2f), new(-0.435f, 0.383f, 0.095f, 5), new(-0.42f, 0.121f, 0.095f, 8.8f), new(-0.378f, 0.045f, 0.095f, 10.15f)])
+            ], [new(-0.36f, 0.8f, 0.095f, 0.5f), new(-0.225f, 0.596f, 0.095f, 2.2f), new(-0.435f, 0.383f, 0.095f, 5), new(-0.42f, 0.121f, 0.095f, 8.8f), new(-0.378f, 0.045f, 0.095f, 10f)])
             {
                 Onto = 0, Blend = 0.028f, Reach = 0.15f, IsPaired = true, EndsFlat = true, Leg = new(Phase: 0, Sole: -0.362f, Toe: 0.056f, KneeAhead: true, Heel: 0.056f) { Hoof = new(Gives: 0.3f, Tucks: 0.55f) },
             },
@@ -74,7 +74,7 @@ public sealed partial record AnimalPlan
                 new(0.317f, 0.31f, 0.228f, 0.315f, 0.04f, 0.086f), new(0.302f, 0.25f, 0.231f, 0.25f, 0.03f, 0.085f), new(0.294f, 0.18f, 0.226f, 0.17f, 0.029f, 0.085f),
                 new(0.307f, 0.115f, 0.197f, 0.1f, 0.04f, 0.085f), new(0.332f, 0.083f, 0.219f, 0.062f, 0.0355f, 0.085f), new(0.351f, 0.052f, 0.247f, 0.028f, 0.043f, 0.085f),
                 new(0.37f, 0.002f, 0.253f, -0.002f, 0.049f, 0.085f),
-            ], [new(0.3f, 0.88f, 0.085f, 0), new(0.395f, 0.68f, 0.085f, 1.7f), new(0.235f, 0.53f, 0.085f, 2.9f), new(0.272f, 0.294f, 0.085f, 6), new(0.262f, 0.102f, 0.085f, 8.65f), new(0.3f, 0.042f, 0.085f, 10.15f)])
+            ], [new(0.3f, 0.88f, 0.085f, 0), new(0.395f, 0.68f, 0.085f, 1.7f), new(0.235f, 0.53f, 0.085f, 2.9f), new(0.272f, 0.294f, 0.085f, 6), new(0.262f, 0.102f, 0.085f, 8.65f), new(0.3f, 0.042f, 0.085f, 10f)])
             {
                 Onto = 0, Blend = 0.024f, Reach = 0.14f, IsPaired = true, EndsFlat = true, Leg = new(Phase: 0.25f, Sole: 0.312f, Toe: 0.058f, KneeAhead: false, Blade: 0.3f, Heel: 0.058f, Fold: 2.25f) { Hoof = new(Gives: 0.35f, Tucks: 0.6f) },
             },
