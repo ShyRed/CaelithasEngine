@@ -23,11 +23,20 @@ struct GustHeader
     float4 up;           // xyz: upwards
 };
 
+// Two halves of a word. f16tof32 would ask the device for 16-bit types, which the engine doesn't turn on.
+float2 gustHalves(uint packed)
+{
+    return spirv_asm
+    {
+        result:$$float2 = OpExtInst glsl450 UnpackHalf2x16 $packed
+    };
+}
+
 float3 gustTexel(uint2* texels, int first, int2 at)
 {
     at &= GustSide - 1;
     uint2 bits = texels[first + (at.y * GustSide) + at.x];
-    return float3(f16tof32(bits.x), f16tof32(bits.x >> 16), f16tof32(bits.y));
+    return float3(gustHalves(bits.x), gustHalves(bits.y).x);
 }
 
 // A window's numbers at a place in its texels, whose middles hold them.

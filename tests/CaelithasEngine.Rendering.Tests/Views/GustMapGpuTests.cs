@@ -13,6 +13,7 @@ using CaelithasEngine.Rendering.Tests.Shaders;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaelithasEngine.Rendering.Tests.Views;
@@ -26,7 +27,7 @@ public sealed unsafe class GustMapGpuTests
     private const int Places = 64;
 
     private const string Source = """
-        #include "engine/shaders/gust-map.slang"
+        #include "gust-map.slang"
 
         [[vk::push_constant]] cbuffer Push { GustHeader* header; uint2* texels; float4* places; float4* gusts; }
 
@@ -37,8 +38,10 @@ public sealed unsafe class GustMapGpuTests
     [Fact]
     public void A_shader_reads_the_airs_own_gusts_from_each_Views_map()
     {
+        using var log = new RecordingLoggerProvider();
         using var cache = new TemporaryFolder();
         using var host = TestHost.Start(builder => builder
+            .ConfigureLogging(logging => logging.AddProvider(log))
             .UseClient()
             .UsePlatform()
             .UseAssets(new AssetOptions { AssetsDirectory = cache.Combine("assets"), CacheDirectory = cache.GpuCache() })
@@ -69,8 +72,8 @@ public sealed unsafe class GustMapGpuTests
         Assert.True(maps.Count == 2 && maps.MapOf(0).IsWhole && maps.MapOf(1).IsWhole);
         var gpu = renderer.Gpu;
         GpuDevice.Check(gpu.Device.PInvoke.vkQueueWaitIdle.Invoke(gpu.Queue.Handle), "vkQueueWaitIdle");
-        var source = new MemorySource { ["test/gusts.slang"] = Source };
-        var shader = new ShaderCompiler([source, new EmbeddedAssetSource(typeof(Renderer).Assembly)], host.Game.Assets.Cache, NullLogger.Instance).Compile(new ShaderRequest("test/gusts.slang", "main"));
+        var source = new MemorySource { ["engine/shaders/gust-probe.slang"] = Source };
+        var shader = new ShaderCompiler([source, new EmbeddedAssetSource(typeof(Renderer).Assembly)], host.Game.Assets.Cache, NullLogger.Instance).Compile(new ShaderRequest("engine/shaders/gust-probe.slang", "main"));
         Assert.True(shader.Succeeded, shader.Diagnostics);
         var random = new Random(1);
         for (var view = 0; view < 2; view++)
@@ -94,7 +97,7 @@ public sealed unsafe class GustMapGpuTests
             }
         }
 
-        Assert.Equal(0, gpu.ValidationErrorCount);
+        Assert.True(gpu.ValidationErrorCount == 0, string.Join('\n', log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message)));
     }
 
     private static double3[] Run(GpuDevice gpu, CompiledShader shader, (ulong Header, ulong Texels) map, double3[] places)

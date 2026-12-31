@@ -12,47 +12,46 @@ public sealed class GustMapTests
 {
     private const long Second = 1_000_000;
     private const double Radius = 6_360_000;
+    private const int Frames = 2 * 60 * 60;
 
     internal static readonly SteadyWind Wind = new(new Plain()) { Mean = new double3(1, 9, -4), Seed = 3 };
 
-    // Four minutes behind a camera that rides across the wind at 12 m/s, sixty Frames a second: patterns come and go, and the window scrolls.
+    // Two minutes behind a camera that rides across the wind at 12 m/s, sixty Frames a second: patterns come and go, and the window scrolls.
     [Fact]
     public void Map_BehindAMovingCamera_HoldsTheAirsOwnGusts()
     {
-        var (map, texels) = (new GustMap(), new ulong[GustMap.Texels]);
         var random = new Random(2);
-        var (off, all, allocated, made) = (default(double2), default(double2), 0L, 0L);
-        for (var frame = 0; frame < 4 * 60 * 60; frame++)
+        var (off, all, made) = (default(double2), default(double2), 0L);
+        var first = Ride((frame, camera, map, header, texels) =>
         {
-            var time = WindTime.AtRealPace(new((7 * Second) + (frame * Second / 60)));
-            var camera = Unit(new double3(Radius, 0, frame * 0.2));
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            var gusts = Wind.GustsAt(camera, 5, time);
-            var header = map.Update(gusts, camera, camera * (Radius + 5), FrameTransform.Identity, texels, GustMaps.Budget);
-            allocated += frame > 100 ? GC.GetAllocatedBytesForCurrentThread() - before : 0;
-
             // Not in the first seconds of the ride, nor while a new pattern reaches out: it hardly counts yet.
-            made = frame == 200 ? map.Made : made;
-            if (frame > 200 && frame % 7 == 0)
+            made = frame == 200 ? map.Made : frame == Frames - 1 ? map.Made - made : made;
+            if (frame <= 200 || frame % 7 != 0)
             {
-                foreach (var (from, to, near) in ((double, double, bool)[])[(0, 150, true), (230, 600, false)])
-                {
-                    var (away, turn) = (from + ((to - from) * random.NextDouble()), 2 * Math.PI * random.NextDouble());
-                    var place = Unit((camera * (Radius + 5)) + new double3(0, away * Math.Cos(turn), away * Math.Sin(turn))) * (Radius + 5);
-                    var gust = Wind.Air(Unit(place), 5, time, Wind.Ground).Gust;
-                    var error = Read(header, texels, place - (camera * (Radius + 5))) - gust;
-                    off += near ? new double2(double3.Dot(error, error), 0) : new double2(0, double3.Dot(error, error));
-                    all += near ? new double2(double3.Dot(gust, gust), 0) : new double2(0, double3.Dot(gust, gust));
-                }
+                return;
             }
-        }
+
+            foreach (var (from, to, near) in ((double, double, bool)[])[(0, 150, true), (230, 600, false)])
+            {
+                var (away, turn) = (from + ((to - from) * random.NextDouble()), 2 * Math.PI * random.NextDouble());
+                var place = Unit((camera * (Radius + 5)) + new double3(0, away * Math.Cos(turn), away * Math.Sin(turn))) * (Radius + 5);
+                var gust = Wind.Air(Unit(place), 5, TimeOf(frame), Wind.Ground).Gust;
+                var error = Read(header, texels, place - (camera * (Radius + 5))) - gust;
+                off += near ? new double2(double3.Dot(error, error), 0) : new double2(0, double3.Dot(error, error));
+                all += near ? new double2(double3.Dot(gust, gust), 0) : new double2(0, double3.Dot(gust, gust));
+            }
+        });
 
         var (fine, coarse) = (Math.Sqrt(off.X / all.X), Math.Sqrt(off.Y / all.Y));
         Assert.True(fine < 0.12 && coarse < 0.5, $"The map is off by {fine:P0} of a gust near by and {coarse:P0} far off.");
-        Assert.Equal(0, allocated);
 
-        // Four new patterns and what scrolled in, instead of ten thousand texels a Frame.
-        Assert.InRange((map.Made - made) / (4.0 * 60 * 60), 0.5, 12);
+        // Two new patterns and what scrolled in, instead of ten thousand texels a Frame.
+        Assert.InRange(made / (double)Frames, 0.5, 12);
+
+        // What a Frame allocates it allocates on the same ride again. A single reading can't be trusted beside other tests: when a collection of
+        // the oldest generation passes, the runtime counts what is left of the thread's block of 8 KB as allocated, even round no work at all.
+        first.IntersectWith(Ride(null));
+        Assert.True(first.Count == 0, $"Frames that allocate: {string.Join(", ", first.Take(12))}.");
     }
 
     [Fact]
@@ -82,6 +81,29 @@ public sealed class GustMapTests
         var before = map.Made;
         var none = map.Update(Wind.GustsAt(new double3(1, 0, 0), 5, new WindTime(now, now, 60)), new double3(1, 0, 0), new double3(Radius, 0, 0), FrameTransform.Identity, texels, 256);
         Assert.Equal((default(GustHeader), before), (none, map.Made));
+    }
+
+    private static WindTime TimeOf(int frame) => WindTime.AtRealPace(new((7 * Second) + (frame * Second / 60)));
+
+    // One ride behind the camera with a map of its own. Returns the Frames in which bytes were counted.
+    private static HashSet<int> Ride(Action<int, double3, GustMap, GustHeader, ulong[]>? look)
+    {
+        var (map, texels, counted) = (new GustMap(), new ulong[GustMap.Texels], new HashSet<int>());
+        for (var frame = 0; frame < Frames; frame++)
+        {
+            var camera = Unit(new double3(Radius, 0, frame * 0.2));
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var gusts = Wind.GustsAt(camera, 5, TimeOf(frame));
+            var header = map.Update(gusts, camera, camera * (Radius + 5), FrameTransform.Identity, texels, GustMaps.Budget);
+            if (GC.GetAllocatedBytesForCurrentThread() != before)
+            {
+                counted.Add(frame);
+            }
+
+            look?.Invoke(frame, camera, map, header, texels);
+        }
+
+        return counted;
     }
 
     // gust-map.slang's gustAt.

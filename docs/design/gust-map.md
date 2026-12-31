@@ -37,5 +37,5 @@ At most 256 texels a Frame are worked out for all Views together, so four Views 
 
 ## Tests
 
-- `GustMapTests`, without a GPU: behind a moving camera for four minutes the map gives the air's own gusts, within an eighth near by; nothing is allocated; it fills outwards after a jump, within its budget; nothing on fast days.
+- `GustMapTests`, without a GPU: behind a moving camera for two minutes the map gives the air's own gusts, within an eighth near by; no Frame allocates; it fills outwards after a jump, within its budget; nothing on fast days.
 - `GustMapGpuTests` (`Gpu`): a shader reads both Views' maps through `gust-map.slang`, for every Frame in flight, against `Air`.

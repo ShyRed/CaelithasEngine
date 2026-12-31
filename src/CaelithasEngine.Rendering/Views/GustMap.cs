@@ -107,6 +107,7 @@ internal sealed class GustMap
 
     private static bool Is(Pattern pattern, in GustPattern gust) => pattern.IsUsed && pattern.Seed == gust.Seed.Value;
 
+    [HotPath]
     private Pattern Start(in GustPattern gust, in GustPattern other, double3 direction, double3 metres)
     {
         var pattern = Is(_patterns[0], other) ? _patterns[1] : _patterns[0];
@@ -114,6 +115,7 @@ internal sealed class GustMap
         return pattern;
     }
 
+    [HotPath]
     private int Fill(Pattern pattern, in GustPattern gust, double3 metres, Span<ulong> texels, int budget)
     {
         for (var level = 0; level < Levels; level++)
@@ -218,6 +220,7 @@ internal sealed class GustMap
 
         public double3 AxisY { get; private set; }
 
+        [HotPath]
         public void Begin(in GustPattern gust, double3 up, double3 metres)
         {
             (IsUsed, Seed, Origin) = (true, gust.Seed.Value, metres - gust.Drift);
@@ -239,6 +242,7 @@ internal sealed class GustMap
             return (double3.Dot(from, AxisX) / cell, double3.Dot(from, AxisY) / cell);
         }
 
+        [HotPath]
         public GustRow Row(in GustPattern gust, double share, double3 metres, in FrameTransform toFrame)
         {
             var (x, y) = (toFrame.ApplyDirection(AxisX), toFrame.ApplyDirection(AxisY));
