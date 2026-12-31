@@ -9,7 +9,9 @@ public sealed partial record AnimalPlan
     /// </remarks>
     public static AnimalPlan BlackForestHorse { get; } = new()
     {
+        // 500 to 600 kg at 1.48 to 1.56 m, as the breed is described (docs/research/horse-and-riding.md): 550 at 1.53 would be 154. The hind has 80.
         Mass = 150,
+
         Pace = 0.186f,
         Stride = 1.12f,
         Duty = 0.62f,

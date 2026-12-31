@@ -629,16 +629,16 @@ public sealed class GaitDriverTests
         return (horse.Skeleton, canters ? horse.Faster[1] : horse.Gait);
     }
 
-    // A horse walks on the level: in the middle of its stand a hoof lies flat while the fetlock over it goes down, by more than half a centimetre and less than three, and in the air the hoof is tucked under the
-    // pastern. Up a slope of 12 degrees withers and croup stay as high over the ground as on the level, though the first of the trunk's three bones is the pelvis.
+    // A horse walks on the level and up a slope of 12 degrees: in the middle of its stand a hoof lies flat on the ground, sloping as that does, while the fetlock over it goes down, by more than half a centimetre and less than three, and in the air the hoof is tucked under the
+    // pastern. On the slope withers and croup stay as high over the ground as on the level, though the first of the trunk's three bones is the pelvis.
     [Fact]
     public void A_hoof_lies_flat_under_a_fetlock_that_gives()
     {
         var (skeleton, gait) = Horse();
         var (level, slope) = (Walks(0), Walks(12));
-        TestContext.Current.TestOutputHelper?.WriteLine($"fetlocks sink by {level.Sinks * 100:F1} cm over a hoof that is {level.Flat:F1} degrees off flat, hooves tuck by {level.Tucks:F0} degrees; the body sinks by {level.Body * 100:F1} cm; chest over pelvis {level.Chest * 100:F1} cm on the level and {slope.Chest * 100:F1} on the slope");
+        TestContext.Current.TestOutputHelper?.WriteLine($"fetlocks sink by {level.Sinks * 100:F1} cm over a hoof that is {level.Flat:F1} degrees off the ground, {slope.Flat:F1} on the slope, hooves tuck by {level.Tucks:F0} degrees; the body sinks by {level.Body * 100:F1} cm; chest over pelvis {level.Chest * 100:F1} cm on the level and {slope.Chest * 100:F1} on the slope");
         Assert.InRange(level.Sinks, 0.005f, 0.03f);
-        Assert.InRange(level.Flat, 0, 1);
+        Assert.InRange(MathF.Max(level.Flat, slope.Flat), 0, 1);
         Assert.InRange(level.Tucks, 25, 60);
         Assert.InRange(level.Body, 0, 0.06f);
         Assert.InRange(slope.Chest - level.Chest, -0.03f, 0.03f);
@@ -663,10 +663,10 @@ public sealed class GaitDriverTests
                     var (foot, hoof) = (bones[leg.Foot], bones[leg.Hoof]);
                     var (height, ahead) = (foot.Position.Y - hoof.Position.Y, hoof.Position.Z - skeleton.Bones[leg.Hoof].Position.Z);
                     var turn = Vector3.Transform(Vector3.UnitZ, hoof.Rotation);
-                    if (driver.Feet[skeleton.Legs.IndexOf(leg)].IsDown && MathF.Abs(ahead) < 0.05f && degrees == 0)
+                    if (driver.Feet[skeleton.Legs.IndexOf(leg)].IsDown && MathF.Abs(ahead) < 0.05f)
                     {
-                        sinks = MathF.Max(sinks, skeleton.Bones[leg.Foot].Position.Y - skeleton.Bones[leg.Hoof].Position.Y - height);
-                        flat = MathF.Max(flat, MathF.Abs(MathF.Asin(turn.Y)) * 180 / MathF.PI);
+                        sinks = degrees != 0 ? 0 : MathF.Max(sinks, skeleton.Bones[leg.Foot].Position.Y - skeleton.Bones[leg.Hoof].Position.Y - height);
+                        flat = MathF.Max(flat, MathF.Abs((MathF.Asin(turn.Y) * 180 / MathF.PI) - (float)degrees));
                     }
 
                     tucks = driver.Feet[skeleton.Legs.IndexOf(leg)].IsDown ? tucks : MathF.Max(tucks, Angle(foot.Rotation, hoof.Rotation) * 180 / MathF.PI);
