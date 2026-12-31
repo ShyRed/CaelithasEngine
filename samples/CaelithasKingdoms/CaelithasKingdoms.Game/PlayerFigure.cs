@@ -11,6 +11,7 @@ using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Materials;
+using CaelithasEngine.Rendering.Streaming;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -76,6 +77,9 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
     private MaterialTextures? _wool;
     private MaterialTextures? _leather;
     private UInt128 _woolKey;
+
+    // The textures that are on the GPU: clothes and cloak are of the same wool, and share them.
+    private readonly Dictionary<MaterialTextures, (Texture Albedo, Texture Normal, Texture Orm)> _woven = [];
     private MeshBundle? _made;
     private DawnScene? _scene;
     private Mesh? _mesh;
@@ -206,11 +210,16 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
 
     private Material Of(MaterialTextures maps, float brightness, bool isDoubleSided = false)
     {
-        var orm = game.Rendering.CreateTexture(maps.OcclusionRoughnessMetallic);
+        if (!_woven.TryGetValue(maps, out var on))
+        {
+            on = (game.Rendering.CreateTexture(maps.Albedo), game.Rendering.CreateTexture(maps.Normal), game.Rendering.CreateTexture(maps.OcclusionRoughnessMetallic));
+            _woven.Add(maps, on);
+        }
+
         return new Material
         {
-            BaseColor = new(brightness, brightness, brightness, 1), BaseColorTexture = game.Rendering.CreateTexture(maps.Albedo), NormalTexture = game.Rendering.CreateTexture(maps.Normal),
-            MetallicRoughnessTexture = orm, OcclusionTexture = orm, HeightScale = 0, DoubleSided = isDoubleSided,
+            BaseColor = new(brightness, brightness, brightness, 1), BaseColorTexture = on.Albedo, NormalTexture = on.Normal,
+            MetallicRoughnessTexture = on.Orm, OcclusionTexture = on.Orm, HeightScale = 0, DoubleSided = isDoubleSided,
         };
     }
 

@@ -36,6 +36,10 @@ public sealed class CloakTests
         var cloak = new CloakGenerator().Generate(new CloakRecipe(dressed, worn), Fresh());
         Assert.Equal(human.Skeleton.Bones, cloak.Skeleton.Bones[..human.Skeleton.Bones.Length]);
 
+        // Its threads are about as thick as those of the clothes: a tile of its texture is as large on it. Folds take more cloth than it is cut from, on a short cape a quarter more.
+        var tile = Tile(cloak.Mesh.Levels[0]);
+        Assert.True(MathF.Abs(tile - HumanMeshGenerator.TileMetres) < HumanMeshGenerator.TileMetres / 3, $"A tile is {tile:F2} m large on the {what}.");
+
         var chains = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak));
         var driver = new GaitDriver(cloak.Skeleton, Recorded(cloak.Skeleton, cloak.Names));
         var layers = new PoseLayers(cloak.Skeleton, cloak.Names);
@@ -105,7 +109,7 @@ public sealed class CloakTests
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"{what} at {speed} m/s, arms {arms}, wind {wind}: {through} of {looked} places on sleeves and back are outside, {bare} of {seen} on the shoulders and {bareArms} of {seenArms} on the upper arms bare");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{what} at {speed} m/s, arms {arms}, wind {wind}: {through} of {looked} places on sleeves and back are outside, {bare} of {seen} on the shoulders and {bareArms} of {seenArms} on the upper arms bare; a tile is {tile:F2} m large");
         Assert.True(looked > 5_000 && through < looked / 1000, $"{through} of {looked} places on sleeves and back are outside the {what}.");
 
         // Arms that are held ahead or raised come out in front, and leave their backs bare. A headwind lifts the cloth off them by more than is looked at.
@@ -134,6 +138,18 @@ public sealed class CloakTests
         }
 
         return draft.Build();
+    }
+
+    // How large one tile of the texture is on a mesh, in metres: on the middle one of its triangles.
+    private static float Tile(DetailLevel level)
+    {
+        var (vertices, indices) = (level.Vertices.ToArray(), level.Indices.ToArray());
+        var sizes = indices.Chunk(3).Select(corner => (A: vertices[corner[0]], B: vertices[corner[1]], C: vertices[corner[2]])).Select(static t =>
+        {
+            var (first, second) = (t.B.TexCoord0 - t.A.TexCoord0, t.C.TexCoord0 - t.A.TexCoord0);
+            return MathF.Sqrt(Vector3.Cross(t.B.Position - t.A.Position, t.C.Position - t.A.Position).Length() / MathF.Abs((first.X * second.Y) - (first.Y * second.X)));
+        }).Order().ToArray();
+        return sizes[sizes.Length / 2];
     }
 
     // As much as the sample gives a Generator.

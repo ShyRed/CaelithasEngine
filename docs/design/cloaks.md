@@ -1,6 +1,6 @@
 # Cloaks
 
-Status: built; a traveller in the sample wears one (M4 slice B12, second part), in one plain colour · Packages: `CaelithasEngine.Procedural` (`Humans/`: `Cloak`, `CloakGenerator`), `CaelithasEngine.Animation` (`ChainPlan.Of`)
+Status: built; a traveller in the sample wears one, of wool (M4 slice B12, second part) · Packages: `CaelithasEngine.Procedural` (`Humans/`: `Cloak`, `CloakGenerator`), `CaelithasEngine.Animation` (`ChainPlan.Of`)
 
 A cloak is held at the throat, lies on the shoulders and hangs free from there. It is a **Garment** that swings, on **Linked Chains** ([swinging-chains.md](swinging-chains.md)) with bones of its own, and it keeps off the body with [shapes](swinging-chains.md#shapes-to-bump-against).
 
@@ -33,11 +33,11 @@ A game sets length, flare, folds, colours and where the strips hang (`Cloak`). U
 | Spare cloth (`ChainPlan.Fullness`) | Strips may go 15 % farther apart than at rest | Folds are width that doesn't show, and they open when an elbow pushes. Cut flat, the cloth was taut over the left elbow of a runner, which came out by 3 cm at every stride; the right side is open and gives |
 | Open over the right arm | The right edge hangs at 1.5 radians from the back | A raised torch arm comes out through the opening. A hole is worse than an open side |
 | Folds are valleys | Each a narrow valley between broad panels, with a place, a beginning, a depth and a slant of its own. How deep, how many, from where and how wide is the cloth's setting (`Folds`, `FoldCount`, `FoldsFrom`, `FoldWidth`) | So they are in photographs of heavy cloth cut full: they begin right below the shoulders at uneven heights and widen evenly to the hem. A sum of waves that grew from the waist looked like a curtain |
-| Its texture lies as it is cut | From a flat part of a ring, in metres | Threads that ran round a narrow collar and a wide hem were squeezed on the shoulders and looked wrinkled |
+| Its texture lies as it is cut | From a flat part of a ring, in tiles as large as on the clothes (`HumanMeshGenerator.TileMetres`) | Threads that ran round a narrow collar and a wide hem were squeezed on the shoulders and looked wrinkled |
 | Front edges | 1.6 times as heavy, as by a braid, and pulled back a little all the way down | Without it an edge thrown behind the arm in a sharp turn stayed there |
 | 3.5 cm of room, `Slack` 0.2 | Between cloth and capsules; how much closer strips may come | With 1.5 cm the hem got 2 cm in; with a `Slack` of 0.5 a cloak fell together to half its width |
 
-**In the sample** it is of the same wool as the clothes beneath (`MaterialTemplate.Wool`), so it brings no texture of its own. It takes half of the wind, as the banner does. A Scripted Run leaves it off with `--cloak off`.
+**In the sample** it is of the same wool as the clothes beneath (`MaterialTemplate.Wool`), and both share its textures on the GPU. It takes half of the wind, as the banner does. A Scripted Run leaves it off with `--cloak off`.
 
 ## Cost
 
