@@ -45,16 +45,16 @@ Earth's first class begins at 90 m. Its numbers are from means over half a bend,
 
 | | Even | Uneven banks | With side arms | The Paraná |
 | --- | --- | --- | --- | --- |
-| More than one arm | nowhere | nowhere | on 33% of the way, 0 to 61% by window | 36 to 81% |
+| More than one arm | nowhere | nowhere | on 25% of the way, 0 to 54% by window | 36 to 81% |
 | Islands on 10 km | none | none | 0.6 | 1.7 to 4.7 |
-| Length to width of an island | | | 2.7 to 5.2, 3.5 in the middle | 2.1 to 2.6 in the middle |
+| Length to width of an island | | | 1.9 to 6.6, 4.3 in the middle | 2.1 to 2.6 in the middle |
 | Spread of the main arm's width | 0.014 | 0.19 | 0.24 | 0.42 to 0.46 |
-| Banks stray from their own line smoothed over two widths | 0.016 widths | 0.030 | 0.085 | 0.17 to 0.19 |
+| Banks stray from their own line smoothed over two widths | 0.016 widths | 0.030 | 0.061 | 0.17 to 0.19 |
 | Winding over 10 km | 1.02 | 1.02 | 1.03 | 1.03 to 1.07 |
 
-River Country has 2,499 arms, Salt Lakes 4,650. Of 286 islands on the tests' body 5 have hardly any dry land and 6 are wet in the middle. No arm lies across another river.
+River Country has 6,980 arms, Salt Lakes 9,729, most of them small. No arm lies across another river.
 
-**Weak spots.** A third to an eighth of the Paraná's islands, and never two arms beside the main one. Islands are longer than real ones, and all of one kind: a real river has small ones between the large. An arm leaves and comes back within a reach of 10 km, so a river of 2.7 km has room for one island where the Paraná has a chain.
+**Weak spots.** A third to an eighth of the Paraná's islands, and never two arms beside the main one. Islands are longer than real ones. An arm leaves and comes back within a reach of 10 km, so a river of 2.7 km has room for one island where the Paraná has a chain.
 
 **First views.** The same as with uneven banks alone.
 
@@ -89,6 +89,7 @@ Of the 1.2 the banks are some 1.06, the arms the rest: they are more rivers to l
 **What went wrong on the way**
 
 - Beside a river that took no notice of it an arm looked like a handle. The main arm gives way now, and the island is chosen before the arm.
+- One arm to each place that had room, all of nearly one length, looked like a chain from orbit: 33% of the way had more than one arm, at even steps. Calm and lively parts take turns now, and gaps and lengths are each arm's own.
 - With one bend on so short a way an arm had a corner. It winds only where there is room for some.
 - For uneven banks each stretch of a river was looked at as far out as banks can stray at most. Now each has a bound from its own waves, and the same bits.
 - A Node's lowest ground went by the deepest river of the whole planet, and uneven banks made that twice as deep. So Nodes near any river split earlier. It goes by the rivers near it now, each as deep as its own banks make it: 9% fewer Nodes in River Country's first view than before both steps.
