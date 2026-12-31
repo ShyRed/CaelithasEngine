@@ -1,6 +1,6 @@
 # Mist with light shafts
 
-Status: **built**, on by default at Ultra in the sample (maintainer, 2026-12-28) · A layer of mist over an Atmosphere's ground, lit by the sun or moon through the shadow maps, so crowns and walls throw shafts. A part of [the sky](atmosphere-and-sky.md).
+Status: **built**, on by default at Ultra in the sample (maintainer, 2026-12-28) · A layer of mist over an Atmosphere's ground, lit by the sun or moon and by fires and lamps through their shadow maps, so crowns, walls and trunks throw shafts. A part of [the sky](atmosphere-and-sky.md).
 
 ## Why
 
@@ -13,6 +13,10 @@ The Atmosphere's haze is kilometres of clean air: it gives distance, not the air
 - **The sky's light by its mean,** dimmed under crowns by the canopy map, so a forest's mist is not brighter than its shade. Crowns let in the sky overhead and not the horizon's glow, and the ground under them is dark, so its light counts little: with the mean of all around, a forest's shade at dawn turned brown.
 - **Many Frames make one:** while TAA runs, each Frame samples other depths of its Froxels and keeps 94% of the last Frame's grid, moved with the camera. A cut starts anew. Without TAA every Froxel samples its middle, so a still is always the same.
 - **Past 200 m a closed form** gives the rest of the way through the layer, lit without shafts. The two meet within 0.1%, so no step shows where the grid ends.
+- **Torches, fires and lamps glow in it.** Every [local light](local-lights.md) does, by its strength, reach, cone and shadow map, so a trunk before a fire cuts a dark shaft into its glow. Only where a View has such a light a third dispatch (`mistGlow`) fills a grid of its own, and `mistSum` adds it. Three things are unlike the sun's part, each for a reason:
+  - **No blend with the last Frames.** A carried torch would leave a trail and a fire that is put out would glow on. The noise that the blend is for doesn't arise: along a Froxel's depth the fall with the square of the distance is added up in closed form, and shadow and angle are looked up at four points at even angles seen from the light (Kulla and Fajardo 2012), closest together where it is near.
+  - **Held as what the fire lights** (`holdColor`), as a sum and not Froxel by Froxel. At EV100 −4 a fire of 150 cd in the forest's mist, 3 m beside it, is as bright as the ground there. The ground is pressed by a stop or more; a glow that isn't would outshine it by one to two and a half stops and turn white.
+  - **A game sets how much of it the mist takes:** `MistLayer.LocalLights`, 1 as in nature, 0 for none, more for a halo in thin mist.
 - **The layer** (`AtmosphereInstance.Mist`, `MistLayer`): what it scatters over open ground, the height over which that thins, the altitude of its base, and what it scatters more under closed crowns, up to their tops. It costs nothing to change, so weather can move it. Null, the default, is none, so any world can have it and none has it unasked.
 - **Off means off:** with `RenderingSettings.Mist` Off there is no pass, image or pipeline (they are freed when it goes Off), and no shader that Low or High use has changed.
 
@@ -22,13 +26,15 @@ Ultra alone sets `MistQuality.High`, on the home planet in Photoreal. The base f
 
 ## Cost
 
-RTX 5090, Ultra, 2560 × 1440, off and on in turn within one launch: 0.08 ms in the forest, 0.10 ms at its edge, 0.09 ms in the open meadow, against a limit of 0.4 ms. Memory: 14 MiB for each of the three grids of a View at High.
+RTX 5090, Ultra, 2560 × 1440, off and on in turn within one launch: 0.08 ms in the forest, 0.10 ms at its edge, 0.09 ms in the open meadow, against a limit of 0.4 ms. Memory: 14 MiB for each of the four grids of a View at High.
 
 ## Limits
 
 - It lies over the finished picture by depth, so where a leaf's edge covers part of a pixel, the whole pixel takes one distance.
 - A shaft moves over a few Frames when a crown sways, as the blend follows late.
-- Local lights and particles don't light it yet: both wait for M7's light grid ([particles.md](particles.md)).
+- A flame, a particle or a glowing mesh lights it only through the `LocalLight` beside it.
+- Past 200 m no local light glows, as none lights anything there.
+- What casts no shadow from a local light cuts no shaft: grass, flowers and the ground, and any light beyond those that cast.
 
 ## Later
 

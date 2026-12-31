@@ -5,4 +5,5 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 /// <param name="Depth">Metres above its base over which it thins to 1/e.</param>
 /// <param name="Altitude">Its base's altitude above the Atmosphere's ground radius, in metres; below it the mist is as dense as at it.</param>
 /// <param name="UnderCanopy">What it scatters a metre more under closed crowns, up to their tops, 0 to 1, where the air stays damp: a forest's mist under a clear sky.</param>
-public readonly record struct MistLayer(double Scattering, double Depth, double Altitude, double UnderCanopy = 0);
+/// <param name="LocalLights">How much of the light of torches and lamps (<see cref="Rendering.LocalLight"/>) it takes: 1 as in nature, 0 none, so that they get no glow; above 1 for a halo in thin mist.</param>
+public readonly record struct MistLayer(double Scattering, double Depth, double Altitude, double UnderCanopy = 0, double LocalLights = 1);

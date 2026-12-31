@@ -6,6 +6,7 @@ using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 
 namespace CaelithasEngine.Rendering.Tests.Devices;
 
@@ -84,6 +85,8 @@ public sealed class ShaderCodeTests
 
         renderer.MakeTerrainPipelines();
         var place = new UniversePosition(new ReferenceFrames().Root, default);
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.High };
+        renderer.AddAtmosphere(AtmosphereDesc.Earth, place);
         renderer.AddView(new Camera { Position = place });
         renderer.AddEffect(EffectRecipes.Torch, place);
 
@@ -104,5 +107,6 @@ public sealed class ShaderCodeTests
         Assert.True(faults.Length == 0, string.Join('\n', faults));
         Assert.Contains(stages, stage => stage.Name.StartsWith("texturedFragment 0=1 1=1 2=1 3=1 4=1", StringComparison.Ordinal));
         Assert.Contains(stages, stage => stage.Name.StartsWith("placeParticles", StringComparison.Ordinal));
+        Assert.All((string[])["mistLight", "mistGlow", "mistSum", "mistFragment"], name => Assert.Contains(stages, stage => stage.Name.StartsWith(name, StringComparison.Ordinal)));
     }
 }

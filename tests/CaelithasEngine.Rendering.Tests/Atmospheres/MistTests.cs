@@ -40,6 +40,44 @@ public sealed class MistTests
         }
     }
 
+    // The glow around a light: for rays that pass it near and far, before it and beyond its reach's half, the march through the slices
+    // gives what a sum in steps of a centimetre gives, though a slice at 40 m is metres deep and the light falls with the square of the
+    // distance. A ray through the light itself gives a number, the brightest one.
+    [Theory]
+    [InlineData(6, 0.05)]
+    [InlineData(20, 0.3)]
+    [InlineData(40, 0.3)]
+    public void Glow_AroundALight_MeetsTheFineSum(double ahead, double radius)
+    {
+        const double Reach = 40;
+        var mist = new MistLayer(0.008, 30, 0);
+        var last = MistMath.Glow(mist, 0, ahead, 0, Reach, radius, 0.012, 128);
+        foreach (var beside in new[] { 0.5, 1, 3, 10 })
+        {
+            var glow = MistMath.Glow(mist, 0, ahead, beside, Reach, radius, 0.012, 128);
+            Assert.Equal(1, glow / FineGlow(mist.Scattering, ahead, beside, Reach, MistMath.Far), 0.05);
+            Assert.True(glow < last, $"{beside} m beside the light the mist glows by {glow}, nearer to it by {last}.");
+            last = glow;
+        }
+    }
+
+    // What even mist scatters towards the eye from a light of one candela, in cd/m², on a ray that passes it `beside` metres off `ahead`
+    // metres away and ends at `end`.
+    internal static double FineGlow(double scattering, double ahead, double beside, double reach, double end)
+    {
+        const double Step = 0.01;
+        var sum = 0.0;
+        for (var way = Step / 2; way < end; way += Step)
+        {
+            var along = way - ahead;
+            var square = (beside * beside) + (along * along);
+            var window = Math.Max(1 - (square * square / Math.Pow(reach, 4)), 0);
+            sum += scattering * Math.Exp(-scattering * way) * MistMath.Phase(-along / Math.Sqrt(square)) * window * window / square * Step;
+        }
+
+        return sum;
+    }
+
     // The mist passes on all the light it scatters: its phase function sums to 1 over the sphere, brightest towards the sun.
     [Fact]
     public void Phase_OverTheSphere_KeepsAllLight()

@@ -12,16 +12,16 @@ namespace CaelithasEngine.Rendering.Atmospheres;
 
 // The "mist light" and "mist" passes (engine/shaders/mist.slang), after the sky and before TAA, while RenderingSettings.Mist
 // is on and an Atmosphere and a View exist: per View whose body has a MistLayer, two dispatches light its grid of Froxels
-// and add them up from the eye outwards, then a full-screen triangle lays the sum over the drawn scene. Each View has three
-// images of its own outside the graph, in GENERAL: the lit grid of this Frame and of the last, which blends into it, and the
-// sum. They bind the receivers' set, as the grass passes do. docs/design/mist.md gives the reasons. Owned by the main thread.
+// and add them up from the eye outwards, with one more between them where the View has local lights, then a full-screen triangle
+// lays the sum over the drawn scene. Each View has four images of its own outside the graph, in GENERAL: the lit grid of this
+// Frame and of the last, which blends into it, the sum, and what the local lights give. They bind the receivers' set, as the grass passes do. docs/design/mist.md gives the reasons. Owned by the main thread.
 internal sealed unsafe class MistPass : IDisposable
 {
-    public static readonly ShaderRequest Shader = new("engine/shaders/mist.slang", "mistLight", "mistSum", "mistVertex", "mistFragment");
+    public static readonly ShaderRequest Shader = new("engine/shaders/mist.slang", "mistLight", "mistGlow", "mistSum", "mistVertex", "mistFragment");
 
     public const VkFormat Format = VkFormat.R16G16B16A16SFloat;
 
-    private const int Bindings = 5;
+    private const int Bindings = 6;
 
     // mist.slang's MistCurve, and the layer's depths above which, and past the grid's reach, the camera is too high for the mist to show.
     private const double Curve = 4;
@@ -45,6 +45,7 @@ internal sealed unsafe class MistPass : IDisposable
     private readonly VkPipelineLayout _layout;
     private readonly VkDescriptorPool _pool;
     private readonly VkPipeline _light;
+    private readonly VkPipeline _glow;
     private readonly VkPipeline _add;
     private readonly VkPipeline _lay;
     private readonly List<ViewGrid> _grids = [];
@@ -80,13 +81,13 @@ internal sealed unsafe class MistPass : IDisposable
         _nearest = CreateSampler(VkFilter.Nearest);
         _linear = CreateSampler(VkFilter.Linear);
 
-        // 0: the lit grid; 1: the sum, written; 2: the sum, sampled; 3: depth; 4: the last Frame's lit grid.
+        // 0: the lit grid; 1: the sum, written; 2: the sum, sampled; 3: depth; 4: the last Frame's lit grid; 5: the local lights' light.
         var bindings = stackalloc VkDescriptorSetLayoutBinding[Bindings];
         for (var i = 0; i < Bindings; i++)
         {
             bindings[i] = new VkDescriptorSetLayoutBinding
             {
-                Binding = i, DescriptorCount = 1, DescriptorType = i < 2 ? VkDescriptorType.StorageImage : VkDescriptorType.CombinedImageSampler,
+                Binding = i, DescriptorCount = 1, DescriptorType = TypeOf(i),
                 StageFlags = i is 2 or 3 ? VkShaderStageFlags.FragmentBit : VkShaderStageFlags.ComputeBit,
             };
         }
@@ -106,13 +107,14 @@ internal sealed unsafe class MistPass : IDisposable
         _layout = layout;
 
         var sizes = stackalloc VkDescriptorPoolSize[2];
-        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 4 * AtmospherePass.MaxViews };
+        sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = 6 * AtmospherePass.MaxViews };
         sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 6 * AtmospherePass.MaxViews };
         var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = 2 * AtmospherePass.MaxViews, PoolSizeCount = 2, PoolSizes = sizes };
         VkDescriptorPool pool;
         GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
         _pool = pool;
         _light = CreateCompute(cache, "mistLight\0"u8);
+        _glow = CreateCompute(cache, "mistGlow\0"u8);
         _add = CreateCompute(cache, "mistSum\0"u8);
         _lay = CreateGraphics(cache, sceneFormat);
     }
@@ -174,6 +176,7 @@ internal sealed unsafe class MistPass : IDisposable
         }
 
         table.vkDestroyPipeline.Invoke(handle, _light, null);
+        table.vkDestroyPipeline.Invoke(handle, _glow, null);
         table.vkDestroyPipeline.Invoke(handle, _add, null);
         table.vkDestroyPipeline.Invoke(handle, _lay, null);
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
@@ -237,11 +240,19 @@ internal sealed unsafe class MistPass : IDisposable
             }
 
             (grid.LastFrame, grid.LastExposure, grid.Now) = (_views.Frame, exposure, 1 - grid.Now);
+            push.Area = new float4((float)_content.Atmosphere!.BodyAt(v).Body.Mist!.Value.LocalLights, 0, 0, 0);
             Ready(commands, grid);
             Bind(commands, VkPipelineBindPoint.Compute, pass.Slot, grid, push);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _light);
             table.vkCmdDispatch.Invoke(commands, (Grid.X + 3) / 4, (Grid.Y + 3) / 4, (Grid.Z + 3) / 4);
             Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit);
+            if (_views.HasLocalLightIn(v))
+            {
+                table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _glow);
+                table.vkCmdDispatch.Invoke(commands, (Grid.X + 3) / 4, (Grid.Y + 3) / 4, (Grid.Z + 3) / 4);
+                Barrier(commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit);
+            }
+
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _add);
             table.vkCmdDispatch.Invoke(commands, (Grid.X + 7) / 8, (Grid.Y + 7) / 8, 1);
             Barrier(commands, VkPipelineStageFlags2.FragmentShaderBit | VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderSampledReadBit);
@@ -373,17 +384,20 @@ internal sealed unsafe class MistPass : IDisposable
             infos[2] = new VkDescriptorImageInfo { Sampler = _linear, ImageView = grid.ImageViews[ViewGrid.Sum], ImageLayout = VkImageLayout.General };
             infos[3] = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = images.SampledView(_depth), ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             infos[4] = new VkDescriptorImageInfo { Sampler = _linear, ImageView = grid.ImageViews[1 - s], ImageLayout = VkImageLayout.General };
+            infos[5] = new VkDescriptorImageInfo { ImageView = grid.ImageViews[ViewGrid.Glow], ImageLayout = VkImageLayout.General };
             for (var i = 0; i < Bindings; i++)
             {
                 writes[i] = new VkWriteDescriptorSet
                 {
-                    DstSet = grid.Sets[s], DstBinding = i, DescriptorCount = 1, DescriptorType = i < 2 ? VkDescriptorType.StorageImage : VkDescriptorType.CombinedImageSampler, ImageInfo = infos + i,
+                    DstSet = grid.Sets[s], DstBinding = i, DescriptorCount = 1, DescriptorType = TypeOf(i), ImageInfo = infos + i,
                 };
             }
 
             _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, Bindings, writes, 0, null);
         }
     }
+
+    private static VkDescriptorType TypeOf(int binding) => binding is 0 or 1 or 5 ? VkDescriptorType.StorageImage : VkDescriptorType.CombinedImageSampler;
 
     private void Create(ViewGrid grid, int index)
     {
@@ -498,11 +512,12 @@ internal sealed unsafe class MistPass : IDisposable
         }
     }
 
-    // One View's images, the two lit grids and the sum, and what its last Frame left.
+    // One View's images, the two lit grids, the sum and the local lights' light, and what its last Frame left.
     private sealed class ViewGrid
     {
-        public const int Images = 3;
+        public const int Images = 4;
         public const int Sum = 2;
+        public const int Glow = 3;
 
         public readonly VkImage[] Handles = new VkImage[Images];
         public readonly VkImageView[] ImageViews = new VkImageView[Images];
