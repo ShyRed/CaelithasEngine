@@ -22,6 +22,7 @@ The view goes behind the player by V, a press on the right stick, or Settings, C
 
 - **Off by default** until the player's figure walks and runs as a person does. It is a hooded traveller in a [cloak](cloaks.md) ([humans.md](humans.md), `PlayerFigure`), made when somebody first looks from behind, who turns to where they walk.
 - **They go by a recorded walk and run** (`StrideClips`, [gaits.md](gaits.md#going-by-clips)), loaded as Assets and fitted to their body on another thread before one first sees them. Where the clips can't be had they go by their calculated walk, and the log says so. In a leap their feet stay on the ground; that waits for states of the body ([plan](../plans/m4-people-clips.md), piece 4).
+- **On a wall, a rock or a bench** their feet stand on what the player's body stands on (`RaisedGround`, [gaits.md](gaits.md#on-what-is-no-surface)). Before, the traveller stood on the ground below, inside the stone.
 - **The torch is in the traveller's right hand** while one sees them (`TorchHand`): a pose of the arm over any movement, the fist closed by the hand's own joints, and stick, flame and light where the hand is in that Frame. At the player's own eyes nobody sees a hand, and the torch burns ahead of them on the right.
 - **What asks where the player is** asks the Ground Camera, which stays at their eyes: forest, grass and Camera Stops don't see the difference.
 - **While the player has no body,** on a new world or in a run without `--on-foot`, the view stays at their eyes.

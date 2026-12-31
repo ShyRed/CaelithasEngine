@@ -61,6 +61,7 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
     // How they go, while another thread fits the clips to their body; null before and after.
     private Task<GaitDriver>? _fitting;
     private GaitDriver? _driver;
+    private RaisedGround? _ground;
     private CloakBundle? _cloak;
     private SwingingChains? _hangs;
     private Mesh? _cloakMesh;
@@ -118,9 +119,9 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
     // Where the torch in their hand burns and which way it points, about the middle of the world as their pose is; null while nobody sees them.
     public (double3 Flame, double3 Way)? Torch => _shown is null || _driver is null ? null : _hand!.Hold(_driver.Pose);
 
-    // walker: where the player is. ground: exact, for the feet. velocity: how they move, in m/s, with a leap or a fall in it.
+    // walker: where the player is. ground: exact, for the feet. feet: where their body stands, on the ground or on something else. velocity: how they move, in m/s, with a leap or a fall in it.
     [HotPath]
-    public void Frame(GroundCamera walker, ISurface ground, double3 velocity, FrameId frame, double seconds)
+    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, FrameId frame, double seconds)
     {
         Make();
         if (_driver is not { } driver)
@@ -143,7 +144,8 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
-        driver.Advance(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), seconds);
+        _ground = _ground is { } known && ReferenceEquals(known.Surface, ground) ? known : Over(ground);
+        driver.Advance(_ground.Under(feet, seconds), new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), seconds);
         _layers!.Apply(driver.Pose, seconds);
         if (WearsCloak)
         {
@@ -152,6 +154,9 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
 
         Show(driver, frame);
     }
+
+    // Only once for each world.
+    private static RaisedGround Over(ISurface ground) => new(ground);
 
     // Asks for the body with the first call. Before it is seen too, so that it is there once the camera has come behind.
     public void Make()

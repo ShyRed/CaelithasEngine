@@ -1437,7 +1437,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _view!.Camera = behind?.Camera ?? walker.Camera;
         if (behind is { HidesBody: false })
         {
-            _figure.Frame(walker, FeetGround(walker), _player.WayVelocity, _view.Camera.Position.Frame, seconds);
+            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _view.Camera.Position.Frame, seconds);
         }
         else
         {
