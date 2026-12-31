@@ -33,18 +33,22 @@ public sealed record AutoExposure
 {
     /// <summary>For open land under an Atmosphere, from night through sunrise to noon and into a forest: set the clamp for the scene, as in the example.</summary>
     /// <remarks>
-    /// The defaults with a <see cref="CompensationCurve"/>. Open ground meters at Middle Grey, in the sun or in a cloud's
-    /// shadow. A forest's shade stays darker, up to 1.5 stops where the scene is 5 EV under the open light. At a low sun,
-    /// when the sky is brighter than the light on the ground, the exposure goes up to 1.75 stops darker, so the sky's
-    /// colours hold and only the sun is white. That last part also darkens ground as bright as snow: give such a scene a
-    /// curve that ends at (0, 0).
+    /// The defaults with a <see cref="CompensationCurve"/> and a <see cref="LowSunCurve"/>. Open ground meters at Middle
+    /// Grey, in the sun or in a cloud's shadow. By day ground as bright as salt or snow shows up to a stop over it, as a
+    /// photographer opens up for snow. A forest's shade stays darker, up to 1.5 stops where the scene is 5 EV under the
+    /// open light. At a low sun, when the sky is brighter than the light on the
+    /// ground, the exposure goes up to 1.75 stops darker, so the sky's colours hold and only the sun is white.
     /// </remarks>
     /// <example>
     /// <code>
     /// renderer.AutoExposure = AutoExposure.Landscape with { MinEv100 = -4, MaxEv100 = 15 };
     /// </code>
     /// </example>
-    public static AutoExposure Landscape { get; } = new() { CompensationCurve = [new(-5, -1.5), new(-1, 0), new(0, 0), new(2, -1.75)] };
+    public static AutoExposure Landscape { get; } = new()
+    {
+        CompensationCurve = [new(-5, -1.5), new(-1, 0), new(0.5, 0), new(2, 1)],
+        LowSunCurve = [new(-5, -1.5), new(-1, 0), new(0, 0), new(2, -1.75)],
+    };
 
     /// <summary>The darkest exposure, as the most light it lets in: keeps nights dark. -6 by default, darker than a full moon's -3.</summary>
     public double MinEv100 { get; init; } = -6;
@@ -69,6 +73,29 @@ public sealed record AutoExposure
     /// meters darker and the meter's own small lean with the exposure cannot make it hunt (docs/design/exposure.md).
     /// </remarks>
     public ImmutableArray<ExposureCompensation> CompensationCurve { get; init; } = [];
+
+    /// <summary>The <see cref="CompensationCurve"/> while the sun is low, in the same form: null by default, which keeps that one all day.</summary>
+    /// <remarks>
+    /// <para>
+    /// At a low sun the sky outshines the ground, and a picture of dark land is as far above the open light as one of
+    /// salt or snow at noon. Its brightness can't tell the two apart, but the sun's altitude can: up to
+    /// <see cref="LowSunAltitude"/> this curve alone counts, from <see cref="HighSunAltitude"/> on the other, and in
+    /// between a straight blend of both, so nothing jumps while the sun rises.
+    /// </para>
+    /// <para>
+    /// The sun is the first View's, from where its camera is, as for the open light. So a flight down from orbit changes the
+    /// exposure as smoothly as the light, and by night this curve counts. Without an Atmosphere neither curve does.
+    /// Bright ground under a sun that never climbs, as snow in a polar winter, stays darker with a curve like
+    /// <see cref="Landscape"/>'s: lower the two altitudes there.
+    /// </para>
+    /// </remarks>
+    public ImmutableArray<ExposureCompensation>? LowSunCurve { get; init; }
+
+    /// <summary>The sun's altitude over the horizon, in radians, up to which only <see cref="LowSunCurve"/> counts: 8° by default, some 45 minutes after sunrise at 40° north.</summary>
+    public double LowSunAltitude { get; init; } = 8 * Math.PI / 180;
+
+    /// <summary>The sun's altitude over the horizon, in radians, from which only <see cref="CompensationCurve"/> counts: 16° by default.</summary>
+    public double HighSunAltitude { get; init; } = 16 * Math.PI / 180;
 
     /// <summary>How bright a night's part lit by local lights shows, in stops against Middle Grey: -1 by default, so a fire's circle still looks like night.</summary>
     /// <remarks>
@@ -119,7 +146,7 @@ public sealed record AutoExposure
     public double SkyWeight { get; init; } = 0.1;
 
     /// <summary>Throws if a value is out of range.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">A value is not finite, the clamp is reversed, the compensation curve's points do not rise or its slope passes ±1 stop per EV, a speed is not positive, the top speed towards dark is under its speed, the sky's weight is not from 0 to 1, or the percentiles are not 0 ≤ low &lt; high ≤ 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A value is not finite, the clamp is reversed, a compensation curve's points do not rise or its slope passes ±1 stop per EV, the low sun's altitude is not under the high sun's, a speed is not positive, the top speed towards dark is under its speed, the sky's weight is not from 0 to 1, or the percentiles are not 0 ≤ low &lt; high ≤ 1.</exception>
     public void Validate()
     {
         if (!double.IsFinite(MinEv100) || !double.IsFinite(MaxEv100) || MinEv100 > MaxEv100)
@@ -142,24 +169,12 @@ public sealed record AutoExposure
             throw new ArgumentOutOfRangeException(nameof(Compensation), Compensation, "Compensation is a finite number of stops, such as 0.");
         }
 
-        var curve = CompensationCurve.IsDefault ? ImmutableArray<ExposureCompensation>.Empty : CompensationCurve;
-        for (var i = 0; i < curve.Length; i++)
+        ValidateCurve(CompensationCurve, nameof(CompensationCurve));
+        ValidateCurve(LowSunCurve ?? [], nameof(LowSunCurve));
+        if (!double.IsFinite(LowSunAltitude) || !double.IsFinite(HighSunAltitude) || !(LowSunAltitude < HighSunAltitude))
         {
-            var point = curve[i];
-            if (!double.IsFinite(point.RelativeEv) || !double.IsFinite(point.Stops))
-            {
-                throw new ArgumentOutOfRangeException(nameof(CompensationCurve), point, $"Point {i} of the compensation curve needs a finite relative EV and stops.");
-            }
-
-            if (i > 0 && !(point.RelativeEv > curve[i - 1].RelativeEv))
-            {
-                throw new ArgumentOutOfRangeException(nameof(CompensationCurve), point, $"The compensation curve's points need rising relative EVs; point {i} follows {curve[i - 1]}.");
-            }
-
-            if (i > 0 && Math.Abs(point.Stops - curve[i - 1].Stops) > point.RelativeEv - curve[i - 1].RelativeEv)
-            {
-                throw new ArgumentOutOfRangeException(nameof(CompensationCurve), point, $"The compensation curve's slope lies within ±1 stop per EV, or a brighter scene could meter darker or the exposure hunt; point {i} follows {curve[i - 1]}.");
-            }
+            throw new ArgumentOutOfRangeException(
+                nameof(LowSunAltitude), LowSunAltitude, $"The sun's altitudes are finite radians with LowSunAltitude < HighSunAltitude, such as 0.14 and 0.28; HighSunAltitude is {HighSunAltitude}.");
         }
 
         if (!(LightAdaptationSpeed > 0) || !(DarkAdaptationSpeed > 0) || !double.IsFinite(LightAdaptationSpeed) || !double.IsFinite(DarkAdaptationSpeed))
@@ -183,6 +198,29 @@ public sealed record AutoExposure
         if (!(SkyWeight >= 0) || !(SkyWeight <= 1))
         {
             throw new ArgumentOutOfRangeException(nameof(SkyWeight), SkyWeight, "SkyWeight is what a pixel of sky counts against one of a surface, from 0 to 1, such as 0.1.");
+        }
+    }
+
+    private static void ValidateCurve(ImmutableArray<ExposureCompensation> points, string name)
+    {
+        var curve = points.IsDefault ? [] : points;
+        for (var i = 0; i < curve.Length; i++)
+        {
+            var point = curve[i];
+            if (!double.IsFinite(point.RelativeEv) || !double.IsFinite(point.Stops))
+            {
+                throw new ArgumentOutOfRangeException(name, point, $"Point {i} needs a finite relative EV and stops.");
+            }
+
+            if (i > 0 && !(point.RelativeEv > curve[i - 1].RelativeEv))
+            {
+                throw new ArgumentOutOfRangeException(name, point, $"A compensation curve's points need rising relative EVs; point {i} follows {curve[i - 1]}.");
+            }
+
+            if (i > 0 && Math.Abs(point.Stops - curve[i - 1].Stops) > point.RelativeEv - curve[i - 1].RelativeEv)
+            {
+                throw new ArgumentOutOfRangeException(name, point, $"A compensation curve's slope lies within ±1 stop per EV, or a brighter scene could meter darker or the exposure hunt; point {i} follows {curve[i - 1]}.");
+            }
         }
     }
 }

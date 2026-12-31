@@ -96,6 +96,7 @@ public sealed class SwingingChains
     private readonly (int Line, int Link, int Shape, float Keep)[] _near;
 
     private double3 _origin;
+    private Vector3 _moved;
     private double _left;
     private double _drift;
     private bool _hasPose;
@@ -310,7 +311,7 @@ public sealed class SwingingChains
         var bones = pose.Writable;
         TakeTurns(bones);
         var axes = Single(pose.Axes);
-        var moved = Single(pose.Origin - _origin);
+        var moved = _moved = Single(pose.Origin - _origin);
         var isJump = Hang(bones, axes, moved);
         Place(bones, axes, moved, isNew: isJump || !_hasPose);
         _origin = pose.Origin;
@@ -497,7 +498,7 @@ public sealed class SwingingChains
             }
 
             // Threads and lengths pull at each other, so by turns; the lengths have the last word.
-            var near = _shapes.Length > 0 ? Look(share) : 0;
+            var near = _shapes.Length > 0 ? Look(share, (float)each) : 0;
             for (var round = _isLinked ? 0 : near > 0 ? Rounds - LooseRounds : Rounds; round < Rounds; round++)
             {
                 if (_isLinked)
@@ -670,14 +671,16 @@ public sealed class SwingingChains
         }
     }
 
-    // Which bones are near a shape, with the shapes as they are at this step: boxes about whole chains first, then about single bones. Returns how
-    // many there are.
+    // Which bones are near a shape: boxes about whole chains first, then about single bones. Returns how many there are. The chains are drawn as they
+    // were a step ago, on a body as it is now, so they meet the shapes as they will be a step on, seen from the body: a runner's knee goes by 5 cm in one.
+    // each: a step's share of the Frame.
     [HotPath]
-    private int Look(float share)
+    private int Look(float share, float each)
     {
+        var (then, goes) = (share + each, _moved * each);
         foreach (ref var shape in _shapes.AsSpan())
         {
-            var (at, end) = (Vector3.Lerp(shape.From, shape.To, share), Vector3.Lerp(shape.FromEnd, shape.ToEnd, share));
+            var (at, end) = (Vector3.Lerp(shape.From, shape.To, then) - goes, Vector3.Lerp(shape.FromEnd, shape.ToEnd, then) - goes);
             (shape.Went, shape.EndWent, shape.At, shape.End) = (at - shape.At, end - shape.End, at, end);
             var room = new Vector3(MathF.Max(shape.Is.FromRadius, shape.Is.ToRadius) + Nearby);
             (shape.Low, shape.High) = (Vector3.Min(shape.At, shape.End) - room, Vector3.Max(shape.At, shape.End) + room);

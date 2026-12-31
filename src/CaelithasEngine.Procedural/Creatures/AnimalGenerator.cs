@@ -17,7 +17,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
     public override string Id => "animal";
 
     /// <inheritdoc/>
-    public override int Version => 3;
+    public override int Version => 4;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The plan is broken: a part grows from a later one, has too few sections, or a leg too few joints.</exception>
