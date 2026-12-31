@@ -86,6 +86,7 @@ A joint takes 0.06 µs a step in a tail that is pulled back on a moving body, an
 `ChainPlan.IsLinked` makes chains side by side one piece of cloth, as they are listed:
 
 - **Threads across,** from each joint to the one beside it, may slacken but not stretch: by half their length for a cloak that falls in folds, by a tenth for a banner with a rod in its hem (`ChainPlan.Slack`). A step ties them and straightens the chains by turns, six times, from the one side and from the other; the bones' lengths have the last word. Three times let threads stretch by 9% in a storm of 25 m/s along the cloth, six by less than 5%.
+- **Spare cloth:** `ChainPlan.Fullness` lets them go farther apart than at rest, as folds open. 0 by default, for cloth that hangs flat; 0.15 for a [cloak](cloaks.md).
 - **Slanting threads** too, from each joint to the one above the one beside, 2% longer than at rest at most. Without them nothing kept the cloth square: in gusts a banner leaned over sideways like a rack of loose slats, up to nearly level (seen in a clip, 2026-12-30; no still showed it).
 - **The air pushes by how squarely the cloth faces it,** worked out from the joints around. Of what blows along it only 4% counts. So a banner edge-on to the wind hangs and flutters, and one that faces it lifts.
 
@@ -102,6 +103,7 @@ Shapes = [new ChainShape("leftUpperLeg", From: Vector3.Zero, To: new Vector3(0, 
 - **The search comes first.** Boxes about whole chains are held against boxes about shapes, then single bones; only what is left takes the exact test, the nearest places of two lines. So a chain at the back never meets the front of a calf.
 - **Pushed twice a step,** in the second and the fifth of its six rounds, so that the threads have a round left each time to pull even again. In the last two rounds, at the same price, threads were stretched by 16%.
 - **A bone is pushed, not a joint:** both its ends by their share, so no leg slips through between two joints.
+- **Shapes are met as they will be a step on.** What is drawn of a chain is a step old, and the body is drawn as it is now. In a sharp turn at a run a knee goes by 5 cm in a step, and a cloak's edge was drawn 2.6 cm inside the thigh that had pushed it out in full; now by 0.2 cm at most. Each chain counts from where it will hang then: in a turn a shoulder goes 1 cm farther in a step than the body does.
 - **A push leaves no speed behind.** What lies on a shape goes along with it and slides on it, slowed by a tenth a step. With the speed left in, cloth hopped on a leg.
 - **Shapes move evenly within a Frame,** as what a chain hangs on does: at 30 Frames a second a thigh doesn't jump into the cloth.
 - **Where a chain hangs nearer to a shape than its `Radius`,** its first bone keeps only as far as it hangs, and a push does less the nearer it is to there. Pushed out all the way, the cloak's top flew 2 cm to and fro from Frame to Frame. Hang a chain where no shape comes: a lantern on a belt 6 cm above the hip joint hung inside the thigh whenever a sharp turn threw it up.

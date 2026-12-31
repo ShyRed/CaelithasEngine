@@ -32,6 +32,10 @@ public sealed record ChainPlan
     /// folds; 0.1 for a banner with a rod in its hem, which keeps its width.</summary>
     public float Slack { get; init; } = 0.5f;
 
+    /// <summary>How much farther than at rest two joints of linked chains side by side may go, as a share: cloth with folds has more width than it shows,
+    /// and they open when something pushes, such as an elbow under a cloak. 0 by default, for cloth that hangs flat, such as a banner.</summary>
+    public float Fullness { get; init; }
+
     /// <summary>What the chains bump against: capsules on bones of the same body, such as thighs under a cloak. None by default, and then none is
     /// looked for. One on a bone the body doesn't have is left out.</summary>
     public ImmutableArray<ChainShape> Shapes { get; init; } = [];
@@ -63,7 +67,7 @@ public sealed record ChainPlan
         return new ChainPlan
         {
             Chains = [.. cloak.Strips.Select((strip, at) => new Chain(strip.Bones, strip.Tip, Hangs(at == 0 || at == cloak.Strips.Length - 1 ? braid : wool, strip.Bones.Length)))],
-            IsLinked = true, Slack = 0.2f, Joint = wool,
+            IsLinked = true, Slack = 0.2f, Fullness = 0.15f, Joint = wool,
             Shapes = [.. cloak.Body.Select(static part => new ChainShape(part.Bone, part.From, part.To, part.FromRadius, part.ToRadius))],
         };
 
