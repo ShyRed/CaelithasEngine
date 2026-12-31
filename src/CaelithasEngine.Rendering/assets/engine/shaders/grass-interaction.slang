@@ -15,7 +15,7 @@ struct Contact
 
 [[vk::push_constant]] cbuffer InteractionPush
 {
-    uint2* last;         // the last field, or null to start from none
+    uint2* last;         // the last field; none of it counts while lastLive is empty
     uint2* next;         // this one
     Contact* contacts;
     int2 phase;          // a texel's place in the buffers is its place on the map plus this, modulo the side
@@ -97,7 +97,7 @@ void grassInteraction(uint3 group : SV_GroupID, uint3 id : SV_DispatchThreadID, 
     int mask = int(side) - 1;
     int2 place = (at + phase) & mask;
     int2 was = at + move;
-    bool stayed = uint64_t(last) != 0 && all(was >= lastLive.xy) && all(was < lastLive.zw);
+    bool stayed = all(was >= lastLive.xy) && all(was < lastLive.zw);
     int2 lastPlace = (was + lastPhase) & mask;
     uint2 word = uint2(0u, 0u);
     if (stayed)

@@ -164,6 +164,7 @@ internal sealed unsafe partial class AtmospherePass
             record.Colours = buffer.Address + ColoursOffset;
             record.Stars = buffer.Address + StarsOffset;
             record.StarCount = (uint)stars;
+            _gpu.CheckAddresses(record);
             records[v] = record;
         }
 
@@ -209,11 +210,12 @@ internal sealed unsafe partial class AtmospherePass
                 bound = _bodyOf[v];
             }
 
-            var push = new Push
+            var push = _noPush with
             {
                 Atmosphere = ring.Address + (ulong)(v * sizeof(Record)), Views = ring.Address, View = (uint)v, ViewCount = (uint)_preparedViews, Sky = buffer.Address,
                 Clouds = CloudAddress(pass.Slot),
             };
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _skyObjects);
             table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
@@ -360,7 +362,7 @@ internal sealed unsafe partial class AtmospherePass
 
     // sky-objects.slang's Sky record, one per View.
     [StructLayout(LayoutKind.Sequential)]
-    private struct SkyRecord
+    private struct SkyRecord : IAddressRecord
     {
         public ulong Colours;
         public ulong Stars;
@@ -380,6 +382,10 @@ internal sealed unsafe partial class AtmospherePass
         public float4 Visibility;
         public float4 SunSplat;
         public float4 MoonSplat;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Colours) ? nameof(Colours) :
+            GpuDevice.IsNull(Stars) ? nameof(Stars) : null;
     }
 
     private struct SkyBuffer

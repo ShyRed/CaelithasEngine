@@ -95,6 +95,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
     private readonly VkFence[] _idle = [];
     private RunLog? _runLog;
     private bool _disposed;
+    private readonly VkBuffer _zeroBuffer;
+    private readonly VmaAllocation _zeroMemory;
 
     private GpuDevice(
         Instance instance, ValidationLog? validation, VkDebugUtilsMessengerEXT messenger, ILogger logger,
@@ -156,10 +158,13 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 Instance = instance.Handle,
                 VulkanApiVersion = (uint)VulkanHelpers.Api.VERSION_1_3,
             });
+            (_zeroBuffer, _zeroMemory) = CreateZeroBuffer(out var zeros);
+            Zeros = Clear(zeros);
         }
         catch
         {
-            // Create destroys the surface and the instance. Destroying a fence never made is a no-op.
+            // Create destroys the surface and the instance. What was made last goes first; destroying what was never made is a no-op.
+            DestroyAllocator();
             DestroyIdleFences();
             Marks?.Dispose();
             Device.Dispose();
@@ -181,6 +186,28 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     /// <summary>The features enabled on the device: every required one, and the optional ones it offers.</summary>
     public DeviceFeatures EnabledFeatures { get; }
+
+    // The address of ZeroBytes of zeros, for an address in a record or push constants when there is nothing it could point at: a number or a flag says so,
+    // never a 0 in its place. A shader's branch that keeps from a null address isn't enough, as AMD's compiler may read through it before the branch
+    // (docs/design/rendering.md).
+    // - No shader writes here. What one writes gets the real buffer, or Scratch.
+    // - Such an early read comes with the index the shader worked out, however large. So this is only for reads that end within ZeroBytes; where a real
+    //   buffer of that size exists, hand that over.
+    // - A record that holds addresses itself is never read from here: its own would be 0.
+    internal ulong Zeros { get; }
+
+    internal const int ZeroBytes = 64 * 1024;
+
+    // The address of ScratchBytes for an address that a shader writes, where no code of that shader comes to the write. A write that comes all the same
+    // spoils nothing that anybody reads. What it holds isn't known, and nothing may rest on it.
+    internal ulong Scratch => Zeros + ZeroBytes;
+
+    internal const int ScratchBytes = 256;
+
+    // Whether an address is null: also one that an offset was added to, where no buffer is. No device has memory in the first 64 KB.
+    internal static bool IsNull(ulong address) => address < NullBytes;
+
+    private const ulong NullBytes = 64 * 1024;
 
     /// <summary>Whether the validation layer runs.</summary>
     public bool IsValidating => _validation is not null;
@@ -465,15 +492,71 @@ public sealed unsafe partial class GpuDevice : IDisposable
             Instance.DestroySurfaceKHR(first.Surface, null);
         }
 
+        DestroyAllocator();
         DestroyIdleFences();
         Marks?.Dispose();
-        Device.DestroyVmaAllocator(Allocator);
         Device.Dispose();
         DestroyInstance(Instance, _messenger, _validation);
         if (_validation is { Errors: > 0 } validation)
         {
             LogValidationTotal(_logger, validation.Errors);
         }
+    }
+
+    // Under validation, that a record handed to a shader has no null address and none of the zeros' that it writes. Costs a comparison without.
+    [HotPath]
+    internal void CheckAddresses<T>(in T record)
+        where T : unmanaged, IAddressRecord
+    {
+        if (IsValidating)
+        {
+            ThrowIfWrongAddress(record, Zeros);
+        }
+    }
+
+    internal static void ThrowIfWrongAddress<T>(in T record, ulong zeros)
+        where T : unmanaged, IAddressRecord
+    {
+        if (record.WrongAddress(zeros) is { } field)
+        {
+            throw new InvalidOperationException($"{typeof(T)}.{field} is a null address, which some GPU drivers read whatever branch the shader puts before it, or the zeros that all share though a shader writes there. Give it a real buffer, or GpuDevice.Zeros or Scratch, and a flag or a count that says there is nothing.");
+        }
+    }
+
+    private (VkBuffer Buffer, VmaAllocation Memory) CreateZeroBuffer(out VmaAllocationInfo allocated)
+    {
+        var info = new VkBufferCreateInfo
+        {
+            Size = (Brutal.ByteSize64)(ZeroBytes + ScratchBytes),
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
+            SharingMode = VkSharingMode.Exclusive,
+        };
+        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto, Flags = VmaAllocationCreateFlags.HostAccessSequentialWriteBit | VmaAllocationCreateFlags.MappedBit };
+        Check(Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out allocated), "vmaCreateBuffer");
+        return (buffer, memory);
+    }
+
+    // Fills the zeros, once their buffer has its owner, and returns their address.
+    private ulong Clear(in VmaAllocationInfo zeros)
+    {
+        NativeMemory.Clear(zeros.PMappedData, ZeroBytes + ScratchBytes);
+        Check(Allocator.FlushAllocation(_zeroMemory, default, (Brutal.ByteSize)(ZeroBytes + ScratchBytes)), "vmaFlushAllocation");
+        return Unsafe.BitCast<VkDeviceAddress, ulong>(Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = _zeroBuffer }));
+    }
+
+    private void DestroyAllocator()
+    {
+        if (Allocator is not { } allocator)
+        {
+            return;
+        }
+
+        if (!_zeroBuffer.IsNull())
+        {
+            allocator.DestroyBuffer(_zeroBuffer, _zeroMemory);
+        }
+
+        Device.DestroyVmaAllocator(allocator);
     }
 
     internal static void Check(VkResult result, string call)
