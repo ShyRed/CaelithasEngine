@@ -19,7 +19,7 @@ Grass, trees and particles bend by thousands, and none of them can ask the [air]
 - **`Renderer.Air`** takes the body's frame, the weather or a `SteadyWind`, and the Frame's `WindTime`. Without it nothing is made. `Renderer.Wind` still sways all that is drawn, so no picture changes.
 - **A pattern lasts two minutes** and has no strength when it comes in, so its texels are filled while it grows and none is made ahead.
 - **After a jump,** as on landing, all is missing at once. 256 texels a Frame are filled for all Views together, nearest first, and the gusts reach out from the camera by half a texel a Frame, so they grow in and never pop.
-- **No Frame in flight reads a texel that is being written.** Gusts end 6 texels inside the window's edge, and only what left the window is written over.
+- **No Frame in flight reads a texel that is being written.** Gusts end 6 texels inside the window's edge, and only what left the window is written over. That holds up to near 2 km/s, or 72 m within the Frames in flight; a faster camera may see a far gust of another place for a Frame. Every write is flushed, as the memory needn't be coherent.
 - **Fast days.** From 60 times real time on there are no gusts ([two clocks](weather.md#wind-near-the-ground)), so the map has nothing to fill.
 - **The grass's own field** picks new axes as soon as the wind has turned by 2.6 degrees, and its gusts would jump. The map's axes stay with their pattern, so B10e cures that.
 

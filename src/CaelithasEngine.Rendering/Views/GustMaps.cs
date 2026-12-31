@@ -10,8 +10,10 @@ using CaelithasEngine.Rendering.Swapchains;
 namespace CaelithasEngine.Rendering.Views;
 
 // Each View's gusts on the GPU: a buffer that the processor writes and shaders read by its address (gust-map.slang), a header for each Frame in
-// flight and then the texels. Nothing is made before a game hands in its air. The texels are one for all Frames in flight, as GustMap never writes one
-// that a Frame before could read; only just after a jump may one show a gust of the place left behind.
+// flight and then the texels. Nothing is made before a game hands in its air. The texels are one for all Frames in flight, as GustMap doesn't write one
+// that a Frame before could read, but for a camera near 2 km/s; just after a jump one may show a gust of the place left behind.
+//
+// Every write is flushed: VMA may give memory that isn't coherent, though none of the GPUs we test on does. On coherent memory a flush does nothing.
 internal sealed unsafe class GustMaps(GpuDevice gpu) : IDisposable
 {
     // Texels worked out a Frame at most, for all Views together: some 40 µs. All a View needs after a jump takes about 40 Frames.
@@ -76,6 +78,11 @@ internal sealed unsafe class GustMaps(GpuDevice gpu) : IDisposable
             }
 
             view.Header = header;
+            var (first, last) = view.Map.Written;
+            if (first <= last)
+            {
+                Flush(view, HeadersBytes + (first * sizeof(ulong)), (last - first + 1) * sizeof(ulong));
+            }
         }
     }
 
@@ -86,6 +93,7 @@ internal sealed unsafe class GustMaps(GpuDevice gpu) : IDisposable
         foreach (var view in _views)
         {
             ((GustHeader*)view.Mapped)[slot] = view.Header;
+            Flush(view, slot * sizeof(GustHeader), sizeof(GustHeader));
         }
     }
 
@@ -98,6 +106,10 @@ internal sealed unsafe class GustMaps(GpuDevice gpu) : IDisposable
 
         _views.Clear();
     }
+
+    [HotPath]
+    private void Flush(ViewGusts view, int from, int bytes) =>
+        GpuDevice.Check(gpu.Allocator.FlushAllocation(view.Memory, (Brutal.ByteSize)(nuint)from, (Brutal.ByteSize)(nuint)bytes), "vmaFlushAllocation");
 
     private void Add()
     {
@@ -116,7 +128,9 @@ internal sealed unsafe class GustMaps(GpuDevice gpu) : IDisposable
         var address = gpu.Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer });
         var mapped = (byte*)allocated.PMappedData;
         NativeMemory.Clear(mapped, (nuint)BytesPerView);
-        _views.Add(new ViewGusts(buffer, memory, mapped, System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address)));
+        var view = new ViewGusts(buffer, memory, mapped, System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(address));
+        Flush(view, 0, BytesPerView);
+        _views.Add(view);
     }
 
     private sealed class ViewGusts(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address)

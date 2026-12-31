@@ -15,7 +15,8 @@ namespace CaelithasEngine.Rendering.Views;
 // filled while it grows and nothing is made ahead.
 //
 // After a jump all is missing at once. It is filled nearest first, so many texels a Frame, and the gusts reach out from the camera as far as there are
-// any. They end inside the window's edge, so a Frame still in flight never reads a texel that this one writes.
+// any. They end inside the window's edge, so a Frame still in flight doesn't read a texel that this one writes, unless the camera has gone some 9 fine
+// texels since: 72 m within the Frames in flight, near 2 km/s at 60 a second. Then a gust far off may be of another place for a Frame.
 internal sealed class GustMap
 {
     // Texels along a side, sizes of texel, and their metres.
@@ -44,6 +45,9 @@ internal sealed class GustMap
     // Texels worked out so far, for tests and the timings.
     public long Made { get; private set; }
 
+    // The first and the last texel that the last Update wrote; the first is the greater one if it wrote none.
+    public (int First, int Last) Written { get; private set; } = (int.MaxValue, -1);
+
     // Whether all that is in view is there.
     public bool IsWhole { get; private set; }
 
@@ -63,6 +67,7 @@ internal sealed class GustMap
     [HotPath]
     public GustHeader Update(in GustPatterns gusts, double3 direction, double3 metres, in FrameTransform toFrame, Span<ulong> texels, int budget)
     {
+        Written = (int.MaxValue, -1);
         var step = metres - _last;
         if (!_hasLast || double3.Dot(step, step) > Jump * Jump)
         {
@@ -140,6 +145,7 @@ internal sealed class GustMap
 
                     texels[offset + texel] = Packed(gust.Undrifted(pattern.Origin + (pattern.AxisX * ((i + 0.5) * cell)) + (pattern.AxisY * ((j + 0.5) * cell))));
                     (has, window.IsFilled[texel]) = (key, true);
+                    Written = (Math.Min(Written.First, offset + texel), Math.Max(Written.Last, offset + texel));
                     Made++;
                 }
 
