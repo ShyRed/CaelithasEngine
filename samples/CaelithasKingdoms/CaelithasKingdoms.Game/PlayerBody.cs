@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using Brutal.Numerics;
+using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Physics;

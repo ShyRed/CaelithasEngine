@@ -91,12 +91,14 @@ public sealed class SwingingChains
     // How close joints of linked chains may come, as a share of the way between them at rest.
     private readonly float _closest;
 
+    // And how far apart.
+    private readonly float _farthest;
+
     // What the chains bump against, and which bones are near which shape in this step.
     private readonly Shape[] _shapes;
     private readonly (int Line, int Link, int Shape, float Keep)[] _near;
 
     private double3 _origin;
-    private Vector3 _moved;
     private double _left;
     private double _drift;
     private bool _hasPose;
@@ -131,7 +133,12 @@ public sealed class SwingingChains
             throw new ArgumentException($"Linked chains may come closer by a share of 0 to 1, not {plan.Slack}.", nameof(plan));
         }
 
-        _closest = 1 - plan.Slack;
+        if (!(plan.Fullness is >= 0 and <= 1))
+        {
+            throw new ArgumentException($"Linked chains may go farther apart by a share of 0 to 1, not {plan.Fullness}.", nameof(plan));
+        }
+
+        (_closest, _farthest) = (1 - plan.Slack, 1 + plan.Fullness);
         var isLeg = new bool[bones.Length];
         foreach (var leg in skeleton.Legs)
         {
@@ -160,7 +167,7 @@ public sealed class SwingingChains
         var most = _lines.Length == 0 ? 0 : _lines.Max(static line => line.Count);
         (_ways, _shares, _pulls) = (new Vector3[most], new float[most], new float[most]);
         _noise = NoiseKey.From(seed.Derive("swinging chains"));
-        _shapes = [.. plan.Shapes.Where(shape => names.IndexOf(shape.Bone) >= 0).Select(shape => new Shape { Bone = names.IndexOf(shape.Bone), Is = Fitting(shape) })];
+        _shapes = plan.Shapes.IsDefault ? [] : [.. plan.Shapes.Where(shape => names.IndexOf(shape.Bone) >= 0).Select(shape => new Shape { Bone = names.IndexOf(shape.Bone), Is = Fitting(shape) })];
         _near = new (int, int, int, float)[_shapes.Length * _links.Length];
         _isLinked = plan.IsLinked && _lines.Length > 1;
         if (_isLinked)
@@ -311,7 +318,7 @@ public sealed class SwingingChains
         var bones = pose.Writable;
         TakeTurns(bones);
         var axes = Single(pose.Axes);
-        var moved = _moved = Single(pose.Origin - _origin);
+        var moved = Single(pose.Origin - _origin);
         var isJump = Hang(bones, axes, moved);
         Place(bones, axes, moved, isNew: isJump || !_hasPose);
         _origin = pose.Origin;
@@ -624,7 +631,7 @@ public sealed class SwingingChains
         return right.StepPlace - left.StepPlace + _points[right.First + joint].Before - _points[left.First + joint].Before;
     }
 
-    // The threads between linked chains, each brought back by both its ends to no longer than at rest: straight across from joint to joint, and
+    // The threads between linked chains, each brought back by both its ends to no longer than at rest and what its folds give: straight across from joint to joint, and
     // slanting to the joint above the one beside, or to where that chain hangs, without which cloth would lean over like a rack of loose slats.
     [HotPath]
     private void Tie(bool isBackwards)
@@ -643,9 +650,9 @@ public sealed class SwingingChains
                 var (first, second) = (_links[beside.First + i].Lightness, link.Lightness);
                 ref var one = ref _points[beside.First + i].Offset;
                 ref var other = ref _points[line.First + i].Offset;
-                Pull(ref one, first, ref other, second, between, link.Beside * _closest, link.Beside);
-                Pull(ref besideAbove, besideLight, ref other, second, between, 0, link.Slant * Give);
-                Pull(ref one, first, ref lineAbove, lineLight, between, 0, link.SlantBack * Give);
+                Pull(ref one, first, ref other, second, between, link.Beside * _closest, link.Beside * _farthest);
+                Pull(ref besideAbove, besideLight, ref other, second, between, 0, link.Slant * Give * _farthest);
+                Pull(ref one, first, ref lineAbove, lineLight, between, 0, link.SlantBack * Give * _farthest);
                 if (i > 0)
                 {
                     (_points[beside.First + i - 1].Offset, _points[line.First + i - 1].Offset) = (besideAbove, lineAbove);
@@ -672,15 +679,15 @@ public sealed class SwingingChains
     }
 
     // Which bones are near a shape: boxes about whole chains first, then about single bones. Returns how many there are. The chains are drawn as they
-    // were a step ago, on a body as it is now, so they meet the shapes as they will be a step on, seen from the body: a runner's knee goes by 5 cm in one.
-    // each: a step's share of the Frame.
+    // were a step ago, from where they hang now, on a body as it is now. So they meet the shapes as they will be a step on, seen from where each will
+    // hang then: a runner's knee goes by 5 cm in one, and in a turn a shoulder by 1 cm more than the body. each: a step's share of the Frame.
     [HotPath]
     private int Look(float share, float each)
     {
-        var (then, goes) = (share + each, _moved * each);
+        var then = share + each;
         foreach (ref var shape in _shapes.AsSpan())
         {
-            var (at, end) = (Vector3.Lerp(shape.From, shape.To, then) - goes, Vector3.Lerp(shape.FromEnd, shape.ToEnd, then) - goes);
+            var (at, end) = (Vector3.Lerp(shape.From, shape.To, then), Vector3.Lerp(shape.FromEnd, shape.ToEnd, then));
             (shape.Went, shape.EndWent, shape.At, shape.End) = (at - shape.At, end - shape.End, at, end);
             var room = new Vector3(MathF.Max(shape.Is.FromRadius, shape.Is.ToRadius) + Nearby);
             (shape.Low, shape.High) = (Vector3.Min(shape.At, shape.End) - room, Vector3.Max(shape.At, shape.End) + room);
@@ -689,12 +696,13 @@ public sealed class SwingingChains
         var count = 0;
         for (var l = 0; l < _lines.Length; l++)
         {
-            ref readonly var line = ref _lines[l];
-            var root = line.StepPlace + line.Went;
+            ref var line = ref _lines[l];
+            line.Ahead = line.StepPlace + ((line.Place - line.FromPlace) * each);
+            var root = line.Ahead + line.Went;
             var (low, high, thick) = (root, root, 0f);
             for (var i = line.First; i < line.First + line.Count; i++)
             {
-                var end = line.StepPlace + _points[i].Offset;
+                var end = line.Ahead + _points[i].Offset;
                 (low, high, thick) = (Vector3.Min(low, end), Vector3.Max(high, end), MathF.Max(thick, _links[i].Joint.Radius));
             }
 
@@ -710,7 +718,7 @@ public sealed class SwingingChains
                 var begin = root;
                 for (var i = line.First; i < line.First + line.Count; i++)
                 {
-                    var end = line.StepPlace + _points[i].Offset;
+                    var end = line.Ahead + _points[i].Offset;
                     var around = new Vector3(_links[i].Joint.Radius);
                     if (Meets(Vector3.Min(begin, end) - around, Vector3.Max(begin, end) + around, shape.Low, shape.High))
                     {
@@ -746,7 +754,7 @@ public sealed class SwingingChains
             ref readonly var line = ref _lines[l];
             ref readonly var shape = ref _shapes[s];
             var isFirst = i == line.First;
-            var (begin, end) = (line.StepPlace + (isFirst ? line.Went : _points[i - 1].Offset), line.StepPlace + _points[i].Offset);
+            var (begin, end) = (line.Ahead + (isFirst ? line.Went : _points[i - 1].Offset), line.Ahead + _points[i].Offset);
             var (along, across) = Nearest(begin, end, shape.At, shape.End);
             var gap = Vector3.Lerp(begin, end, along) - Vector3.Lerp(shape.At, shape.End, across);
             var (distance, wanted) = (gap.Length(), keep + float.Lerp(shape.Is.FromRadius, shape.Is.ToRadius, across));
@@ -962,6 +970,9 @@ public sealed class SwingingChains
 
         // Where it hung at the last step.
         public Vector3 StepPlace;
+
+        // The same as its shapes meet it: a step on.
+        public Vector3 Ahead;
 
         // How far that goes in this step.
         public Vector3 Went;

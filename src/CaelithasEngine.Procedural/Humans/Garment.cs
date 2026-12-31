@@ -138,7 +138,7 @@ public abstract record Garment
                     HumanoidBones.Neck, HumanoidBones.UpperChest, HumanoidBones.Chest, HumanoidBones.LeftShoulder, HumanoidBones.RightShoulder,
                     HumanoidBones.LeftUpperArm, HumanoidBones.RightUpperArm,
                 ],
-                Bared = [HumanoidBones.LeftShoulder, HumanoidBones.RightShoulder, HumanoidBones.LeftUpperArm, HumanoidBones.RightUpperArm],
+                Bared = [HumanoidBones.Neck, HumanoidBones.LeftShoulder, HumanoidBones.RightShoulder, HumanoidBones.LeftUpperArm, HumanoidBones.RightUpperArm],
                 From = -0.12f, To = 1.08f, HangsFrom = 0.5f, FoldCount = 4, Uneven = 0.01f, LinedFrom = 0.65f, Grid = (14, 56),
                 Stops = [new(-0.12f, 0.004f), new(0.1f, 0.010f, 0, 0.004f), new(0.5f, 0.018f, 0.002f), new(0.75f, 0.022f, 0.008f), new(1.08f, 0.030f, 0.020f)],
             },
