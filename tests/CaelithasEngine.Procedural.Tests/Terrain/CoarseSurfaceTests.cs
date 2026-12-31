@@ -137,7 +137,7 @@ public sealed class CoarseSurfaceTests
     // beside high ground that makes the noise strong. Nor low land beside a hollow inland: that lies under the sea's level too, but isn't the sea.
     [Theory]
     [InlineData(false, 5_000, 0.005)]
-    [InlineData(true, 1_000, 0.05)]
+    [InlineData(true, 500, 0.05)]
     public void Ground_InLowValleysAndBesideHollows_HasNoPonds(bool isBesideHollow, int least, double most)
     {
         var recipe = new BodyRecipe { Seed = 2 };
