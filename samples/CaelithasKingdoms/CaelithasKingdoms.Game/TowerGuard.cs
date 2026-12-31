@@ -9,6 +9,7 @@ using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Helms;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Staffs;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -16,8 +17,8 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
-// The guard before the ruined tower (HomeGuard): breathes, shifts their weight, looks round, and at the player who comes near. Their helm is a mesh of its own on the head's bone, and a
-// comrade's hat lies on the bench. Made on the host's Generation pool. Owned by the main thread; once they stand, a Frame allocates nothing.
+// The guard before the ruined tower (HomeGuard): breathes, shifts their weight, looks round, and at the player who comes near. Their helm is a mesh of its own on the head's bone, the right hand holds a spear
+// that stands beside them (StaffHand), and a comrade's hat lies on the bench. Made on the host's Generation pool. Owned by the main thread; once they stand, a Frame allocates nothing.
 internal sealed class TowerGuard : IDisposable
 {
     // From how near they look at the player, and until how far, in metres.
@@ -31,9 +32,6 @@ internal sealed class TowerGuard : IDisposable
 
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
-
-    // Arms off the skirt and a little bent, as nobody's hang straight.
-    private static readonly Clip Arms = Holding();
 
     // They breathe, stand on one leg and then on the other, and now and then look round to one side or the other, seldom twice the same way.
     private static readonly RestPlan Watch = new()
@@ -61,6 +59,8 @@ internal sealed class TowerGuard : IDisposable
     private MeshBundle? _made;
     private MeshBundle? _helm;
     private MeshBundle? _hat;
+    private MeshBundle? _spear;
+    private StaffHand? _hand;
     private GaitDriver? _stands;
     private RestMovements? _rest;
     private PoseLayers? _layers;
@@ -81,6 +81,7 @@ internal sealed class TowerGuard : IDisposable
         _helms = _scheduler.Add(new HelmGenerator(), sink);
         _hatKey = _helms.Generator.Key(HomeGuard.Hat);
         _helms.Request(HomeGuard.Hat, 0, out _);
+        _scheduler.Add(new StaffGenerator(), sink).Request(HomeGuard.Spear, 0, out _);
         _scheduler.Add(new HumanGenerator(), sink).Request(HomeGuard.Person, 0, out _);
     }
 
@@ -161,10 +162,12 @@ internal sealed class TowerGuard : IDisposable
         _rest!.Stand(pose, seconds, often);
         _rest.Apply(pose, seconds, often);
         _layers!.Apply(pose, seconds);
+        _hand!.Apply(pose, seconds);
         var (guard, helm) = (_shown[0], _shown[1]);
         guard.SetPose(pose.Bones);
         var (at, turn) = pose.Place(_on.Bone, _on.Offset, Quaternion.Identity);
         (helm.Position, helm.Rotation) = (new UniversePosition(_body, at), turn);
+        _shown[3].Rotation = _hand.Staff.Turn;
     }
 
     // Whether all of it is there; hands it to the renderer once it is.
@@ -176,7 +179,7 @@ internal sealed class TowerGuard : IDisposable
         }
 
         _scheduler.Integrate();
-        if (_human is null || _made is null || _helm is null || _hat is null || _clothes.Wool is not { } wool || _clothes.Leather is not { } leather || _clothes.Quilted is not { } quilted || _clothes.Metal is not { } metal)
+        if (_human is null || _made is null || _helm is null || _hat is null || _spear is null || _clothes.Wool is not { } wool || _clothes.Leather is not { } leather || _clothes.Quilted is not { } quilted || _clothes.Metal is not { } metal || _clothes.Wood is not { } wood)
         {
             return false;
         }
@@ -188,6 +191,9 @@ internal sealed class TowerGuard : IDisposable
             _meshes.Add(renderer.CreateMesh(_made, [wool, _clothes.Eyes, leather, quilted], finestLevel: _level));
             _meshes.Add(renderer.CreateMesh(_helm, [metal], finestLevel: _level));
             _meshes.Add(renderer.CreateMesh(_hat, [metal], finestLevel: _level));
+
+            // By StaffGenerator's slots.
+            _meshes.Add(renderer.CreateMesh(_spear, [metal, wood], finestLevel: _level));
         }
 
         _stands!.Advance(_ground, new CreatureMotion(_place.Feet, _place.Heading, Speed: 0), 0);
@@ -199,6 +205,9 @@ internal sealed class TowerGuard : IDisposable
 
         // As somebody put it down: turned a little.
         _shown[2].Rotation = CaelithasEngine.Universe.Rotation.Compose(Turn(hat), CaelithasEngine.Universe.Rotation.About(new double3(0, 1, 0), 0.9));
+        _hand!.Stand(_stands.Pose, _place.Heading, _ground);
+        _shown.Add(renderer.AddMesh(_meshes[3], new UniversePosition(_body, _hand.Staff.Foot)));
+        _shown[3].Rotation = _hand.Staff.Turn;
         Stand(null, 0);
         return true;
     }
@@ -243,14 +252,13 @@ internal sealed class TowerGuard : IDisposable
         Quaternion To(float share) => Quaternion.CreateFromAxisAngle(Vector3.UnitY, share * turn) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, share * down);
     }
 
-    private static Clip Holding()
+    // The left arm off the skirt and a little bent, as nobody's hangs straight, and its hand at ease.
+    private static Clip Hanging(Human human)
     {
         var draft = new ClipDraft("at ease", seconds: 1);
         draft.Turn(HumanoidBones.LeftUpperArm, 0, About(Vector3.UnitZ, 0.13f) * About(Vector3.UnitX, 0.06f));
         draft.Turn(HumanoidBones.LeftLowerArm, 0, About(Vector3.UnitX, -0.28f));
-        draft.Turn(HumanoidBones.RightUpperArm, 0, About(Vector3.UnitZ, -0.13f) * About(Vector3.UnitX, 0.02f));
-        draft.Turn(HumanoidBones.RightLowerArm, 0, About(Vector3.UnitX, -0.22f));
-        return draft.Build();
+        return HandPose.Relaxed.AddTo(draft, 0, human.Skeleton, human.Names, isLeft: true).Build();
 
         static Quaternion About(Vector3 axis, float angle) => Quaternion.CreateFromAxisAngle(axis, angle);
     }
@@ -262,19 +270,23 @@ internal sealed class TowerGuard : IDisposable
         _stands = new GaitDriver(human.Skeleton, human.Gait);
         _rest = new RestMovements(human.Skeleton, human.Names, Watch, HomeGuard.Person.Seed);
         _layers = new PoseLayers(human.Skeleton, human.Names);
-        _layers.Add(HumanoidBones.LeftUpperArm, HumanoidBones.RightUpperArm).Play(Arms, fade: 0);
+        _layers.Add(HumanoidBones.LeftUpperArm).Play(Hanging(human), fade: 0);
+        _hand = new StaffHand(human, StaffHand.RadiusOf(HomeGuard.Spear, human));
+        _layers.Add(HumanoidBones.RightUpperArm).Play(_hand.Arm, fade: 0);
         var look = HomeGuard.Look(human);
         _on = look.Helm!.Value.On(human.Skeleton, human.Names);
         _bodies.Request(new HumanMeshRecipe(HomeGuard.Person, look), 0, out _);
         _helms.Request(look.Helm.Value, 0, out _);
     }
 
-    private sealed class Sink(TowerGuard guard) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>, IGenerationSink<HelmRecipe, MeshBundle>
+    private sealed class Sink(TowerGuard guard) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>, IGenerationSink<HelmRecipe, MeshBundle>, IGenerationSink<StaffRecipe, MeshBundle>
     {
         public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => guard.Take(output);
 
         public void Integrate(UInt128 key, in HumanMeshRecipe recipe, MeshBundle output) => guard._made = output;
 
         public void Integrate(UInt128 key, in HelmRecipe recipe, MeshBundle output) => (guard._helm, guard._hat) = key == guard._hatKey ? (guard._helm, output) : (output, guard._hat);
+
+        public void Integrate(UInt128 key, in StaffRecipe recipe, MeshBundle output) => guard._spear = output;
     }
 }

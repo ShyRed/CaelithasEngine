@@ -69,7 +69,9 @@ Two ways, tried on `grass.slang` with its 14 entry points:
 
 - With `AMDVLK_NULL_GPU` set to anything, `Instance::DetermineNullGpuSupport` turns null mode on, a misspelt name included, and the platform is made by `NullDevice::Platform`. Its `ConnectToOsInterface` returns success and opens nothing. Its queue's submit does nothing: "We don't have hardware to submit to" [R, xgl and PAL].
 - **What a run can check:** the device's name is then the null device's own, such as `NAVI21:gfx1030`, and never the card's product name [R].
-- **The limit:** that source is of the Linux driver. Windows' is closed. It obeys the same variable, and AMD's Analyzer needs no AMD card with it, so the same behaviour is likely, not shown.
+- **The limit:** that source is of the Linux driver. Windows' is closed. It obeys the same variable: in two runs of [the proof](../plans/amd-safe-shaders-proof.md) it offered the named null device alone and compiled 40 pipelines each time [W]. That it never opens the chip is likely, not shown.
+- **What it can't do:** it has no surface and can't present, so the engine's renderer can't start on it [R, `ndDevice.cpp`, `ndQueue.cpp`].
+- **It keeps a cache on the disk,** one file per device, in the user's `AMD/VkCache` folder [W]. The same pipeline made twice is therefore compiled once.
 - **Not through Radeon GPU Analyzer:** its `GetTargetGPUNames` calls `ListAdapters` before it sets the variable, so it opens the real card once [R].
 
 ## The licence

@@ -71,7 +71,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 | 6 | **Saddle, bridle, reins** that fit any plan; chains held at both ends | On horse and donkey, nothing cuts in | 1.5 |
 | 7 | **Riding in the sample,** camera, Low | `LocalGpu` smoke run with a ride | 2 |
 
-**Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent.
+**Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent. Built so, with the hock 10 degrees too bent and the trot shortened to an easy one: [what the clips are and aren't](../design/clip-import.md#in-the-sample).
 
 17 days, 13 to 20 possible: the head near by was added to piece 3 after the first sheet. **Order:** 0, then 1 to 3. Pieces 4 and 5 can go beside them. What pieces 2 and 7 waited for is on main since 2026-12-31: gaits that go over into one another (#660), movements at rest (#665), an upright walk (#670), feet under any pose (#677), clips by stride, blended by speed (#682, [m4-people-clips.md](m4-people-clips.md)), and the traveller by clips (#688).
 

@@ -7,6 +7,7 @@ using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Helms;
 using CaelithasEngine.Procedural.Humans;
+using CaelithasEngine.Procedural.Staffs;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms;
@@ -52,6 +53,10 @@ public sealed record HomeGuard(double3 Feet, double3 Heading, HomeSite HatAt, Im
     /// <summary>The helm, before it is fitted to their head.</summary>
     [VisualOutput]
     public static HelmRecipe Helm => HelmRecipe.Guard(Seed.From(5));
+
+    /// <summary>The spear in their right hand.</summary>
+    [VisualOutput]
+    public static StaffRecipe Spear => StaffRecipe.Spear(Seed.From(7));
 
     /// <summary>The hat on the bench.</summary>
     [VisualOutput]

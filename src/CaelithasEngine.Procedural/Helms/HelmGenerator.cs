@@ -78,7 +78,7 @@ public sealed class HelmGenerator : Generator<HelmRecipe, MeshBundle>
             }
 
             // As round as the budget has room for, and none where many would be too coarse.
-            while (rivet >= LeastRivet && mesh.Triangles + (helm.Rivets * TrianglesOf(rivet)) > Budgets.Of(n))
+            while (rivet >= LeastRivet && mesh.Triangles + (helm.Rivets * Stud.TrianglesOf(rivet)) > Budgets.Of(n))
             {
                 rivet--;
             }
@@ -289,17 +289,10 @@ public sealed class HelmGenerator : Generator<HelmRecipe, MeshBundle>
         }
     }
 
-    private const int RivetRows = 4;
-
-    // Both ends of its line are points.
-    private static int TrianglesOf(int rivet) => rivet * ((2 * RivetRows) - 2);
-
     // Flat heads in a row round the brow, lower behind than in front.
     private static void Rivets(in HelmRecipe helm, HelmForm form, Paint paint, ref MeshDraft mesh, int columns)
     {
         const float Radius = 0.0052f;
-        var head = Turned.Line([(0, -0.0006f), (Radius, -0.0006f), (Radius, -0.0006f), (0.8f * Radius, 0.0018f), (0, 0.0026f)]);
-        var sheet = new Sheet { Rows = RivetRows, Columns = columns, End = static _ => 4, Keep = [1] };
         for (var i = 0; i < helm.Rivets; i++)
         {
             var around = (float)(2 * Math.PI * (i + 0.5) / helm.Rivets);
@@ -308,12 +301,7 @@ public sealed class HelmGenerator : Generator<HelmRecipe, MeshBundle>
             var up = Unit(form.At(along + 0.02f, around) - form.At(along - 0.02f, around));
             var round = form.At(along, around + 0.02f) - form.At(along, around - 0.02f);
             var out_ = Unit(Vector3.Cross(round, up));
-            var side = Vector3.Cross(up, out_);
-            var first = mesh.Lay(sheet, (a, r) =>
-            {
-                var p = head(a, r);
-                return at + (side * p.Z) + (out_ * p.Y) + (up * p.X);
-            });
+            var first = Stud.Lay(ref mesh, at, out_, up, Radius, columns);
             for (var v = first; v < mesh.VertexCount; v++)
             {
                 ref var vertex = ref mesh.Vertices[v];
