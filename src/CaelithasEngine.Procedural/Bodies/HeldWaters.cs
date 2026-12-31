@@ -97,6 +97,9 @@ internal sealed class HeldWaters
     private readonly bool[] _isLarge;
     private readonly bool[] _leavesSmall;
 
+    // Metres by which the land falls along a large river, for each radius of the body along it.
+    private float[]? _slopes;
+
     // The rivers' cells, each after the one its water goes to, and where each stands in that list.
     private readonly List<Bed> _beds = [];
     private readonly Dictionary<int, int> _rivers = [];
@@ -555,6 +558,7 @@ internal sealed class HeldWaters
         }
 
         Level();
+        Fall(laying.Height);
         (_ground, _laying) = (null!, null);
         return true;
     }
@@ -688,6 +692,12 @@ internal sealed class HeldWaters
     /// <summary>The fine cell a river's water goes to from another: a river's again, a lake's or the sea's; −1 where it ends on dry
     /// ground and for a cell without a river. It lies beside the first but for ponds in between.</summary>
     public int DownOf(int cell) => _rivers.TryGetValue(cell, out var river) ? _beds[river].Down : -1;
+
+    /// <summary>How far the map's land falls along a large river from a coarse cell on, over some 400 km, metres down a metre. The river's own level can't
+    /// say: where one has been low once it stays so, on for as long as the land ahead stands higher.</summary>
+    /// <param name="block">The coarse cell.</param>
+    /// <param name="radius">The body's radius, in metres.</param>
+    public double SlopeOf(int block, double radius) => _slopes is null ? 0 : _slopes[block] / radius;
 
     /// <summary>Whether a coarse cell has a large river that is held.</summary>
     public bool IsHeld(int block) => _isLarge[block];
@@ -935,6 +945,29 @@ internal sealed class HeldWaters
             }
 
             bed.Level = (float)Math.Min(level, _limits.Highest(ground));
+        }
+    }
+
+    // By the map's own beds, some ten coarse cells on.
+    private void Fall(BodyLayer<float> height)
+    {
+        const int Ahead = 10;
+        _slopes = new float[_coarse.Count];
+        for (var block = 0; block < _slopes.Length; block++)
+        {
+            if (!_isLarge[block])
+            {
+                continue;
+            }
+
+            var (way, at) = (0.0, block);
+            for (var step = 0; step < Ahead && _next[at] >= 0; step++)
+            {
+                way += (_coarse.Direction(_next[at]) - _coarse.Direction(at)).Length();
+                at = _next[at];
+            }
+
+            _slopes[block] = way > 0 ? (float)(Math.Max(0, Math.Max(0, BedOf(height, block)) - Math.Max(0, BedOf(height, at))) / way) : 0;
         }
     }
 

@@ -92,6 +92,17 @@ A half bend's mean hides what is shorter, and one arm is followed where a river 
 
 **Where it has one arm alone,** nine stretches of 3 to 15 km: the width's spread is 0.13 to 0.51, 0.20 in the middle, and each bank strays by 0.04 to 0.11 widths from its own line smoothed over two. Bars could not be told from the sun's glint.
 
+## When a river splits
+
+Read for the side arms of large rivers, 2026-12-31.
+
+- **Stream power against grain** [S]: `ω = ρ g √Q S / ε` W/m², with `ε` 4.7 for sand and 3.0 for gravel, against the median grain `D` in metres. From `90 · D^0.42` on a river has bars, from `285 ·` chutes and some arms, from `900 ·` it is braided. Kleinhans and van den Berg 2011 [B], as given and tested in [Candel and others 2021](https://edepot.wur.nl/532990), equations 6 to 8. They are lower limits; as plain dividing lines they put 76% of moderately and 91% of highly braided rivers right.
+- **The Paraná fits** [C]: 17,000 m³/s, some 5 cm/km and 0.3 mm of sand [B] give 13.6 W/m², between 9.4 and 29.8: chutes and some arms, as on the photographs.
+- **The largest rivers split nearly always:** above a mean of some 17,000 m³/s all but the lower Mississippi, [Latrubesse 2008](https://doi.org/10.1016/j.geomorph.2008.05.035) [B].
+- **An arm is some `65 · Q^0.48` metres long,** whatever the slope, [Ragno and others 2022](https://doi.org/10.1029/2022GL099928) [B]: 9 widths with ours [C].
+- **Islands shaped by water are 3 to 4 times as long as wide,** 1.2 to 8 over all [B]. The Paraná's have 1.7 to 3.7 [E].
+- **Not used:** Crosato and Mosselman 2009 on how many bars lie side by side. In the same test it put 17% of rivers right [S].
+
 ## Depth
 
 **The original could not be read:** [Moody and Troutman 2002](https://doi.org/10.1002/esp.403), *Characterization of the spatial variability of channel morphology*, is closed at the publisher, and the copy at the USGS refused us. Later papers quote it alike: `0.27 · Q^(0.30 ± 0.01)` metres for the mean discharge `Q`, for example [Bartos and Kerkez 2018](https://arxiv.org/abs/1809.03838), equation 12 [S], and Andreadis and others 2013 [B]. The 0.39 that also goes round has no source we found.

@@ -114,12 +114,13 @@ public sealed class RiverNetworkTests
     // Earth's rivers of 90 to 300 m wind 1.3 to 1.4 times in the middle and those over a kilometre 1.04 times. With even banks they have the bits they had
     // when there was no choice.
     [Theory]
-    [InlineData(0, "064d623bfd33a167d58e4b3508830d39")]
-    [InlineData(1, "21eb78fe2f73152bb42bf35aff6ffca1")]
-    public void Reaches_MeetWithoutAGapOrACorner_WindAsOnEarth_AndHaveThePinnedBits(double unevenness, string pinned)
+    [InlineData(0, 0, "064d623bfd33a167d58e4b3508830d39")]
+    [InlineData(1, 0, "21eb78fe2f73152bb42bf35aff6ffca1")]
+    [InlineData(1, 1, "from CI")]
+    public void Reaches_MeetWithoutAGapOrACorner_WindAsOnEarth_AndHaveThePinnedBits(double unevenness, double arms, string pinned)
     {
         // Again as for a body whose maps rested: from the map the Asset Cache gives back.
-        var (recipe, map) = (new BodyRecipe { Seed = 1, Rivers = new Rivers { Unevenness = unevenness } }, SharedBodies.Bake(new BodyRecipe { Seed = 1 }));
+        var (recipe, map) = (new BodyRecipe { Seed = 1, Rivers = new Rivers { Unevenness = unevenness, Arms = arms } }, SharedBodies.Bake(new BodyRecipe { Seed = 1 }));
         var (rivers, again) = (Lay(recipe, map).Body(10).Rivers, Lay(recipe, BodyMap.Codec.Read(BodyMapTests.Write(map))).Body(10).Rivers);
         Assert.Equal(rivers.Nodes, again.Nodes);
         using var hash = new GoldenHash();
@@ -234,15 +235,19 @@ public sealed class RiverNetworkTests
             }
         }
 
-        // What it may touch besides larger side rivers there: the other river around the joint, and where that ends itself, the one after it.
+        // What it may touch besides larger side rivers there: the other river around the joint with its side arms, and where that ends itself, the one after it.
         IEnumerable<Piece> Beside(int joined)
         {
             var other = rivers.Rivers[rivers.RiverOf(joined)];
-            var own = Enumerable.Range(joined - 1, 3).Where(near => near >= other.First && near < other.First + other.Count && rivers.DownOf(near) >= 0).Select(Of);
+            var own = Enumerable.Range(joined - 1, 3).Where(near => near >= other.First && near < other.First + other.Count && rivers.DownOf(near) >= 0).SelectMany(near => ArmsOf(near).Prepend(Of(near)));
             return joined - 1 <= other.First && other.Joins >= 0 ? own.Concat(Beside(other.Joins)) : own;
         }
 
-        var across = Crossings([.. nodes.Select(node => new Piece(reaches, node, 0.4))]);
+        IEnumerable<Piece> ArmsOf(int node, double fineness = 1.3) => Enumerable.Range(0, rivers.ArmsOf(node)).Select(arm => new Piece(reaches, node, fineness, arm));
+
+        // A side arm lies across nothing either.
+        Assert.InRange(nodes.Sum(rivers.ArmsOf), 10, int.MaxValue);
+        var across = Crossings([.. nodes.SelectMany(node => ArmsOf(node, 0.4).Prepend(new Piece(reaches, node, 0.4)))]);
         Assert.True(sides > 40 && ends > 0.7 * sides && early > 0 && lower <= 0.05 * sides, $"{ends} of {sides} side rivers end where they touch, {early} long before their joint, {lower} below the other's water.");
         Assert.True(across <= 0.001 * nodes.Length, $"{across} of {nodes.Length} reaches lie across another river.");
     }
@@ -323,9 +328,9 @@ public sealed class RiverNetworkTests
         private readonly (double3 Middle, double Radius)[] _balls;
         private const int Block = 8;
 
-        public Piece(RiverEnds ends, int node, double fineness = 1.3)
+        public Piece(RiverEnds ends, int node, double fineness = 1.3, int arm = -1)
         {
-            (_node, _down, Reach) = (node, ends.Rivers.DownOf(node), ends.Reach(node));
+            (_node, _down, Reach) = (node, ends.Rivers.DownOf(node), arm < 0 ? ends.Reach(node) : ends.Rivers.Arm(node, arm));
             var steps = (int)(fineness * Reach.Steps);
             Places = new double3[steps + 1];
             _edges = new double[steps + 1];
@@ -349,7 +354,7 @@ public sealed class RiverNetworkTests
 
         public double3[] Places { get; }
 
-        public bool Follows(Piece other) => _down == other._node || other._down == _node;
+        public bool Follows(Piece other) => _down == other._node || other._down == _node || _node == other._node;
 
         // Metres beyond the water's edge, and how high it stands at the nearest place.
         public double Beyond(double3 place, out double level)

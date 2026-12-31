@@ -83,7 +83,6 @@ internal sealed class BodyWaters
             Rivers.MeetLakes(Lakes.At, cell => lakes.IsNear(cell) && (LakeField.IsAnyNear(gone, cell, _grid) || LakeField.IsAnyNear(ofBeds, cell, _grid)));
         }
 
-        Ends = new RiverEnds(Rivers, recipe.Radius, least: water > valley ? RiverShape.DischargeOf(water) : 0);
         _nodes = new int[Held.RiverCells];
         Array.Fill(_nodes, -1);
         for (var node = 0; node < Rivers.Nodes; node++)
@@ -94,6 +93,12 @@ internal sealed class BodyWaters
             }
         }
 
+        if (recipe.Rivers.Arms > 0)
+        {
+            Arms = Rivers.Split(new RiverArms(recipe.Rivers.Arms, recipe.Rivers.GrainSize), node => Held.SlopeOf(Held.BlockOf(Rivers.CellOf(node)), recipe.Radius), IsFree);
+        }
+
+        Ends = new RiverEnds(Rivers, recipe.Radius, least: water > valley ? RiverShape.DischargeOf(water) : 0);
         yield return true;
     }
 
@@ -113,6 +118,35 @@ internal sealed class BodyWaters
 
     /// <summary>How many large rivers end on land, too far from the sea that they were to run into.</summary>
     public int OnLand { get; private set; }
+
+    /// <summary>How many side arms large rivers have.</summary>
+    public int Arms { get; private set; }
+
+    // Whether no lake, no sea and no large river of another way is in the cells of a reach or beside them: an arm leads aside by less than a cell.
+    private bool IsFree(int node)
+    {
+        foreach (var at in (ReadOnlySpan<int>)[node, Rivers.DownOf(node)])
+        {
+            var cell = Rivers.CellOf(at);
+            if (Lakes?.IsNear(cell) == true)
+            {
+                return false;
+            }
+
+            for (var slot = -1; slot < BodyGrid.Slots; slot++)
+            {
+                if ((slot < 0 ? cell : _grid.Neighbour(cell, slot)) is >= 0 and var other && (IsSea(other) || (NodeIn(other) is >= 0 and var found && IsStranger(Rivers.RiverOf(found)))))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+
+        // Its own side rivers end where they first touch it, or its arm.
+        bool IsStranger(int river) => river != Rivers.RiverOf(node) && !(Rivers.Rivers[river].Joins is >= 0 and var joins && Rivers.RiverOf(joins) == Rivers.RiverOf(node));
+    }
 
     /// <summary>Whether a fine cell is the sea's.</summary>
     public bool IsSea(int cell) => Held.At(cell, FineGround.At(_shape, _grid.Direction(cell), _noise.Broad, _noise.Fine), out _) == Water.Sea;

@@ -32,6 +32,9 @@ internal sealed class RiverStretches
     private const int Most = 39;
     private const int Fewest = 23;
 
+    // A side arm is a part of a reach only, and no finer than the rest of it.
+    private const int OfAnArm = 15;
+
     // The noise along a valley is taken at each so many places.
     private const int Knots = 6;
 
@@ -198,6 +201,15 @@ internal sealed class RiverStretches
     /// farther from <paramref name="Middle"/>, in metres of a body of Earth's cells.</summary>
     internal readonly record struct Near(int Node, double3 Middle, double Within);
 
+    // A side arm's number, from one on, stands above its node's.
+    private const int ArmShift = 24;
+
+    private static int NodeOf(int near) => near & ((1 << ArmShift) - 1);
+
+    private static int ArmOf(int near) => ((near & int.MaxValue) >> ArmShift) - 1;
+
+    private static RiverReach ReachOf(RiverEnds ends, int near) => ArmOf(near) is >= 0 and var arm ? ends.Rivers.Arm(NodeOf(near), arm) : ends.Reach(NodeOf(near));
+
     /// <summary>The reaches that can matter in a square of two by two fine cells.</summary>
     internal sealed class Square
     {
@@ -260,7 +272,7 @@ internal sealed class RiverStretches
 
         public double Widest { get; set; }
 
-        /// <summary>How far its water may reach beyond <see cref="Half"/> (<see cref="RiverReach.Strays"/>).</summary>
+        /// <summary>How far its water may reach beyond <see cref="Half"/> (<see cref="Course.Strays"/>).</summary>
         public double Strays { get; set; }
 
         /// <summary>Half of what is laid out of it where it is widest, and no less than <see cref="Half"/>.</summary>
@@ -306,6 +318,14 @@ internal sealed class RiverStretches
 
         /// <summary>It matters in no tile whose middle is farther from its nearest stretch.</summary>
         public double Matters { get; set; }
+
+        /// <summary>By stretch how far its water may reach beyond that of an even river, in metres of a body of Earth's cells.</summary>
+        public float[] Strays { get; } = new float[Line];
+
+        /// <summary>What was found of its banks last.</summary>
+        public ref RiverBanks.Knots Banks => ref _banks;
+
+        private RiverBanks.Knots _banks;
 
         /// <summary>Where its stretches begin: <see cref="Room"/> x, as many y and as many z, the last one going on.</summary>
         public double[] Begins { get; } = new double[3 * Room];
@@ -628,10 +648,10 @@ internal sealed class RiverStretches
 
             course = _courses.Add(key);
             var ends = (node < 0 ? small! : of._large).Ends;
-            var reach = ends.Reach(node & int.MaxValue);
-            var hasWater = ends.HasWater(node & int.MaxValue);
+            var (reach, isArm) = (ReachOf(ends, node), ArmOf(node) >= 0);
+            var hasWater = ends.HasWater(NodeOf(node));
             var follows = !hasWater ? 0 : Math.Clamp((ValleyShape.FollowsNone - reach.Bends) / (ValleyShape.FollowsNone - ValleyShape.Follows), 0, 1);
-            var stretches = course.Stretches = follows > 0 ? Most : Fewest;
+            var stretches = course.Stretches = isArm ? OfAnArm : follows > 0 ? Most : Fewest;
             var places = course.Places.AsSpan(0, stretches + 1);
             Span<double> at = stackalloc double[stretches + 1];
             for (var k = 0; k <= stretches; k++)
@@ -654,11 +674,13 @@ internal sealed class RiverStretches
 
             var beside = reach.Swings / of._size * ValleyShape.Swung * (1 - follows) * (ValleyShape.Belt + ((1 - ValleyShape.Belt) * follows));
             var width = RiverShape.WidthOf(reach.Most) / of._size;
-            (course.Reach, course.Middle) = (reach, places[stretches / 2]);
-            course.River = (2 * ends.Rivers.RiverOf(node & int.MaxValue)) + (node < 0 ? 1 : 0);
-            course.Turns = ends.Rivers.Joins(node & int.MaxValue) ? RiverNetwork.TurnsAt(reach.End) : double.PositiveInfinity;
-            course.Into = reach.IsLast ? (float)(ends.Rivers.IntoOf(node & int.MaxValue) / of._size) : 0;
-            course.IsSpring = ends.Rivers.AboveOf(node & int.MaxValue) is var above && (above < 0 || !ends.HasWater(above));
+            (course.Reach, course.Middle, course.Banks) = (reach, places[stretches / 2], default);
+            // An arm is drawn as a side river is on its last way, all along: so a place between the two has the numbers of both, and from afar, where the
+            // grid is coarser than an arm is wide, each of them stays whole.
+            course.River = isArm ? -1 - ends.Rivers.NumberOf(NodeOf(node), ArmOf(node)) : (2 * ends.Rivers.RiverOf(NodeOf(node))) + (node < 0 ? 1 : 0);
+            course.Turns = isArm ? double.NegativeInfinity : ends.Rivers.Joins(NodeOf(node)) ? RiverNetwork.TurnsAt(reach.End) : double.PositiveInfinity;
+            course.Into = reach.IsLast ? (float)(ends.Rivers.IntoOf(NodeOf(node)) / of._size) : 0;
+            course.IsSpring = !isArm && ends.Rivers.AboveOf(NodeOf(node)) is var above && (above < 0 || !ends.HasWater(above));
             Span<double> lengths = stackalloc double[stretches];
             Span<double> turns = stackalloc double[stretches + 1];
             Measure(of, places, lengths, turns);
@@ -675,7 +697,17 @@ internal sealed class RiverStretches
                 far = Math.Max(far, (places[k] - course.Middle).Length());
             }
 
-            course.Far = (far * of._radius) + beside + (width / 2) + (reach.Strays / of._size) + 400;
+            Span<double> strays = stackalloc double[stretches];
+            reach.StraysAt(strays);
+            var most = 0.0;
+            course.Strays.AsSpan().Clear();
+            for (var k = 0; k < stretches; k++)
+            {
+                course.Strays[k] = (float)(strays[k] / of._size);
+                most = Math.Max(most, course.Strays[k]);
+            }
+
+            course.Far = (far * of._radius) + beside + (width / 2) + most + 400;
             Fill(of, course, turns, beside, width, follows, hasWater);
             course.Matters = of.FarthestOf(course);
             return course;
@@ -744,7 +776,7 @@ internal sealed class RiverStretches
             }
 
             // By the bends' own size, what bending space stretches of it, and how far the way itself lies off its chord.
-            var bank = hasWater ? ValleyShape.BankOf(width) + (reach.Strays / size) + (reach.Swings / size * (2.2 - (2 * follows))) + 5 - beside : None;
+            var bank = hasWater ? ValleyShape.BankOf(width) + (reach.Swings / size * (2.2 - (2 * follows))) + 5 - beside : None;
             var (end, half) = ((float)(reach.End * stretches), Vector256.Create((float)(beside + (width / 2))));
             var (one, wide, banks) = (Vector256<float>.One, Vector256.Create((float)width), Vector256.Create((float)(BanksOf(reach) / size)));
             for (var group = 0; group < Groups; group++)
@@ -767,7 +799,7 @@ internal sealed class RiverStretches
                 Put(Banks, banks);
                 Put(Turn, bend);
                 Put(Turns, Vector256.Create<float>(turn[(k + 1)..]) - bend);
-                Put(Beyond, Vector256.Create((float)bank) + (Vector256.Create(2f) * Vector256.Max(Vector256.Create<float>(off[k..]), Vector256.Create<float>(off[(k + 1)..]))));
+                Put(Beyond, Vector256.Create((float)bank) + Vector256.Create<float>(course.Strays.AsSpan(k)) + (Vector256.Create(2f) * Vector256.Max(Vector256.Create<float>(off[k..]), Vector256.Create<float>(off[(k + 1)..]))));
                 Put(Steep, Varied(steep, k, ValleyShape.SteepVaries));
                 Put(Floor, Varied(floor, k, ValleyShape.FloorVaries));
 
@@ -929,12 +961,21 @@ internal sealed class RiverStretches
                 rivers.Sort(_nodes);
                 foreach (var node in _nodes)
                 {
+                    Take(node);
+                    for (var arm = rivers.Ends.Rivers.ArmsOf(node); arm > 0; arm--)
+                    {
+                        Take(node | (arm << ArmShift));
+                    }
+                }
+
+                void Take(int node)
+                {
                     // Each of the squares around looks at it.
                     var key = KeyOf(mark < 0 ? rivers : null, node);
                     if (!_balls.TryGet(key, out var ball))
                     {
                         ball = _balls.Add(key);
-                        (ball.Middle, ball.Radius) = rivers.Ends.Rivers.Reach(node).Ball;
+                        (ball.Middle, ball.Radius) = (ArmOf(node) is >= 0 and var arm ? rivers.Ends.Rivers.Arm(NodeOf(node), arm) : rivers.Ends.Rivers.Reach(node)).Ball;
                         ball.Radius /= of._size;
                     }
 
@@ -1025,7 +1066,7 @@ internal sealed class RiverStretches
         private void Begin(RiverStretches of, Bend bend, Course course, int stretch)
         {
             var reach = course.Reach;
-            (bend.Middle, bend.Beyond, bend.Strays) = (course.Places[stretch], float.NaN, reach.Strays / of._size);
+            (bend.Middle, bend.Beyond, bend.Strays) = (course.Places[stretch], float.NaN, course.Strays[stretch]);
             bend.Half = (float)(RiverShape.WidthOf(reach.Most) / of._size / 2);
             (bend.Bank, bend.WidestHalf) = ((float)ValleyShape.BankOf(2 * bend.Half), bend.Half);
             Span<double> at = stackalloc double[Lanes];
@@ -1035,7 +1076,7 @@ internal sealed class RiverStretches
                 at[k] = PlaceOf(course, stretch, k, Lanes - 1);
             }
 
-            reach.Lay(at, places);
+            reach.Lay(at, places, ref course.Banks);
             var widest = 0.0;
             for (var k = 1; k < Lanes; k++)
             {
@@ -1104,7 +1145,7 @@ internal sealed class RiverStretches
                 count++;
             }
 
-            reach.Lay(open[..count], others);
+            reach.Lay(open[..count], others, ref course.Banks);
             for (var k = 0; k < count; k++)
             {
                 places[which[k]] = others[k];
@@ -1124,7 +1165,7 @@ internal sealed class RiverStretches
                 all[k] = PlaceOf(course, stretch, Math.Min(first + k, steps), steps);
             }
 
-            reach.Swell(all, swells);
+            reach.Swell(all, swells, ref course.Banks);
             var half = HalfAt(reach, all[0]) / size * swells[0];
             var kept = 1 / (swells[0] * swells[0]);
             for (var k = first; k < first + Lanes; k++)

@@ -35,11 +35,12 @@ public sealed class BodyRegionsTests : IDisposable
     // Three regions around a cube corner and those beside them, in several orders, on one thread and on four. Their solves
     // differ, as erosion's will, or a wrong mixture would go unseen. With even river banks it has the bits it had when there was no choice.
     [Theory]
-    [InlineData(0, "80599a71664f9f828bfe1012cb3e4cdb")]
-    [InlineData(1, "bad6fc80763eb6aec7b2e04d8f90620b")]
-    public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits(double unevenness, string pinned)
+    [InlineData(0, 0, "80599a71664f9f828bfe1012cb3e4cdb")]
+    [InlineData(1, 0, "bad6fc80763eb6aec7b2e04d8f90620b")]
+    [InlineData(1, 1, "from CI")]
+    public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits(double unevenness, double arms, string pinned)
     {
-        var (map, recipe) = (Map(Earth), Earth with { Rivers = new Rivers { Unevenness = unevenness } });
+        var (map, recipe) = (Map(Earth), Earth with { Rivers = new Rivers { Unevenness = unevenness, Arms = arms } });
         int[] regions = [0, 1, 2, 3, 5, 9, 17];
         var hashes = new List<string>();
         for (var order = 0; order < 3; order++)
