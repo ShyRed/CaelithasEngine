@@ -20,4 +20,5 @@ How the ground, water and climate of a planet or moon are made from a Recipe, an
 | [body-craters.md](body-craters.md) | Craters of a body by the age of its ground: what a game sets, how they are placed and worn, bounds, error and cost |
 | [lookouts.md](lookouts.md) | Lookouts: places worth looking from, found on any generated body by a game's own wishes, on the map first and then on exact ground |
 | [body-scatter.md](body-scatter.md) | What lies and grows on a body: `BodyLook.Scatter`, stones by `StoneRecipe`, scree below steeper ground |
-| [climate-and-weather.md](climate-and-weather.md) | Climate from star flux, tilt and spin; Weather Systems and Weather Kinds as pure functions of Universe Time; wind; the Gameplay weather fields, wetness and snow; Weather Overrides, lightning and forecasts; not built |
+| [climate-and-weather.md](climate-and-weather.md) | Climate from star flux, tilt and spin: temperature, seasons, prevailing wind and rain, built; the decisions on weather at a glance |
+| [weather.md](weather.md) | Weather Systems, Weather Kinds, wind, the Gameplay weather fields, overrides, lightning and forecasts: the core is built |

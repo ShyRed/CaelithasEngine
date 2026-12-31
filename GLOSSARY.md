@@ -155,15 +155,15 @@ One tiling texture, made once by a Generator, that tells where plants grow, how 
 _Avoid_: noise texture, detail map, splat map
 
 **Weather System**:
-One front, low or convective cell, placed on a seeded lattice with a fixed track and lifetime, so its state at any time is a closed-form function. Weather is the sum of the Weather Systems near a place, on top of its Climate.
+One low with its fronts, area of rain or convective cell, placed by the Seed in a ring of latitude that the wind carries round the body, with a fixed track and lifetime, so its state at any time is a closed-form function. Weather is the sum of the Weather Systems near a place, on top of its Climate.
 _Avoid_: storm (one kind of it), weather event, weather state
 
 **Weather Kind**:
-A family of Weather Systems a body can have, such as fronts and convective cells on an Earthlike body or dust storms on a Mars-like one. A body's Recipe lists its Weather Kinds.
+A family of Weather Systems a body can have, such as fronts and convective cells on an Earthlike body or dust storms on a Mars-like one. The Weather Recipe lists a body's.
 _Avoid_: weather type, weather preset
 
 **Weather Override**:
-A small replicated record that forces weather on an area for a time, such as a spell's storm: an area, ramps in and out, a Weather Kind and a strength. With lightning strikes, the only weather state that is sent.
+A small replicated record that forces weather on an area for a time, such as a spell's storm: an area, ramps in and out, and the wind, rain or temperature to set. With lightning strikes, the only weather state that is sent.
 _Avoid_: weather event, forced weather
 
 **Weather Map**:

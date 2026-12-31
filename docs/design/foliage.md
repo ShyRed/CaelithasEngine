@@ -6,7 +6,7 @@ How trees, bushes and grass move in the wind and take the light, and how the Vie
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Wind input | A GPU wind map derived from `IAtmosphere.Wind(position, altitude, time)` (Visual Output). `Renderer.Wind`, a direction in a Reference Frame, a speed and gusts, stays only as an override for tests and fixed scenes; still air by default until the weather core lands (M4) | One wind for grass, trees, clouds and particles ([climate-and-weather.md](climate-and-weather.md), [research](../research/procedural-weather.md)) |
+| Wind input | A GPU wind map derived from `IAtmosphere.Wind(direction, altitude, time)` (Visual Output). `Renderer.Wind`, a direction in a Reference Frame, a speed and gusts, stays only as an override for tests and fixed scenes; still air by default until the weather core lands (M4) | One wind for grass, trees, clouds and particles ([weather.md](weather.md), [research](../research/procedural-weather.md)) |
 | Wind data | The Wind Word per vertex, the mesh's stiffness and top per mesh, a position and slot hash per instance | No vertex data beyond slice 7's 4 bytes ([flora-wind.md](../research/flora-wind.md)) |
 | Motion | Trunk bend from height squared, keeping each point's distance from the root; limb sway and bob by lever squared and size; leaf flutter along the normal | Crysis's three layers (GPU Gems 3, chapter 16) |
 | Time | Every wave a whole number of cycles per 64 s; the clock wraps there in double on the CPU | Seamless wrap, and float keeps its precision forever |
