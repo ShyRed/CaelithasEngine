@@ -450,7 +450,7 @@ internal sealed unsafe class GpuScatter : IDisposable
             var push = pushes[p];
             if (push.Probe != _gpu.Scratch && _probedPipeline.IsNull())
             {
-                _probedPipeline = CreatePipeline(_cache, "scatterPlace\0"u8, probes: true);
+                MakeProbing();
             }
 
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, push.Probe != _gpu.Scratch ? _probedPipeline : _placePipeline);
@@ -557,6 +557,9 @@ internal sealed unsafe class GpuScatter : IDisposable
             Cancel(replaced);
         }
     }
+
+    // The form that also answers a probe, at the first one; Renderer.MakeEveryPipeline makes it as well.
+    internal void MakeProbing() => _probedPipeline = CreatePipeline(_cache, "scatterPlace\0"u8, probes: true);
 
     private ulong EnsureProbe(Placement placement)
     {

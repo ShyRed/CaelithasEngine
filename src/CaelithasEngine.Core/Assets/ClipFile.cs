@@ -18,6 +18,15 @@ public readonly record struct ClipRoot(Vector2 Place, float Heading, Vector3 Hip
 /// <param name="Lifts">When it lifts, after it lands. In a loop that may be after the clip's end, so in its next round.</param>
 public readonly record struct ClipContact(int Bone, float Lands, float Lifts);
 
+/// <summary>How a bone points in the stance a clip turns from, for a body that isn't a person's.</summary>
+/// <param name="Way">The direction from its joint to that of <paramref name="Next"/>, of length 1, in the body's own axes; zero for a bone that is turned from however it lies at rest, as an animal keeps its own neck.</param>
+/// <param name="Next">Which of the clip's bones it points to, or -1 with a way of zero.</param>
+public readonly record struct ClipStance(Vector3 Way, int Next)
+{
+    /// <summary>A bone that is turned from however it lies at rest.</summary>
+    public static ClipStance AtRest { get; } = new(default, -1);
+}
+
 /// <summary>A cooked movement, which fits any body whose bones have these names: what <c>Cook</c>'s clip importer makes of a recording or an animated model.</summary>
 /// <remarks>
 /// <para>
@@ -25,7 +34,8 @@ public readonly record struct ClipContact(int Bone, float Lands, float Lifts);
 /// is seen from the body's own axes, not from the bone it hangs on. Places are in hip heights: how high the joints of the thighs are above the ground when that body stands. So one clip fits a tall body
 /// and a short one, and one whose arms hang down at rest as one that holds them out. The Animation package's <c>Clip.From</c> does the fitting.
 /// </para>
-/// <para>Keys lie evenly over <see cref="Seconds"/>, about 30 to the second; a loop's last key is its first again. Any thread may read it.</para>
+/// <para>A clip of another body, such as a horse, brings its <see cref="Stance"/> along: how the legs of whoever was recorded stand. So a deer's legs, which are bent otherwise at rest, take the same steps.</para>
+/// <para>Keys lie evenly over <see cref="Seconds"/>, about 30 to the second for a person and more for a body whose feet are quicker; a loop's last key is its first again. Any thread may read it.</para>
 /// <para>
 /// File layout (little-endian): a <see cref="HeaderLength"/>-byte header, then the bones' names, the tags, the way of the root, the contacts, and the turns, as four 16-bit numbers each, a row of
 /// all bones for each key. <see cref="TryRead"/> checks all of it and gives a reason instead of an exception, as a content error must not stop a running game.
@@ -56,6 +66,10 @@ public sealed class ClipFile
     private const int RootLength = 24;
     private const int ContactLength = 12;
     private const int TurnLength = 8;
+    private const int StanceLength = 16;
+
+    // The header's last number: whether a stance of its own follows the names.
+    private const uint HasStance = 1;
 
     private readonly Quaternion[] _turns;
 
@@ -68,12 +82,14 @@ public sealed class ClipFile
     /// <param name="hipHeight">How high the hips of whoever was recorded are, in metres, for how fast they went.</param>
     /// <param name="contacts">When each foot is on the ground, in the order they land.</param>
     /// <param name="tags">Words a game looks clips up by.</param>
+    /// <param name="stance">How each bone points in the stance the turns are from; left out, it is the one that people share.</param>
     /// <exception cref="ArgumentException">A part breaks a rule; the message says which.</exception>
     public ClipFile(
-        ImmutableArray<string> bones, ReadOnlySpan<Quaternion> turns, ImmutableArray<ClipRoot> roots, float seconds, bool isLoop, float hipHeight, ImmutableArray<ClipContact> contacts, ImmutableArray<string> tags)
+        ImmutableArray<string> bones, ReadOnlySpan<Quaternion> turns, ImmutableArray<ClipRoot> roots, float seconds, bool isLoop, float hipHeight, ImmutableArray<ClipContact> contacts, ImmutableArray<string> tags,
+        ImmutableArray<ClipStance> stance = default)
     {
         (Bones, Roots, Seconds, IsLoop, HipHeight) = (bones, roots, seconds, isLoop, hipHeight);
-        (Contacts, Tags) = (contacts.IsDefault ? [] : contacts, tags.IsDefault ? [] : tags);
+        (Contacts, Tags, Stance) = (contacts.IsDefault ? [] : contacts, tags.IsDefault ? [] : tags, stance.IsDefault ? [] : stance);
         _turns = turns.ToArray();
         if (Problem() is { } problem)
         {
@@ -81,8 +97,8 @@ public sealed class ClipFile
         }
     }
 
-    private ClipFile(ImmutableArray<string> bones, Quaternion[] turns, ImmutableArray<ClipRoot> roots, float seconds, bool isLoop, float hipHeight, ImmutableArray<ClipContact> contacts, ImmutableArray<string> tags, bool _) =>
-        (Bones, _turns, Roots, Seconds, IsLoop, HipHeight, Contacts, Tags) = (bones, turns, roots, seconds, isLoop, hipHeight, contacts, tags);
+    private ClipFile(ImmutableArray<string> bones, Quaternion[] turns, ImmutableArray<ClipRoot> roots, float seconds, bool isLoop, float hipHeight, ImmutableArray<ClipContact> contacts, ImmutableArray<string> tags, ImmutableArray<ClipStance> stance, bool _) =>
+        (Bones, _turns, Roots, Seconds, IsLoop, HipHeight, Contacts, Tags, Stance) = (bones, turns, roots, seconds, isLoop, hipHeight, contacts, tags, stance);
 
     /// <summary>The bones it moves, by name.</summary>
     public ImmutableArray<string> Bones { get; }
@@ -108,6 +124,9 @@ public sealed class ClipFile
     /// <summary>Words a game looks clips up by.</summary>
     public ImmutableArray<string> Tags { get; }
 
+    /// <summary>How each bone points in the stance the turns are from, or none for the one that people share.</summary>
+    public ImmutableArray<ClipStance> Stance { get; }
+
     /// <summary>How fast whoever was recorded went, in metres a second: the way from start to end over the time it took.</summary>
     public float Speed => (Roots[^1].Place - Roots[0].Place).Length() * HipHeight / Seconds;
 
@@ -130,7 +149,7 @@ public sealed class ClipFile
     public byte[] ToBytes()
     {
         var names = Bones.Concat(Tags).Select(Encoding.UTF8.GetBytes).ToArray();
-        var file = new byte[HeaderLength + names.Sum(static name => 1 + name.Length) + (Keys * RootLength) + (Contacts.Length * ContactLength) + (_turns.Length * TurnLength)];
+        var file = new byte[HeaderLength + names.Sum(static name => 1 + name.Length) + (Stance.Length * StanceLength) + (Keys * RootLength) + (Contacts.Length * ContactLength) + (_turns.Length * TurnLength)];
         var at = 0;
         Unsigned(Magic);
         Unsigned(Version);
@@ -141,12 +160,20 @@ public sealed class ClipFile
         Unsigned(IsLoop ? 1u : 0);
         Single(Seconds);
         Single(HipHeight);
-        Unsigned(0);
+        Unsigned(Stance.IsEmpty ? 0 : HasStance);
         foreach (var name in names)
         {
             file[at++] = (byte)name.Length;
             name.CopyTo(file, at);
             at += name.Length;
+        }
+
+        foreach (var stands in Stance)
+        {
+            Single(stands.Way.X);
+            Single(stands.Way.Y);
+            Single(stands.Way.Z);
+            Unsigned((uint)(stands.Next + 1));
         }
 
         foreach (var root in Roots)
@@ -219,7 +246,8 @@ public sealed class ClipFile
         }
 
         var (bones, keys, contacts, tags, loop) = (Unsigned(file, 8), Unsigned(file, 12), Unsigned(file, 16), Unsigned(file, 20), Unsigned(file, 24));
-        if (bones is 0 or > MaxBones || keys is < 2 or > MaxKeys || contacts > MaxContacts || tags > MaxTags || loop > 1 || Unsigned(file, 36) != 0)
+        var stands = Unsigned(file, 36);
+        if (bones is 0 or > MaxBones || keys is < 2 or > MaxKeys || contacts > MaxContacts || tags > MaxTags || loop > 1 || stands > HasStance)
         {
             problem = $"The header names {bones} bones, {keys} keys, {contacts} contacts and {tags} tags, or a flag it doesn't know: out of range.";
             return false;
@@ -240,11 +268,17 @@ public sealed class ClipFile
             at += 1 + file[at];
         }
 
-        var expected = at + ((long)keys * RootLength) + ((long)contacts * ContactLength) + ((long)keys * bones * TurnLength);
+        var expected = at + ((long)stands * bones * StanceLength) + ((long)keys * RootLength) + ((long)contacts * ContactLength) + ((long)keys * bones * TurnLength);
         if (file.Length != expected)
         {
             problem = $"The file has {file.Length} bytes where its counts ask for {expected}.";
             return false;
+        }
+
+        var stance = ImmutableArray.CreateBuilder<ClipStance>((int)(stands * bones));
+        for (var i = 0; i < stance.Capacity; i++, at += StanceLength)
+        {
+            stance.Add(new ClipStance(new Vector3(Single(file, at), Single(file, at + 4), Single(file, at + 8)), (int)Math.Min(Unsigned(file, at + 12), int.MaxValue) - 1));
         }
 
         var roots = ImmutableArray.CreateBuilder<ClipRoot>((int)keys);
@@ -272,7 +306,7 @@ public sealed class ClipFile
             turns[i] = Quaternion.Normalize(turn);
         }
 
-        var read = new ClipFile([.. names[..(int)bones]], turns, roots.MoveToImmutable(), Single(file, 28), loop == 1, Single(file, 32), grounds.MoveToImmutable(), [.. names[(int)bones..]], false);
+        var read = new ClipFile([.. names[..(int)bones]], turns, roots.MoveToImmutable(), Single(file, 28), loop == 1, Single(file, 32), grounds.MoveToImmutable(), [.. names[(int)bones..]], stance.MoveToImmutable(), false);
         problem = read.Problem();
         clip = problem is null ? read : null;
         return problem is null;
@@ -318,6 +352,20 @@ public sealed class ClipFile
         if (Bones.Distinct(StringComparer.Ordinal).Count() != Bones.Length)
         {
             return "Two bones have the same name.";
+        }
+
+        if (Stance.Length != 0 && Stance.Length != Bones.Length)
+        {
+            return $"A stance says how each of the {Bones.Length} bones points, not {Stance.Length}.";
+        }
+
+        for (var i = 0; i < Stance.Length; i++)
+        {
+            var (way, next) = Stance[i];
+            if (next < -1 || next >= Bones.Length || next == i || (next < 0 ? way != default : !(Math.Abs(way.Length() - 1) < 1e-3f)))
+            {
+                return $"{Bones[i]} points nowhere in the stance: a way of length 1 to another bone, or none.";
+            }
         }
 
         foreach (var root in Roots)

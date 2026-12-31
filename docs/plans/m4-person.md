@@ -68,6 +68,7 @@ Said and not objected to: the game starts behind the person, and a long cloak co
 | Under it | `HumanLook.Helm`: what lies inside isn't built | No head | Under a hat the face stays |
 | Standing | `RestPlan` with a breath and a weight ([standing.md](../design/standing.md)) | Breathes, shifts the weight, looks round and at the player from 7 m on | A restless small person, a Stone Walker (tests) |
 | Clothes | Garments with other colours, a collar of the game's own | Red wool, quilted linen, leather | – |
+| Spear | `StaffRecipe` ([staffs.md](../design/staffs.md)), a mesh of its own that stands on the ground; the hand keeps to it by `Reach` | A foot soldier's of the 15th century, in the right hand | A winged spear, a glaive, a paddle, a crooked stick (tests) |
 | Place | `HomeGuard`, `--guard` | Beside the tower's door, off the way to the fire | – |
 
 The ground there slopes by 17%, and nowhere near is it level. The gait puts the feet on it, and standing keeps them there.

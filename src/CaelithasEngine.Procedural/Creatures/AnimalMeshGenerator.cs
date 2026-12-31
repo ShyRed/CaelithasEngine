@@ -20,9 +20,6 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     // A cell of the grid it is meshed on, as a share of the height: a lower leg is four across. A finer mesh has smaller ones (AnimalMeshRecipe.Fineness).
     private const double Cell = 0.0095;
 
-    // How far from a joint, in sections, the skin bends.
-    private const double Bend = 0.8;
-
     // How far from the middle, as a share of the height, a left limb still has a say on the right, and the other way round.
     private const double Middle = 0.03;
 
@@ -44,7 +41,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 5;
+    public override int LookRevision => 6;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The plan is broken, a part is too thin to mesh, or the coat names a part the plan hasn't.</exception>
@@ -163,10 +160,11 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
             }
 
             var joints = plan.Parts[limb.Part].Joints;
+            var behind = Smooth(Math.Abs(share.Around) / Math.PI);
             var bone = limb.Parent;
             foreach (var joint in joints)
             {
-                var past = Smooth((along - joint.Along + Bend) / (2 * Bend));
+                var past = Smooth((along - joint.Along - (joint.Later * behind) + joint.Bend) / (2 * joint.Bend));
                 if (bone >= 0)
                 {
                     weights[bone] += own * (1 - past);

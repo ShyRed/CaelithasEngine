@@ -13,7 +13,7 @@ namespace CaelithasEngine.Animation;
 /// A bone's turn is from its turn at rest, seen from the bone it hangs on. So a clip has no lengths in it, and one of a tall body
 /// fits a short one. Bones are known by name: a body without one of them does the rest. How far the hips move is in hip heights, so that a tall body sits down as far as a short one for its size.
 /// </para>
-/// <para>Keys lie <see cref="KeysPerSecond"/> to the second. Any thread may read a clip. Make one with <see cref="ClipDraft"/>.</para>
+/// <para>Keys lie <see cref="KeysPerSecond"/> to the second, or closer in a cooked clip that has more. Any thread may read a clip. Make one with <see cref="ClipDraft"/>.</para>
 /// </remarks>
 public sealed class Clip
 {
@@ -24,13 +24,16 @@ public sealed class Clip
     private readonly Quaternion[] _turns;
     private readonly int _keys;
 
+    // Keys to the second: more than usual where a cooked clip has more.
+    private readonly double _rate;
+
     // Where the hips are at each key, from where they are at rest, in hip heights; none where they stay.
     private readonly Vector3[] _hips;
 
-    internal Clip(string name, ImmutableArray<string> bones, bool isLoop, int keys, Quaternion[] turns, Vector3[] hips)
+    internal Clip(string name, ImmutableArray<string> bones, bool isLoop, int keys, Quaternion[] turns, Vector3[] hips, double rate = KeysPerSecond)
     {
-        (Name, Bones, IsLoop, _keys, _turns, _hips) = (name, bones, isLoop, keys, turns, hips);
-        Seconds = (keys - 1) / (double)KeysPerSecond;
+        (Name, Bones, IsLoop, _keys, _turns, _hips, _rate) = (name, bones, isLoop, keys, turns, hips, rate);
+        Seconds = (keys - 1) / rate;
     }
 
     /// <summary>What it is called.</summary>
@@ -47,7 +50,7 @@ public sealed class Clip
 
     /// <summary>A cooked clip, fitted to a body: from how its bones lie at rest, whether its arms hang down there or are held out.</summary>
     /// <remarks>Do it once for each body and clip, where the body is made: it takes some microseconds and allocates the clip. Bones that either lacks are left out, and what hangs on one the clip lacks turns as seen from where that stays.</remarks>
-    /// <param name="file">The cooked clip. Its length is rounded to whole keys, which <see cref="KeysPerSecond"/> are to the second.</param>
+    /// <param name="file">The cooked clip. Its length is rounded to whole keys where <see cref="KeysPerSecond"/> are to the second; one with more keeps its own.</param>
     /// <param name="name">What to call it.</param>
     /// <param name="skeleton">The body's bones at rest.</param>
     /// <param name="names">What they are called.</param>
@@ -67,6 +70,7 @@ public sealed class Clip
         for (var i = 0; i < count; i++)
         {
             theirs[i] = i < names.All.Length && names.All[i].Length > 0 ? file.Bones.IndexOf(names.All[i]) : -1;
+            toStance[i] = file.Stance.IsEmpty ? toStance[i] : ToStance(i, theirs[i], file, skeleton, names);
             if (theirs[i] >= 0)
             {
                 moved.Add(i);
@@ -93,7 +97,29 @@ public sealed class Clip
             }
         }
 
-        return new Clip(name, [.. moved.Select(i => names.All[i])], file.IsLoop, file.Keys, turns, [.. file.Roots.Select(static root => root.Hips)]);
+        var isUsual = file.Keys == (int)Math.Round((double)file.Seconds * KeysPerSecond) + 1;
+        return new Clip(name, [.. moved.Select(i => names.All[i])], file.IsLoop, file.Keys, turns, [.. file.Roots.Select(static root => root.Hips)], isUsual ? KeysPerSecond : (file.Keys - 1) / (double)file.Seconds);
+    }
+
+    // The turn from how a bone points at rest to how it points in the stance that a clip brings along.
+    private static Quaternion ToStance(int bone, int theirs, ClipFile file, Skeleton skeleton, BoneNames names)
+    {
+        if (theirs < 0 || file.Stance[theirs] is not { Next: >= 0 } stands || names.IndexOf(file.Bones[stands.Next]) is not (>= 0 and var end))
+        {
+            return Quaternion.Identity;
+        }
+
+        var way = skeleton.Bones[end].Position - skeleton.Bones[bone].Position;
+        return way.LengthSquared() < 1e-12f ? Quaternion.Identity : Between(Vector3.Normalize(way), stands.Way);
+    }
+
+    // The shortest turn from one way to another.
+    private static Quaternion Between(Vector3 way, Vector3 other)
+    {
+        var dot = Vector3.Dot(way, other);
+        return dot > -0.9999f
+            ? Quaternion.Normalize(new Quaternion(Vector3.Cross(way, other), 1 + dot))
+            : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI);
     }
 
     // How a bone is turned at a key.
@@ -128,8 +154,8 @@ public sealed class Clip
     private (int Key, float Part) KeyAt(double seconds)
     {
         var at = IsLoop ? seconds - (Math.Floor(seconds / Seconds) * Seconds) : Math.Clamp(seconds, 0, Seconds);
-        var key = Math.Min((int)(at * KeysPerSecond), _keys - 2);
-        return (key, (float)((at * KeysPerSecond) - key));
+        var key = Math.Min((int)(at * _rate), _keys - 2);
+        return (key, (float)((at * _rate) - key));
     }
 }
 

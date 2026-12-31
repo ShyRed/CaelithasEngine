@@ -764,7 +764,8 @@ public sealed partial class GaitDriver
         {
             // It leans into a slope as ever, but shifts its weight and goes up and down as the clip does.
             var slope = Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-_pitch.Value) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (float)_roll.Value);
-            bones[0] = new BoneTransform(Vector3.Lerp(bones[0].Position, rest[0].Position + ClipHips(), share), Quaternion.Slerp(bones[0].Rotation, Quaternion.Normalize(slope * ClipTurn(0)), share));
+            var middle = new Vector3(0, 0, _isUpright ? 0 : rest[0].Position.Z);
+            bones[0] = new BoneTransform(Vector3.Lerp(bones[0].Position, rest[0].Position + ClipHips() + (Vector3.Transform(middle, slope) - middle), share), Quaternion.Slerp(bones[0].Rotation, Quaternion.Normalize(slope * ClipTurn(0)), share));
         }
 
         var look = _neck < 0 ? 1f : 0.6f;
@@ -784,7 +785,9 @@ public sealed partial class GaitDriver
             {
                 if (_skeleton.Legs[leg].Blade != 0 && rest[_skeleton.Legs[leg].Upper].Parent == i)
                 {
-                    bones[i] = bones[i] with { Rotation = bones[i].Rotation * Blade(leg, body, 0) };
+                    // A clip that moves the blade itself has it as it was.
+                    var own = share > 0 && _clips!.Moves(i) ? 1 - share : 1;
+                    bones[i] = bones[i] with { Rotation = bones[i].Rotation * (own == 1 ? Blade(leg, body, 0) : Quaternion.Slerp(Quaternion.Identity, Blade(leg, body, 0), own)) };
                 }
             }
         }
@@ -896,6 +899,17 @@ public sealed partial class GaitDriver
             (left, _overSpeed) = ((left + (push * strides)) * fade, (_overSpeed - (push * pull * strides)) * fade);
         }
 
+        SlideLandings(strides);
+        if (_next + left != _over)
+        {
+            _over = Math.Clamp(_next + left, 0, _gaits.Length - 1);
+            Mix();
+        }
+    }
+
+    // When each foot lands goes over to when the gait has it land.
+    private void SlideLandings(double strides)
+    {
         for (var i = 0; i < _phases.Length; i++)
         {
             // A foot lands sooner or later only while it is in the air. If that slid while it stands, it would stand too long and hold the body back.
@@ -906,12 +920,6 @@ public sealed partial class GaitDriver
                 var most = (float)(Slides * strides);
                 _phases[i] = strides == 0 || MathF.Abs(way) <= most ? _gait.Phases[i] : (float)Wrap(_phases[i] + Math.Clamp(way, -most, most));
             }
-        }
-
-        if (_next + left != _over)
-        {
-            _over = Math.Clamp(_next + left, 0, _gaits.Length - 1);
-            Mix();
         }
     }
 

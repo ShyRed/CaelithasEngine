@@ -32,6 +32,9 @@ public sealed record HandPose
     // The joint before a fingertip has no bone behind it that says how far it is bent at rest. It bends along with the middle one, by about this much of it.
     private const float EndAlong = 0.5f;
 
+    // By which share of a slant the fingers turn. The rest is in the hand.
+    private const float FingersAlong = 0.6f;
+
     // How many spreads each lies off the middle finger, to the index finger's side.
     private static readonly (string Finger, int Off)[] Four = [("Index", 1), ("Middle", 0), ("Ring", -1), ("Little", -2)];
 
@@ -50,6 +53,11 @@ public sealed record HandPose
     /// <summary>A fist closed round a stick as thick as a torch, the thumb over the fingers.</summary>
     public static HandPose Grip { get; } = new() { Knuckles = 0.67f, MiddleJoints = 1.45f, EndJoints = 1.3f, Thumb = new Vector3(0.66f, 0.15f, 0.74f), ThumbJoints = 0.2f };
 
+    /// <summary>A fist closed round a pole of 3 to 4 cm that stands upright beside a raised forearm, as a guard holds a spear: the pole lies slantwise from between thumb and index finger down across the palm, so the wrist stays straight, and
+    /// the thumb closes over it from the other side. A wrong wrist gives it away: with <see cref="Grip"/>, which is square to the hand, it takes the whole angle.</summary>
+    /// <remarks>Fitted to the skin of a gloved hand round a pole of 36 mm.</remarks>
+    public static HandPose Pole { get; } = new() { Knuckles = 0.77f, MiddleJoints = 0.86f, EndJoints = 0.5f, Index = new Vector3(0.16f, 0.91f, 0.48f), Slant = 0.785f, Thumb = new Vector3(0.59f, 0.11f, 0.56f), ThumbJoints = 0 };
+
     /// <summary>How far fingers are bent where they begin, in radians from straight.</summary>
     public required float Knuckles { get; init; }
 
@@ -61,6 +69,13 @@ public sealed record HandPose
 
     /// <summary>How far each finger lies off the next one to its side, in radians: 0 for side by side, as in a fist.</summary>
     public float Spread { get; init; }
+
+    /// <summary>The index finger's own bends at its knuckle (X), in its middle (Y) and before its tip (Z), in radians; null, the default, for as the others are. Round something slantwise it lies further up and more open.</summary>
+    public Vector3? Index { get; init; }
+
+    /// <summary>How far what the fingers close round lies slantwise in the hand, in radians: 0, the default, for square across the palm, as a hammer; above 0 its end at the index finger leans to the fingertips
+    /// and the other one to the wrist, as a pole's does that stands upright beside a raised forearm. The curled fingers turn along with it, each about its knuckle, by three fifths of that.</summary>
+    public float Slant { get; init; }
 
     /// <summary>Which way the thumb points from its root: along the hand towards the fingertips (X), across it to the index finger's side (Y), and out of the palm (Z).</summary>
     public required Vector3 Thumb { get; init; }
@@ -98,6 +113,7 @@ public sealed record HandPose
         across = Vector3.Normalize(across - (along * Vector3.Dot(across, along)));
         var palm = Vector3.Cross(along, across) * (isLeft ? 1 : -1);
         var hinge = Vector3.Cross(along, palm);
+        var slanted = Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(across, along)), FingersAlong * Slant);
         foreach (var (finger, off) in Four)
         {
             if (Place(finger + "Proximal") is not { } first || Place(finger + "Intermediate") is not { } second || Place(finger + "Distal") is not { } third)
@@ -105,13 +121,15 @@ public sealed record HandPose
                 continue;
             }
 
+            var (knuckle, joint, end) = finger == "Index" && Index is { } own ? (own.X, own.Y, own.Z) : (Knuckles, MiddleJoints, EndJoints);
+
             // Bent about the knuckles, then the little that is left to the side: so it doesn't roll about its own length.
             var (sin, cos) = MathF.SinCos(off * Spread);
-            var (upper, lower) = (To(second - first, Knuckles), To(third - second, Knuckles + MiddleJoints));
-            draft.Turn(side + finger + "Proximal", at, upper).Turn(side + finger + "Intermediate", at, Quaternion.Conjugate(upper) * lower);
+            var (upper, lower) = (To(second - first, knuckle), To(third - second, knuckle + joint));
+            draft.Turn(side + finger + "Proximal", at, slanted * upper).Turn(side + finger + "Intermediate", at, Quaternion.Conjugate(upper) * lower);
 
             // Seen from the bone it hangs on, so in that one's axes at rest.
-            Turn(finger + "Distal", Vector3.Transform(hinge, Quaternion.Conjugate(lower)), EndJoints - (EndAlong * Bend(second - first, third - second, hinge)));
+            Turn(finger + "Distal", Vector3.Transform(hinge, Quaternion.Conjugate(lower)), end - (EndAlong * Bend(second - first, third - second, hinge)));
 
             Quaternion To(Vector3 rests, float bend)
             {

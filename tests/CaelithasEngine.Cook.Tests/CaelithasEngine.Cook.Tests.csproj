@@ -18,6 +18,8 @@
   <!-- An own-work recording, the clip importer's golden and the seed of its fuzz target (Assets/clip-seeds/README.md), in plain git too. -->
   <ItemGroup>
     <None Include="Assets/clip-seeds/*.bvh" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The sample's own horse, to cook a body with four legs. -->
+    <None Include="../../samples/CaelithasKingdoms/assets/animals/*" Link="Assets/animals/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Source images the texture importer's goldens cook (Assets/textures/README.md), read from the output folder. -->

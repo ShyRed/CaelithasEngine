@@ -15,6 +15,7 @@ How Slang shaders become SPIR-V and pipelines without hitches or repeated work. 
 | SPIR-V key | Every input, each included file's content too ([assets.md](assets.md#asset-cache)) | A missed input serves stale SPIR-V |
 | Reflection | Our `ShaderLayout` stored beside the SPIR-V | A warm start never loads Slang |
 | Pipeline cache | Driver blob behind our 80-byte header, checked before the driver sees it | A foreign blob crashes some drivers |
+| Pipeline cache key | The GPU, its driver and the SPIR-V of every shader of the build | Vulkan can take nothing out of a cache, so one for all builds only grows |
 | Pipelines | Monolithic, built at load from the permutation table | M1 has a handful; GPL later |
 | Vulkan's shader modules | One entry point each, for every GPU, made for one pipeline and gone after it (`PipelineShader`) | AMD's compiler for RDNA 1 and 2 loses device addresses beside other entry points |
 
@@ -34,7 +35,7 @@ A request's `Floats` (`ShaderFloats`) asks for precise floats, for kernels the C
 
 A request compiles to one SPIR-V module with all its entry points, and so it is cached. Vulkan never gets that module. `PipelineShader` makes each pipeline and gives every stage a module of its own, cut down by `SpirvEntryPoint`: the other entry points and their execution modes are left out, and every other word stays. So no shader's result changes on any GPU, the cache keeps its size, and Slang compiles once.
 
-- **Why:** AMD's compiler for RDNA 1 and 2 is reported to lose the base of a device address when another entry point stands in the module ([research](../research/amd-shader-compiler.md)). Whether that was the cause of our own cases isn't shown yet ([the proof](../plans/amd-safe-shaders-proof.md)).
+- **Why:** AMD's compiler for RDNA 1 and 2 loses the base of a device address when another entry point stands before the shader's own ([research](../research/amd-shader-compiler.md)). Three shaders of ours lost addresses that way and none of the three does alone ([the proof](../plans/amd-safe-shaders-proof.md#the-result)).
 - **For passes:** keep a `PipelineShader` for each compiled shader, name the entry points in the stages and leave `Module` unset. There is nothing to dispose, and any thread may make pipelines from one. `PipelineShader` is the only place that calls `vkCreateShaderModule`.
 - **Cost:** the modules live only while their pipeline is made. The driver's pipeline cache misses once, as the modules are new to it. How long pipelines take on real GPUs isn't measured yet.
 
@@ -44,7 +45,19 @@ Each permutation that compiled is recorded. `SavePermutations` stores the table 
 
 ## Pipeline cache
 
-`PipelineCacheBlob.Wrap` puts our header in front of `vkGetPipelineCacheData`'s output: magic `CEPC`, format version, header size, pointer size, vendor, device, driver version, pipeline-cache UUID, data length and SHA-256 of the data. `TryUnwrap` checks all of them and the driver's own `VkPipelineCacheHeaderVersionOne`, and any doubt starts an empty cache. The blob is stored in the Asset Cache's per-GPU section under `GpuIdentity.CacheKey`, last writer wins. One cache per GPU is shared by all pipeline workers. The renderer creates it from the stored blob at start and stores it again at a clean exit (`Renderer.Dispose`); `Renderer.PipelineCacheLoaded` tells whether it started warm. Storing after warm-up waits for pipelines built by `Prewarm`. `VK_KHR_pipeline_binary` waits: only Mesa support is confirmed, and we would own its keys.
+`PipelineCacheBlob.Wrap` puts our header in front of `vkGetPipelineCacheData`'s output: magic `CEPC`, format version, header size, pointer size, vendor, device, driver version, pipeline-cache UUID, data length and SHA-256 of the data. `TryUnwrap` checks all of them and the driver's own `VkPipelineCacheHeaderVersionOne`, and any doubt starts an empty cache. The blob is stored in the Asset Cache's per-GPU section under `GpuIdentity.CacheKey`, last writer wins.
+
+**Each set of shaders has its own blob.** The renderer compiles all its shaders in one list before it opens the cache, and their SPIR-V is part of the key. After a change of any shader the first start begins empty and makes its pipelines anew. Then every run of that build adds what it needs to what earlier ones stored, so a run that uses few pipelines loses none. A build with the old shaders finds its blob again. Blobs nobody uses go by the Asset Cache's own rule, the least recently used first once it is over its budget.
+
+- **Why:** the key was once only the GPU and its driver, and the blob kept the pipelines of every shader version. On a development machine with an RTX 5090 it grew from 968 MB to 1,456 MB in two days (2026-12-31). A start took 1.7 to 2.1 s to load it, 6.5 s at the first one after a restart of the computer, and each exit 2.3 s to store it. A smoke run that began empty stored 37 MB, then 40.5 MB, and no more after that.
+- **Order:** `CompileAll` gives its results in the order of the list, whichever compiles first, and one source always gives the same SPIR-V. So the key is the same at every start.
+- **A game's own pipelines** are neither in the key nor in the blob. A pass that makes some gets the device, but not this cache.
+- **An upscaler plug-in** makes its pipelines itself, without this cache, so changing or updating one changes nothing here. The engine's own shaders that feed it are in the list like all others.
+- **In CI** nothing changes. Each job starts with an empty Asset Cache, and lavapipe stores no pipelines at all ([below](#open-questions)).
+- **A blob over 2 GiB** isn't stored, with a warning in the log, as an Asset Cache entry can't hold it. The next start then loads what was stored before, if anything.
+- **What still adds up:** pipelines whose state changes while no shader does, until the next change of a shader.
+
+One cache per GPU is shared by all pipeline workers. The renderer creates it from the stored blob at start and stores it again at a clean exit (`Renderer.Dispose`); `Renderer.PipelineCacheLoaded` tells whether it started warm. Storing after warm-up waits for pipelines built by `Prewarm`. `VK_KHR_pipeline_binary` waits: only Mesa support is confirmed, and we would own its keys.
 
 ## Risks
 
