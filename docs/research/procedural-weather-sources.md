@@ -79,6 +79,8 @@ Before M4's weather core was built. Read as abstracts, open texts and search sum
 
 The speed of lows, 10 to 15 m/s, is still [M].
 
+**Near the ground,** for B10c, from search summaries [S]: the spread along the wind is 1 / ln(z / z0) of it, across 0.75 and upwards 0.5 times that (https://www.dlubal.com/en/downloads-and-information/documents/online-manuals/cfd-analysis-application/005801); a gust of 3 s over open land is about 1.5 times the hour's mean (Simiu, *Wind Effects on Structures*); a crest speeds the wind up by about twice height over half-length for a ridge and 1.6 times for a round hill, far less where it is steep (https://ebrary.net/206583/engineering/modification_wind_flow_topography, https://windeng.t.u-tokyo.ac.jp/ishihara/paper/2020-6.pdf). What a slope blocks and a hollow shelters is judgement [A].
+
 ## 7. Not verified in the main note
 
 BotW and Valheim mechanics come only from fan wikis and a fan datamine. Horizon and NMS facts are from search summaries. Nothing technical was found on Death Stranding or Elite Dangerous. Fog and dust thresholds, low sizes and the Taylor validity condition are from memory. The 2 J/kg Bourgouin value is from training notes.
