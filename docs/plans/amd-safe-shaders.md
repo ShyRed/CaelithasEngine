@@ -58,7 +58,7 @@ Each step is one pull request. S is up to a day of a session's work, M two or th
 1. `starVertex` and `skyObjectsFragment`: a load of a whole struct with addresses, and lost before.
 2. The water: `waterPrepassVertex` takes 17 addresses out of buffers, `waterFragment` 13 and follows them 172 times.
 3. The ground: `prepassVertex` 11, `texturedFragment` 9, with several casts, and lost or wrong twice before.
-4. The grass: eight of its entry points load `GrassNode` whole, with two addresses, and it gets a null address while nothing presses it.
+4. The grass: its large shaders take one to three addresses out of buffers each. It loads no struct with addresses whole any more, and gets no null address.
 
 They draw today, so main's form works by its present register assignment, not by a rule. Any change to them is a new shader.
 

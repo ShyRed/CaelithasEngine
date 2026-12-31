@@ -258,7 +258,7 @@ internal sealed unsafe class GlarePass : IDisposable
                 Extent = new float2(radius, radius),
                 Colour = new float4((float)colour.X, (float)colour.Y, (float)colour.Z, _wasDrawn[v] ? easing : 1f),
                 View = (uint)v,
-                SunThrough = _content.Atmosphere?.SunThroughAddress ?? 0,
+                SunThrough = atmosphere.SunThroughAddress,
             };
             _ndc[v] = new float4((float)ndc.X, (float)ndc.Y, (float)(reach * projection.X), (float)(reach * projection.Y));
         }
@@ -342,6 +342,7 @@ internal sealed unsafe class GlarePass : IDisposable
             {
                 var push = _views[v];
                 push.Colour.W = jump ? 1f : push.Colour.W;
+                _gpu.CheckAddresses(push);
                 table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit, 0, sizeof(Push), &push);
                 table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
             }
@@ -386,6 +387,7 @@ internal sealed unsafe class GlarePass : IDisposable
             var ndc = _ndc[v];
             push.Centre = new float2(ndc.X, ndc.Y);
             push.Extent = new float2(ndc.Z, ndc.W);
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit, 0, sizeof(Push), &push);
             table.vkCmdDraw.Invoke(commands, 6, 1, 0, 0);
         }
@@ -512,7 +514,7 @@ internal sealed unsafe class GlarePass : IDisposable
 
     // The shader's push constants (glare.slang, cbuffer Push).
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public float4 Area;
         public float2 Centre;
@@ -521,5 +523,8 @@ internal sealed unsafe class GlarePass : IDisposable
         public uint View;
         public uint Unused0;
         public ulong SunThrough;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(SunThrough) ? nameof(SunThrough) : null;
     }
 }

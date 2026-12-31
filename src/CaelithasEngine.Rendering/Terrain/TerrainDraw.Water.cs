@@ -140,9 +140,10 @@ internal sealed unsafe partial class TerrainDraw
         return false;
     }
 
-    private void ClearWater(int index)
+    private void ClearWater(TerrainInstance terrain, int index)
     {
-        _waters[index] = default;
+        _waters[index] = TerrainWater.None(terrain.Pool.Address, _gpu.Zeros);
+        _gpu.CheckAddresses(_waters[index]);
         for (var b = index + _placed; b < _batchCount; b += _placed)
         {
             _batches[b] = default;
@@ -157,6 +158,7 @@ internal sealed unsafe partial class TerrainDraw
     {
         var streamer = terrain.Streamer;
         _waters[index] = TerrainWater.Of(terrain.Pool.DepthAddress, terrain.Pool.LineAddress, terrain.Pool.ThirdAddress, ground.Textured ? layers.X : TerrainWater.NoRow, sward, eye.Position, _seconds);
+        _gpu.CheckAddresses(_waters[index]);
         for (var kind = 1; kind < BatchKinds; kind++)
         {
             var batch = index + (kind * _placed);

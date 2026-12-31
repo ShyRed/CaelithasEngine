@@ -296,6 +296,7 @@ internal sealed unsafe class MistPass : IDisposable
         sets[0] = grid.Sets[grid.Now];
         sets[1] = _views.ShadowMaps.Set(slot);
         table.vkCmdBindDescriptorSets.Invoke(commands, point, _layout, 0, 2, sets, 0, null);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(Push), &push);
     }
 
@@ -506,7 +507,7 @@ internal sealed unsafe class MistPass : IDisposable
 
     // mist.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong View;
         public float2 Grown;
@@ -518,5 +519,8 @@ internal sealed unsafe class MistPass : IDisposable
         public float4 Last1;
         public float4 Last2;
         public float4 LastView;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(View) ? nameof(View) : null;
     }
 }

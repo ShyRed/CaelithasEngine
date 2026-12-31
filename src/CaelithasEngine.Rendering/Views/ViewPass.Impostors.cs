@@ -96,6 +96,7 @@ internal sealed unsafe partial class ViewPass
         var (work, compact, count, materials) = IndirectFor(slot, view, phase);
         var start = _bucketStarts[ImpostorBucket];
         var push = draw with { DrawMaterials = materials + (start * sizeof(uint)) };
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _impostorLayout, Stages, 0, sizeof(DrawPush), &push);
         table.vkCmdDrawIndexedIndirectCount.Invoke(
             commands, work, (Brutal.ByteSize64)(compact + (start * sizeof(DrawCommand))), work,

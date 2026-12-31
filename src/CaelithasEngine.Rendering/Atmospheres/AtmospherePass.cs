@@ -58,6 +58,9 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     private const int AerialGroups = AtmosphereReference.AerialPerspectiveSlices / 8;
 
     private readonly GpuDevice _gpu;
+
+    // What an entry point's code doesn't name stays as here: an address is never 0.
+    private readonly Push _noPush;
     private readonly Device _device;
     private readonly ViewContent _content;
     private readonly GraphResource _scene;
@@ -173,6 +176,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         {
             _ambient[slot] = CreateAmbient();
         }
+
+        _noPush = new Push { Atmosphere = gpu.Zeros, Views = gpu.Zeros, Sky = gpu.Zeros, AmbientOut = _ambient[0].Address, Clouds = gpu.Zeros };
         _composite = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeFragment\0"u8, SkyBlend.Haze);
         _compositeSky = CreateGraphics(cache, sceneFormat, _module, "compositeVertex\0"u8, "compositeSkyFragment\0"u8, SkyBlend.Behind);
         CreateSkyObjects(skyObjectsShader, cache, sceneFormat);
@@ -547,7 +552,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
                 bound = _bodyOf[v];
             }
 
-            var push = new Push { Atmosphere = ring.Address + (ulong)(v * sizeof(Record)), Views = ring.Address, View = (uint)v, ViewCount = (uint)views };
+            var push = _noPush with { Atmosphere = ring.Address + (ulong)(v * sizeof(Record)), Views = ring.Address, View = (uint)v, ViewCount = (uint)views };
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _skyView);
             table.vkCmdDispatch.Invoke(commands, SkyViewGroupsX, SkyViewGroupsY, 1);
@@ -576,12 +582,13 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &start };
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
 
-        var push = new Push { Views = records, ViewCount = (uint)views, AmbientOut = _ambient[slot].Address };
+        var push = _noPush with { Views = records, ViewCount = (uint)views, AmbientOut = _ambient[slot].Address };
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _skyAmbient);
         for (var v = 0; v < views; v++)
         {
             push.Atmosphere = records + (ulong)(v * sizeof(Record));
             push.View = (uint)v;
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
             table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
         }
@@ -595,6 +602,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
             }
 
             push.Mip = (uint)mip;
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
             var width = Math.Max(1, SkyRadiance.Width >> mip);
             var height = Math.Max(1, SkyRadiance.Height >> mip);
@@ -643,7 +651,8 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
         var set = tables.Set;
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
-        var push = new Push { Atmosphere = record, Views = record };
+        var push = _noPush with { Atmosphere = record, Views = record };
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _transmittance);
         table.vkCmdDispatch.Invoke(commands, AtmosphereReference.TransmittanceWidth / 8, AtmosphereReference.TransmittanceHeight / 8, 1);
@@ -705,11 +714,12 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
                 bound = _bodyOf[v];
             }
 
-            var push = new Push
+            var push = _noPush with
             {
                 Atmosphere = ring.Address + (ulong)(v * sizeof(Record)), Views = ring.Address, View = (uint)v, ViewCount = (uint)_preparedViews,
                 Clouds = CloudAddress(pass.Slot),
             };
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
 
             // The haze over the surfaces first, then the sky behind them, which the haze must not dim.
@@ -942,7 +952,7 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
 
     // atmosphere.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong Atmosphere;
         public ulong Views;
@@ -953,6 +963,13 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         public uint Mip;
         public uint Pad;
         public ulong Clouds;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Atmosphere) ? nameof(Atmosphere) :
+            GpuDevice.IsNull(Views) ? nameof(Views) :
+            GpuDevice.IsNull(Sky) ? nameof(Sky) :
+            GpuDevice.IsNull(AmbientOut) || AmbientOut == zeros ? nameof(AmbientOut) :
+            GpuDevice.IsNull(Clouds) ? nameof(Clouds) : null;
     }
 
     // One frame slot's AmbientLights, a View each, written and read on the GPU only.

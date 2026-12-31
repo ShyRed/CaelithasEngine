@@ -259,7 +259,7 @@ internal sealed unsafe class Canopy : IDisposable
             target[(2 * i) + 1] = new float4(DepthOf(c.Transmittance), c.Depth > MinCrownDepth ? c.Depth : MinCrownDepth, 0, 0);
         }
 
-        // A Node without trees keeps no buffer: a new entry has none to flush, and its record reads no crowns.
+        // A Node without trees keeps no buffer: a new entry has none to flush, and no record is made of it.
         if (crowns.Length > 0)
         {
             GpuDevice.Check(_gpu.Allocator.FlushAllocation(entry.Buffer.Memory, default, (Brutal.ByteSize)(crowns.Length * CrownBytes)), "vmaFlushAllocation");
@@ -367,7 +367,7 @@ internal sealed unsafe class Canopy : IDisposable
             return;
         }
 
-        // The Nodes whose crowns may reach the map: within its half-diagonal plus a Node's.
+        // The Nodes whose crowns may reach the map: within its half-diagonal plus a Node's. One placed without a crown has none, and maybe no buffer.
         var reach = (Side * Texel * 0.75) + 200;
         var count = 0;
         if (_inRange.Length < _nodes.Count)
@@ -377,7 +377,7 @@ internal sealed unsafe class Canopy : IDisposable
 
         foreach (var node in _nodes.Values)
         {
-            if (Length(node.Origin - _centre) <= reach)
+            if (node.Count > 0 && Length(node.Origin - _centre) <= reach)
             {
                 _inRange[count++] = node;
             }
@@ -407,6 +407,7 @@ internal sealed unsafe class Canopy : IDisposable
                 Count = (uint)node.Count,
                 Offset = new float4((float)offset.X, (float)offset.Y, (float)offset.Z, 0),
             };
+            _gpu.CheckAddresses(records[i]);
         }
 
         Array.Clear(_inRange, 0, count);
@@ -447,6 +448,7 @@ internal sealed unsafe class Canopy : IDisposable
         };
         var set = _set;
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         if (count > 0)
         {
@@ -598,17 +600,20 @@ internal sealed unsafe class Canopy : IDisposable
 
     // canopy.slang's CanopyNode.
     [StructLayout(LayoutKind.Sequential)]
-    private struct NodeRecord
+    private struct NodeRecord : IAddressRecord
     {
         public ulong Crowns;
         public uint Count;
         public uint Pad;
         public float4 Offset;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Crowns) ? nameof(Crowns) : null;
     }
 
     // canopy.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong Nodes;
         public ulong Cover;
@@ -617,5 +622,11 @@ internal sealed unsafe class Canopy : IDisposable
         public float4 East;
         public float4 North;
         public float4 Up;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Nodes) ? nameof(Nodes) :
+            GpuDevice.IsNull(Cover) || Cover == zeros ? nameof(Cover) :
+            GpuDevice.IsNull(Tops) || Tops == zeros ? nameof(Tops) :
+            GpuDevice.IsNull(Bases) || Bases == zeros ? nameof(Bases) : null;
     }
 }

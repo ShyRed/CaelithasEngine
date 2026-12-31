@@ -180,7 +180,8 @@ internal sealed unsafe partial class AtmospherePass
                 Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
             }
 
-            var push = new Push { Atmosphere = ring, Views = ring, View = (uint)((slot * MostShadowJobs) + j), ViewCount = 1, Clouds = cloudRing };
+            var push = _noPush with { Atmosphere = ring, Views = ring, View = (uint)((slot * MostShadowJobs) + j), ViewCount = 1, Clouds = cloudRing };
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &push);
             var rect = _jobs[j].Rect;
             table.vkCmdDispatch.Invoke(commands, (rect.Z + 7) / 8, (rect.W + 7) / 8, 1);
