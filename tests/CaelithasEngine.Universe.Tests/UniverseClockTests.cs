@@ -1,3 +1,5 @@
+using CaelithasEngine.Universe.Atmospheres;
+
 namespace CaelithasEngine.Universe.Tests;
 
 /// <summary>
@@ -20,13 +22,19 @@ public sealed class UniverseClockTests
     {
         var clock = new UniverseClock(UniverseTime.Epoch, ticksPerSecond);
 
+        var ticks = 0L;
         foreach (var segment in segments.Split(','))
         {
             var parts = segment.Split('x');
             clock.WarpRate = int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture);
-            clock.Tick(long.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture));
+            var some = long.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+            clock.Tick(some);
+            ticks += some;
         }
 
         Assert.Equal(expectedMicroseconds, clock.Now.Microseconds);
+
+        // Gusts pass in the Ticks' own seconds, whatever the rates were.
+        Assert.Equal(new WindTime(clock.Now, new UniverseTime((long)((Int128)ticks * 1_000_000 / ticksPerSecond)), clock.WarpRate), clock.WindNow);
     }
 }

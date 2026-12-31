@@ -1,6 +1,6 @@
 # M4's second half: weather, wind, water and vehicles
 
-Status: **draft**, B10a in review · Slice B10 of [m4-bodies-in-motion.md](m4-bodies-in-motion.md), cut into pull requests. Design: [weather.md](../design/weather.md), [ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md). Research: [procedural-weather.md](../research/procedural-weather.md) and its [check of 2026-12-31](../research/procedural-weather-sources.md#6-checked-again-2026-12-31). [M] marks measured numbers, [calc] reckoned ones, [A] judgement.
+Status: accepted, B10a built, B10c in review · Slice B10 of [m4-bodies-in-motion.md](m4-bodies-in-motion.md), cut into pull requests. Design: [weather.md](../design/weather.md), [ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md). Research: [procedural-weather.md](../research/procedural-weather.md) and its [check of 2026-12-31](../research/procedural-weather-sources.md#6-checked-again-2026-12-31). [M] marks measured numbers, [calc] reckoned ones, [A] judgement.
 
 **At the end:** one air. The same front that bends the grass fills the sail, lifts the glider, raises the sea and can be read in a forecast.
 
@@ -11,8 +11,8 @@ Days are nominal [A]. **Look:** OK needs the maintainer's approval on pictures; 
 | # | Piece | What a game gets | An unlike use that proves it | Days | Needs | Look |
 | --- | --- | --- | --- | --- | --- | --- |
 | B10a | Weather core, headless | `BodyWeather.At(direction, height, time)`: wind, temperature, rain and snow for any body and time; lows with fronts, areas of rain; own Weather Kinds; overrides; `IAtmosphere.Wind` | A desert body whose only Kind is a dust storm of the game's own; a body without air | 3 | – | same |
-| B10b | The day and the year in the weather | Showers inside the areas of rain, warm afternoons and cool nights, lightning times and places, rain by season (a new Climate layer) | A body with a day of 60 hours; a game that takes the showers and no lightning | 3 | B10a, `lakes` off `RainStage` | same |
-| B10c | Wind near the ground | Gusts as a sum anybody can read on the processor, roughness of sea, grass and forest, valleys and ridges from the Body Map, rising air for a glider | A sail at 10 m and a glider at 1,000 m over the same place | 3 | B10a | same |
+| B10b | The day and the year in the weather | Showers inside the areas of rain, warm afternoons and cool nights, thermals, sea breeze and slope winds, lightning times and places, rain by season (a new Climate layer) | A body with a day of 60 hours; a game that takes the showers and no lightning | 3 | B10a, `lakes` off `RainStage` | same |
+| B10c | Wind near the ground | Gusts anybody can read on the processor, roughness of sea, grass and forest, valleys and ridges from the Body Map, lift along slopes for a glider | A sail at 10 m and a glider at 1,000 m over the same place | 3 | B10a | same |
 | B10d | The GPU wind map | One picture of the air around the camera that shaders read; `Renderer.Wind` stays as the override for tests | Grass at the player's feet and clouds at 2 km from one map | 2 | B10c | same, by override |
 | B10e | The readers move over, one pull request each | See [below](#who-reads-the-wind) | – | 3 | B10d | OK each |
 | B10f | Weather as game state | `WeatherOverride` as a replicated component; wetness and snow depth; fog's sight; a forecast; climatology above 60x Time Warp | A spell's storm over a village; a farm that only asks "does it rain tomorrow?" | 3 | B10b | same |
@@ -36,15 +36,9 @@ About 33 days for the 26 planned: moving each reader over by itself (B10e, 3 day
 
 **Tests:** the same bits in any order and on eight threads; no allocation; as many systems asked on day 9000 as on day 1; rain, wind and warmth against the Climate; the largest step along walks over poles, cube edges and ring borders; a Kind of the game's own, leaving one out, overrides, no air. **Budget:** the aim was 2 µs a read and 20 ms to make. Built: 2.5 µs and 0.3 s [M], so 100 reads a Tick take 0.3 ms. In the sample a worker makes it once the Bake is done, with the first step of B10e, and the air stays as it is until then; B10b, which touches the Climate's winds anyway, can keep them in the Bake.
 
-## B10c: the wind, in detail
+## B10c: the wind near the ground
 
-| Part | How | Read by |
-| --- | --- | --- |
-| Prevailing wind, lows, fronts | B10a | everybody |
-| Gusts | A sum of some 16 waves in time and place, carried along by the wind's own integral: no pattern may race when the wind turns | Vehicles, cloth, projectiles; the grass draws the same ones |
-| Height | A logarithmic law over the ground's own roughness (sea 0.2 mm, grass 3 cm, forest 1 m) up to about 1 km, then the wind aloft | sail, glider, clouds |
-| Ground | Faster over ridges, along valleys, sea breeze and slope winds, from the Body Map alone | everybody |
-| Rising air | Sunny slopes and thermals by the sun's height, ridge lift from wind and slope | glider, birds, smoke |
+Built: [weather.md](../design/weather.md#wind-near-the-ground). Two things differ from the first draft. The gusts are not carried by the wind's own integral, as that has no formula where the wind changes from place to place; the pattern is made anew every minute instead. And **thermals, sea breeze and slope winds move to B10b,** as they need the time of day. `SteadyWind` came in addition: B10e's first steps feed today's constant wind through it.
 
 ## Who reads the wind
 

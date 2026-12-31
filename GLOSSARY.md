@@ -552,6 +552,10 @@ _Avoid_: shader, surface (a Surface is a body's ground), material instance
 Short for parallax occlusion mapping: a Material's height map moves its other textures' coordinates to where the eye ray meets the height, near the eye only, with no depth written, so silhouettes, shadows and the Hi-Z pyramid keep the flat surface. Never on foliage.
 _Avoid_: displacement (that moves vertices), relief mapping, bump mapping
 
+**Gust**:
+What the wind of a second adds to its mean over some minutes: eddies that the wind carries along. A formula of place and time, so everybody who asks for one spot and second gets the same. Gusts pass in the seconds of who stands in them, not in Universe Time, which may run faster.
+_Avoid_: turbulence (as a name in code), squall
+
 **Wind**:
 The air moving through a Zone as the renderer sees it: a direction, a speed and how much it gusts. It sways every Foliage-kind mesh by its Wind Words and stiffness, in the Views and the nearest Shadow Cascade, and calms a mesh to still before its Impostor takes over.
 _Avoid_: breeze, wind field (there is one wind, not a field), wind zone
@@ -951,7 +955,7 @@ A Creature that a character can ride.
 A machine that a character can control: a cart, boat, plane or ship.
 
 **Seat**:
-A place on a Mount or Vehicle that a character can occupy, with its own controls and camera.
+A place that a character can occupy, on a Mount, a Vehicle or a thing such as a bench. On a Mount or Vehicle it can have controls and a camera of its own.
 
 **Dialogue**:
 A branching conversation with a non-player character, whether written or generated.

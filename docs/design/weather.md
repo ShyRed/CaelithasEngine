@@ -1,6 +1,6 @@
 # Weather and wind
 
-Status: the weather core is built (M4, B10a, [plan](../plans/m4-weather.md)), the rest designed · Package: `CaelithasEngine.Procedural` (folder `Weather`, headless, runs on the Dedicated Server), with its seam in `Universe`
+Status: the weather core and the wind near the ground are built (M4, B10a and B10c, [plan](../plans/m4-weather.md)), the rest designed · Package: `CaelithasEngine.Procedural` (folder `Weather`, headless, runs on the Dedicated Server), with its seam in `Universe`
 
 Weather is what happens on top of a body's [Climate](climate-and-weather.md) at a moment: a pure function of Seed, place and Universe Time ([ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md)). The decisions at a glance are in [climate-and-weather.md](climate-and-weather.md#decisions-at-a-glance). Research: [procedural-weather.md](../research/procedural-weather.md).
 
@@ -10,7 +10,7 @@ Built in `CaelithasEngine.Procedural.Weather` (B10a); formulas and constants are
 
 | Part | What it does |
 | --- | --- |
-| `BodyWeather` | The reader: `At(direction, height, time)` gives a `WeatherSample`, `Wind` the wind alone at any altitude, `MeanAt` what the Climate says without systems |
+| `BodyWeather` | The reader: `At(direction, height, time)` gives a `WeatherSample`, `Air` the [wind at a spot](#wind-near-the-ground), `MeanAt` what the Climate says without systems |
 | `WeatherRecipe` | The Kinds, Storminess, wind and size. Apart from the `BodyRecipe`, so one baked body may have any weather or none |
 | `WeatherKind` | The seam: how large and lasting, how many, where they come, and what one does at a point of itself. Built in: `Lows` with fronts, `Highs`, `RainAreas` |
 | `WeatherRings` | Places the systems of a Kind, moves them, fades them, and holds their mean |
@@ -41,17 +41,36 @@ Built in `CaelithasEngine.Procedural.Weather` (B10a); formulas and constants are
 
 Across a ring's border the wind changes no more than beside it: 0.101 against 0.103 m/s in 10 km from south to north, in the mean of 12,000 and 24,000 places and times. Over a pole it is as smooth.
 
-**Cost** [M], in a shared lane, so right to some 10%: 2.5 µs a read, on day 1, on day 9000 and at a quarter of the size alike, 2.1 µs for the wind alone, nothing allocated. Making a body's weather takes about 0.3 s on one thread, two thirds of it the Climate's winds. A read goes straight to the rings within reach, so it costs the same at every `Size` down to 0.01, where there are some 2,000 rings.
+**Cost** [M], in a shared lane, so right to some 10%: 2.5 µs a read, on day 1, on day 9000 and at a quarter of the size alike, nothing allocated. Making a body's weather takes about 0.3 s on one thread, two thirds of it the Climate's winds. A read goes straight to the rings within reach, so it costs the same at every `Size` down to 0.01, where there are some 2,000 rings.
 
 **Limits.** The year's rain falls evenly over the seasons, as the Climate keeps no rain by season yet (B10b). No time of day. Lows don't deepen over warm sea or die over mountains, and drift to no side: on Earth they run towards the pole. Two lows never know of each other. Fronts keep their shape for life. By the poles the systems leave some tenths of a m/s in the mean wind.
 
-## Wind
+## Wind near the ground
 
-- **Layers.** Climate's prevailing wind (`Winds`) and the Weather Systems (built), then terrain effects and turbulence (a cheap spectral sum), from the body map only.
-- **Height** (built): a logarithmic law over open ground, 1 at 10 m, 1.6 at 200 m, no more from 1,000 m on. The ground's own roughness and the wind aloft come with B10c.
-- **Gameplay wind** is `IAtmosphere.Wind`: exact, `DetMath`, read by the glider's thermals, boats, projectiles and audio. Particles read only the GPU wind map ([particles.md](particles.md)).
+`BodyWeather.At` tells the wind of an area, as a station on open level land measures it at 10 m. What blows at a spot is `BodyWeather.Air` (B10c), and `IAtmosphere.Wind` is the seam to it, exact and in `DetMath`. Everybody asks the same call: grass, a banner, a sail, a glider. Particles read only the GPU wind map ([particles.md](particles.md)).
+
+| Part | What it does |
+| --- | --- |
+| `Air`, `AirSample` | Mean and gust at a place, altitude and time, over the body's own ground or ground that the caller knows better |
+| `IAtmosphere.MeanWind` | The mean alone, to the bit, for less than half: forecasts, clouds, the trim of a sail |
+| `WindGusts` | The gusts as a formula of place and time |
+| `GroundWind`, `WindGround` | What height, roughness, slope and exposure make of the wind |
+| `WindRelief` | Those of a whole body, from its Body Map |
+| `SteadyWind` | One wind of a game's choice with the same gusts and height law, for a body without a Body Map or a game without weather |
+
+- **Gusts can't race.** A pattern read at the place less wind times time runs ever faster as the clock ages, once the wind changes, and summing the wind up has no formula where it changes from place to place. So the pattern is made anew every minute. Two overlap, and each drifts all its life with the one wind that blows in its middle. Whoever goes along with the eddies feels the same gust after 2.5 s (correlation 1.00), in a steady wind, in one that a game turns round within two minutes, and on day 9000.
+- **The minute can't be felt.** The two fade so that their squares add up to one, so gusts are as strong at any part of it, within a tenth. Who stands still feels 0.34 m/s of change in half a second at every twelfth of the minute, as the eddies going by drown the fade. All places share the minute: with one of its own for each place, neighbours' patterns would drift for unlike times and stretch, in a meadow by most of their size.
+- **Two clocks in one time.** The weather runs on Universe Time, which many games let run faster: the sample's day at 20 times. A gust has to cross a meadow in the seconds of who stands in it, or it would race with the day. So the wind is asked for with a `WindTime`: the weather's instant and the seconds of the Ticks. `UniverseClock.WindNow` hands it out, and no `UniverseTime` turns into one by itself, so a game can't forget it. It is no clock of the weather's own (ADR 0030). Above 30 times the gusts fade and from 60 on there are none, as the wind itself then turns within seconds.
+- **Saves and peers.** The Ticks count from when the Authority made its clock. A save keeps none of them: after loading, the weather is the same and the gusts are others. All peers of a Session need the same second, so the Authority sends `WindNow` with its `Now`, and one who joins later has it with the first.
+- **As strong as the ground makes them:** a share of 1 / ln(z / roughness) of the wind, three quarters of it across and up to half upwards. The weather makes them up to 2.5 times as strong, most at a cold front. Eddies are 16 to 256 m and travel 1.43 times as fast as the wind at 10 m, as they reach up to some 100 m.
+- **Height:** a logarithmic law over the ground's roughness. From 200 m on all ground has the same wind, from 1,000 m on it grows no more. At 10 m a sea has 1.2 times and a forest 0.7 times the open land's. Roughness goes by Surface Class (`WeatherRecipe.Roughness`), as a mean over some 150 km on Earth.
+- **Relief:** the part of the wind that runs at a slope loses up to half and climbs with the rest: the lift along a ridge. A summit reaches into the faster wind above, a hollow is sheltered. The Body Map knows ranges and wide valleys only, so a glider hands in the slope of the exact ground below it, and a banner in a clearing its own roughness.
+- **Nothing for nothing:** level bodies keep and read no relief, `Gustiness = 0` skips the gusts, and a body without air has neither.
+- **Cost** [M], in a shared lane: 4.3 and 5.3 µs with gusts in two runs, 2.0 and 2.4 µs for the mean, 0.4 µs for a `SteadyWind`. With gusts it asks for the wind at three times. What hangs on one body, such as a Creature's tail, ears and mane, shares one read: within a metre or two the gust is the same (correlation 0.98 at 5 m).
 - **GPU wind map** is derived from it each frame near the camera and is Visual Output. Foliage ([foliage.md](foliage.md)), clouds and particles read it. `Renderer.Wind` stays only as an override for tests and fixed scenes. Who moves over when is in the [plan](../plans/m4-weather.md#who-reads-the-wind).
 - **Water** receives smoothed wind, fetch and storm age from the same Weather Systems ([water.md](water.md)). Swell comes from the storm list.
+
+**Limits.** No thermals, sea breeze or slope winds: they need the time of day (B10b). Nothing lies in the lee of a hill but the hill's own slope, and no wall or wood shelters what is behind it. The wind aloft doesn't turn with height. Within a small `WeatherOverride`, whose wind changes much from one end to the other, gusts are drawn out.
 
 ## Gameplay fields and accumulated state
 
@@ -80,6 +99,7 @@ Recorded, not built: Mars global dust storm as a seeded yearly toggle (about a t
 ## Tests
 
 - Built (`WeatherTests`): a golden hash of every field, on Windows and Linux, in any order and on eight threads; no allocation; as many systems asked on day 9000 as on day 1; rain, wind and warmth against the Climate over four years, for a hostile Kind of a game's own too; the largest step along walks over the poles, the cube's edges and the rings' borders and through time; own Kinds, leaving out, no air; overrides.
+- Built (`WindTests`): one air for every reader, with a golden hash; gusts as strong as published over sea, grass and forest and at any part of their minute; gusts that go with a wind while it turns, on day 9000 too; what height, slope, summit and hollow do.
 - To come: Overrides appear in wetness and snow integrals; the warp fallback is continuous at its threshold.
 - Visual Output: invariants and the Preview drift bound only.
 
