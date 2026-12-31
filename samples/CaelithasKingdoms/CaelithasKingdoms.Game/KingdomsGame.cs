@@ -31,7 +31,15 @@ public static class KingdomsGame
         // The field wall and the ruined tower stand in a game started plainly. A command line asks for them, so every
         // measuring run and still from before them compares with later ones.
         var hasStructures = !Array.Exists(args, static a => a.StartsWith("--", StringComparison.Ordinal)) || args.Contains("--structures");
-        var dawn = new DawnFeature(run, body, hasStructures);
+
+        // The guard before the tower, in the same way: a run that names them has them.
+        var hasGuard = args.Contains("--guard");
+        if (hasGuard && !hasStructures)
+        {
+            throw new ArgumentException("--guard needs the tower they stand at: add --structures.", nameof(args));
+        }
+
+        var dawn = new DawnFeature(run, body, hasStructures, hasGuard || !Array.Exists(args, static a => a.StartsWith("--", StringComparison.Ordinal)));
         var walkers = WalkerFeature.Read(args);
         var builder = EngineApp.CreateBuilder(args)
             .SettingsFile(FileSettingsStore.DefaultPath(KingdomsInfo.Title))

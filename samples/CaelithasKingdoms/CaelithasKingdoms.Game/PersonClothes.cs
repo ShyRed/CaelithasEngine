@@ -1,0 +1,107 @@
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Procedural.Helms;
+using CaelithasEngine.Procedural.Textures;
+using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Materials;
+
+namespace CaelithasKingdoms.Game;
+
+// What people wear, as materials: made once for everybody, the first time somebody asks. Colours come with each one's mesh. Owned by the main thread.
+internal sealed class PersonClothes : IDisposable
+{
+    // The same at every Quality, so that nothing is made anew when it changes: half of it at Low would save about 6 MB.
+    private const int ClothSize = 1024;
+    private const int MetalSize = 512;
+
+    private readonly GameContext _game;
+    private readonly GenerationScheduler _scheduler;
+    private readonly GeneratorRequests<MaterialRecipe, MaterialTextures> _maps;
+    private readonly Cloth _wool;
+    private readonly Cloth _leather;
+    private readonly Cloth _quilted;
+    private readonly Cloth _metal;
+
+    public PersonClothes(GameContext game)
+    {
+        _game = game;
+        _scheduler = new GenerationScheduler(
+            new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 16 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Clothes"), pool: game.Generation);
+        _maps = _scheduler.Add(new MaterialTextureGenerator(), new Sink(this), MaterialTextures.Codec);
+
+        // By how much each texture's own grey is made up for: what colour a thing is comes with its mesh.
+        _wool = new(MaterialRecipe.From(MaterialTemplate.Wool, Seed.From(63), ClothSize), 2.2f);
+        _leather = new(MaterialRecipe.From(MaterialTemplate.Leather, Seed.From(64), ClothSize), 1.65f);
+        _quilted = new(MaterialRecipe.From(MaterialTemplate.Quilted, Seed.From(65), ClothSize), 1.6f);
+        _metal = new(HelmGenerator.Steel(Seed.From(66), MetalSize), 1.15f, isMetal: true);
+    }
+
+    public Material Eyes { get; } = new() { Roughness = 0.12f };
+
+    // Each null until it is made.
+    public Material? Wool => Of(_wool);
+
+    public Material? Leather => Of(_leather);
+
+    public Material? Quilted => Of(_quilted);
+
+    public Material? Metal => Of(_metal);
+
+    // The materials go with the renderer: they are kept for every Play.
+    public void Dispose() => _scheduler.Dispose();
+
+    private Material? Of(Cloth cloth)
+    {
+        if (cloth.Material is not null)
+        {
+            return cloth.Material;
+        }
+
+        if (cloth.Key == default)
+        {
+            cloth.Key = _maps.Generator.Key(cloth.Recipe);
+            _maps.Request(cloth.Recipe, 0, out _);
+        }
+
+        _scheduler.Integrate();
+        if (cloth.Maps is { } maps)
+        {
+            var orm = _game.Rendering.CreateTexture(maps.OcclusionRoughnessMetallic);
+            cloth.Material = new Material
+            {
+                BaseColor = new(cloth.Brightness, cloth.Brightness, cloth.Brightness, 1), BaseColorTexture = _game.Rendering.CreateTexture(maps.Albedo), NormalTexture = _game.Rendering.CreateTexture(maps.Normal),
+                MetallicRoughnessTexture = orm, OcclusionTexture = orm, HeightScale = 0, Metallic = cloth.IsMetal ? 1 : 0,
+            };
+            cloth.Maps = null;
+        }
+
+        return cloth.Material;
+    }
+
+    private sealed class Cloth(MaterialRecipe recipe, float brightness, bool isMetal = false)
+    {
+        public MaterialRecipe Recipe { get; } = recipe;
+
+        public float Brightness { get; } = brightness;
+
+        public bool IsMetal { get; } = isMetal;
+
+        public UInt128 Key { get; set; }
+
+        public MaterialTextures? Maps { get; set; }
+
+        public Material? Material { get; set; }
+    }
+
+    private sealed class Sink(PersonClothes clothes) : IGenerationSink<MaterialRecipe, MaterialTextures>
+    {
+        public void Integrate(UInt128 key, in MaterialRecipe recipe, MaterialTextures output)
+        {
+            foreach (var cloth in (ReadOnlySpan<Cloth>)[clothes._wool, clothes._leather, clothes._quilted, clothes._metal])
+            {
+                cloth.Maps = cloth.Key == key ? output : cloth.Maps;
+            }
+        }
+    }
+}
