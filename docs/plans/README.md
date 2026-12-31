@@ -59,6 +59,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-lakes.md](worlds-results-lakes.md): what W5g, lakes and dry basins, built and measured: how full lakes are on nine bodies against Earth, what tests found of lakes in the ground, and why rivers ran uphill beside them.
 - [worlds-results-many-bodies.md](worlds-results-many-bodies.md): what W2g built and measured: sizes of a body, memory and cache budgets.
 - [worlds-results-rivers.md](worlds-results-rivers.md): what W5d, the River Network, built and measured, part by part.
+- [worlds-results-rivers-sea.md](worlds-results-rivers-sea.md): where rivers meet the sea, before and after each of its rules.
 - [worlds-results-river-ground.md](worlds-results-river-ground.md): what W5e, the ground that rivers carve, built and measured.
 - [worlds-results-small-rivers.md](worlds-results-small-rivers.md): W5e's second part, small rivers and dry valleys.
 - [worlds-results-drainage.md](worlds-results-drainage.md): what W5a, routing and lakes, measured, and its rivers' weak spots.
