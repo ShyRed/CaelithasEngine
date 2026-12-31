@@ -160,6 +160,21 @@ internal sealed unsafe partial class ViewPass
         constants.PreviousGroups = groups;
     }
 
+    // What a caster's shaders, a cascade's or a lamp face's, have no use for: the tables that only a camera's View has.
+    [HotPath]
+    private void WriteNoAddresses(ref ViewConstants constants)
+    {
+        constants.Materials = _gpu.Zeros;
+        constants.Ambient = _gpu.Zeros;
+        constants.TerrainMotion = _gpu.Zeros;
+        constants.TerrainLooks = _gpu.Zeros;
+        constants.MeshData = _gpu.Zeros;
+        constants.Placements = _gpu.Zeros;
+        constants.PlacementsLeft = _gpu.Zeros;
+        constants.Clouds.SunThrough = _gpu.Zeros;
+        constants.Clouds.TerrainWater = _gpu.Zeros;
+    }
+
     // With the Views' tables (Grow), keeping what each View had.
     private void GrowMotion(int length)
     {

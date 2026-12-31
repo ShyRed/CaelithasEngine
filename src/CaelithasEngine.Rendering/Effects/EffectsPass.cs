@@ -301,6 +301,7 @@ internal sealed unsafe class EffectsPass : IDisposable
         sets[0] = _sets[(slot * MaxViews) + v];
         sets[1] = _views.ShadowMaps.Set(slot);
         table.vkCmdBindDescriptorSets.Invoke(commands, point, _layout, 0, 2, sets, 0, null);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(Push), &push);
     }
 
@@ -530,7 +531,7 @@ internal sealed unsafe class EffectsPass : IDisposable
 
     // effects.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong View;
         public uint FirstJob;
@@ -540,5 +541,8 @@ internal sealed unsafe class EffectsPass : IDisposable
         public float Octaves;
         public float Flat;
         public ulong Unused;
+
+        public readonly string? NullAddress =>
+            View == 0 ? nameof(View) : null;
     }
 }

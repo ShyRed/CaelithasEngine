@@ -543,6 +543,7 @@ internal sealed unsafe class GrassDraw : IDisposable
                 Up = new float4(slice.Up, arrival),
                 East = new float4(slice.East, 0),
             };
+            _gpu.CheckAddresses(_nodeRecords[_nodeCount - 1]);
         }
     }
 
@@ -615,6 +616,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         sets[1] = shadows;
         sets[2] = pyramid;
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 3, sets, 0, null);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _tiles);
         table.vkCmdDispatch.Invoke(commands, _nodeCount * TilesPerNode / 64, 1, 1);
@@ -665,6 +667,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         drawSets[1] = shadows;
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 2, drawSets, 0, null);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 2) + (prepass ? 1 : 0)]);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
 
         table.vkCmdBindIndexBuffer.Invoke(commands, _indices.Handle, (Brutal.ByteSize64)(ulong)_indexStart, VkIndexType.UInt16);
@@ -823,24 +826,28 @@ internal sealed unsafe class GrassDraw : IDisposable
         var d = Distances;
         var c = Cards;
         var lay = _content.Interaction?.Current ?? default;
-        *settings = new ViewRecord
+        var isPressed = lay.Now != 0;
+        var hasBefore = isPressed && (!inputs.Follows || lay.HasBefore);
+        var record = new ViewRecord
         {
             Distances = new float4(d.Rho0, d.Full, d.Knee, d.Far),
             Cards = new float4(c.FlowerRho, c.LeafRho, c.FlowerFar, c.LeafFar),
-            Atlas = new uint4(_atlasRow, 0, 0, 0),
+            Atlas = new uint4(_atlasRow, hasBefore ? 1u : 0u, 0, 0),
             LayEast = lay.East,
             LayNorth = lay.North,
             LayShift = inputs.Follows ? lay.Shift : new int4(lay.Shift.X, lay.Shift.Y, 0, 0),
             LayLive = lay.Live,
             LayLiveBefore = inputs.Follows ? lay.LiveBefore : lay.Live,
-            LayNow = lay.Now,
-            LayBefore = inputs.Follows ? lay.Before : lay.Now,
+            LayNow = isPressed ? lay.Now : _gpu.Zeros,
+            LayBefore = !isPressed ? _gpu.Zeros : inputs.Follows ? lay.Before : lay.Now,
             Planes = inputs.Planes,
             Wind = new float4((float)_content.Gusts.Offset, 0, (float)_content.Gusts.LastOffset, 0),
             WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
             WindAxisY = new float4(axisY, (float)place.X),
             WindCamera = new float4((float)place.Y, 0, (float)last.X, (float)last.Y),
         };
+        _gpu.CheckAddresses(record);
+        *settings = record;
 
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Nodes.Memory, default, (Brutal.ByteSize)(nuint)frame.Nodes.Bytes), "vmaFlushAllocation");
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Settings.Memory, default, (Brutal.ByteSize)(nuint)frame.Settings.Bytes), "vmaFlushAllocation");
@@ -1191,7 +1198,7 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     // grass.slang's GrassNode, 64 bytes.
     [StructLayout(LayoutKind.Sequential)]
-    private struct NodeRecord
+    private struct NodeRecord : IAddressRecord
     {
         public ulong Field;
         public ulong Ground;
@@ -1200,11 +1207,15 @@ internal sealed unsafe class GrassDraw : IDisposable
         public float2 Place;
         public float4 Up;
         public float4 East;
+
+        public readonly string? NullAddress =>
+            Field == 0 ? nameof(Field) :
+            Ground == 0 ? nameof(Ground) : null;
     }
 
     // grass.slang's GrassView, 224 bytes.
     [StructLayout(LayoutKind.Sequential)]
-    private struct ViewRecord
+    private struct ViewRecord : IAddressRecord
     {
         public float4 Distances;
         public float4 Planes;
@@ -1221,11 +1232,15 @@ internal sealed unsafe class GrassDraw : IDisposable
         public int4 LayLiveBefore;
         public ulong LayNow;
         public ulong LayBefore;
+
+        public readonly string? NullAddress =>
+            LayNow == 0 ? nameof(LayNow) :
+            LayBefore == 0 ? nameof(LayBefore) : null;
     }
 
     // grass.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong View;
         public ulong Groups;
@@ -1245,6 +1260,15 @@ internal sealed unsafe class GrassDraw : IDisposable
         public uint StemmedFirst;
         public uint QuadCapacity;
         public uint QuadFirst;
+
+        public readonly string? NullAddress =>
+            View == 0 ? nameof(View) :
+            Groups == 0 ? nameof(Groups) :
+            Nodes == 0 ? nameof(Nodes) :
+            Items == 0 ? nameof(Items) :
+            Blades == 0 ? nameof(Blades) :
+            Counts == 0 ? nameof(Counts) :
+            Settings == 0 ? nameof(Settings) : null;
     }
 }
 

@@ -977,7 +977,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         var address = ViewAddress(slot, index);
-        var draw = instances ? DrawPushFor(slot, index) : new DrawPush { View = address };
+        var draw = instances ? DrawPushFor(slot, index) : SkyPushFor(address);
         if (instances)
         {
             DrawPhase(commands, slot, index, draw, CullMode.Early, preset, prepass: true);
@@ -1112,6 +1112,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         if (_content.Atmosphere is null)
         {
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _skyPipeline);
+            _gpu.CheckAddresses(draw);
             table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
             table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
         }
@@ -1284,6 +1285,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         ref var table = ref _device.PInvoke;
         var start = _bucketStarts[bucket];
         draw.DrawMaterials = materials + (start * sizeof(uint));
+        _gpu.CheckAddresses(draw);
         table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
         table.vkCmdDrawIndexedIndirectCount.Invoke(
             commands, work, (Brutal.ByteSize64)(compact + (start * sizeof(DrawCommand))), work,
@@ -1556,7 +1558,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     // instances.slang's ViewConstants, in the ring.
     [StructLayout(LayoutKind.Sequential)]
-    private struct ViewConstants
+    private struct ViewConstants : IAddressRecord
     {
         public float4 View0;
         public float4 View1;
@@ -1607,6 +1609,18 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong PlacementsLeft;
         public float4 LocalLights;
         public float4 LocalLook;
+
+        public readonly string? NullAddress =>
+            Materials == 0 ? nameof(Materials) :
+            Ambient == 0 ? nameof(Ambient) :
+            PreviousGroups == 0 ? nameof(PreviousGroups) :
+            TerrainMotion == 0 ? nameof(TerrainMotion) :
+            TerrainLooks == 0 ? nameof(TerrainLooks) :
+            MeshData == 0 ? nameof(MeshData) :
+            Placements == 0 ? nameof(Placements) :
+            PlacementsLeft == 0 ? nameof(PlacementsLeft) :
+            Clouds.SunThrough == 0 ? "Clouds.SunThrough" :
+            Clouds.TerrainWater == 0 ? "Clouds.TerrainWater" : null;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
@@ -1673,7 +1687,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     // mesh.slang's push constants, cbuffer Draw: device addresses. Materials and Dfg are both the material table's.
     [StructLayout(LayoutKind.Sequential)]
-    private struct DrawPush
+    private struct DrawPush : IAddressRecord
     {
         public ulong View;
         public ulong Instances;
@@ -1683,6 +1697,16 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong Dfg;
         public ulong DrawMaterials;
         public ulong Meshes;
+
+        public readonly string? NullAddress =>
+            View == 0 ? nameof(View) :
+            Instances == 0 ? nameof(Instances) :
+            Groups == 0 ? nameof(Groups) :
+            Visible == 0 ? nameof(Visible) :
+            Materials == 0 ? nameof(Materials) :
+            Dfg == 0 ? nameof(Dfg) :
+            DrawMaterials == 0 ? nameof(DrawMaterials) :
+            Meshes == 0 ? nameof(Meshes) : null;
     }
 }
 

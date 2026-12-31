@@ -416,9 +416,10 @@ internal sealed unsafe class GpuScatter : IDisposable
                 Candidates = _candidates.Address + (ulong)((long)p * windowCells * CandidateBytes),
                 Instances = _pool.Address + (ulong)(placement.Start * InstancePool.RecordBytes),
                 Counts = _deviceCounts.Address + (ulong)(placement.Region * CountWords * sizeof(uint)),
-                Probe = layer.Probing ? EnsureProbe(placement) : 0,
+                Probe = layer.Probing ? EnsureProbe(placement) : _gpu.Zeros,
                 Rows = device.Address + (ulong)rowsAt,
                 Base = BaseOf(input.East, input.Up),
+                Probing = new uint4(layer.Probing ? 1u : 0u, 0, 0, 0),
             };
             offset = pointsAt + Align16(input.Points.Length * 3L * sizeof(float));
             table.vkCmdFillBuffer.Invoke(commands, _deviceCounts.Handle, (Brutal.ByteSize64)(placement.Region * CountWords * sizeof(uint)), (Brutal.ByteSize64)(CountWords * sizeof(uint)), 0);
@@ -438,6 +439,7 @@ internal sealed unsafe class GpuScatter : IDisposable
         for (var p = 0; p < _recording.Count; p++)
         {
             var push = pushes[p];
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(PlacePush), &push);
             table.vkCmdDispatch.Invoke(commands, (_recording[p].Input!.WindowCells + GroupSize - 1) / GroupSize, 1, 1);
         }
@@ -449,6 +451,7 @@ internal sealed unsafe class GpuScatter : IDisposable
         for (var p = 0; p < _recording.Count; p++)
         {
             var push = pushes[p];
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(PlacePush), &push);
             table.vkCmdDispatch.Invoke(commands, (_recording[p].Capacity + GroupSize - 1) / GroupSize, 1, 1);
             _recording[p].State = PlacementState.Recorded;
@@ -769,7 +772,7 @@ internal sealed unsafe class GpuScatter : IDisposable
 
     // scatter.slang's push constants, cbuffer Place.
     [StructLayout(LayoutKind.Sequential, Size = 80)]
-    private struct PlacePush
+    private struct PlacePush : IAddressRecord
     {
         public ulong Words;
         public ulong Heights;
@@ -780,5 +783,16 @@ internal sealed unsafe class GpuScatter : IDisposable
         public ulong Probe;
         public ulong Rows;
         public float4 Base;
+        public uint4 Probing;
+
+        public readonly string? NullAddress =>
+            Words == 0 ? nameof(Words) :
+            Heights == 0 ? nameof(Heights) :
+            Points == 0 ? nameof(Points) :
+            Candidates == 0 ? nameof(Candidates) :
+            Instances == 0 ? nameof(Instances) :
+            Counts == 0 ? nameof(Counts) :
+            Probe == 0 ? nameof(Probe) :
+            Rows == 0 ? nameof(Rows) : null;
     }
 }

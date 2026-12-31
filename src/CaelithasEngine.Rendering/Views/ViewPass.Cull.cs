@@ -131,8 +131,24 @@ internal sealed unsafe partial class ViewPass
             Materials = _materials.Address,
             Dfg = _materials.Address,
             Meshes = ring + (ulong)_ringLayout.Rows,
+
+            // Each bucket's own once it draws.
+            DrawMaterials = _gpu.Zeros,
         };
     }
+
+    // The sky's fill reads nothing but its View.
+    private DrawPush SkyPushFor(ulong view) => new()
+    {
+        View = view,
+        Instances = _gpu.Zeros,
+        Groups = _gpu.Zeros,
+        Visible = _gpu.Zeros,
+        Materials = _gpu.Zeros,
+        Dfg = _gpu.Zeros,
+        DrawMaterials = _gpu.Zeros,
+        Meshes = _gpu.Zeros,
+    };
 
     // The work buffer, the offsets of a View's compact commands for a phase and their per-bucket counts in it, and the
     // address of their material rows.
@@ -331,6 +347,7 @@ internal sealed unsafe partial class ViewPass
 
         ref var table = ref _device.PInvoke;
         var push = CullPushFor(_rings[slot].Address, _works[slot].Address, view, first, end);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
         var slices = end - first;
         table.vkCmdDispatch.Invoke(commands, Math.Min(slices, SliceRow), (slices + SliceRow - 1) / SliceRow, 1);
@@ -357,6 +374,7 @@ internal sealed unsafe partial class ViewPass
             CommandCount = (uint)_commandCount,
             Outlines = view < _preparedViews && _content.Views[view].ShadingPreset.Outlines ? 1u : 0u,
         };
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _compactLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CompactPush), &push);
         table.vkCmdDispatch.Invoke(commands, (_commandCount + GroupSize - 1) / GroupSize, 1, 1);
     }
@@ -764,6 +782,16 @@ internal sealed unsafe partial class ViewPass
             {
                 constants.Clouds.TerrainWater = ring.Address + (ulong)(layout.TerrainWaters + (v * layout.TerrainsPerView * (long)sizeof(TerrainWater)));
             }
+            else
+            {
+                constants.Clouds.TerrainWater = _gpu.Zeros;
+            }
+
+            // Where no clouds cast shadows; their Fade says so.
+            if (constants.Clouds.SunThrough == 0)
+            {
+                constants.Clouds.SunThrough = _gpu.Zeros;
+            }
 
             constants.MeshData = _meshes.Address;
             constants.PlacementsLeft = _works[slot].Address + (ulong)(_placementsStart + (v * PlacementsStride));
@@ -771,6 +799,7 @@ internal sealed unsafe partial class ViewPass
             WriteTemporal(v, ref constants, camera, view.Area, offset, size);
             constants.LocalLights = _lights.Write(slot, v, camera, _content, _localFrame, _localShadows.Settings.Taps, _localMaps.Size);
             constants.LocalLook = new float4(_content.HoldColorStart, 0, 0, 0);
+            _gpu.CheckAddresses(constants);
             ((ViewConstants*)ring.Mapped)[v] = constants;
             _cullViews[v] = new CullView(camera, _content.DetailScale);
         }
@@ -780,6 +809,8 @@ internal sealed unsafe partial class ViewPass
         {
             var constants = k < _preparedCascades ? CascadeConstants(_cascadeOf[k]) : FaceConstants(k - _preparedCascades);
             WriteNoPrevious(ref constants, ring.Address + (ulong)(layout.Groups + ((_preparedViews + k) * _preparedGroups * (long)sizeof(GroupView))));
+            WriteNoAddresses(ref constants);
+            _gpu.CheckAddresses(constants);
             ((ViewConstants*)ring.Mapped)[_preparedViews + k] = constants;
         }
 
@@ -1078,7 +1109,7 @@ internal sealed unsafe partial class ViewPass
 
     // cull.slang's push constants, cbuffer Cull.
     [StructLayout(LayoutKind.Sequential, Size = 112)]
-    private struct CullPush
+    private struct CullPush : IAddressRecord
     {
         public ulong Instances;
         public ulong Meshes;
@@ -1094,11 +1125,22 @@ internal sealed unsafe partial class ViewPass
         public uint SliceCount;
         public uint Levels;
         public uint FirstSlice;
+
+        public readonly string? NullAddress =>
+            Instances == 0 ? nameof(Instances) :
+            Meshes == 0 ? nameof(Meshes) :
+            Groups == 0 ? nameof(Groups) :
+            Slices == 0 ? nameof(Slices) :
+            Commands == 0 ? nameof(Commands) :
+            Visible == 0 ? nameof(Visible) :
+            View == 0 ? nameof(View) :
+            Visibility == 0 ? nameof(Visibility) :
+            Faded == 0 ? nameof(Faded) : null;
     }
 
     // compact.slang's push constants, cbuffer Compact.
     [StructLayout(LayoutKind.Sequential, Size = 80)]
-    private struct CompactPush
+    private struct CompactPush : IAddressRecord
     {
         public ulong Commands;
         public ulong Base;
@@ -1111,6 +1153,17 @@ internal sealed unsafe partial class ViewPass
         public ulong Stats;
         public uint CommandCount;
         public uint Outlines;
+
+        public readonly string? NullAddress =>
+            Commands == 0 ? nameof(Commands) :
+            Base == 0 ? nameof(Base) :
+            Faded == 0 ? nameof(Faded) :
+            Compact == 0 ? nameof(Compact) :
+            DrawCount == 0 ? nameof(DrawCount) :
+            Infos == 0 ? nameof(Infos) :
+            BucketStarts == 0 ? nameof(BucketStarts) :
+            DrawMaterials == 0 ? nameof(DrawMaterials) :
+            Stats == 0 ? nameof(Stats) : null;
     }
 
     // The slot's host-visible tables, in this order, each from a 16-byte boundary: every View's and cascade's

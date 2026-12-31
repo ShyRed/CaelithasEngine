@@ -147,7 +147,8 @@ struct GrassView
     float4 windCamera;   // x: the camera's place on y this Frame; z, w: on x and y the last Frame, cells
     float4 cards;        // CardDistances: x flower heads per m² at a full flowers byte, y fallen leaves per m² at full
                          // litter on bare ground, z the heads' far distance, w the leaves'
-    uint4 atlas;         // x: the flower head atlas's row in the material table, or AtlasNone while it has none
+    uint4 atlas;         // x: the flower head atlas's row in the material table, or AtlasNone while it has none; y: 1 while layBefore holds
+                         // the last Frame's field
     float4 layEast;      // the Interaction Field's x axis in body-fixed axes; w: its texels a metre
     float4 layNorth;     // its y axis
     int4 layShift;       // xy: a texel's place in its buffers less its place on the map; zw: the texels the map's centre
@@ -155,8 +156,8 @@ struct GrassView
     int4 layLive;        // the rectangle of the map this Frame's field was written in: xy its first texel, zw past its last;
                          // all grass outside stands
     int4 layLiveBefore;  // the last field's, on its own map
-    uint2* layNow;       // this Frame's Interaction Field (grass-interaction.slang), or null while no grass is pressed
-    uint2* layBefore;    // the last Frame's, or null
+    uint2* layNow;       // this Frame's Interaction Field (grass-interaction.slang), zeros while no grass is pressed
+    uint2* layBefore;    // the last Frame's; read only while atlas.y is 1
 };
 
 // One View's grass (GrassDraw.Push): compute and draws read the same block.
@@ -435,7 +436,7 @@ uint2 pressedAt(GrassNode n, uint ground, float3 root, uint shape)
     float2 place = n.place + (float2(dot(root, settings->layEast.xyz), dot(root, settings->layNorth.xyz)) * settings->layEast.w);
     float3 now = fieldAt(settings->layNow, place, settings->layShift.xy, settings->layLive);
     float3 before = float3(0.0, 0.0, 0.0);
-    if (uint64_t(settings->layBefore) != 0)
+    if (settings->atlas.y != 0u)
     {
         // The last map's centre: a texel's place in the buffers is the same, only its place on the map moved.
         before = fieldAt(settings->layBefore, place + float2(settings->layShift.zw), settings->layShift.xy - settings->layShift.zw, settings->layLiveBefore);

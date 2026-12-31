@@ -515,7 +515,8 @@ internal sealed unsafe partial class AtmospherePass
         var stages = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
         if (seed is { } s && s != _bakedSeed)
         {
-            var bake = new Push { Mip = (uint)s, Pad = (uint)(s >> 32) };
+            var bake = _noPush with { Mip = (uint)s, Pad = (uint)(s >> 32) };
+            _gpu.CheckAddresses(bake);
             table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &bake);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudShape);
             table.vkCmdDispatch.Invoke(commands, ShapeSize / 4, ShapeSize / 4, ShapeSize / 4);
@@ -576,12 +577,13 @@ internal sealed unsafe partial class AtmospherePass
                     bound = _bodyOf[v];
                 }
 
-                var push = new Push
+                var push = _noPush with
                 {
                     Atmosphere = ring + (ulong)(v * sizeof(Record)), Views = ring, View = (uint)v, ViewCount = (uint)views,
                     AmbientOut = _ambient[pass.Slot].Address, Clouds = cloudRing,
                     Mip = _skyEvery[v] ? 0 : skyLane, Pad = _skyEvery[v] ? 1u : SkyCycle,
                 };
+                _gpu.CheckAddresses(push);
                 table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &push);
                 var area = record.Area;
                 switch (phase)

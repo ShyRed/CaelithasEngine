@@ -617,6 +617,7 @@ internal sealed unsafe class GroundCover : IDisposable
                 Ground = node.Ground,
                 Offset = new float4((float)offset.X, (float)offset.Y, (float)offset.Z, node.Offset.W),
             };
+            _gpu.CheckAddresses(records[splatted - 1]);
         }
 
         push.Nodes = ring.Address + ((ulong)used * (ulong)sizeof(NodeRecord));
@@ -651,6 +652,7 @@ internal sealed unsafe class GroundCover : IDisposable
             push.BandA = a;
             fixed (Push* constants = &push)
             {
+                _gpu.CheckAddresses(push);
                 table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), constants);
             }
 
@@ -711,6 +713,7 @@ internal sealed unsafe class GroundCover : IDisposable
         ref var table = ref _device.PInvoke;
         fixed (Push* constants = &push)
         {
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), constants);
         }
 
@@ -1094,16 +1097,20 @@ internal sealed unsafe class GroundCover : IDisposable
 
     // ground-cover.slang's CoverNode.
     [StructLayout(LayoutKind.Sequential)]
-    private struct NodeRecord
+    private struct NodeRecord : IAddressRecord
     {
         public ulong Field;
         public ulong Ground;
         public float4 Offset;
+
+        public readonly string? NullAddress =>
+            Field == 0 ? nameof(Field) :
+            Ground == 0 ? nameof(Ground) : null;
     }
 
     // ground-cover.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong Nodes;
         public ulong Sums;
@@ -1118,5 +1125,9 @@ internal sealed unsafe class GroundCover : IDisposable
         private readonly float _pad0;
         private readonly float _pad1;
         private readonly float _pad2;
+
+        public readonly string? NullAddress =>
+            Nodes == 0 ? nameof(Nodes) :
+            Sums == 0 ? nameof(Sums) : null;
     }
 }

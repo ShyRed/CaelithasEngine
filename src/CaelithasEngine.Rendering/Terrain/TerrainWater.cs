@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
+using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.Rendering.Terrain;
@@ -9,7 +10,7 @@ namespace CaelithasEngine.Rendering.Terrain;
 // fixed in the body's axes, so they have no seam and no pole; each wave's phase at the eye is worked out here in double,
 // so the shader adds only what lies between the eye and the point.
 [StructLayout(LayoutKind.Sequential)]
-internal struct TerrainWater
+internal struct TerrainWater : IAddressRecord
 {
     // The cells after which the foam's noise repeats: a power of two, as TerrainLook.Period.
     public const int FoamPeriod = 1024;
@@ -42,6 +43,9 @@ internal struct TerrainWater
     public float4 Sward;
     public float4 Swash;
     public WaveRows Waves;
+
+    // Of a terrain without liquid beside one that has some.
+    public static TerrainWater None(ulong zeros) => new() { Depths = zeros, Lines = zeros, Thirds = zeros, ShoreRow = NoRow };
 
     // The liquid of a terrain whose depths and river lines the Tile Pool keeps at these addresses, for an eye in body axes. seconds: the
     // ripples' clock.
@@ -104,4 +108,9 @@ internal struct TerrainWater
     {
         private float4 _first;
     }
+
+    public readonly string? NullAddress =>
+        Depths == 0 ? nameof(Depths) :
+        Lines == 0 ? nameof(Lines) :
+        Thirds == 0 ? nameof(Thirds) : null;
 }

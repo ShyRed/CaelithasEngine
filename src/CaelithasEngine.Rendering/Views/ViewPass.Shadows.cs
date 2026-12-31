@@ -567,6 +567,7 @@ internal sealed unsafe partial class ViewPass
             }
 
             var push = CascadePushFor(_rings[slot].Address, _works[slot].Address, _culledViews + k, k, first, end);
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
             var slices = end - first;
             table.vkCmdDispatch.Invoke(commands, Math.Min(slices, SliceRow), (slices + SliceRow - 1) / SliceRow, 1);
@@ -867,6 +868,7 @@ internal sealed unsafe partial class ViewPass
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _impostorLayout, 0, 1, &set, 0, null);
         var start = _bucketStarts[ImpostorBucket];
         var push = draw with { DrawMaterials = materials + (start * sizeof(uint)) };
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _impostorLayout, Stages, 0, sizeof(DrawPush), &push);
         table.vkCmdDrawIndexedIndirectCount.Invoke(
             commands, work, (Brutal.ByteSize64)(compact + (start * sizeof(DrawCommand))), work,
