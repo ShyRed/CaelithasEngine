@@ -48,7 +48,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 5;
+    public override int LookRevision => 6;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">A Garment covers nothing, or a bone nobody has, or the loose ones leave too few triangles for the body.</exception>
@@ -115,7 +115,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
                 {
                     cloth.Clear();
                     figure.Loose[i].Lay(ref cloth, n, material);
-                    AddOpen(cloth, ref level, [.. figure.Loose.Skip(i + 1).Where(static tailor => tailor.IsOuter)]);
+                    AddOpen(figure, cloth, ref level, [.. figure.Loose.Skip(i + 1).Where(static tailor => tailor.IsOuter)]);
                 }
             }
 
@@ -228,14 +228,14 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         }
     }
 
-    // Cloth without what outer Garments hide of it.
-    private static void AddOpen(in MeshDraft from, ref MeshDraft to, GarmentTailor[] over)
+    // Cloth without what outer Garments and a helm hide of it.
+    private static void AddOpen(HumanFigure figure, in MeshDraft from, ref MeshDraft to, GarmentTailor[] over)
     {
         var (number, isHidden) = (new int[from.VertexCount], new bool[from.VertexCount]);
         for (var v = 0; v < number.Length; v++)
         {
             var (at, weights) = (from.Vertices[v].Position, from.WeightsOf(v));
-            isHidden[v] = Array.Exists(over, tailor => tailor.Hides(at, weights));
+            isHidden[v] = figure.IsUnderHelm(at) || Array.Exists(over, tailor => tailor.Hides(at, weights));
         }
 
         for (var i = 0; i < from.IndexCount; i += 3)

@@ -173,3 +173,18 @@ Now each ends at first contact. Six regions of Seeds 47 and 338112, the large ri
 - **A new body's first exact ground comes 0 to 5% later,** on four Seeds, one region each: 3.7 to 4.1 s, of which the coarse ground is 3.2. The large rivers' ends run beside the solves, in pieces of 100 side rivers that take 14 ms at most, and only the region's own come after. With the dearest region it would be some 14%.
 - **Brooks ran too straight.** With the bends evened out over 1 km, 92% of 5 km pieces of brooks were under 1.03 times as long as a straight line, against 44% of real ones in six hilly tiles of Copernicus heights. Space bent there only from 250 m of the ground's noise on in full; for brooks it is 60 m now, and 0.6 of it on even land. That leaves 77%. Rivers from 120 m on bend as before, or they would wind more than Earth's do. Some 0.5 to 0.6 in 1,000 pairs still cross.
 - **Space must not fold,** or rivers cross again. Bent all at once it did, at some places a million, and squeezed one place in fifty to less than a fifth of its area. In four smaller steps none of 300 million places folded, on four Seeds. That is found, not proven; a test tries 40,000.
+
+## Where rivers meet the sea
+
+Nearly every large river ended in the tip of a tongue of its own land, kilometres out in the sea or short of it (#678): the ground beside a river is kept above it, out to its valley's end, and a mouth is a cell that is sea only by its mean height. [The rule now](../design/river-network.md#large-rivers), by the planets of the menu:
+
+| Large rivers that end over 1 km from the sea | Before | Now | Of |
+| --- | --- | --- | --- |
+| River Country | 1,779 | 56 | 1,855 |
+| Thousand Islands | 1,057 | 11 | 1,078 |
+| Salt Lakes | 594 | 4 | 615 |
+| One Continent | 474 | 16 | 504 |
+
+- **By place alone it went wrong.** A first form took the river's say away wherever the ground lies under the sea. Then rivers beside lakes ran uphill, by up to 150 m. By the river's course, from its mouth back to the last land, none does.
+- **Its water has the sea's level at the end,** to 1 cm. At 24 of the 4,052 mouths it stood up to 52 cm over it: those rivers came down to the level only at their last point, and water is a mean over some of its way. Now at least the last fortieth of a reach has it. Three are off by up to 1.2 cm, all of them rivers that still end on land.
+- **Limits:** on these planets 175 of the 4,052 end on land or in water less than 4 m deep, 87 of them over 1 km from the sea. Large rivers that cross a bay, or join another one out in the sea, keep their strip of land there, 492 strips of 1 km and more, and small rivers do too. 391 of the 492 belong to rivers whose water ends in a lake of the map.

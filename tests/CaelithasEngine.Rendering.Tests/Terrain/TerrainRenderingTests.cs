@@ -748,7 +748,8 @@ public sealed class TerrainRenderingTests : IDisposable
 
     // From 3 km up their beds lie between the grid's samples, 153 m apart, and hardly any of them finds one: the rivers are whole all the same, and
     // no wider than they are. Between two rivers the nearest one changes from sample to sample: there is no water there. And a bend sharper
-    // than the grid breaks none. One that joins another at a sharp angle goes on right into its water, and neither breaks.
+    // than the grid breaks none. One that joins another at a sharp angle goes on right into its water, and neither breaks. One thinner than a
+    // pixel is a line a pixel wide, without a gap, and one far thinner is none.
     [Fact]
     public void Rivers_too_narrow_for_the_grid_are_whole()
     {
@@ -808,8 +809,31 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.Equal(early.Samples, Picture(host, folder.Combine("out", "crowded-late.png")).Samples);
         camera.StandAt(up, left);
         Assert.Equal((0, 0, 0, 0), Look(crowded, "crowded"));
+        crowded.Visible = false;
+        foreach (var (share, lines) in ((double, int)[])[(0.3, 3), (0.1, 0)])
+        {
+            // The straight ones alone: those that join begin out of view.
+            var thin = renderer.AddTerrain(
+                new RiverSurface(Radius, ahead, left, share * Metres(144), rivers[..3], 60_000, slopes), camera.Centre, new TerrainOptions { MaxLevel = 4, ContactLevel = 0 });
+            Settle(host, thin);
+            var with = Picture(host, folder.Combine("out", $"thin-{share}.png"));
+            thin.LiquidVisible = false;
+            Settle(host, thin);
+            var without = Picture(host, folder.Combine("out", $"thin-{share}-dry.png"));
+            thin.Visible = false;
+            for (var x = 0; x < with.Width; x++)
+            {
+                var wet = Enumerable.Range(0, with.Height).Where(y => IsWet(with, without, x, y)).ToArray();
+                Assert.True(wet.Where((y, i) => i == 0 || y - wet[i - 1] > 1).Count() == lines && wet.Length <= 2 * lines, $"{share} of a pixel, column {x}: water in rows {string.Join(", ", wet)}.");
+            }
+        }
 
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        // How wide a pixel is on the ground.
+        double Metres(int height) => 2 * 3_000 * Math.Tan(camera.Camera.VerticalFieldOfView / 2) / height;
+
+        static bool IsWet(PngImage with, PngImage without, int x, int y) => Enumerable.Range(0, 3).Any(channel => Math.Abs(with.Sample(x, y, channel) - without.Sample(x, y, channel)) > 0.02);
 
         (int Broken, int Lacking, int Other, int Wide) Look(TerrainInstance terrain, string name)
         {
@@ -822,7 +846,7 @@ public sealed class TerrainRenderingTests : IDisposable
             var without = Picture(host, folder.Combine("out", $"dry-{name}.png"));
 
             // Each column of the picture crosses the straight rivers once and the winding one, which lies above the row where it may begin, at least once.
-            var metres = 2 * 3_000 * Math.Tan(camera.Camera.VerticalFieldOfView / 2) / with.Height;
+            var metres = Metres(with.Height);
             // Those that join run from the lowest river's middle down and out of the picture.
             var begins = RowOf(Winding - Swing - (2 * Width));
             var ends = RowOf(Lowest - (Width / 2)) + 1.5;
@@ -836,7 +860,7 @@ public sealed class TerrainRenderingTests : IDisposable
                 var (isOne, isTwo) = (false, false);
                 for (var y = 0; y < with.Height; y++)
                 {
-                    if (!Enumerable.Range(0, 3).Any(channel => Math.Abs(with.Sample(x, y, channel) - without.Sample(x, y, channel)) > 0.02))
+                    if (!IsWet(with, without, x, y))
                     {
                         continue;
                     }

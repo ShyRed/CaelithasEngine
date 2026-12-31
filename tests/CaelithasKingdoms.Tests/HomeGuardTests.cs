@@ -1,0 +1,105 @@
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Animation;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Humans;
+using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Structures;
+
+namespace CaelithasKingdoms.Tests;
+
+public sealed class HomeGuardTests
+{
+    // The guard stands before the tower, on its ground and not in it: a body's width off every wall, fallen stone, tree and rock, beside the way from the start through the door to the fire and
+    // not on it, with the wall behind them and the start before them. Both boots lie on the sloping ground. The hat lies on the bench, on its brim, clear of jug and wall.
+    [Fact]
+    public void They_stand_beside_the_door_in_nobodys_way()
+    {
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var start = world.Point * (1 / world.Point.Length());
+        var tower = HomeTower.Sample.On(world.Ground, start);
+        var guard = HomeGuard.On(world.Ground, tower);
+        var site = tower.Site;
+        HomeWallTests.AssertClear(world, [guard.Feet], 1, "guard");
+
+        var begins = start * (world.Ground.Radius + world.Ground.Sample(start).Height);
+        var (feet, eye, fire, hat) = (Local(guard.Feet), Local(begins), Local(tower.Fire), Local(guard.HatAt.Origin));
+        var building = new StoneBuildingGenerator().Generate(tower.Recipe, new GenContext(new GenScratch(16 << 20)));
+        foreach (var panel in building.Panels)
+        {
+            foreach (var box in panel.Mesh.Physics.Boxes)
+            {
+                for (var height = 0.4f; height < 2; height += 0.4f)
+                {
+                    Assert.True(Off(feet + new Vector3(0, height, 0)) > 0.45f, $"a stone is nearer than half a body at {height} m");
+                }
+
+                Assert.True(Off(hat) > 0.22f, "the hat touches the wall");
+
+                float Off(Vector3 at)
+                {
+                    var from = Vector3.Abs(Vector3.Transform(at - panel.Origin - box.Centre, Quaternion.Conjugate(box.Rotation)));
+                    return Vector3.Max(from - box.HalfExtents, Vector3.Zero).Length();
+                }
+            }
+        }
+
+        // How far from the way to the fire, seen from above.
+        var (way, to) = (new Vector2(fire.X - eye.X, fire.Z - eye.Z), new Vector2(feet.X - eye.X, feet.Z - eye.Z));
+        Assert.InRange(MathF.Abs((way.X * to.Y) - (way.Y * to.X)) / way.Length(), 0.7f, 3);
+        Assert.True(double3.Dot(guard.Heading, begins - guard.Feet) > 0.8 * (begins - guard.Feet).Length(), "the guard looks elsewhere than to who comes");
+
+        var bench = tower.Bench;
+        var off = guard.HatAt.Origin - bench.SeatAt.Origin;
+        Assert.InRange(Math.Abs(double3.Dot(off, bench.SeatAt.X)), 0, (0.5 * bench.Seat.Length) - 0.15);
+        Assert.Equal((bench.Seat.Thickness / 2) + HomeGuard.Hat.Foot, double3.Dot(off, bench.SeatAt.Y), 0.005);
+        Assert.True((guard.HatAt.Origin - tower.Jug).Length() > 0.45, "the hat is on the jug");
+
+        var human = new HumanGenerator().Generate(HomeGuard.Person, new GenContext(new GenScratch(0)));
+        var driver = new GaitDriver(human.Skeleton, human.Gait);
+        driver.Advance(world.Ground, new CreatureMotion(guard.Feet, guard.Heading, 0), 0);
+        foreach (var leg in human.Skeleton.Legs)
+        {
+            var sole = driver.Pose.Place(leg.Foot, leg.Sole - human.Skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position;
+            Assert.Equal(world.Ground.Radius + world.Ground.Sample(sole / sole.Length()).Height, sole.Length(), 0.005);
+        }
+
+        Assert.True(HomeGuard.Look(human).Helm is { Closed: 1 }, "the guard's face shows");
+
+        Vector3 Local(double3 point)
+        {
+            var from = point - site.Origin;
+            return new Vector3((float)double3.Dot(from, site.X), (float)double3.Dot(from, site.Y), (float)double3.Dot(from, site.Z));
+        }
+    }
+
+    // Cloth at the throat faces outwards in every Detail Level, or a fire before the guard leaves a black patch on it: a coarse level stands further off than the hollow under a chin is wide.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Their_collar_faces_outwards_at_the_throat_in_every_level()
+    {
+        var human = new HumanGenerator().Generate(HomeGuard.Person, new GenContext(new GenScratch(0)));
+        var neck = human.Skeleton.Bones[human.Names.IndexOf(HumanoidBones.Neck)].Position;
+        var mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(HomeGuard.Person, HomeGuard.Look(human)), new GenContext(new GenScratch(64 << 20)));
+        for (var n = 0; n < MeshBundle.LevelCount; n++)
+        {
+            var (all, away) = (0f, 0f);
+            var level = mesh.Levels[n];
+            for (var i = 0; i < level.Indices.Length; i += 3)
+            {
+                var (a, b, c) = (level.Vertices[(int)level.Indices[i]], level.Vertices[(int)level.Indices[i + 1]], level.Vertices[(int)level.Indices[i + 2]]);
+                var middle = ((a.Position + b.Position + c.Position) / 3) - neck;
+                if (MathF.Abs(middle.X) < 0.15f && middle.Y is > -0.18f and < 0.02f && middle.Z > 0.03f)
+                {
+                    var face = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+                    var area = face.Length();
+                    all += area;
+                    away += Math.Min(Vector3.Dot(face, a.Normal), Math.Min(Vector3.Dot(face, b.Normal), Vector3.Dot(face, c.Normal))) < -0.1f * area ? area : 0;
+                }
+            }
+
+            Assert.True(all > 0 && away < 0.1f * all, $"level {n}: {away / all:P0} of the cloth at the throat looks inwards");
+        }
+    }
+}

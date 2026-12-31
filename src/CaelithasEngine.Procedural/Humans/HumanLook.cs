@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Helms;
 
 namespace CaelithasEngine.Procedural.Humans;
 
@@ -11,6 +12,12 @@ public sealed record HumanLook
 {
     /// <summary>What they wear, in the order they put it on. What nothing covers at hips and chest is covered by plain underwear.</summary>
     public required ImmutableArray<Garment> Wears { get; init; }
+
+    /// <summary>
+    /// The helm on their head, if any. The game draws it: the mesh of its own Generator, carried by the head's bone (<see cref="HelmRecipe.On"/>). What lies inside it isn't built,
+    /// neither head nor cap nor the cloth of a hood, so nothing comes through the metal.
+    /// </summary>
+    public HelmRecipe? Helm { get; init; }
 
     /// <summary>The colour of the skin.</summary>
     public Vector3 Skin { get; init; } = new(0.42f, 0.24f, 0.16f);
@@ -46,6 +53,14 @@ public sealed record HumanLook
             writer.Write(colour.X);
             writer.Write(colour.Y);
             writer.Write(colour.Z);
+        }
+
+        // Nothing for a bare head, so that such a look is known as it was.
+        if (Helm is { } helm)
+        {
+            helm.Validate();
+            writer.Write("helm");
+            helm.Write(ref writer);
         }
     }
 }

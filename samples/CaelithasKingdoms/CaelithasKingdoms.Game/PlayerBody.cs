@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using Brutal.Numerics;
+using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Physics;
@@ -73,8 +74,14 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
     public Footing Footing => _character?.Footing ?? Footing.Air;
 
+    // Whether nothing carries the player: in a leap or a fall.
+    public bool IsInAir => _character is { Footing: Footing.Air };
+
     // The camera behind the player; null while it stands at their eyes.
     public FollowCamera? Behind => _behind is { Reach: > 0 } ? _behind : null;
+
+    // Where the player's feet are to be seen and what carries them, in the body-fixed frame. Without a body nobody stands anywhere.
+    public FootPlace Feet => _character is { } body ? new FootPlace(body.ViewPosition.Offset, body.GroundNormal, body.Footing is Footing.Ground or Footing.Steep) : default;
 
     // How the player moves, in m/s, in the body-fixed frame.
     public double3 WayVelocity => _character?.Velocity ?? default;
@@ -91,7 +98,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     public bool IsFor(object what) => ReferenceEquals(_standsFor, what);
 
     // Home: its ground is exact from the start. forest: what stands there as it is drawn, so nobody runs into a tree they don't see.
-    public void EnterHome(object what, FrameId frame, ISurface ground, in QualityLevel quality, HomeStructures? structures, UniversePosition model, Func<SampleWood?>? wood = null)
+    public void EnterHome(object what, FrameId frame, ISurface ground, in QualityLevel quality, HomeStructures? structures, UniversePosition model, Func<SampleWood?>? wood = null, UniversePosition? guard = null)
     {
         var (radius, density, mantle) = (ground.Radius, quality.Density, quality.Mantle);
         Enter(what, radius, () =>
@@ -101,6 +108,14 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
             // The model by the start, an avocado as tall as a child.
             scene.AddStatic(new PhysicsDescription(0, default, capsules: [new CapsuleCollider(new Vector3(0, 0.4f, 0), new Vector3(0, 0.8f, 0), 0.4f)]), model);
+            if (guard is { } stands)
+            {
+                // Upright without a turn: its axis is the way up. As wide as shoulders.
+                var way = stands.Offset / stands.Offset.Length();
+                var up = new Vector3((float)way.X, (float)way.Y, (float)way.Z);
+                scene.AddStatic(new PhysicsDescription(0, default, capsules: [new CapsuleCollider(up * 0.28f, up * 1.62f, 0.28f)]), stands);
+            }
+
             return new Made(scene, scene.AddGround(ground, game.Generation, options));
         });
         (_structures, _wood) = (structures, wood);

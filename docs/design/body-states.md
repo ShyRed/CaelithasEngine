@@ -10,7 +10,7 @@ var goes = states.Add("goes");                                    // no clip: th
 var falls = states.Add("falls", fall);
 var lands = states.Add("lands", land, standsOnGround: true);
 goes.To(falls, static (in Walker now) => !now.IsGrounded, fade: 0.15);
-falls.To(lands, static (in Walker now) => now.IsGrounded, fade: 0.1);
+falls.To(lands, static (in Walker now) => now.IsGrounded, fade: 0.2);
 lands.To(goes);                                                   // once its clip has ended
 ```
 
@@ -30,7 +30,7 @@ lands.To(goes);                                                   // once its cl
 
 ## Back to the gait
 
-A gait remembers where its feet stand. After a fall that is metres behind, so whoever goes back to it says so: `driver.GoOnFrom(driver.Pose)` in the Frame in which `HasChanged` and `TakesPose` hold. Feet near the ground stay where they are, and a body that moves goes on in the middle of the stride whose feet are most like its own, not with a first step from standing.
+A gait remembers where its feet stand. After a fall that is metres behind, so whoever goes back to it says so: `driver.GoOnFrom(driver.Pose)` in the Frame in which `HasChanged` and `TakesPose` hold. Feet near the ground stay where they are, and a body that moves goes on in the middle of the stride whose feet are most like its own, not with a first step from standing. A body that stands puts its feet side by side at once, unless it is told to leave them for a while (`stays`): somebody who comes up from a landing would lift a foot out of a crouch.
 
 ## Order in a Frame
 
