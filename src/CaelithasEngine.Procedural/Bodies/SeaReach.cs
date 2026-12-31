@@ -48,4 +48,27 @@ internal static class SeaReach
 
         return reached;
     }
+
+    /// <summary>Whether finished ground lies under the sea at a cell's middle or halfway to any cell around it.</summary>
+    /// <param name="fine">The body's fine cells.</param>
+    /// <param name="cell">One of them.</param>
+    /// <param name="landAt">The ground without any river, in metres above the sea.</param>
+    public static bool IsAnyIn(BodyGrid fine, int cell, Func<double3, double> landAt)
+    {
+        var here = fine.Direction(cell);
+        if (landAt(SphereWays.Unit(here)) < RiverNetwork.InTheSea)
+        {
+            return true;
+        }
+
+        for (var slot = 0; slot < BodyGrid.Slots; slot++)
+        {
+            if (fine.Neighbour(cell, slot) is >= 0 and var other && landAt(SphereWays.Unit(here + fine.Direction(other))) < RiverNetwork.InTheSea)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

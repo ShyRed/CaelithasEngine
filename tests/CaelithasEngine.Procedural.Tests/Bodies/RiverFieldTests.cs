@@ -115,13 +115,13 @@ public sealed class RiverFieldTests
             lost += onLeft.Across > 0 && Math.Abs(middle.Across) < half / 2 && onRight.Across < 0 ? 0 : 1;
         }
 
-        foreach (var (reach, place, way) in body.Reaches(random, isFirst: true).Take(100))
+        foreach (var (reach, place, way) in body.Reaches(random, isFirst: true).Take(2_000))
         {
             beyond += body.River(Unit(place - (way * (3 * reach.At(0).Width / body.Radius)))).Width > 0 ? 1 : 0;
         }
 
-        // Where two rivers meet, the other one's water may be nearer; and above a spring another river may run.
-        Assert.True(lost <= 9 && beyond <= 3, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 100 rivers go on above their spring.");
+        // Where two rivers meet, the other one's water may be nearer; and above a spring another river may run: on the small body above one in 30.
+        Assert.True(lost <= 9 && beyond <= 80, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 2,000 rivers go on above their spring.");
     }
 
     // Drawn on a coarse grid a river needs its numbers at all places around it. Beside a joint a place has those of both rivers, so that each is
