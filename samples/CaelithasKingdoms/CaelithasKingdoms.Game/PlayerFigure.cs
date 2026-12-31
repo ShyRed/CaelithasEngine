@@ -31,6 +31,12 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     // How long the arm takes to go up with a torch.
     private const double ArmSeconds = 0.4;
 
+    // How long hands that hang relaxed take to close to the loose fists of a runner, and to open again.
+    private const double FistSeconds = 0.5;
+
+    // How long fingers take to go over to those of a leap, and back.
+    private const double HandsSeconds = 0.2;
+
     private static readonly HumanRecipe Traveller = HumanRecipe.From(height: 1.74f, Seed.From(7)) with { Male = 0.8f };
 
     // The speeds their recorded walk and run are played at as they are, in m/s; between and beyond them they are mixed and stretched.
@@ -62,6 +68,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     private Material[]? _cloakMaterials;
     private MeshInstance? _cloakShown;
     private int _bones;
+    private PoseLayer? _fingers;
+    private Clip? _hands;
+    private double _fist;
     private PoseLayer? _arm;
     private TorchHand? _hand;
     private bool _holdsTorch;
@@ -134,6 +143,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
         moves.Frame(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), feet, double3.Dot(velocity, up), isInAir, seconds);
+        CloseHands(moves, speed, seconds);
         _layers!.Apply(moves.Pose, seconds);
         if (WearsCloak)
         {
@@ -141,6 +151,26 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         }
 
         Show(moves, frame);
+    }
+
+    // The faster they go, the more their hands close. A leap, a fall and a landing bend the fingers themselves, so these give way to them.
+    private void CloseHands(TravellerMoves moves, double speed, double seconds)
+    {
+        var fist = Math.Clamp((speed - WalkPace) / (RunPace - WalkPace), 0, 1);
+        _fist += Math.Clamp(fist - _fist, -seconds / FistSeconds, seconds / FistSeconds);
+        if (moves.BendsFingers != _fingers!.Clip is null)
+        {
+            if (moves.BendsFingers)
+            {
+                _fingers.Stop(HandsSeconds);
+            }
+            else
+            {
+                _fingers.Play(_hands!, HandsSeconds);
+            }
+        }
+
+        _fingers.Time = _fist;
     }
 
     // Asks for the body with the first call. Before it is seen too, so that it is there once the camera has come behind.
@@ -244,6 +274,19 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         }
     }
 
+    // Both hands, relaxed at 0 s and loose fists at 1 s: how fast they go says when.
+    private static Clip Hands(Human human)
+    {
+        var draft = new ClipDraft("hands", seconds: 1);
+        foreach (var isLeft in (bool[])[true, false])
+        {
+            HandPose.Relaxed.AddTo(draft, 0, human.Skeleton, human.Names, isLeft);
+            HandPose.LooseFist.AddTo(draft, 1, human.Skeleton, human.Names, isLeft);
+        }
+
+        return draft.Build();
+    }
+
     private static Clip Lids(ClipDraft draft, params ReadOnlySpan<string> sides)
     {
         foreach (var side in sides)
@@ -302,7 +345,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     [LoggerMessage(1, LogLevel.Warning, "The traveller's walk and run don't fit their body; they go by a calculated walk")]
     private static partial void LogUnfit(ILogger logger, Exception exception);
 
-    // How they blink, the arm for a torch and what hangs on them, over how they go.
+    // How they blink, their fingers, the arm for a torch and what hangs on them, over how they go.
     private void Take(Human human, CloakBundle cloak, TravellerMoves moves)
     {
         _bones = human.Skeleton.Bones.Length;
@@ -310,6 +353,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         _layers = new PoseLayers(cloak.Skeleton, cloak.Names);
         _hangs = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak), Traveller.Seed);
         _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
+        _fingers = _layers.Add(HandPose.Fingers);
+        _fingers.Play(_hands = Hands(human), fade: 0);
+        _fingers.Speed = 0;
         _arm = _layers.Add(HumanoidBones.RightUpperArm);
         _hand = new TorchHand(human);
         if (_holdsTorch)
