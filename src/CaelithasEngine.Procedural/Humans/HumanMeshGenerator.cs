@@ -48,7 +48,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 5;
+    public override int LookRevision => 6;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">A Garment covers nothing, or a bone nobody has, or the loose ones leave too few triangles for the body.</exception>
