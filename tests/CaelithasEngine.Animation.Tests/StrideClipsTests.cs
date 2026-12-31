@@ -338,7 +338,7 @@ public sealed class StrideClipsTests
     private static float Knee(Vector3 hip, Vector3 knee, Vector3 ankle) =>
         MathF.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(knee - hip), Vector3.Normalize(ankle - knee)), -1, 1)) * 180 / MathF.PI;
 
-    private static StrideClips Strides(Skeleton skeleton, BoneNames names, float walk = 1.4f, float run = 3) => new StrideClips(skeleton, names).Add(walk, Clip("walk")).Add(run, Clip("run"));
+    internal static StrideClips Strides(Skeleton skeleton, BoneNames names, float walk = 1.4f, float run = 3) => new StrideClips(skeleton, names).Add(walk, Clip("walk")).Add(run, Clip("run"));
 
     private static ClipFile Clip(string name) =>
         ClipFile.TryRead(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "strides", name + ".clip")), out var clip, out var problem) ? clip : throw new InvalidDataException(problem);

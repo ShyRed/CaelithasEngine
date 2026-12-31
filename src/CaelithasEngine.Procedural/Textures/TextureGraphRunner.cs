@@ -32,6 +32,10 @@ internal sealed class TextureGraphRunner : IDisposable
     private readonly int _originY;
     private readonly float[]?[] _tiles;
     private readonly LeafBundle?[] _leaves;
+
+    // The stones laid last, and for which op.
+    private List<Laid>? _laid;
+    private GraphNode _laidFor;
     private readonly FlowerHeadAtlas?[] _flowers;
     private readonly BarkBundle?[] _barks;
     private readonly TwigBundle?[] _twigs;
@@ -130,6 +134,12 @@ internal sealed class TextureGraphRunner : IDisposable
                     break;
                 case TextureOp.Waves:
                     Waves(node, output);
+                    break;
+                case TextureOp.Ripples:
+                    Ripples(node, output);
+                    break;
+                case TextureOp.Pack:
+                    Pack(node, output);
                     break;
                 case TextureOp.Gradient:
                     Gradient(node, output);
@@ -276,6 +286,248 @@ internal sealed class TextureGraphRunner : IDisposable
                 var phase = (node.I0 * U(x)) + (node.I1 * V(y)) + (node.A >= 0 ? node.P0 * by[(y * _size) + x] : 0);
                 output[(y * _size) + x] = (float)(0.5 + (0.5 * DetMath.Sin(2 * Math.PI * (phase - Math.Floor(phase)))));
             }
+        }
+    }
+
+    // Waves in a ripple's band.
+    private const int Band = 12;
+
+    // The waves of a narrow band, summed as numbers of two parts: their angle is where in a ripple a place lies, and where their length is near 0 one ends.
+    private void Ripples(in GraphNode node, Span<float> output)
+    {
+        var by = node.A >= 0 ? Input(node.A) : default;
+        var (down, spread, lean, seed) = (node.I0, node.P1, node.P2, _seed.At((ulong)node.P0));
+        var across = ArrayPool<double2>.Shared.Rent(2 * Band * _size);
+        var columns = across.AsSpan(0, Band * _size);
+        var rows = across.AsSpan(Band * _size, Band * _size);
+        for (var wave = 0; wave < Band; wave++)
+        {
+            // About as often far from the middle as a bell curve has it.
+            var draw = seed.At((ulong)wave);
+            var turns = (int)Math.Round(2 * (draw.At(0).ToUnitDouble() + draw.At(1).ToUnitDouble() + draw.At(2).ToUnitDouble() - 1.5) * spread * down);
+            var count = Math.Max(1, (int)Math.Round((1 + (2 * (draw.At(3).ToUnitDouble() + draw.At(4).ToUnitDouble() + draw.At(5).ToUnitDouble() - 1.5) * spread)) * down));
+            var start = draw.At(6).ToUnitDouble();
+            for (var k = 0; k < _size; k++)
+            {
+                columns[(wave * _size) + k] = Turned((turns * U(k)) + start);
+                rows[(wave * _size) + k] = Turned(count * V(k));
+            }
+        }
+
+        // As high as its highest place.
+        var most = 0.0;
+        for (var k = 0; k < 64; k++)
+        {
+            most = Math.Max(most, Leaning(k / 64.0, lean));
+        }
+
+        for (var y = 0; y < _size; y++)
+        {
+            for (var x = 0; x < _size; x++)
+            {
+                var (real, other) = (0.0, 0.0);
+                for (var wave = 0; wave < Band; wave++)
+                {
+                    var (a, b) = (columns[(wave * _size) + x], rows[(wave * _size) + y]);
+                    real += (a.X * b.X) - (a.Y * b.Y);
+                    other += (a.X * b.Y) + (a.Y * b.X);
+                }
+
+                var strong = Clamp01(Math.Sqrt(((real * real) + (other * other)) / Band) / 0.45);
+                var t = (y * _size) + x;
+                var phase = (DetMath.Atan2(other, real) / (2 * Math.PI)) + (node.A >= 0 ? by[t] : 0);
+                output[t] = (float)(0.5 + (0.5 * strong * strong * (3 - (2 * strong)) * Leaning(phase - Math.Floor(phase), lean) / most));
+            }
+        }
+
+        ArrayPool<double2>.Shared.Return(across);
+
+        static double2 Turned(double turns)
+        {
+            var angle = 2 * Math.PI * (turns - Math.Floor(turns));
+            return new double2(DetMath.Cos(angle), DetMath.Sin(angle));
+        }
+
+        // A wave, and those of half its width and less, which lean it over.
+        static double Leaning(double phase, double lean)
+        {
+            var (sum, share) = (0.0, 1.0);
+            for (var part = 1; part <= (lean > 0 ? 4 : 1); part++)
+            {
+                var turns = part * phase;
+                sum += share / part * DetMath.Sin(2 * Math.PI * (turns - Math.Floor(turns)));
+                share *= lean;
+            }
+
+            return sum;
+        }
+    }
+
+    // A stone of a Pack op: its middle, half its width and length, how it is turned, how high it is and lies, and the draws of its own.
+    private readonly record struct Laid(double X, double Y, double Across, double Along, double Cos, double Sin, double Height, double Base, Seed Draws)
+    {
+        // How far it reaches from its middle towards a direction of length 1.
+        public double Towards(double x, double y)
+        {
+            var (across, along) = (((x * Cos) + (y * Sin)) / Across, ((y * Cos) - (x * Sin)) / Along);
+            return 1 / Math.Sqrt((across * across) + (along * along));
+        }
+    }
+
+    private void Pack(in GraphNode node, Span<float> output)
+    {
+        output.Clear();
+        var givesNumber = (SplatOutput)(node.I0 >> 24) == SplatOutput.Number;
+        var rounded = ((node.I0 >> 8) & 0xFF) / 255.0;
+        Span<double3> sides = stackalloc double3[PackedSides + 1];
+
+        // Its height and its numbers are most often asked for one after the other.
+        var key = node with { I0 = 0 };
+        if (_laid is null || _laidFor != key)
+        {
+            (_laid, _laidFor) = (Lay(node, _seed.At((ulong)node.P0)), key);
+        }
+
+        var heights = givesNumber ? ArrayPool<float>.Shared.Rent(output.Length) : null;
+        var tops = givesNumber ? heights.AsSpan(0, output.Length) : output;
+        tops.Clear();
+        foreach (var stone in _laid)
+        {
+            BreakPacked(stone.Draws, sides);
+            var number = (float)stone.Draws.At(NumberDraw).ToUnitDouble();
+            var reach = Math.Max(stone.Across, stone.Along);
+            var x0 = (int)Math.Floor(((stone.X - reach) * _size) - 0.5);
+            var x1 = (int)Math.Ceiling(((stone.X + reach) * _size) - 0.5);
+            var y0 = (int)Math.Floor(((stone.Y - reach) * _size) - 0.5);
+            var y1 = (int)Math.Ceiling(((stone.Y + reach) * _size) - 0.5);
+            for (var y = y0; y <= y1; y++)
+            {
+                var dy = ((y + 0.5) / _size) - stone.Y;
+                var row = WrapIndex(y - _originY) * _size;
+                for (var x = x0; x <= x1; x++)
+                {
+                    var dx = ((x + 0.5) / _size) - stone.X;
+                    var value = Stone(sides, ((dx * stone.Cos) + (dy * stone.Sin)) / stone.Across, ((dy * stone.Cos) - (dx * stone.Sin)) / stone.Along, rounded);
+                    var t = row + WrapIndex(x - _originX);
+                    var top = (float)Clamp01((value * stone.Height) + stone.Base);
+                    if (value > 0.02 && top > tops[t])
+                    {
+                        tops[t] = top;
+                        if (givesNumber)
+                        {
+                            output[t] = number;
+                        }
+                    }
+                }
+            }
+        }
+
+        if (heights is not null)
+        {
+            ArrayPool<float>.Shared.Return(heights);
+        }
+    }
+
+    private const int PackedSides = 7;
+
+    // As Break, but with steep sides around a wide top, which on every second stone is flat and lies low: seen from above, that is most of what shows of it.
+    private static void BreakPacked(Seed stamp, Span<double3> sides)
+    {
+        for (var side = 0; side < PackedSides; side++)
+        {
+            var draw = StoneDraw + (3 * (ulong)side);
+            var turn = 2 * Math.PI * (side + (0.9 * stamp.At(draw).ToUnitDouble())) / PackedSides;
+            var away = 0.68 + (0.30 * stamp.At(draw + 1).ToUnitDouble());
+            var steep = 1 / (0.12 + (0.35 * stamp.At(draw + 2).ToUnitDouble()));
+            sides[side] = new double3(steep * DetMath.Cos(turn), steep * DetMath.Sin(turn), steep * away);
+        }
+
+        const ulong top = StoneDraw + (3 * PackedSides);
+        var isFlat = stamp.At(top + 2).ToUnitDouble() < 0.5;
+        var tilt = isFlat ? 0.12 : 0.45;
+        sides[PackedSides] = new double3(tilt * Signed(stamp.At(top)), tilt * Signed(stamp.At(top + 1)), isFlat ? 0.62 : 0.85);
+    }
+
+    // Stones in the order of their size, each where no other lies yet, or a little on one that does. The next one's width goes by how much of the ground is covered already.
+    private static List<Laid> Lay(in GraphNode node, Seed seed)
+    {
+        const int most = 65_536;
+        const int tries = 400_000;
+        var (largest, smallest, cover, falloff, stretch, leaning, lower) = (node.P1, node.P2, node.P3, node.P4, node.P5, node.I1 / 255.0, node.I2 / 255.0);
+        var laid = new List<Laid>();
+        var cells = Math.Clamp((int)(1 / (largest * Math.Sqrt((2 * stretch) - 1))), 1, 256);
+        cells = cells < 3 ? 1 : cells;
+        var byCell = new List<int>[cells * cells];
+        var (covered, counted, missed) = (0.0, 0.0, 0);
+        for (var k = 0; k < tries && covered < cover && laid.Count < most; k++)
+        {
+            var width = Math.Clamp(smallest * DetMath.Exp(-DetMath.Log(Math.Max(counted / cover, 1e-6)) / falloff), smallest, largest);
+            var draw = seed.At((ulong)k);
+            var (x, y) = (draw.At(0).ToUnitDouble(), draw.At(1).ToUnitDouble());
+            var longer = Math.Sqrt(1 + (2 * (stretch - 1) * draw.At(2).ToUnitDouble()));
+            var turn = Math.PI * draw.At(3).ToUnitDouble();
+            var stone = new Laid(x, y, 0.5 * width / longer, 0.5 * width * longer, DetMath.Cos(turn), DetMath.Sin(turn), Math.Sqrt(width / largest) * (1 - (lower * draw.At(4).ToUnitDouble())), 0, draw);
+            var under = 0.0;
+            if (IsTaken(stone, draw.At(NumberDraw - 1).At(1).ToUnitDouble() < leaning ? 0.68 : 0.95, ref under))
+            {
+                // Where no more of this width finds room, on to smaller ones.
+                if (++missed % 60 == 0)
+                {
+                    if (width <= smallest && missed >= 12_000)
+                    {
+                        break;
+                    }
+
+                    counted += 0.02 * cover;
+                }
+
+                continue;
+            }
+
+            missed = 0;
+            (byCell[CellOf(x, y)] ??= []).Add(laid.Count);
+            laid.Add(stone with { Base = 0.35 * under });
+
+            // Its sides cut off about a fifth of the oval it lies in, and some of it may lie on others.
+            var area = (under > 0 ? 0.6 : 0.8) * Math.PI * stone.Across * stone.Along;
+            (covered, counted) = (covered + area, counted + area);
+        }
+
+        return laid;
+
+        int CellOf(double x, double y) => (Math.Min((int)(y * cells), cells - 1) * cells) + Math.Min((int)(x * cells), cells - 1);
+
+        // under: how high the highest is that it leans on.
+        bool IsTaken(in Laid stone, double room, ref double under)
+        {
+            var (column, row) = (Math.Min((int)(stone.X * cells), cells - 1), Math.Min((int)(stone.Y * cells), cells - 1));
+            var span = Math.Min(1, (cells - 1) / 2);
+            for (var j = -span; j <= span; j++)
+            {
+                for (var i = -span; i <= span; i++)
+                {
+                    if (byCell[((row + j + cells) % cells * cells) + ((column + i + cells) % cells)] is not { } others)
+                    {
+                        continue;
+                    }
+
+                    foreach (var at in others)
+                    {
+                        var other = laid[at];
+                        var (dx, dy) = (Wrap(stone.X - other.X), Wrap(stone.Y - other.Y));
+                        var apart = Math.Sqrt((dx * dx) + (dy * dy));
+                        var both = apart < 1e-9 ? double.MaxValue : stone.Towards(dx / apart, dy / apart) + other.Towards(dx / apart, dy / apart);
+                        if (apart < room * both)
+                        {
+                            return true;
+                        }
+
+                        under = apart < 0.9 * both ? Math.Max(under, other.Height) : under;
+                    }
+                }
+            }
+
+            return false;
         }
     }
 
