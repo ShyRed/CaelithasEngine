@@ -69,6 +69,8 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 | 6 | **Saddle, bridle, reins** that fit any plan; chains held at both ends | On horse and donkey, nothing cuts in | 1.5 |
 | 7 | **Riding in the sample,** camera, Low | `LocalGpu` smoke run with a ride | 2 |
 
+**Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent.
+
 16 days, 13 to 20 possible. **Order:** 0, then 1 to 3. Pieces 4 and 5 can go beside them. Piece 2 waits for #660, #665, #670, #677 and for blending by speed ([m4-people-clips.md](m4-people-clips.md)), piece 7 for the traveller by clips.
 
 ## Budget
