@@ -15,10 +15,11 @@ internal sealed class WeatherGround
     /// <summary>Cells along a face: 300 km on Earth, where the finest wave of the prevailing wind is 3,300 km long.</summary>
     public const int Size = 32;
 
-    // The wind's mean, cosine and sine, three axes each; what the day swings by; the rain's two waves a year; then three numbers a Kind.
+    // The wind's mean, cosine and sine, three axes each; what the day swings by; the rain's two waves a year; how much is sea; then three numbers a Kind.
     private const int Swing = 9;
     private const int Year = 10;
-    private const int Winds = 14;
+    private const int Sea = 14;
+    private const int Winds = 15;
     private const int PerKind = 3;
 
     // A place whose rain comes from so few systems gets the whole year's in a few hours; fewer would make floods out of nothing.
@@ -84,6 +85,7 @@ internal sealed class WeatherGround
                     Rain = climate.RainAt(place),
                     Sea = up < 0 ? 1 : 0,
                 };
+                row[Sea] = (float)here.Sea;
                 row[Swing] = (float)WeatherSun.SwingOf(here.Sea, here.Rain);
                 var year = years.Length > 0 ? years[cell] : default;
                 (row[Year], row[Year + 1], row[Year + 2], row[Year + 3]) = (year.Cosine, year.Sine, year.CosineTwice, year.SineTwice);
@@ -121,11 +123,12 @@ internal sealed class WeatherGround
     /// <param name="chances">Takes one a Kind; the rain's shares as they are, not yet of one.</param>
     /// <param name="swing">Takes what the day swings by, <see cref="WeatherSun.SwingOf"/>.</param>
     /// <param name="year">Takes how much it rains at this time of year against the mean.</param>
+    /// <param name="sea">Takes 1 at sea, 0 on land.</param>
     /// <returns>The prevailing wind, level with the ground, m/s.</returns>
     [HotPath]
-    public double3 Read(double3 place, double cosine, double sine, Span<WeatherChance> chances, out double swing, out double year)
+    public double3 Read(double3 place, double cosine, double sine, Span<WeatherChance> chances, out double swing, out double year, out double sea)
     {
-        swing = 0;
+        (swing, sea) = (0, 0);
         var (once, onceSine, twice, twiceSine) = (0.0, 0.0, 0.0, 0.0);
         Span<int> cells = stackalloc int[BodyField.MostCells];
         Span<double> weights = stackalloc double[BodyField.MostCells];
@@ -137,6 +140,7 @@ internal sealed class WeatherGround
             var row = _values.AsSpan(cells[k] * _each, _each);
             var weight = weights[k];
             swing += weight * row[Swing];
+            sea += weight * row[Sea];
             (once, onceSine) = (once + (weight * row[Year]), onceSine + (weight * row[Year + 1]));
             (twice, twiceSine) = (twice + (weight * row[Year + 2]), twiceSine + (weight * row[Year + 3]));
             wind += new double3(
@@ -164,7 +168,7 @@ internal sealed class WeatherGround
         for (var k = 0; k < Around; k++)
         {
             var (cos, sin) = (DetMath.Cos((k + 0.5) * (2 * Math.PI / Around)), DetMath.Sin((k + 0.5) * (2 * Math.PI / Around)));
-            var wind = Read(new double3(across * cos, across * sin, sine), 0, 0, [], out _, out _);
+            var wind = Read(new double3(across * cos, across * sin, sine), 0, 0, [], out _, out _, out _);
             sum += (wind.Y * cos) - (wind.X * sin);
         }
 

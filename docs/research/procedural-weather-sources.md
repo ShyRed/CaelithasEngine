@@ -46,6 +46,9 @@ Companion to [procedural-weather.md](procedural-weather.md). Legend as there: [V
 
 Luhar et al. call the Price and Rind ocean form unrealistic: it gives a global ocean mean of 0.33 flashes/s against 9.16 observed. They apply a minimum convective cloud thickness of 5 km in their own model. [calc] Price and Rind land: H 6 km 0.22/min, 10 km 2.7/min, 15 km about 20/min.
 
+- **Showers by the hour** (2026-12-31): land has most rain at 15 to 18 h, from satellites, Kikuchi and Wang 2008 and Nesbitt and Zipser 2003 [S]; its swing is often over 50% of the mean, https://doi.org/10.1029/2005JD005763 [S]. The sea has most at 4 to 8 h, usually by less than 25% [S].
+- **Rain for each flash to the ground:** some 1e8 kg over the central United States, 4e8 over tropical continents, 1e10 over the western Pacific, Petersen and Rutledge 1998, https://doi.org/10.1029/97JD02064 [S]. Ours: 2e8 over land, 1e10 over sea [A].
+
 ## 5. Accumulated state options [A]
 
 | Option | How | Cost | Gotcha |

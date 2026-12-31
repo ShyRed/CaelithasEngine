@@ -26,7 +26,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// Immutable. A read allocates nothing, and any thread may ask. Making one takes some 0.3 s on one thread for a map of 256² cells a face: do it once a body, on a worker,
 /// never on the thread that draws. <see cref="With"/> is cheap.
 /// </para>
-/// <para>Not in it yet: thermals and the winds of slope and coast, single showers, lightning and fog.</para>
+/// <para>Not in it yet: thermals and the winds of slope and coast, and fog.</para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -43,7 +43,7 @@ namespace CaelithasEngine.Procedural.Weather;
 public sealed class BodyWeather : IGustSource
 {
     /// <summary>Goes up when the same body gets other weather.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>The most Kinds a body has.</summary>
     public const int MostKinds = 16;
@@ -65,6 +65,9 @@ public sealed class BodyWeather : IGustSource
 
     // For each metre a second.
     private const double MillimetresAnHour = 3.6e6;
+
+    // For each second and square metre.
+    private const double AMinuteAndSquareKilometre = 6e7;
 
     private readonly Tables _tables;
     private readonly ImmutableArray<WeatherOverride> _overrides;
@@ -144,40 +147,178 @@ public sealed class BodyWeather : IGustSource
 
     private static double3 Level(double3 wind, double3 direction) => wind - (direction * double3.Dot(wind, direction));
 
+    /// <summary>The lightning that strikes the ground in an area within a span of time, in the order of time.</summary>
+    /// <remarks>
+    /// The same strikes for whoever asks, for whatever area and span, and in any order; spans that meet share none and miss none. A longer list than
+    /// <paramref name="strikes"/> holds is no loss: ask again from <paramref name="listedTo"/>. It costs a read for every 100 km² and 20 s, so ask for
+    /// what is near and each Tick for that Tick, not for a day. What a strike does, such as fire, is the game's rule.
+    /// </remarks>
+    /// <param name="search">The area and the span.</param>
+    /// <param name="strikes">Takes them, one at least.</param>
+    /// <param name="listedTo">Takes the instant up to which all are listed: the search's end, or where the list was full.</param>
+    /// <returns>How many there are in the list.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The area is larger than <see cref="LightningSearch.MostRadius"/>, or there is no room for any.</exception>
+    [HotPath]
+    public int Strikes(in LightningSearch search, Span<LightningStrike> strikes, out UniverseTime listedTo)
+    {
+        if (!(search.Radius >= 0 && search.Radius <= LightningSearch.MostRadius) || strikes.IsEmpty)
+        {
+            throw new ArgumentOutOfRangeException(nameof(search), "A search needs a radius of 0 to 500 km and room for at least one strike.");
+        }
+
+        listedTo = search.To;
+        var layers = LightningLayers();
+        if (search.To <= search.From || layers == 0)
+        {
+            return 0;
+        }
+
+        var perRate = 1 / Math.Max(1e-9, search.Rate);
+        var (first, last) = (BeatOf(search.From), BeatOf(new UniverseTime(search.To.Microseconds - 1)));
+        var count = 0;
+        for (var beat = first; beat <= last; beat++)
+        {
+            var from = count;
+            var candidates = new WeatherLightning.Candidates(_tables.LightningSeed, search, _tables.Radius, beat, layers);
+            while (candidates.MoveNext())
+            {
+                var strike = candidates.Current;
+                if (strike.Time >= listedTo || candidates.Draw * WeatherLightning.Most >= LikelyAt(strike.Direction, strike.Time) * perRate)
+                {
+                    continue;
+                }
+
+                // Into its place by time. If there is no room the latest has to go, and the list ends before it.
+                if (count == strikes.Length)
+                {
+                    if (strike.Time >= strikes[count - 1].Time)
+                    {
+                        listedTo = strike.Time;
+                        continue;
+                    }
+
+                    listedTo = strikes[--count].Time;
+                }
+
+                var at = count++;
+                for (; at > from && strikes[at - 1].Time > strike.Time; at--)
+                {
+                    strikes[at] = strikes[at - 1];
+                }
+
+                strikes[at] = strike;
+            }
+
+            if (listedTo < search.To)
+            {
+                break;
+            }
+        }
+
+        // One of the same microsecond as the first that found no room comes with it next time. Only if they fill the whole list are the rest lost.
+        for (; count > 0 && strikes[count - 1].Time >= listedTo; count--)
+        {
+            if (strikes[0].Time >= listedTo)
+            {
+                listedTo += 1;
+                break;
+            }
+        }
+
+        return count;
+
+        static long BeatOf(UniverseTime time) => (time.Microseconds - time.PhaseOf(WeatherLightning.Beat, UniverseTime.Epoch)) / WeatherLightning.Beat;
+    }
+
+    // How many candidates each cell and beat needs for the most lightning there can be here: 0 for none at all. The heaviest showers on Earth have a
+    // third of what one makes.
+    private int LightningLayers()
+    {
+        var most = _tables is { Showers: not null, Ground: not null } ? _tables.Lightning / 3 : 0;
+        foreach (ref readonly var over in _overrides.AsSpan())
+        {
+            most = Math.Max(most, (over.Lightning ?? 0) / (WeatherLightning.Most * AMinuteAndSquareKilometre));
+        }
+
+        return (int)Math.Clamp(Math.Ceiling(most), 0, WeatherLightning.MostLayers);
+    }
+
+    // Strikes a second for each square metre, at a place and time.
+    private double LikelyAt(double3 direction, UniverseTime time)
+    {
+        var likely = 0.0;
+        if (_tables.Lightning > 0 && _tables is { Showers: not null, Ground: not null })
+        {
+            var sum = default(WeatherSum);
+            var season = _tables.Sun.SeasonAt(time);
+            var showers = SystemsAt(direction, time, season, hasSystems: true, ref sum, out _, out var sea).Times(sum.Showers);
+            likely = showers > 0 ? _tables.Lightning * WeatherLightning.Likely(showers, sea, _tables.Climate.At(direction, 0, season) - BodyClimate.Freezing) : 0;
+        }
+
+        foreach (ref readonly var over in _overrides.AsSpan())
+        {
+            likely += over.Strikes is { } wanted ? ((wanted / AMinuteAndSquareKilometre) - likely) * over.WeightAt(direction, _tables.Radius, time) : 0;
+        }
+
+        return likely;
+    }
+
+    // The systems over a place with their wind, and their rain in times what the Climate has there at this time of year, which is returned.
+    private MeanRain SystemsAt(double3 direction, UniverseTime time, double season, bool hasSystems, ref WeatherSum sum, out double swing, out double sea)
+    {
+        Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
+        chances = chances[.._tables.Rings.Length];
+        var prevailing = _tables.Ground!.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out swing, out var year, out sea) * _tables.WindFactor;
+
+        // In a dry season it rains less often, not only less. Without seasons not even the last bit changes.
+        var often = Math.Sqrt(year);
+        foreach (ref var chance in chances)
+        {
+            chance = year == 1 ? chance : chance with { Wet = Math.Clamp(chance.Wet * often, WeatherGround.FewestWet, 1) };
+        }
+
+        if (hasSystems)
+        {
+            var moment = MomentOf(direction, time);
+            Blow(moment, prevailing, chances, isWindOnly: false, ref sum);
+            if (sum.Showers > 0 && _tables.Showers is { } showers)
+            {
+                // The showers share out what the areas have for them. More of them at their hour, not heavier ones.
+                var hour = _tables.ByTheHour > 0 ? WeatherSun.Showers(direction, _tables.Sun.At(time), sea, _tables.ByTheHour) : 1;
+                var falls = default(WeatherSum);
+                showers.Add(moment, new WeatherChance(0, Math.Clamp(_tables.Crowding * hour, 0.01, 1), 1), ref falls);
+                var shared = sum.Showers * falls.Rain * hour;
+                (sum.Rain, sum.Showers) = (sum.Rain - sum.Showers + shared, shared);
+            }
+            else
+            {
+                sum.Showers = 0;
+            }
+        }
+        else
+        {
+            sum.Wind = prevailing;
+        }
+
+        return new(year, _tables.Climate.RainAt(direction));
+    }
+
     private WeatherSample Read(double3 direction, double height, UniverseTime time, bool hasSystems)
     {
         var season = _tables.Sun.SeasonAt(time);
         var sum = new WeatherSum { Gusts = PlainGusts, Rain = hasSystems ? 0 : 1 };
         var temperature = _tables.Climate.At(direction, height, season);
         var rain = 0.0;
-        if (_tables.Ground is { } ground)
+        if (_tables.Ground is not null)
         {
-            Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
-            chances = chances[.._tables.Rings.Length];
-            var prevailing = ground.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out var swing, out var year) * _tables.WindFactor;
-
-            // In a dry season it rains less often, not only less.
-            var often = Math.Sqrt(year);
-            foreach (ref var chance in chances)
-            {
-                chance = chance with { Wet = Math.Clamp(chance.Wet * often, WeatherGround.FewestWet, 1) };
-            }
-
-            if (hasSystems)
-            {
-                Blow(MomentOf(direction, time), prevailing, chances, isWindOnly: false, ref sum);
-            }
-            else
-            {
-                sum.Wind = prevailing;
-            }
-
+            var mean = SystemsAt(direction, time, season, hasSystems, ref sum, out var swing, out _);
+            rain = mean.Times(sum.Rain);
             temperature = Math.Max(BodyClimate.Least, temperature + sum.Warmer);
-            rain = sum.Rain * year * _tables.Climate.RainAt(direction) / RainStage.Year;
             if (hasSystems && _tables.DaySwing > 0)
             {
-                // Under rain noon is cooler and night warmer. The systems know nothing of the hour, so the day still adds up to 0.
-                swing *= _tables.DaySwing * (1 - (Overcast * Rise(rain * MillimetresAnHour / Overcasts)));
+                // Under an area of rain noon is cooler and night warmer. The areas know nothing of the hour, so the day still adds up to 0; the single
+                // showers do, but it is the clouds of the whole area that shade.
+                swing *= _tables.DaySwing * (1 - (Overcast * Rise(mean.Times(sum.Clouds) * MillimetresAnHour / Overcasts)));
                 temperature += WeatherSun.Warms(direction, _tables.Sun.At(time), swing, temperature);
             }
         }
@@ -233,7 +374,7 @@ public sealed class BodyWeather : IGustSource
             var season = _tables.Sun.SeasonAt(time);
             Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
             chances = chances[.._tables.Rings.Length];
-            var prevailing = climate.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out _, out _) * _tables.WindFactor;
+            var prevailing = climate.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out _, out _, out _) * _tables.WindFactor;
             var moment = MomentOf(direction, time);
             Blow(moment, prevailing, chances, isWindOnly: true, ref now);
             if (isGusty)
@@ -283,17 +424,27 @@ public sealed class BodyWeather : IGustSource
             shares += _tables.Rings[kind].Rains ? chances[kind].RainShare : 0;
         }
 
+        var showers = 0.0;
         var added = default(WeatherSum);
         for (var kind = 0; kind < chances.Length; kind++)
         {
             var chance = chances[kind];
+            var before = added.Rain;
             _tables.Rings[kind].Add(moment, chance with { RainShare = isWindOnly || shares <= 0 ? 0 : chance.RainShare / shares }, ref added);
+            showers += (added.Rain - before) * _tables.Rings[kind].Showery;
         }
 
         sum.Wind = prevailing + (Level(added.Wind, moment.Place) * _tables.Storminess);
         sum.Warmer = added.Warmer * _tables.Storminess;
         sum.Gusts += added.Gusts * _tables.Storminess;
-        sum.Rain = added.Rain;
+        (sum.Rain, sum.Clouds, sum.Showers) = (added.Rain, added.Rain, showers);
+    }
+
+    // What the Climate has of rain: this time of year's share, and metres a year.
+    private readonly record struct MeanRain(double Year, double Metres)
+    {
+        // In metres a second.
+        public double Times(double share) => share * Year * Metres / RainStage.Year;
     }
 
     /// <summary>All that doesn't change with the overrides.</summary>
@@ -327,6 +478,8 @@ public sealed class BodyWeather : IGustSource
             WindFactor = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.WindFactor), weather.WindFactor, 0, 5);
             Gustiness = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Gustiness), weather.Gustiness, 0, 3);
             GustSeed = body.Seed.Derive("gusts");
+            LightningSeed = body.Seed.Derive("lightning");
+            Lightning = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Lightning), weather.Lightning, 0, 10);
             Sun = new WeatherSun(nature, weather.AroundStar, weather.Spin);
             DaySwing = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.DaySwing), weather.DaySwing, 0, 3) * Sun.Strength;
             if (nature.Pressure < LeastAir)
@@ -345,6 +498,14 @@ public sealed class BodyWeather : IGustSource
             {
                 Rings[k] = new WeatherRings(kinds[k], seed, Radius, kinds[k].FollowsBelts ? size * belt : size, ground.EastwardAt);
             }
+
+            if (weather.Showers is { } showers && Array.Exists(Rings, rings => rings is { Rains: true, Showery: > 0 }))
+            {
+                Check(showers);
+                Showers = new WeatherRings(showers, seed, Radius, 1, ground.EastwardAt);
+                Crowding = BodyRecipe.Within(nameof(weather), nameof(showers.Crowding), showers.Crowding, 0.05, 0.5);
+                ByTheHour = BodyRecipe.Within(nameof(weather), nameof(showers.ByTheHour), showers.ByTheHour, 0, 1.2) * Sun.HasDays;
+            }
         }
 
         // Metres from one edge of a belt to the other.
@@ -360,6 +521,17 @@ public sealed class BodyWeather : IGustSource
 
         // Null without air.
         public WeatherGround? Ground { get; }
+
+        // Null where all rain is even.
+        public WeatherRings? Showers { get; }
+
+        public double Crowding { get; }
+
+        public double ByTheHour { get; }
+
+        public double Lightning { get; }
+
+        public Seed LightningSeed { get; }
 
         public WeatherRings[] Rings { get; } = [];
 

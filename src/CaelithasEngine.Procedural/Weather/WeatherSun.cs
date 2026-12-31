@@ -56,9 +56,13 @@ internal sealed class WeatherSun
         var pole = Turned(Rotation.Normalize(_spin.Pole), double3.UnitZ);
         var turns = (_orbit.PeriodMicroseconds / (double)_spin.PeriodMicroseconds) - (double3.Dot(pole, _orbit.Normal) < 0 ? -1 : 1);
         var days = _orbit.PeriodMicroseconds / 86_400e6 / Math.Max(1e-9, Math.Abs(turns));
-        Strength = nature.Orbit.Light / new BodyOrbit().Light * Math.Sqrt(Math.Min(days, NoDay)) * (1 - Rise((days - (NoDay / 2)) / (NoDay / 2)))
+        HasDays = 1 - Rise((days - (NoDay / 2)) / (NoDay / 2));
+        Strength = nature.Orbit.Light / new BodyOrbit().Light * Math.Sqrt(Math.Min(days, NoDay)) * HasDays
             * (1 + (WithoutAir / (1 + (nature.Pressure / HalfOfAir)))) / (1 + (WithoutAir / (1 + (1 / HalfOfAir))));
     }
+
+    /// <summary>1 for a body with days, down to 0 for one that keeps one face to its star.</summary>
+    public double HasDays { get; }
 
     /// <summary>What the body's light, air and day's length make of the swing, against Earth's; 0 where the star stands still.</summary>
     public double Strength { get; }
@@ -81,6 +85,23 @@ internal sealed class WeatherSun
     /// <param name="sea">1 at sea, 0 on land.</param>
     /// <param name="rain">Metres a year.</param>
     public static double SwingOf(double sea, double rain) => (OverSea * sea) + ((WetLand + (DryLand * DetMath.Exp(-rain / DriesBy))) * (1 - sea));
+
+    /// <summary>How many showers there are at this hour against the day's mean: a wave with a mean of 1 over the day.</summary>
+    /// <param name="place">The unit direction.</param>
+    /// <param name="sun">From <see cref="At"/>.</param>
+    /// <param name="sea">1 at sea, 0 on land.</param>
+    /// <param name="strength">Times how far it goes to either side.</param>
+    [HotPath]
+    public static double Showers(double3 place, double3 sun, double sea, double strength)
+    {
+        // On land they follow the light, 4.5 hours of 24 after noon, at sea they come 18 after it, less.
+        var a = place.Z * sun.Z;
+        var b = Math.Sqrt(((place.X * place.X) + (place.Y * place.Y)) * ((sun.X * sun.X) + (sun.Y * sun.Y)));
+        // The wave with the light's own factor is 0.56 at most, on any body at any place: under 1 with all that a recipe may ask for.
+        var land = 1.4 * Rise(0.5 + (0.5 * a / (b + 1e-9))) * (1 - sea);
+        var (cos, sin) = ((place.X * sun.X) + (place.Y * sun.Y), (sun.X * place.Y) - (sun.Y * place.X));
+        return 1 + (strength * ((land * ((cos * 0.382_683_432_365_089_8) + (sin * 0.923_879_532_511_286_7))) - (0.2 * sea * sin)));
+    }
 
     /// <summary>How much warmer than its day's mean a place is at this hour, in kelvin.</summary>
     /// <param name="place">The unit direction.</param>

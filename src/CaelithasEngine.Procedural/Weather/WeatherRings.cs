@@ -21,6 +21,12 @@ internal struct WeatherSum
 
     /// <summary>In times the Climate's mean rain.</summary>
     public double Rain;
+
+    /// <summary>The same before showers shared it out: how thick the clouds are.</summary>
+    public double Clouds;
+
+    /// <summary>How much of <see cref="Rain"/> falls as showers.</summary>
+    public double Showers;
 }
 
 /// <summary>Where the systems of one <see cref="WeatherKind"/> are at any time, and what they do.</summary>
@@ -131,6 +137,9 @@ internal sealed class WeatherRings
 
     /// <summary>Whether it ever rains from these.</summary>
     public bool Rains => _perRain > 0;
+
+    /// <summary>How much of their rain falls as showers.</summary>
+    public double Showery => Math.Clamp(_kind.Showery, 0, 1);
 
     /// <summary>Adds what the systems near a place do.</summary>
     /// <param name="at">Where and when.</param>
