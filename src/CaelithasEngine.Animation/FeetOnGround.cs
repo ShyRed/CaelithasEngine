@@ -32,9 +32,8 @@ namespace CaelithasEngine.Animation;
 /// </example>
 public sealed class FeetOnGround
 {
-    // How straight a leg gets, and how much of its length the heel comes up at most before the body has to come down: 2 cm for a grown person.
+    // How straight a leg gets.
     private const float MostStretch = 0.998f;
-    private const float MostHeel = 0.024f;
 
     // A foot higher over the floor than this share of its leg stands no more: it isn't tilted, and asks for nothing.
     private const float Lifted = 0.15f;
@@ -45,13 +44,10 @@ public sealed class FeetOnGround
     private readonly Skeleton _skeleton;
     private readonly LegIk _legs;
     private readonly BoneTransform[] _feet;
-    private readonly int[] _toes;
+    private readonly FootShape[] _shapes;
     private readonly float[] _missing;
     private readonly Quaternion[] _tilts;
-    private double _held;
-    private double _sunk;
-    private double _speed;
-    private bool _stands;
+    private Lowering _lowering;
 
     /// <summary>For one body.</summary>
     /// <param name="skeleton">Its bones and legs.</param>
@@ -66,17 +62,17 @@ public sealed class FeetOnGround
 
         (_skeleton, _legs) = (skeleton, new LegIk(skeleton));
         (_feet, _missing, _tilts) = (new BoneTransform[skeleton.Legs.Length], new float[skeleton.Legs.Length], new Quaternion[skeleton.Legs.Length]);
-        _toes = [.. skeleton.Legs.Select(leg => skeleton.Bones.ToList().FindIndex(bone => bone.Parent == leg.Foot))];
+        _shapes = [.. skeleton.Legs.Select(leg => new FootShape(leg, skeleton))];
     }
 
     /// <summary>Over how long the body evens out what its feet ask of it, in seconds: about a stride. 0.8 by default.</summary>
     public double Settling { get; set; } = 0.8;
 
     /// <summary>How far the body is lowered now, in metres.</summary>
-    public float Sunk => (float)_sunk;
+    public float Sunk => (float)_lowering.Sunk;
 
     /// <summary>The next pose is a new beginning, as after a jump to another place: the body is then as low as it has to be, at once.</summary>
-    public void Reset() => _stands = false;
+    public void Reset() => _lowering.Reset();
 
     /// <summary>Puts the feet on the ground.</summary>
     /// <param name="pose">A pose of this skeleton. Its origin is where the body stands, on the ground.</param>
@@ -126,28 +122,26 @@ public sealed class FeetOnGround
             var missing = stands * LegIk.Missing(hip - place, MathF.Max(MostStretch * length, (hip - foot.Position).Length()));
             _feet[i] = new BoneTransform(place, turn);
             (_missing[i], _tilts[i]) = (missing, tilt);
-            need = MathF.Max(need, missing - MostHeelOf(i));
+            need = MathF.Max(need, missing - MostHeel(i));
         }
 
-        Sink(need, seconds);
-        if (_sunk > Nothing)
+        _lowering.Advance(need, Math.Max(1e-3, Settling), seconds);
+        if (Sunk > Nothing)
         {
             foreach (ref var bone in bones)
             {
-                bone = bone with { Position = bone.Position - new Vector3(0, (float)_sunk, 0) };
+                bone = bone with { Position = bone.Position - new Vector3(0, Sunk, 0) };
             }
         }
 
         for (var i = 0; i < _feet.Length; i++)
         {
             var leg = _skeleton.Legs[i];
-            var heel = MathF.Min(_missing[i] - (float)_sunk, MostHeelOf(i));
+            var heel = MathF.Min(_missing[i] - Sunk, MostHeel(i));
             if (heel > 0)
             {
-                // What the body isn't down for the heel comes up, about the ball of the foot, which stays.
-                var lever = _skeleton.Bones[leg.Foot].Position - _skeleton.Bones[_toes[i]].Position;
-                var turn = Quaternion.Normalize(_feet[i].Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, heel / MathF.Max(0.05f * _legs.Length(i), -lever.Z)));
-                _feet[i] = new BoneTransform(_feet[i].Position - Vector3.Transform(lever, _feet[i].Rotation) + Vector3.Transform(lever, turn), turn);
+                // What the body isn't down for the heel comes up.
+                _feet[i] = _shapes[i].HeelUp(_feet[i], heel);
             }
 
             if ((bones[leg.Foot].Position - _feet[i].Position).LengthSquared() > Nothing * Nothing || Quaternion.Dot(bones[leg.Foot].Rotation, _feet[i].Rotation) < 1 - 1e-6f)
@@ -160,25 +154,7 @@ public sealed class FeetOnGround
     }
 
     // How far a foot's heel comes up at most: hooves and stones have none.
-    private float MostHeelOf(int leg) => _skeleton.Legs[leg] is { Toe: > 0, Cannon: < 0 } && _toes[leg] >= 0 ? MostHeel * _legs.Length(leg) : 0;
-
-    // Down at once at the beginning; after that by a spring that doesn't swing past, towards the most that was asked for lately.
-    private void Sink(float need, double seconds)
-    {
-        var settling = Math.Max(1e-3, Settling);
-        _held = need > _held ? need : _held + ((need - _held) * (1 - Math.Exp(-seconds / settling)));
-        if (!_stands)
-        {
-            (_held, _sunk, _speed, _stands) = (need, need, 0, true);
-            return;
-        }
-
-        var pull = 5 / settling;
-        var left = _sunk - _held;
-        var push = _speed + (left * pull);
-        var fade = Math.Exp(-pull * seconds);
-        (_sunk, _speed) = (Math.Max(0, _held + ((left + (push * seconds)) * fade)), (_speed - (push * pull * seconds)) * fade);
-    }
+    private float MostHeel(int leg) => _skeleton.Legs[leg] is { Toe: > 0, Cannon: < 0 } && _shapes[leg].Toes >= 0 ? Lowering.MostHeel * _legs.Length(leg) : 0;
 
     // How high the ground is over the pose's floor under a point, and which way it faces, both in the body's axes.
     private static (float Height, Vector3 Normal) Under(Pose pose, ISurface ground, Vector3 at)

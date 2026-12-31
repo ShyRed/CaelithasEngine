@@ -58,7 +58,7 @@ if (ClipFile.TryRead(bytes, out var file, out var problem))
 
 ## In the sample
 
-`people/walk.clips` and `people/run.clips`: one stride each of somebody who walks at 1.39 and runs at 3.19 m/s at their own easy pace, from Riglet and others 2024 (CC0). They are what the traveller will go by; nothing plays them yet. The data set is markers and segment axes in C3D, turned into `.glb` by a tool outside the repository.
+`people/walk.clips` and `people/run.clips`: one stride each of somebody who walks at 1.39 and runs at 3.19 m/s at their own easy pace, from Riglet and others 2024 (CC0). The traveller goes by them ([sample-player.md](sample-player.md#from-behind)). The data set is markers and segment axes in C3D, turned into `.glb` by a tool outside the repository.
 
 ## Licences
 

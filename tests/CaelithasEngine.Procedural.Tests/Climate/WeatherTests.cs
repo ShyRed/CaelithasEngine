@@ -43,17 +43,13 @@ public sealed class WeatherTests
         var weather = new BodyWeather(Map, Earthlike, recipe);
         var places = Places(2_000, 5);
         var alone = new WeatherSample[places.Length];
-        var allocated = 0L;
-        for (var round = 0; round < 3; round++)
+        var allocated = ParallelAllocations.EachTime(() =>
         {
-            allocated = GC.GetAllocatedBytesForCurrentThread();
             for (var k = 0; k < places.Length; k++)
             {
                 alone[k] = weather.At(places[k], 100, TimeOf(k));
             }
-
-            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        }
+        });
 
         var (other, together) = (new BodyWeather(Map, Earthlike, recipe), new WeatherSample[places.Length]);
         Parallel.For(0, places.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, k => together[places.Length - 1 - k] = other.At(places[^(k + 1)], 100, TimeOf(places.Length - 1 - k)));
