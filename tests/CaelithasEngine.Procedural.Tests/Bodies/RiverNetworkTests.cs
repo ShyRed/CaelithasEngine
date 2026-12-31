@@ -24,7 +24,7 @@ public sealed class RiverNetworkTests
         Assert.True(wear.Lay(int.MaxValue) && wear.BodyWaters.Ends.Go(int.MaxValue));
         var waters = wear.BodyWaters;
         var ground = new MapGround(shape, new RiverField(recipe.Seed, recipe.Radius, BakeRegions.Fineness * map.Grid.Size, waters, RiverField.ShareOf(recipe, map), waters.Lakes), shape.LevelErrors(octaves: MapGround.SmoothOctaves));
-        var (ends, places) = (0, new double3[1]);
+        var (ends, onLand, places) = (0, 0, new double3[1]);
         foreach (var (mouth, node) in waters.Rivers.Mouths.Span)
         {
             if (waters.IsSea(mouth))
@@ -32,12 +32,19 @@ public sealed class RiverNetworkTests
                 ends++;
                 waters.Rivers.Reach(node).Lay([1.0], places);
                 var end = places[0] * (1 / places[0].Length());
+                if (waters.LandAt(end) >= RiverNetwork.InTheSea)
+                {
+                    onLand++;
+                    continue;
+                }
+
                 var height = ground.Height(end, 0, null, null, isSparse: true, grid: 0, out var water);
-                Assert.True(height < -2 && Math.Abs(water.Highest(0)) < 0.6, $"The river into cell {mouth} ends on ground of {height:F0} m, with water at {water.Highest(0):F1} m.");
+                Assert.True(height < 0 && Math.Abs(water.Highest(0)) < 0.01, $"The river into cell {mouth} ends on ground of {height:F0} m, with water at {water.Highest(0):F3} m.");
             }
         }
 
-        Assert.True(ends > 50 && waters.OnLand == 0, $"{ends} rivers end in the sea, {waters.OnLand} on land.");
+        // A few have no sea within a cell's width.
+        Assert.True(ends > 50 && onLand == waters.OnLand && onLand <= 0.05 * ends, $"{ends} rivers end in the sea, {onLand} on land, {waters.OnLand} by their own count.");
     }
 
     [Theory]

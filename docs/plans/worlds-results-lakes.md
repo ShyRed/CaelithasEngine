@@ -140,5 +140,5 @@ From inside a basin below the sea's level one saw the sea hang in the air (#671)
 - **No wall is left** in 158 squares of 39 km of exact ground, 2.6 million places, 1.6 million of them below 0 m. Two tries before had some: dry ground ended at the borders of cells, where a hollow may lie. With a margin of 10 m one was left in 46 squares, with 40 m one in 158, up to 63 m deep. With 80 m the sea took three of the dry pieces. So at the edge the level now sinks over some hundred metres and doesn't jump.
 - **Water lies on a slope** at 26 of the 2.6 million places, in six of the squares. The hollow of 63 m looks like any lake.
 - **A river ends at the first sea of a taken basin.** At first it was laid on from one of the basin's map cells to the next, and pieces of river lay on the land between two arms of the sea.
-- **Large rivers end short of any sea,** by 2.25 km in the middle, also on this planet without lakes (#678). That isn't from this.
+- **Large rivers ended short of any sea,** by 2.25 km in the middle, also on this planet without lakes ([mended since](worlds-results-rivers.md#where-rivers-meet-the-sea)). That wasn't from this.
 - **The map still has salt in nine of the 13 basins,** in 17 of its cells. Only the search for a landing reads that; what is drawn, from orbit too, goes by the ground.
