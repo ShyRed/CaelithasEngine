@@ -39,15 +39,16 @@ static const float CanopyCore = 0.7;
 [numthreads(64, 1, 1)]
 void canopySplat(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
 {
-    CanopyNode node = nodes[group.x];
+    CanopyNode* node = &nodes[group.x]; // never by value: AMD's compiler gets a whole struct with addresses wrong (docs/plans/amd-safe-shaders.md, rule 3)
+    float4* crowns = node->crowns;
     float texel = east.w;
     float side = north.w;
-    for (uint i = thread.x; i < node.count; i += 64)
+    for (uint i = thread.x; i < node->count; i += 64)
     {
-        float4 crown = node.crowns[2 * i];
-        float2 deep = node.crowns[(2 * i) + 1].xy;
+        float4 crown = crowns[2 * i];
+        float2 deep = crowns[(2 * i) + 1].xy;
         float depth = deep.x;
-        float3 q = crown.xyz + node.offset.xyz;
+        float3 q = crown.xyz + node->offset.xyz;
         float2 centre = (float2(dot(q, east.xyz), dot(q, north.xyz)) / texel) + (side * 0.5);
         float height = dot(q, up.xyz);
         float radius = crown.w / texel;
