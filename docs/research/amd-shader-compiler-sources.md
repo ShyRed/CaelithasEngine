@@ -29,7 +29,9 @@ Read on 2026-12-31 for [amd-shader-compiler.md](amd-shader-compiler.md). "Report
 ## AMD: tools, driver, guides
 
 - `AMDVLK_NULL_GPU` in [xgl's `vk_instance.cpp`](https://github.com/GPUOpen-Drivers/xgl/blob/dev/icd/api/vk_instance.cpp) (`DetermineNullGpuSupport`) and in [Radeon GPU Analyzer's `beVulkanBackend.cpp`](https://github.com/GPUOpen-Tools/radeon_gpu_analyzer/blob/master/source/utils/vulkan/backend/beVulkanBackend.cpp).
-- [Radeon GPU Analyzer](https://github.com/GPUOpen-Tools/radeon_gpu_analyzer): "Vulkan" mode compiles through AMD's driver, which its releases bundle; "Vulkan offline" uses a static compiler, and AMD points to the live mode for results that match reality. That the static one is LLPC is our reading, not stated there. Terms of the bundled driver: `EULA.txt`, section 2.
+- [Radeon GPU Analyzer](https://github.com/GPUOpen-Tools/radeon_gpu_analyzer): "Vulkan" mode compiles through AMD's driver, which its releases bundle; "Vulkan offline" uses a static compiler, and AMD points to the live mode for results that match reality. That the static one is LLPC is our reading, not stated there. Terms of the bundled driver: `EULA.txt`, section 2. It opens the installed driver before it sets the variable (`GetTargetGPUNames`, `ListAdapters`).
+- PAL's null device: [`platform.cpp`](https://github.com/GPUOpen-Drivers/pal/blob/dev/src/core/platform.cpp) and [`nullDevice/`](https://github.com/GPUOpen-Drivers/pal/tree/dev/src/core/os/nullDevice) (`ndPlatform.cpp`, `ndQueue.cpp`); the device's name in xgl's `vk_physical_device.cpp`.
+- [AMD's software agreement](https://www.amd.com/en/legal/eula/amd-software-eula.html), which the driver's release notes link.
 - [RDNA performance guide](https://gpuopen.com/learn/rdna-performance-guide/): root descriptors have less validation, and reading outside them can hang the GPU; dynamic buffers cost 2 dwords, 4 with robust access.
 - Release notes [26.12.1](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-12-1.html) and [26.11.2](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-11-2.html).
 
@@ -41,7 +43,7 @@ Read on 2026-12-31 for [amd-shader-compiler.md](amd-shader-compiler.md). "Report
 
 ## Slang
 
-- [Issue 14139](https://github.com/shader-slang/slang/issues/14139): pointers are `AliasedPointer` unless their access is immutable.
+- [Issue 14139](https://github.com/shader-slang/slang/issues/14139): the pointer marks can't be set by attribute, and by its reading pointers become `AliasedPointer` by default. The SPIR-V of our shaders from 2026.17 holds no such mark.
 - [Issue 9620](https://github.com/shader-slang/slang/issues/9620): entry points keep their names once a module has several.
 - [Issue 14752](https://github.com/shader-slang/slang/issues/14752): at its default level Slang inlines every call, so a helper's loads are copied to each place that calls it.
 
