@@ -29,7 +29,7 @@ internal sealed class WalkingPerson(bool isByClips) : Benchmark
         var human = new HumanGenerator().Generate(HumanRecipe.From(1.74f, Seed.From(7)), new GenContext(new GenScratch(0)));
         _driver = isByClips
             ? new GaitDriver(human.Skeleton, new StrideClips(human.Skeleton, human.Names).Add(1.4f, Clip("walk")).Add(3, Clip("run")))
-            : new GaitDriver(human.Skeleton, [human.Gait, .. human.Faster]);
+            : new GaitDriver(human.Skeleton, human.Gait);
         for (var i = 0; i < 10; i++)
         {
             Invoke();

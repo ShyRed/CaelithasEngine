@@ -98,13 +98,6 @@ public sealed partial class GaitDriver
     private const double UprightRollFrom = 0.6;
     private const double FlatBy = 0.5;
 
-    // When in its swing a foot is highest behind the body (Gait.Kick), and when that is over; and how far its sole turns up with that, in radians for each
-    // length of the lower leg it is up, and at most.
-    private const double KicksMostAt = 0.36;
-    private const double KicksUntil = 0.8;
-    private const double KickTurn = 1.9;
-    private const double MostKicked = 1.5;
-
     // When in its swing a leg folds the most at its second joint beyond what the first does (Leg.Fold), and when it is done with that: soon after the foot
     // has left the ground, and well before it lands, or the joint would open faster than an animal's does.
     private const double FoldsMostAt = 0.4;
@@ -472,10 +465,8 @@ public sealed partial class GaitDriver
         var (before, part) = (Smooth(Math.Max(0, foot.Swung - (foot.Pace * rate * seconds))), Smooth(foot.Swung));
         var step = (to - foot.From).Length();
         var full = Math.Clamp(step / (0.6 * _gait.Stride), 0.35, 1);
-        foot.Kick = _gait.Kick * full * Kicks(foot.Swung);
-        var lift = (_gait.Lift * full * Math.Sin(Math.PI * Math.Pow(foot.Swung, 0.85))) + foot.Kick;
-        var way = _gait.Late == 0 ? part : Smooth(Math.Pow(foot.Swung, 1 + _gait.Late));
-        foot.Place = foot.From + ((to - foot.From) * way) + (body.Up * lift);
+        var lift = _gait.Lift * full * Math.Sin(Math.PI * Math.Pow(foot.Swung, 0.85));
+        foot.Place = foot.From + ((to - foot.From) * part) + (body.Up * lift);
         foot.Normal = Unit((foot.FromNormal * (1 - part)) + (normal * part));
         foot.Heading = _clips is null ? Unit((foot.FromHeading * (1 - part)) + (body.Ahead * part)) : TurnsTo(foot.Heading, body, part, before);
     }
@@ -493,11 +484,9 @@ public sealed partial class GaitDriver
         ref readonly var foot = ref _feet[leg];
         if (!foot.IsDown)
         {
-            // With a lower leg that comes up behind the sole turns up, too.
-            var kicked = foot.Kick == 0 ? 0 : (float)Math.Min(MostKicked, KickTurn * foot.Kick / Math.Max(1e-3, _legs.Lower(leg)));
-            return kicked + (foot.Swung < FlatBy
+            return foot.Swung < FlatBy
                 ? foot.LiftedRoll * (float)(1 - Smooth(foot.Swung / FlatBy))
-                : RollAt(leg, foot.To, body.Ahead, body, 0) * (float)Smooth((foot.Swung - FlatBy) / (1 - FlatBy)));
+                : RollAt(leg, foot.To, body.Ahead, body, 0) * (float)Smooth((foot.Swung - FlatBy) / (1 - FlatBy));
         }
 
         return RollAt(leg, foot.Place, foot.Heading, body, further);
@@ -621,6 +610,10 @@ public sealed partial class GaitDriver
 
     private const double BobPull = 13;
 
+    // By which share of a slope's angle a body on two legs leans into it, uphill ahead and downhill back. More by clips: somebody who runs is recorded leaning ahead, and downhill seemed to fall.
+    private const double LeansIn = 0.35;
+    private const double LeansInByClip = 0.7;
+
     // Where the feet say the body is: the ground's mean height under them, and how it tilts ahead and to the left.
     private (double Height, double Pitch, double Roll) Footing(in BodyFrame body)
     {
@@ -647,7 +640,7 @@ public sealed partial class GaitDriver
         var pitch = _isUpright ? 0 : 0.8 * Math.Atan(ahead / _spreadAlong);
 
         // On two legs it leans into the slope instead, so that its weight stays over its feet.
-        var lean = _isUpright ? -0.35 * Math.Atan(slope / count) : 0;
+        var lean = _isUpright ? -(_clips is null ? LeansIn : LeansInByClip) * Math.Atan(slope / count) : 0;
         var roll = _spreadAcross > 0 ? (_isUpright ? 0.3 : 0.7) * Math.Atan(across / _spreadAcross) : 0;
         return (sum / count, pitch + lean, roll);
     }
@@ -787,7 +780,6 @@ public sealed partial class GaitDriver
             if (swing.Bone == index)
             {
                 var angle = swing.Angle * Math.Min(1.2, _activity) * Math.Cos(2 * Math.PI * (_phase - swing.Phase)) * part;
-                angle += swing.Held == 0 ? 0 : swing.Held * Math.Min(1, _activity) * part;
                 bone = bone with { Rotation = bone.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-angle) };
             }
         }
@@ -1027,9 +1019,6 @@ public sealed partial class GaitDriver
         return 1 + ((fold - 1) * part);
     }
 
-    private static double Kicks(double swung) =>
-        swung < KicksMostAt ? Smooth(swung / KicksMostAt) : swung < KicksUntil ? 1 - Smooth((swung - KicksMostAt) / (KicksUntil - KicksMostAt)) : 0;
-
     private static double Smooth(double x) => x * x * (3 - (2 * x));
 
     private static double3 Unit(double3 v) => v / v.Length();
@@ -1065,10 +1054,6 @@ public sealed partial class GaitDriver
 
         public float Lift { get; private set; }
 
-        public float Kick { get; private set; }
-
-        public float Late { get; private set; }
-
         public float Trail { get; private set; }
 
         public float Leans { get; private set; }
@@ -1091,7 +1076,7 @@ public sealed partial class GaitDriver
             gait.Phases.CopyTo(Phases);
             (Duty, Stride, Speed, Lift) = (gait.Duty, gait.Stride, gait.Speed, gait.Lift);
             (Bob, Sway, Roll, Strike, Longest) = (gait.Bob, gait.Sway, gait.Roll, gait.Strike, gait.Longest);
-            (Kick, Late, Trail, Leans, Upright) = (gait.Kick, gait.Late, gait.Trail, gait.Leans, gait.Upright);
+            (Trail, Leans, Upright) = (gait.Trail, gait.Leans, gait.Upright);
         }
 
         public void Set(Gait from, Gait to, float part)
@@ -1106,7 +1091,7 @@ public sealed partial class GaitDriver
             }
 
             (Duty, Stride, Speed, Lift) = (Between(from.Duty, to.Duty), Between(from.Stride, to.Stride), Between(from.Speed, to.Speed), Between(from.Lift, to.Lift));
-            (Kick, Late, Trail, Leans, Upright) = (Between(from.Kick, to.Kick), Between(from.Late, to.Late), Between(from.Trail, to.Trail), Between(from.Leans, to.Leans), Between(from.Upright, to.Upright));
+            (Trail, Leans, Upright) = (Between(from.Trail, to.Trail), Between(from.Leans, to.Leans), Between(from.Upright, to.Upright));
             (Bob, Sway, Roll, Strike) = (Between(from.Bob, to.Bob), Between(from.Sway, to.Sway), Between(from.Roll, to.Roll), Between(from.Strike, to.Strike));
             Longest = from.Longest + ((to.Longest - from.Longest) * part);
 
@@ -1119,9 +1104,6 @@ public sealed partial class GaitDriver
         public bool IsDown;
         public bool HasLanded;
         public double Swung;
-
-        // How high it is up behind the body now, in metres, of what it is up at all.
-        public double Kick;
         public double Pace;
         public float LiftedRoll;
         public double3 Place;

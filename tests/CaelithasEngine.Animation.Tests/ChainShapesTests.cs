@@ -36,7 +36,7 @@ public sealed class ChainShapesTests
         var person = Person.Value;
         var (skeleton, names, plan) = what == "cloak" ? Cloak(person) : Lantern(person);
         var swinging = new SwingingChains(skeleton, names, hasShapes ? plan : plan with { Shapes = [] });
-        var driver = new GaitDriver(skeleton, [person.Gait, .. person.Faster]);
+        var driver = new GaitDriver(skeleton, new StrideClips(skeleton, names).Add(1.4f, StrideClipsTests.Clip("walk")).Add(3, StrideClipsTests.Clip("run")));
         var ground = new HillySurface(Radius, height: 0.02, length: 22);
         var (up, heading, velocity, turning) = (new double3(0, 1, 0), new double3(0, 0, 1), default(double3), 0.0);
         var (deepest, longest, seconds) = (float.MinValue, 0f, 1.0 / rate);

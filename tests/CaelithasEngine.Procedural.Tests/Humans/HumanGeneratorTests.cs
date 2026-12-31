@@ -16,10 +16,10 @@ public sealed class HumanGeneratorTests
 
     // A person's bones and gait are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData("slim", "0e2fcb86147fdcaca503f96d199705f1")]
-    [InlineData("broad", "7d8273826d32f6ebc64d1e8f671063af")]
+    [InlineData("slim", "e90b28306e6d854b31759aa2f5325600")]
+    [InlineData("broad", "1681db208a6c82e2aaabcd60881c2f89")]
     public void Bones_and_gait_are_pinned(string who, string hash) =>
-        GoldenTest.Check(new HumanGenerator(), Person(who) with { Variety = 0.05f }, version: 2, hash, static (human, golden) =>
+        GoldenTest.Check(new HumanGenerator(), Person(who) with { Variety = 0.05f }, version: 3, hash, static (human, golden) =>
         {
             foreach (var bone in human.Skeleton.Bones)
             {
@@ -31,15 +31,13 @@ public sealed class HumanGeneratorTests
                 golden.Add(leg.Upper).Add(leg.Lower).Add(leg.Foot).Add<Vector3>([leg.Sole, leg.Pole]).Add<float>([leg.Toe, leg.Heel]);
             }
 
-            golden.Add(human.Skeleton.Head).Add<float>([human.Height, human.EyeHeight]).Add(human.Faster.Length);
-            foreach (var gait in (Gait[])[human.Gait, .. human.Faster])
+            golden.Add(human.Skeleton.Head).Add<float>([human.Height, human.EyeHeight]);
+            var gait = human.Gait;
+            golden.Add<float>(gait.Phases.AsSpan())
+                .Add<float>([gait.Duty, gait.Stride, gait.Speed, gait.Lift, gait.Trail, gait.Leans, gait.Upright, gait.Bob, gait.Sway, gait.Roll, gait.Strike, gait.Until, gait.Least]).Add<double>([gait.Longest]);
+            foreach (var swing in gait.Swings)
             {
-                golden.Add<float>(gait.Phases.AsSpan())
-                    .Add<float>([gait.Duty, gait.Stride, gait.Speed, gait.Lift, gait.Kick, gait.Late, gait.Trail, gait.Leans, gait.Upright, gait.Bob, gait.Sway, gait.Roll, gait.Strike, gait.Until, gait.Least]).Add<double>([gait.Longest]);
-                foreach (var swing in gait.Swings)
-                {
-                    golden.Add(swing.Bone).Add<float>([swing.Phase, swing.Angle, swing.Held]);
-                }
+                golden.Add(swing.Bone).Add<float>([swing.Phase, swing.Angle]);
             }
         });
 
