@@ -55,7 +55,7 @@ public sealed class WindTests
             hash.Add(air.Mean.X).Add(air.Mean.Y).Add(air.Mean.Z).Add(air.Gust.X).Add(air.Gust.Y).Add(air.Gust.Z).Add(constant.X).Add(constant.Y).Add(constant.Z);
         }
 
-        Assert.Equal("28c3b573c2c282216c8b2a55077812b3", hash.ToString());
+        Assert.Equal("faf2296d0be7d6f5fb2a7fd5ca3c5f7c", hash.ToString());
     }
 
     // Published: along the wind a share of 1 / ln(z / z0) of it, across three quarters and upwards half of that.

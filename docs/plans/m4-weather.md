@@ -1,6 +1,6 @@
 # M4's second half: weather, wind, water and vehicles
 
-Status: accepted, B10a built, B10c in review · Slice B10 of [m4-bodies-in-motion.md](m4-bodies-in-motion.md), cut into pull requests. Design: [weather.md](../design/weather.md), [ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md). Research: [procedural-weather.md](../research/procedural-weather.md) and its [check of 2026-12-31](../research/procedural-weather-sources.md#6-checked-again-2026-12-31). [M] marks measured numbers, [calc] reckoned ones, [A] judgement.
+Status: accepted, B10a built, B10c and B10d in review · Slice B10 of [m4-bodies-in-motion.md](m4-bodies-in-motion.md), cut into pull requests. Design: [weather.md](../design/weather.md), [ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md). Research: [procedural-weather.md](../research/procedural-weather.md) and its [check of 2026-12-31](../research/procedural-weather-sources.md#6-checked-again-2026-12-31). [M] marks measured numbers, [calc] reckoned ones, [A] judgement.
 
 **At the end:** one air. The same front that bends the grass fills the sail, lifts the glider, raises the sea and can be read in a forecast.
 
@@ -13,7 +13,7 @@ Days are nominal [A]. **Look:** OK needs the maintainer's approval on pictures; 
 | B10a | Weather core, headless | `BodyWeather.At(direction, height, time)`: wind, temperature, rain and snow for any body and time; lows with fronts, areas of rain; own Weather Kinds; overrides; `IAtmosphere.Wind` | A desert body whose only Kind is a dust storm of the game's own; a body without air | 3 | – | same |
 | B10b | The day and the year in the weather | Showers inside the areas of rain, warm afternoons and cool nights, thermals, sea breeze and slope winds, lightning times and places, rain by season (a new Climate layer) | A body with a day of 60 hours; a game that takes the showers and no lightning | 3 | B10a, `lakes` off `RainStage` | same |
 | B10c | Wind near the ground | Gusts anybody can read on the processor, roughness of sea, grass and forest, valleys and ridges from the Body Map, lift along slopes for a glider | A sail at 10 m and a glider at 1,000 m over the same place | 3 | B10a | same |
-| B10d | The GPU wind map | One picture of the air around the camera that shaders read; `Renderer.Wind` stays as the override for tests | Grass at the player's feet and clouds at 2 km from one map | 2 | B10c | same, by override |
+| B10d | The GPU wind map | [One map of the gusts around each camera](../design/gust-map.md) that shaders read; `Renderer.Wind` stays as the override for tests | Grass at the player's feet and clouds at 2 km from one map | 2 | B10c | same, by override |
 | B10e | The readers move over, one pull request each | See [below](#who-reads-the-wind) | – | 3 | B10d | OK each |
 | B10f | Weather as game state | `WeatherOverride` as a replicated component; wetness and snow depth; fog's sight; a forecast; climatology above 60x Time Warp | A spell's storm over a village; a farm that only asks "does it rain tomorrow?" | 3 | B10b | same |
 | B10g | Gameplay waves | A sum of waves to float on, from wind, fetch and swell ([water.md](../design/water.md)) | A pond and an ocean | 3 | B10a | same |

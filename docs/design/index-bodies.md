@@ -22,3 +22,4 @@ How the ground, water and climate of a planet or moon are made from a Recipe, an
 | [body-scatter.md](body-scatter.md) | What lies and grows on a body: `BodyLook.Scatter`, stones by `StoneRecipe`, scree below steeper ground |
 | [climate-and-weather.md](climate-and-weather.md) | Climate from star flux, tilt and spin: temperature, seasons, prevailing wind and rain, built; the decisions on weather at a glance |
 | [weather.md](weather.md) | Weather Systems, Weather Kinds, wind, the Gameplay weather fields, overrides, lightning and forecasts: the core is built |
+| [gust-map.md](gust-map.md) | The gusts round each camera on the GPU: a map that the processor fills once and that only scrolls |

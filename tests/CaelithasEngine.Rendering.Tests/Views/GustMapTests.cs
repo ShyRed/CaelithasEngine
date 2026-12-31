@@ -1,0 +1,137 @@
+using Brutal.Numerics;
+using CaelithasEngine.Procedural.Weather;
+using CaelithasEngine.Rendering.Views;
+using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
+
+namespace CaelithasEngine.Rendering.Tests.Views;
+
+/// <summary>The gusts' map round a camera holds the gusts that Gameplay asks for: wherever the camera goes, over the change of the minute and after a
+/// jump, for a few texels a Frame.</summary>
+public sealed class GustMapTests
+{
+    private const long Second = 1_000_000;
+    private const double Radius = 6_360_000;
+
+    internal static readonly SteadyWind Wind = new(new Plain()) { Mean = new double3(1, 9, -4), Seed = 3 };
+
+    // Four minutes behind a camera that rides across the wind at 12 m/s, sixty Frames a second: patterns come and go, and the window scrolls.
+    [Fact]
+    public void Map_BehindAMovingCamera_HoldsTheAirsOwnGusts()
+    {
+        var (map, texels) = (new GustMap(), new ulong[GustMap.Texels]);
+        var random = new Random(2);
+        var (off, all, allocated, made) = (default(double2), default(double2), 0L, 0L);
+        for (var frame = 0; frame < 4 * 60 * 60; frame++)
+        {
+            var time = WindTime.AtRealPace(new((7 * Second) + (frame * Second / 60)));
+            var camera = Unit(new double3(Radius, 0, frame * 0.2));
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var gusts = Wind.GustsAt(camera, 5, time);
+            var header = map.Update(gusts, camera, camera * (Radius + 5), FrameTransform.Identity, texels, GustMaps.Budget);
+            allocated += frame > 100 ? GC.GetAllocatedBytesForCurrentThread() - before : 0;
+
+            // Not in the first seconds of the ride, nor while a new pattern reaches out: it hardly counts yet.
+            made = frame == 200 ? map.Made : made;
+            if (frame > 200 && frame % 7 == 0)
+            {
+                foreach (var (from, to, near) in ((double, double, bool)[])[(0, 150, true), (230, 600, false)])
+                {
+                    var (away, turn) = (from + ((to - from) * random.NextDouble()), 2 * Math.PI * random.NextDouble());
+                    var place = Unit((camera * (Radius + 5)) + new double3(0, away * Math.Cos(turn), away * Math.Sin(turn))) * (Radius + 5);
+                    var gust = Wind.Air(Unit(place), 5, time, Wind.Ground).Gust;
+                    var error = Read(header, texels, place - (camera * (Radius + 5))) - gust;
+                    off += near ? new double2(double3.Dot(error, error), 0) : new double2(0, double3.Dot(error, error));
+                    all += near ? new double2(double3.Dot(gust, gust), 0) : new double2(0, double3.Dot(gust, gust));
+                }
+            }
+        }
+
+        var (fine, coarse) = (Math.Sqrt(off.X / all.X), Math.Sqrt(off.Y / all.Y));
+        Assert.True(fine < 0.12 && coarse < 0.5, $"The map is off by {fine:P0} of a gust near by and {coarse:P0} far off.");
+        Assert.Equal(0, allocated);
+
+        // Four new patterns and what scrolled in, instead of ten thousand texels a Frame.
+        Assert.InRange((map.Made - made) / (4.0 * 60 * 60), 0.5, 12);
+    }
+
+    [Fact]
+    public void Map_AfterAJump_FillsFromTheCameraOut_AndHasNoGustsOnFastDays()
+    {
+        var (map, texels) = (new GustMap(), new ulong[GustMap.Texels]);
+        var (frames, last) = (0, 0f);
+        for (var jump = 0; jump < 2; jump++)
+        {
+            var camera = Unit(new double3(1, jump, 0.3));
+            for (frames = 0; frames == 0 || !map.IsWhole || last < GustMap.MostReach; frames++)
+            {
+                var made = map.Made;
+                var time = WindTime.AtRealPace(new((30 * Second) + (frames * Second / 60)));
+                var header = map.Update(Wind.GustsAt(camera, 5, time), camera, camera * (Radius + 5), FrameTransform.Identity, texels, 256);
+                Assert.InRange(map.Made - made, 0, 256);
+                var reach = Math.Min(header.Old.Reach.X, header.New.Reach.X);
+                Assert.True(reach <= (frames == 0 ? 0.5f : last + 0.5f), $"The gusts reach {reach} texels in Frame {frames} after {last}.");
+                last = reach;
+            }
+
+            Assert.InRange(frames, 40, 90);
+        }
+
+        // Days so fast have no gusts, and the map nothing to do.
+        var now = new UniverseTime(31 * Second);
+        var before = map.Made;
+        var none = map.Update(Wind.GustsAt(new double3(1, 0, 0), 5, new WindTime(now, now, 60)), new double3(1, 0, 0), new double3(Radius, 0, 0), FrameTransform.Identity, texels, 256);
+        Assert.Equal((default(GustHeader), before), (none, map.Made));
+    }
+
+    // gust-map.slang's gustAt.
+    internal static double3 Read(in GustHeader header, ReadOnlySpan<ulong> texels, double3 fromCamera)
+    {
+        var sum = Pattern(header.Old, texels, fromCamera) + Pattern(header.New, texels, fromCamera);
+        return (Of(header.Along) * sum.X) + (Of(header.Across) * sum.Y) + (Of(header.Up) * sum.Z);
+    }
+
+    internal static double3 Unit(double3 v) => v * (1 / Math.Sqrt(double3.Dot(v, v)));
+
+    private static double3 Of(float4 v) => new(v.X, v.Y, v.Z);
+
+    private static double3 Pattern(in GustRow row, ReadOnlySpan<ulong> texels, double3 fromCamera)
+    {
+        var fine = new double2(double3.Dot(fromCamera, Of(row.AxisX)), double3.Dot(fromCamera, Of(row.AxisY))) * (1 / GustMap.Cell);
+        var coarse = fine * (1 / GustMap.Coarser);
+        var isFine = 1 - Step(row.Reach.X, Length(fine));
+        var isCoarse = 1 - Step(row.Reach.Y, Length(coarse));
+        var first = (int)row.AxisY.W * GustMap.Levels * GustMap.Side * GustMap.Side;
+        return ((Window(texels, first, new double2(row.Place.X, row.Place.Y) + fine) * isFine)
+            + (Window(texels, first + (GustMap.Side * GustMap.Side), new double2(row.Place.Z, row.Place.W) + coarse) * ((1 - isFine) * isCoarse))) * row.AxisX.W;
+
+        static double Length(double2 v) => Math.Sqrt((v.X * v.X) + (v.Y * v.Y));
+
+        static double Step(float reach, double away) => Smooth(Math.Clamp((away - (reach - 6)) / 6, 0, 1));
+    }
+
+    private static double3 Window(ReadOnlySpan<ulong> texels, int first, double2 at)
+    {
+        at -= new double2(0.5, 0.5);
+        var (i, j) = ((int)Math.Floor(at.X), (int)Math.Floor(at.Y));
+        var (x, y) = (Smooth(at.X - i), Smooth(at.Y - j));
+        var low = (Texel(texels, i, j) * (1 - x)) + (Texel(texels, i + 1, j) * x);
+        var high = (Texel(texels, i, j + 1) * (1 - x)) + (Texel(texels, i + 1, j + 1) * x);
+        return (low * (1 - y)) + (high * y);
+
+        double3 Texel(ReadOnlySpan<ulong> all, int k, int l)
+        {
+            var bits = all[first + ((l & (GustMap.Side - 1)) * GustMap.Side) + (k & (GustMap.Side - 1))];
+            return new((double)BitConverter.UInt16BitsToHalf((ushort)bits), (double)BitConverter.UInt16BitsToHalf((ushort)(bits >> 16)), (double)BitConverter.UInt16BitsToHalf((ushort)(bits >> 32)));
+        }
+    }
+
+    private static double Smooth(double x) => x * x * (3 - (2 * x));
+
+    private sealed class Plain : IAtmosphere
+    {
+        public AtmosphereDesc Desc => AtmosphereDesc.Earth;
+
+        public double Density(double altitude) => 1;
+    }
+}
