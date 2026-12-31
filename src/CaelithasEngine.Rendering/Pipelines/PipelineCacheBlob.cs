@@ -94,6 +94,9 @@ public static class PipelineCacheBlob
     private const int VulkanHeaderBytes = 32;
     private const uint VulkanHeaderVersionOne = 1;
 
+    /// <summary>The most driver data that fits with our header into one array, about 2 GiB: more can't be stored.</summary>
+    public static long MaxDriverBytes => Array.MaxLength - HeaderBytes;
+
     /// <summary>Puts our header in front of <paramref name="driverData"/>, for <paramref name="gpu"/>.</summary>
     public static byte[] Wrap(in GpuIdentity gpu, ReadOnlySpan<byte> driverData)
     {

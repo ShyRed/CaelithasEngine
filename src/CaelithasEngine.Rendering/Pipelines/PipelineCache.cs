@@ -56,6 +56,13 @@ internal sealed unsafe partial class PipelineCache : IDisposable
         ref var table = ref _gpu.Device.PInvoke;
         nuint size = 0;
         GpuDevice.Check(table.vkGetPipelineCacheData.Invoke(_gpu.Device.Handle, Handle, &size, null), "vkGetPipelineCacheData");
+        if (size > (nuint)PipelineCacheBlob.MaxDriverBytes)
+        {
+            // This runs at a clean exit, which must not fail for a cache. What was stored before stays.
+            LogTooLarge(_logger, (long)size);
+            return;
+        }
+
         var data = new byte[(int)size];
         fixed (byte* bytes = data)
         {
@@ -93,4 +100,7 @@ internal sealed unsafe partial class PipelineCache : IDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Pipeline cache not stored: the driver reported {Bytes} bytes, fewer than its own header")]
     private static partial void LogShort(ILogger logger, int bytes);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Pipeline cache not stored: its {Bytes} bytes are more than one entry of the Asset Cache holds")]
+    private static partial void LogTooLarge(ILogger logger, long bytes);
 }

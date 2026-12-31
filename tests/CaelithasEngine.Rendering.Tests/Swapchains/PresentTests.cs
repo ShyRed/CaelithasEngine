@@ -201,12 +201,19 @@ public sealed class PresentTests
                     Assert.Equal(Fault, GpuFault.Read(renderer.Gpu.Device));
                 }
 
+                // A pipeline cache too large to store doesn't fail the exit either.
+                unsafe
+                {
+                    table.vkGetPipelineCacheData = new VkGetPipelineCacheData(&TellThreeGibibytes);
+                }
+
                 host.Dispose();
                 Assert.Equal(lost, renderer.Gpu.IsLost);
 
                 // The Run Log says which GPU it was and which call saw the loss.
                 var log = File.ReadAllText(Assert.Single(Directory.GetFiles(cache.Combine("logs"), "*.log")));
                 Assert.Contains($"GPU: {renderer.Gpu.Info.Name}, ", log, StringComparison.Ordinal);
+                Assert.Contains("Pipeline cache not stored: its 3221225472 bytes", log, StringComparison.Ordinal);
                 Assert.Equal(lost && !hangs, log.Contains("GPU device lost: seen by vkQueueSubmit2", StringComparison.Ordinal));
                 var hung = careful ? "vkWaitForFences for pass scene clear of Frame 1, which ran out after 2.5 s" : "vkWaitForFences, which ran out after 2.5 s";
                 Assert.Equal(hangs, log.Contains("GPU device lost: seen by " + hung, StringComparison.Ordinal));
@@ -305,6 +312,13 @@ public sealed class PresentTests
 
     private static readonly string Fault =
         $"Page fault, see … or … by …; invalid read at 0x001234567000, to 4096 bytes; {new string('x', GpuFault.MaxText)}… (code 0x2A, data 0x0)";
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static unsafe VkResult TellThreeGibibytes(VkDevice device, VkPipelineCache cache, nuint* size, void* data)
+    {
+        *size = (nuint)3 << 30;
+        return VkResult.Success;
+    }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static VkResult RunOutOfMemory(VkCommandBuffer commands) => VkResult.ErrorOutOfDeviceMemory;
