@@ -164,6 +164,11 @@ internal sealed class AnimalLayout
                 throw new ArgumentException($"The part \"{part.Name}\" needs two sections at least, and grows from one before it.", nameof(plan));
             }
 
+            if (part.Hollows.IsDefault || part.Hollows.Any(static hollow => hollow.Sections.IsDefault || hollow.Sections.Length < 2 || !(hollow.Blend >= 0)))
+            {
+                throw new ArgumentException($"A hollow of \"{part.Name}\" needs two sections at least and a blend of 0 or more.", nameof(plan));
+            }
+
             foreach (var joint in part.Joints)
             {
                 if (!(joint.Bend > 0) || !float.IsFinite(joint.Bend) || !float.IsFinite(joint.Later))

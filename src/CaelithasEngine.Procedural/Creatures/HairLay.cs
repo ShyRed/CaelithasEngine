@@ -45,7 +45,7 @@ internal sealed class HairLay
         _names = animal.Names.All;
         _layout = new AnimalLayout(_plan);
         _body = AnimalMeshGenerator.ShapeOf(recipe.Animal, _layout, _hair);
-        _paint = recipe.Coat is { } coat ? new AnimalMeshGenerator.Paint(coat, recipe.Animal, animal.Height) : null;
+        _paint = recipe.Coat is { } coat ? new AnimalMeshGenerator.Paint(coat, recipe.Animal, animal.Height, _layout, 1) : null;
         for (var t = 0; t < _hair.Tufts.Length; t++)
         {
             for (var l = 0; l < _layout.Limbs.Length; l++)
