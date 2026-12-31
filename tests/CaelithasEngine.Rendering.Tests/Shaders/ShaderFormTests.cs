@@ -82,7 +82,7 @@ public sealed class ShaderFormTests : IDisposable
         }
 
         var now = string.Join('\n', found.Select(f => string.Create(CultureInfo.InvariantCulture, $"{f.Key} {f.Value.Addresses} {f.Value.Structs} {f.Value.Casts}")));
-        Assert.True(Known == now, $"The shaders' forms changed. More of any is a fault: take the address from a push constant or a binding. Fewer is good: write the new list here.\n{now}");
+        Assert.True(Known.ReplaceLineEndings("\n") == now, $"The shaders' forms changed. More of any is a fault: take the address from a push constant or a binding. Fewer is good: write the new list here.\n{now}");
     }
 
     private readonly record struct Forms(int Addresses, int Structs, int Casts, int Narrow);
