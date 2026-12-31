@@ -63,7 +63,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
             .Use(readback.Aerial, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
 
         var transmittance = new double3[AtmosphereReference.TransmittanceWidth * AtmosphereReference.TransmittanceHeight];
         var multiScattering = new double3[AtmosphereReference.MultiScatteringSize * AtmosphereReference.MultiScatteringSize];
@@ -632,7 +632,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
                 .Use(tables.Aerial, ResourceAccess.TransferSource)
                 .KeepAlive();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             renderer.Graph.Remove(pass);
             return tables.Harmonics();
         }
@@ -1682,7 +1682,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
             var pass = _renderer.Graph.AddPass("scene readback", RenderPhase.Capture, Record, this).Use(Scene, ResourceAccess.TransferSource).KeepAlive();
             host.Client.RunFrame();
-            _renderer.Gpu.Device.WaitIdle();
+            _renderer.Gpu.WaitIdle();
             _renderer.Graph.Remove(pass);
             _buffer.Invalidate();
         }
@@ -1768,7 +1768,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         {
             var pass = _renderer.Graph.AddPass("cloud readback", RenderPhase.Capture, Record, this).KeepAlive();
             host.Client.RunFrame();
-            _renderer.Gpu.Device.WaitIdle();
+            _renderer.Gpu.WaitIdle();
             _renderer.Graph.Remove(pass);
             _buffer.Invalidate();
         }
