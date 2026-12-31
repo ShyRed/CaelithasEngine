@@ -537,6 +537,25 @@ public sealed unsafe partial class Renderer : IDisposable
         set => _content.Wind = value;
     }
 
+    /// <summary>The air of the body that the Views look at: each View then keeps a map of its gusts round the camera. Set it anew each Frame, with
+    /// the Frame's time; null for none, the default, which costs nothing.</summary>
+    /// <remarks>Nothing drawn reads the maps yet: <see cref="Wind"/> still sways all. A map takes 131 KB for each View and up to some 40 µs a Frame
+    /// for all of them together, most of it only just after a camera has jumped.</remarks>
+    public AirField? Air
+    {
+        get => _content.Air;
+        set
+        {
+            _content.Air = value;
+            if (value is not null)
+            {
+                _content.GustMaps ??= new GustMaps(Gpu);
+            }
+        }
+    }
+
+    internal GustMaps? GustMaps => _content.GustMaps;
+
     /// <summary>How the air moves at a place now, gusts included, in m/s in the axes of that place's frame: for what hangs or flies there.</summary>
     /// <remarks>
     /// The gusts are those that travel over the grass, so a banner fills as the grass below it bends. They are the last drawn Frame's, and there are
@@ -1866,6 +1885,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _content.Terrain?.Dispose();
         _content.Scatter?.Dispose();
         _content.Grass?.Dispose();
+        _content.GustMaps?.Dispose();
         _content.Interaction?.Dispose();
         _content.Canopy?.Dispose();
         _content.GroundCover?.Dispose();

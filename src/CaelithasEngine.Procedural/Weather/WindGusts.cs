@@ -34,7 +34,7 @@ internal static class WindGusts
     private const double First = 1 / (0.369_7 * 1.550_4);
 
     // Across the wind, and up and down, against along it; and metres from the ground over which air learns to rise.
-    private const double Aside = 0.75;
+    public const double Aside = 0.75;
     private const double Upward = 0.5;
     private const double Rises = 10;
 
@@ -54,27 +54,29 @@ internal static class WindGusts
     [HotPath]
     public static double ShareAt(double rate) => 1 - Rise((rate - Fast) / (TooFast - Fast));
 
-    /// <summary>The gust at a spot.</summary>
+    /// <summary>The gusts round a spot.</summary>
     /// <param name="seed">Picks the patterns.</param>
-    /// <param name="direction">The unit direction.</param>
-    /// <param name="radius">The body's radius, in metres.</param>
     /// <param name="altitude">Metres above the ground.</param>
     /// <param name="time">The gusts' own time.</param>
     /// <param name="old">The wind that carries eddies at the first instant of <see cref="CarriedFrom"/>, m/s.</param>
     /// <param name="next">And at the second.</param>
+    /// <param name="mean">The mean wind at the spot.</param>
     /// <param name="spread">From <see cref="GroundWind.At"/>.</param>
     [HotPath]
-    public static double3 At(Seed seed, double3 direction, double radius, double altitude, UniverseTime time, double3 old, double3 next, double3 spread)
+    public static GustPatterns At(Seed seed, double altitude, UniverseTime time, double3 old, double3 next, double3 mean, double3 spread)
     {
         var beat = BeatOf(time, out var into);
         var grown = Rise(into / (double)Beat);
         var strength = 1 / Math.Sqrt((grown * grown) + ((1 - grown) * (1 - grown)));
-        var place = direction * (radius + altitude);
         var seconds = into / (double)UniverseTime.MicrosecondsPerSecond;
-        var sum = (Pattern(seed.At((ulong)(beat - 1)), place - (old * seconds)) * ((1 - grown) * strength))
-            + (Pattern(seed.At((ulong)beat), place - (next * (seconds - ((double)Beat / UniverseTime.MicrosecondsPerSecond)))) * (grown * strength));
-        return (spread * sum.X) + (double3.Cross(direction, spread) * (Aside * sum.Y))
-            + (direction * (Upward * Math.Sqrt(double3.Dot(spread, spread)) * altitude / (altitude + Rises) * sum.Z));
+        return new(
+            new GustPattern(seed.At((ulong)(beat - 1)), old, old * seconds),
+            new GustPattern(seed.At((ulong)beat), next, next * (seconds - ((double)Beat / UniverseTime.MicrosecondsPerSecond))),
+            (1 - grown) * strength,
+            grown * strength,
+            mean,
+            spread,
+            Upward * Math.Sqrt(double3.Dot(spread, spread)) * altitude / (altitude + Rises));
     }
 
     private static long BeatOf(UniverseTime time, out long into)
@@ -88,8 +90,9 @@ internal static class WindGusts
         return beat;
     }
 
-    // Three numbers at once, each with a mean of 0 and a standard deviation of 1.
-    private static double3 Pattern(Seed seed, double3 place)
+    /// <summary>A pattern's three numbers at a place, each with a mean of 0 and a standard deviation of 1.</summary>
+    [HotPath]
+    public static double3 Pattern(Seed seed, double3 place)
     {
         var sum = default(double3);
         var (per, strength) = (1 / Largest, First);
