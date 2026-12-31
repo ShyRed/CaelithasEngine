@@ -52,6 +52,11 @@ public sealed class Skeleton
                 throw new ArgumentException($"{leg}: the lower bone hangs on the upper one, and the foot on the lower one, or on a cannon that does.", nameof(legs));
             }
 
+            if (leg.Fold is not (>= 0.25f and <= 4))
+            {
+                throw new ArgumentException($"{leg}: the second joint folds 0.25 to 4 times as far as the first.", nameof(legs));
+            }
+
             if (leg.Blade != 0 && (bones[leg.Upper].Parent <= 0 || legs.Count(other => bones[other.Upper].Parent == bones[leg.Upper].Parent) > 1))
             {
                 throw new ArgumentException($"{leg}: the bone that swings with a leg is a shoulder blade of its own, not the body or one that bears another leg too.", nameof(legs));
@@ -94,7 +99,7 @@ public readonly record struct Bone(int Parent, Vector3 Position);
 /// <param name="Pole">Where the knee points, from the line between hip and ankle.</param>
 /// <param name="Cannon">
 /// The third segment, from the hock to the ankle, or −1 for a leg of two. The hock bends against the knee, and both fold and stretch
-/// together, much as tendons couple them in a horse.
+/// together, much as tendons couple them in a horse (<paramref name="Fold"/>).
 /// </param>
 /// <param name="Toe">How far ahead of the sole the tip of the foot is, in metres, about which it rolls (<see cref="Gait.Roll"/>).</param>
 /// <param name="Blade">
@@ -102,5 +107,10 @@ public readonly record struct Bone(int Parent, Vector3 Position);
 /// makes a stride longer. 0, the default, for a leg that hangs on the body itself. Only a bone that bears this one leg can.
 /// </param>
 /// <param name="Heel">How far behind the sole the back of the foot is, in metres, on which it lands (<see cref="Gait.Strike"/>).</param>
+/// <param name="Fold">
+/// How far a leg of three segments folds at its second joint for each degree of the first, at the most, while it swings: 1, the default, for both alike, as
+/// a hind leg does. A foreleg folds more there: its first joint is the elbow, its second the knee. 0.25 to 4. A leg that stands folds alike at both, and one
+/// of two segments has no use for it.
+/// </param>
 [GameplayOutput]
-public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole, int Cannon = -1, float Toe = 0, float Blade = 0, float Heel = 0);
+public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole, int Cannon = -1, float Toe = 0, float Blade = 0, float Heel = 0, float Fold = 1);

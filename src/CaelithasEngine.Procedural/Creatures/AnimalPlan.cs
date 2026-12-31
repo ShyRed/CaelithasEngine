@@ -176,6 +176,7 @@ public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Secti
             writer.Write(leg.KneeAhead);
             writer.Write(leg.Blade);
             writer.Write(leg.Heel);
+            writer.Write(leg.Fold);
         }
 
         writer.Write(Loose is not null);
@@ -218,5 +219,6 @@ public readonly record struct AnimalJoint(float Ahead, float Up, float Side, flo
 /// <param name="KneeAhead">Whether the knee bends ahead, as a hind leg's does, and not back, as an elbow.</param>
 /// <param name="Blade">How far a shoulder blade swings with it, in radians (<see cref="Creatures.Leg.Blade"/>); 0 without one.</param>
 /// <param name="Heel">How far behind the sole its heel is.</param>
+/// <param name="Fold">How far its second joint, a hock or a foreleg's knee, folds for each degree of the first as it swings (<see cref="Creatures.Leg.Fold"/>).</param>
 [GameplayOutput]
-public sealed record AnimalLeg(float Phase, float Sole, float Toe, bool KneeAhead, float Blade = 0, float Heel = 0);
+public sealed record AnimalLeg(float Phase, float Sole, float Toe, bool KneeAhead, float Blade = 0, float Heel = 0, float Fold = 1);

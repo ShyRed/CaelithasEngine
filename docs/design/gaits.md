@@ -19,6 +19,17 @@ A `GaitDriver` takes one gait or several, slowest first: a walk and a trot, a wa
 - **Tested where it is hardest:** at speeds that waver around the change for eight seconds, on two, four and six legs, no body moves more suddenly than its own steady gaits do by themselves, but for a quarter.
 - **One gait alone** gives the poses it always gave, to the bit.
 
+## A knee that folds more than the elbow
+
+A leg of three segments folds at both joints together (`ThreeBoneIk`). A hind leg does so evenly; a deer's foreleg folds more at the knee as it swings. `Leg.Fold` says how much more, 1 by default. It rises until 0.4 of the swing and is gone by 0.7: a leg that stands bends evenly, and one share for all of the swing opened the knee faster than an animal's. Held against Muybridge's elk (plate 692):
+
+| Foreleg as it swings, in a trot | Elk | Even | The hind's, 2.25 |
+| --- | --- | --- | --- |
+| Knee at its most folded | 78 to 90 degrees | 118 | 98 [calc] |
+| Fastest turn of a bone, a Frame at 60 | about 0.35 rad [calc] | 0.30 [M] | 0.34 [M] |
+
+The rest is in when: the elk's knee is most folded at a third of the swing, hers in its middle, where the leg is shortest.
+
 ## A stride longer than the legs reach
 
 A walk needs more than two straight legs, too: a deer's body would sink by a third of a metre at every step if its feet stayed flat and its trunk stiff. What real ones do keeps it up, together:
