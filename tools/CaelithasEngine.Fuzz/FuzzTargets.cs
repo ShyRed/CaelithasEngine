@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using CaelithasEngine.Cook;
+using CaelithasEngine.Cook.Clips;
 using CaelithasEngine.Cook.Gltf;
 using CaelithasEngine.Core.Assets;
 
@@ -27,7 +28,7 @@ internal static class FuzzTargets
     // The gltf-accessors target's model: a sparse, textured triangle whose buffer, accessors.bin, is the input.
     private static readonly byte[] AccessorModel = ReadResource("gltf-accessors.gltf");
 
-    public static IEnumerable<string> Names => ["pack", "ktx2", "ogg", "mesh", "glb", "gltf", "gltf-accessors"];
+    public static IEnumerable<string> Names => ["pack", "ktx2", "ogg", "mesh", "glb", "gltf", "gltf-accessors", "bvh"];
 
     public static bool TryGet(string name, [NotNullWhen(true)] out FuzzTarget? target)
     {
@@ -39,6 +40,7 @@ internal static class FuzzTargets
             "mesh" => CookedMesh,
             "glb" or "gltf" => GltfModel, // one parser, two seed sets: GLB chunks, and JSON
             "gltf-accessors" => GltfAccessors,
+            "bvh" => Recording,
             _ => null,
         };
         return target is not null;
@@ -101,6 +103,25 @@ internal static class FuzzTargets
 
     /// <summary>The bytes of a fixed model's buffer: its accessors, sparse ones included, read and cooked.</summary>
     public static void GltfAccessors(ReadOnlySpan<byte> input) => ImportModel(AccessorModel, input.ToArray());
+
+    /// <summary>A whole recording, read and cooked into a clip of its best stride.</summary>
+    public static void Recording(ReadOnlySpan<byte> input)
+    {
+        var name = AssetName.Parse("fuzz/walk.bvh");
+        try
+        {
+            new ClipImporter().Import(
+                new ImportSource(AssetName.Parse("fuzz/moves.clips"), "{ \"source\": \"walk.bvh\", \"clips\": { \"walk\": { \"stride\": true } } }"u8.ToArray(), "clips")
+                {
+                    Dependencies = new Dictionary<AssetName, ReadOnlyMemory<byte>> { [name] = input.ToArray() },
+                },
+                new ImportOutput());
+        }
+        catch (InvalidDataException)
+        {
+            // Refused: what a damaged recording must do.
+        }
+    }
 
     private static void ImportModel(byte[] model, byte[]? buffer)
     {

@@ -93,7 +93,7 @@ public sealed class GaitDriverTests
     // A leg's bones are as long as at rest, joined, and turned as their joints lie; and a hock never bends the knee's way.
     private static void KeepsItsBones(Skeleton skeleton, Pose pose, int leg, string where)
     {
-        var (upper, lower, foot, _, _, cannon, _, _, _) = skeleton.Legs[leg];
+        var (upper, lower, foot, _, _, cannon, _, _, _, _) = skeleton.Legs[leg];
         ReadOnlySpan<int> chain = cannon < 0 ? [upper, lower, foot] : [upper, lower, cannon, foot];
         for (var k = 1; k < chain.Length; k++)
         {
@@ -150,6 +150,133 @@ public sealed class GaitDriverTests
         {
             var leg = skeleton.Legs[i];
             Assert.True(Vector3.Distance(driver.Pose.Bones[leg.Foot].Position, skeleton.Bones[leg.Foot].Position) < 0.12f * gait.Stride, $"leg {i} stands far from its place");
+        }
+    }
+
+    // From standing to its fastest and back, and for some seconds at speeds that waver around where one gait takes over from the other, as a player can hold a stick there: a trot of a hind, a
+    // run on two legs and a faster gait on six. A foot that is down stays where it is, no more are in the air than either gait has, and nothing of the body jumps. With moments in
+    // the air it is highest there. Some seconds after it stopped all its feet are down. In a trot the feet across from each other land together, and back in the walk they land in the walk's own order again.
+    [Theory]
+    [InlineData("hind")]
+    [InlineData("two legs")]
+    [InlineData("six legs")]
+    public void One_goes_over_from_gait_to_gait_without_a_jerk(string body)
+    {
+        var ground = new HillySurface(6_371_000, height: 0, length: 20);
+        var (skeleton, walk, run, inTheAir) = Runner(body);
+        var driver = new GaitDriver(skeleton, walk, run);
+        var legs = skeleton.Legs.Length;
+        var (direction, heading) = (new double3(1, 0, 0), new double3(0, 1, 0));
+        var (last, before, landed) = (new FootContact[legs], new BoneTransform[skeleton.Bones.Length], new double[legs]);
+        var (turn, evenTurn, most, up) = (0f, 0f, 0, 0f);
+
+        // How fast the body goes up or down and how suddenly that changes, a Frame, and when: in the steady run and at any other time.
+        var (steady, going) = ((Step: 0f, Jerk: 0f), (Step: 0f, Jerk: 0f, At: 0.0));
+        var (high, low) = (new List<float>(), new List<float>());
+        var (inWalk, inRun) = (new List<double>(), new List<double>());
+        var seconds = 0.0;
+        for (var frame = 0; frame < 60 * 48; frame++, seconds += Frame)
+        {
+            var speed = seconds switch
+            {
+                < 3 => walk.Speed * seconds / 3,
+                < 8 => walk.Speed,
+                < 12 => walk.Speed + ((run.Speed - walk.Speed) * (seconds - 8) / 4),
+                < 20 => run.Speed,
+                < 24 => run.Speed + ((walk.Until - run.Speed) * (seconds - 20) / 4),
+                < 32 => walk.Until * (1 + (0.15 * Math.Sin((seconds - 24) * 2.1))),
+                < 34 => walk.Until + ((walk.Speed - walk.Until) * (seconds - 32) / 2),
+                < 39 => walk.Speed,
+                < 40 => walk.Speed * (40 - seconds),
+                _ => 0,
+            };
+            var angle = speed * Frame / ground.Radius;
+            (direction, heading) = ((direction * Math.Cos(angle)) + (heading * Math.Sin(angle)), (heading * Math.Cos(angle)) - (direction * Math.Sin(angle)));
+            driver.Advance(ground, new CreatureMotion(direction, heading, speed), Frame);
+            var air = 0;
+            for (var i = 0; i < legs; i++)
+            {
+                var foot = driver.Feet[i];
+                air += foot.IsDown ? 0 : 1;
+                Assert.True(frame == 0 || !foot.IsDown || !last[i].IsDown || foot.Position == last[i].Position, $"leg {i} slid at {seconds:F2} s");
+                KeepsItsBones(skeleton, driver.Pose, i, $"{body} at {seconds:F2} s, leg {i}");
+                landed[i] = foot.HasLanded ? seconds : landed[i];
+            }
+
+            // How long after the first leg the second one lands, as a share of the stride.
+            if (driver.Feet[1].HasLanded || driver.Feet[legs / 2].HasLanded)
+            {
+                var other = legs == 2 ? 1 : 2;
+                if (driver.Feet[other].HasLanded && seconds is (> 5 and < 8) or (> 36 and < 39) or (> 14 and < 20))
+                {
+                    (seconds is > 14 and < 20 ? inRun : inWalk).Add((seconds - landed[0]) * speed / (seconds is > 14 and < 20 ? run : walk).Stride);
+                }
+            }
+
+            var bones = driver.Pose.Bones;
+            if (frame > 0)
+            {
+                var (now, was) = (bones[0].Position.Y - before[0].Position.Y, up);
+                up = now;
+                if (seconds is > 14 and < 20)
+                {
+                    steady = (Math.Max(steady.Step, Math.Abs(now)), Math.Max(steady.Jerk, Math.Abs(now - was)));
+                }
+                else
+                {
+                    going = Math.Abs(now - was) > going.Jerk ? (Math.Max(going.Step, Math.Abs(now)), Math.Abs(now - was), seconds) : (Math.Max(going.Step, Math.Abs(now)), going.Jerk, going.At);
+                }
+
+                var turned = Enumerable.Range(0, bones.Length).Max(i => Angle(driver.Pose.Bones[i].Rotation, before[i].Rotation));
+                (turn, evenTurn) = seconds is (> 5 and < 8) or (> 14 and < 20) ? (turn, Math.Max(evenTurn, turned)) : (Math.Max(turn, turned), evenTurn);
+            }
+
+            if (seconds is > 14 and < 20)
+            {
+                (air == legs ? high : low).Add(bones[0].Position.Y);
+            }
+
+            most = Math.Max(most, air);
+            bones.CopyTo(before);
+            driver.Feet.CopyTo(last);
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"{body}: most in the air {most}, body {steady.Step * 1000:F1} mm a Frame in the run and {going.Step * 1000:F1} else, changing by {steady.Jerk * 1000:F1} and {going.Jerk * 1000:F1} at {going.At:F1} s, a bone {evenTurn:F2} and {turn:F2} rad, in the air {(high.Count == 0 ? 0 : high.Average() - low.Average()) * 1000:F0} mm higher, off the ground {(double)high.Count / (high.Count + low.Count):P0}, second lands {inWalk.DefaultIfEmpty().Average():F2} in the walk and {inRun.DefaultIfEmpty().Average():F2} in the run");
+        Assert.True(most <= inTheAir, $"{most} feet were in the air at once.");
+        Assert.InRange(going.Step, 0, 1.25f * steady.Step);
+        Assert.InRange(going.Jerk, 0, 1.25f * steady.Jerk);
+        Assert.InRange(Math.Max(turn, evenTurn), 0, 0.35f);
+        Assert.True(high.Count > 0 && high.Average() > low.Average(), "It isn't highest in the air.");
+        if (body == "hind")
+        {
+            // Her folding knee turns no faster than in her own steady gaits. The others walk well above their own pace before they go over, and their legs turn faster there.
+            Assert.InRange(turn, 0, 1.25f * evenTurn);
+            Assert.InRange(inWalk.Average(), 0.28, 0.34);
+            Assert.InRange(inRun.Average(), 0.47, 0.53);
+        }
+
+        Assert.All(driver.Feet.ToArray(), static foot => Assert.True(foot.IsDown));
+    }
+
+    private static float Angle(Quaternion a, Quaternion b) => 2 * MathF.Acos(Math.Min(1, MathF.Abs(Quaternion.Dot(a, b))));
+
+    // A body with a walk and something faster, and how many of its feet may be in the air.
+    private static (Skeleton Skeleton, Gait Walk, Gait Run, int InTheAir) Runner(string body)
+    {
+        switch (body)
+        {
+            case "hind":
+                var hind = new AnimalGenerator().Generate(AnimalRecipe.From(AnimalPlan.RedDeerHind, 1.05f, Seed.From(5)), new GenContext(new GenScratch(0)));
+                return (hind.Skeleton, hind.Gait, hind.Faster[0], 4);
+            case "two legs":
+                // A person's numbers (docs/research/human-movement-and-dress.md) on a body of stone.
+                var two = Walker(2, 3);
+                var (hips, slow) = (two.Skeleton.Bones[two.Skeleton.Legs[0].Upper].Position.Y, two.Gait);
+                return (two.Skeleton, slow with { Until = 1.6f * slow.Speed, Longest = 1.1 }, slow with { Duty = 0.36f, Stride = 1.7f * slow.Stride, Speed = 2.4f * slow.Speed, Bob = 0.06f * hips, Sway = 0 }, 2);
+            default:
+                var six = Walker(6, 3);
+                return (six.Skeleton, six.Gait with { Until = 1.6f * six.Gait.Speed }, six.Gait with { Phases = [0, 0.5f, 0.5f, 0, 0, 0.5f], Duty = 0.45f, Speed = 2 * six.Gait.Speed, Bob = 0.03f }, 6);
         }
     }
 
@@ -309,7 +436,7 @@ public sealed class GaitDriverTests
     }
 
     [Fact]
-    public void A_body_without_legs_or_with_one_that_folds_up_is_refused()
+    public void A_body_without_legs_or_with_one_that_folds_up_is_refused_and_so_are_gaits_out_of_order()
     {
         var walker = Walker(2, 1);
 
@@ -320,6 +447,10 @@ public sealed class GaitDriverTests
         bones.Add(new Bone(-1, new Vector3(0, 1, 0)));
         AddLeg(bones, legs, [new(0, 0.9f, 0), new(0, 0.6f, 0.1f), new(0, 0.3f, 0.1f), new(0, 0.05f, 0)], Vector3.Zero, Vector3.UnitZ);
         Assert.Throws<ArgumentException>("skeleton", () => new GaitDriver(new Skeleton(bones.ToImmutable(), legs.ToImmutable()), walker.Gait with { Phases = [0] }));
+
+        // Nor gaits in the wrong order, or one that goes back no slower than the one before it gives over.
+        Assert.Throws<ArgumentException>("gaits", () => new GaitDriver(walker.Skeleton, walker.Gait, walker.Gait));
+        Assert.Throws<ArgumentException>("gaits", () => new GaitDriver(walker.Skeleton, walker.Gait with { Until = 2 }, walker.Gait with { Least = 2 }));
     }
 
     [Fact]
@@ -390,7 +521,7 @@ public sealed class GaitDriverTests
     // short legs, with three bones behind and two ahead.
     private static (Skeleton Skeleton, Gait Gait) Planned(AnimalPlan plan, float height)
     {
-        var animal = new AnimalGenerator().Generate(AnimalRecipe.From(plan, height, Seed.From(1)) with { Variety = 0 }, new GenContext(new GenScratch(0)));
+        var animal = new AnimalGenerator().Generate(AnimalRecipe.From(plan, height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 }, new GenContext(new GenScratch(0)));
         return (animal.Skeleton, animal.Gait);
     }
 
