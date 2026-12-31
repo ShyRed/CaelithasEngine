@@ -36,11 +36,17 @@ public sealed record Cloak
     /// <summary>How much farther from the body it hangs for each metre down.</summary>
     public float Flare { get; init; } = 0.12f;
 
-    /// <summary>How deep its folds are at the hem, in metres.</summary>
-    public float Folds { get; init; } = 0.035f;
+    /// <summary>How deep its folds are at the hem, in metres. They are narrow valleys between broad panels, and deepen evenly from where they begin.</summary>
+    public float Folds { get; init; } = 0.06f;
 
-    /// <summary>How many folds lie side by side at the hem, about.</summary>
-    public float FoldCount { get; init; } = 6;
+    /// <summary>How many of them lie side by side, not quite evenly.</summary>
+    public int FoldCount { get; init; } = 9;
+
+    /// <summary>Where they begin, each a little higher or lower: 0 at the collar, 1 at the hem. Heavy cloth cut full begins to fold right below the shoulders.</summary>
+    public float FoldsFrom { get; init; } = 0.2f;
+
+    /// <summary>How wide a valley is at the hem, as a share of the way to the next: 0.4 for thin cloth pressed into pleats, near 1 for thick soft cloth.</summary>
+    public float FoldWidth { get; init; } = 0.75f;
 
     /// <summary>How many bones each strip has: 2 to 8.</summary>
     public int Bones { get; init; } = 5;
@@ -57,19 +63,20 @@ public sealed record Cloak
             isRound &= strips[i] - strips[i - 1] is >= 0.05f and <= 3;
         }
 
-        if (!(isRound && Reach is >= 0 and <= 2 && Flare is >= 0 and <= 1 && Folds is >= 0 and <= 0.1f && FoldCount is >= 0 and <= 30 && Bones is >= 2 and <= 8))
+        if (!(isRound && Reach is >= 0 and <= 2 && Flare is >= 0 and <= 1 && Folds is >= 0 and <= 0.1f && FoldCount is >= 0 and <= 40 && FoldsFrom is >= 0 and <= 0.9f && FoldWidth is >= 0.2f and <= 1 && Bones is >= 2 and <= 8))
         {
-            throw new ArgumentException($"A cloak has a Reach of 0 to 2, 2 to 12 Strips from -3 to 3 radians one after another, a Flare of 0 to 1, Folds of 0 to 0.1 m, a FoldCount of 0 to 30 and 2 to 8 Bones, not {this}.");
+            throw new ArgumentException($"A cloak has a Reach of 0 to 2, 2 to 12 Strips from -3 to 3 radians one after another, a Flare of 0 to 1, Folds of 0 to 0.1 m, a FoldCount of 0 to 40 that begin (FoldsFrom) at 0 to 0.9 and are 0.2 to 1 wide (FoldWidth), and 2 to 8 Bones, not {this}.");
         }
     }
 
     internal void Write(ref RecipeWriter writer)
     {
-        foreach (var number in (ReadOnlySpan<float>)[Colour.X, Colour.Y, Colour.Z, Clasp.X, Clasp.Y, Clasp.Z, Reach, Flare, Folds, FoldCount, .. Strips])
+        foreach (var number in (ReadOnlySpan<float>)[Colour.X, Colour.Y, Colour.Z, Clasp.X, Clasp.Y, Clasp.Z, Reach, Flare, Folds, FoldsFrom, FoldWidth, .. Strips])
         {
             writer.Write(number);
         }
 
+        writer.Write(FoldCount);
         writer.Write(Strips.Length);
         writer.Write(Bones);
     }

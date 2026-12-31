@@ -38,6 +38,9 @@ internal sealed class CloakDrape
     // About how many metres of cloth lie between two whole numbers along, on the shoulders.
     private const float Metre = 0.9f;
 
+    // Between the highest and the lowest beginning of a fold, as a share of the way from the collar to the hem.
+    private const float Uneven = 0.28f;
+
     // How much thicker than its sleeve an elbow counts, in metres.
     private const float Elbow = 0.02f;
 
@@ -55,8 +58,14 @@ internal sealed class CloakDrape
     private readonly int[] _points;
     private readonly Vector2[] _places = new Vector2[(Upper + Lower + 1) * Round];
     private readonly Vector3 _middle;
-    private readonly (float Count, float Phase, float Part, float Drift)[] _folds;
+
+    // The valleys of its folds: where round it, where along each begins, how deep it is against the others, and how far it runs aside on its way down.
+    private readonly (float Round, float From, float Deep, float Aside)[] _folds;
     private readonly int _chest;
+
+    // Cut flat, it is a part of a ring: how far its collar is from the ring's middle, how wide the part is in radians, and how long the cloth is down to
+    // where it hangs free and from there on.
+    private readonly (float Collar, float Angle, float Upper, float Lower) _cut;
 
     public CloakDrape(Cloak cloak, GarmentForm form, Seed seed)
     {
@@ -70,9 +79,33 @@ internal sealed class CloakDrape
             || name.Contains("LowerArm", StringComparison.Ordinal) || name.Contains("Hand", StringComparison.Ordinal) || name.Contains("Thumb", StringComparison.Ordinal)
             || name.Contains("Index", StringComparison.Ordinal) || name.Contains("Middle", StringComparison.Ordinal))).ToArray();
         _points = [.. Enumerable.Range(0, form.Points.Length).Where(point => isBeneath[Holds(point)])];
-        float Lot(int i) => (float)seed.At((ulong)i).ToUnitDouble();
-        _folds = [(cloak.FoldCount * 0.72f, MathF.Tau * Lot(0), 0.55f, 0.3f * (Lot(3) - 0.5f)), (cloak.FoldCount * 1.21f, MathF.Tau * Lot(1), 0.3f, 0.5f * (Lot(4) - 0.5f)), (cloak.FoldCount * 2.3f, MathF.Tau * Lot(2), 0.15f, 0.4f * (Lot(5) - 0.5f))];
+        float Lot(int fold, int which) => (float)seed.At((ulong)((8 * fold) + which)).ToUnitDouble();
+        _folds = [.. Enumerable.Range(0, cloak.FoldCount).Select(i => (
+            (i + 0.5f + (0.55f * (Lot(i, 0) - 0.5f))) / cloak.FoldCount, Roll + ((1 - Roll) * (cloak.FoldsFrom + (Uneven * (Lot(i, 1) - 0.4f)))), 0.6f + (0.4f * Lot(i, 2)), 0.5f * (Lot(i, 3) - 0.5f) / cloak.FoldCount))];
         Lay(neck.Y);
+        var (upper, lower) = (Vector3.Distance(Under(Roll, 0.5f), Under(Free, 0.5f)), Vector3.Distance(Under(Free, 0.5f), Under(1, 0.5f)));
+        var (collar, hem) = (Wide(Roll), Wide(1));
+        var angle = Math.Max((hem - collar) / (upper + lower), 0.05f);
+        _cut = (collar / angle, angle, upper, lower);
+
+        float Wide(float along)
+        {
+            var sum = 0f;
+            for (var i = 0; i < 48; i++)
+            {
+                sum += Vector3.Distance(Under(along, i / 48f), Under(along, (i + 1) / 48f));
+            }
+
+            return sum;
+        }
+    }
+
+    // Where a place lies on the flat cloth it is cut from, in metres: threads run straight there, and nowhere closer than elsewhere.
+    public Vector2 Cut(float along, float around)
+    {
+        var down = along < Roll ? (along - Roll) / Roll * Collar : along < Free ? (along - Roll) / (Free - Roll) * _cut.Upper : _cut.Upper + ((along - Free) / (1 - Free) * _cut.Lower);
+        var (sin, cos) = MathF.SinCos((around - 0.5f) * _cut.Angle);
+        return new Vector2(sin, cos) * (_cut.Collar + down);
     }
 
     // A joint of a strip: number 0 where it begins to hang, the last at the hem.
@@ -100,9 +133,9 @@ internal sealed class CloakDrape
     // Darker in the depth of a fold, and beneath the collar.
     public float Light(float along, float around)
     {
-        var deep = Math.Min(_cloak.Folds / 0.03f, 1) * Smooth((along - Free) / 0.5f);
+        var deep = Math.Min(_cloak.Folds / 0.03f, 1);
         var collar = along > Roll ? Smooth((along - Roll) / 0.07f) : 1;
-        return (1 - (0.4f * deep * (1 - Fold(along, around)))) * (0.75f + (0.25f * collar));
+        return (1 - (0.45f * deep * Smooth(Full(along) / 0.5f) * (1 - Fold(along, around)))) * (0.75f + (0.25f * collar));
     }
 
     // On the shoulders with the skin beneath it, and hanging on the two strips beside it, there on the two bones whose middles it lies between.
@@ -496,7 +529,7 @@ internal sealed class CloakDrape
 
     // Where the cloth lies, with a fold that is so high, from 0 to 1.
     private Vector3 Lies(float along, float around, float fold) =>
-        Under(along, around) + (Off(along, around) * (Room(along) + (_cloak.Folds * Smooth((along - (0.8f * Free)) / 0.55f) * fold)));
+        Under(along, around) + (Off(along, around) * (Room(along) + (_cloak.Folds * Full(along) * fold)));
 
     private static float Room(float along) =>
         float.Lerp(float.Lerp(float.Lerp(NeckRoom, ShoulderRoom, Smooth((along - Roll) / 0.1f)), FreeRoom, Smooth((along - (0.6f * Free)) / (0.4f * Free))), HangRoom, Smooth((along - Free) / 0.3f));
@@ -541,16 +574,29 @@ internal sealed class CloakDrape
         return float.Lerp(_cloak.Strips[right], _cloak.Strips[right + 1], strip - right);
     }
 
-    // Long soft folds, from 0 in a depth to 1 on a ridge.
+    // How far its folds have grown so far down: evenly, from where the first begin to the hem.
+    private float Full(float along)
+    {
+        var from = Roll + ((1 - Roll) * Math.Max(_cloak.FoldsFrom - (0.4f * Uneven), 0));
+        return Math.Clamp((along - from) / (1 - from), 0, 1);
+    }
+
+    // From 0 in the depth of a fold to 1 on the panels between: each valley narrow where it begins and wider all the way down.
     private float Fold(float along, float around)
     {
-        var (sum, round) = (0f, (Hangs(around) - _cloak.Strips[0]) / (_cloak.Strips[^1] - _cloak.Strips[0]));
-        foreach (var (count, phase, part, drift) in _folds)
+        var (panel, round) = (1f, (Hangs(around) - _cloak.Strips[0]) / (_cloak.Strips[^1] - _cloak.Strips[0]));
+        foreach (var (at, from, deep, aside) in _folds)
         {
-            sum += part * MathF.Sin((MathF.Tau * count * round) + phase + (drift * along * 6));
+            var down = Math.Clamp((along - from) / (1 - from), 0, 1);
+            if (down > 0)
+            {
+                var wide = _cloak.FoldWidth * (0.45f + (0.55f * down)) / _cloak.FoldCount;
+                var off = MathF.Abs(round - at - (aside * down)) / wide;
+                panel *= 1 - (deep * Smooth(down / 0.18f) * (1 - Smooth(off)));
+            }
         }
 
-        return Smooth(0.5f + (0.5f * sum));
+        return panel;
     }
 
     private static float Angle(int a) => a * MathF.Tau / Round;
