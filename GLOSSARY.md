@@ -947,7 +947,7 @@ A Creature that a character can ride.
 A machine that a character can control: a cart, boat, plane or ship.
 
 **Seat**:
-A place on a Mount or Vehicle that a character can occupy, with its own controls and camera.
+A place that a character can occupy, on a Mount, a Vehicle or a thing such as a bench. On a Mount or Vehicle it can have controls and a camera of its own.
 
 **Dialogue**:
 A branching conversation with a non-player character, whether written or generated.

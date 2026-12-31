@@ -1,20 +1,22 @@
 # B9: a horse, a Seat and riding
 
-Status: **proposed** on 2026-12-31, nothing built · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-31, the trial done, nothing built yet · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
 
 **At the end:** a sturdy chestnut horse with a light mane grazes by the tower. You get on, walk, trot and canter over the meadow, get off, and sit down on the bench by the fire.
 
-## Decisions for the maintainer
+## Decided
 
-| # | Question | Recommendation |
+By the maintainer on 2026-12-31. Asked: "Shall the horse be built as planned?" Answered: "Yes, build it", as part of "Yes to all".
+
+| # | Question | Decision |
 | --- | --- | --- |
 | 1 | How does it move? | **By clips we trace from Muybridge's plates of 1887** (public domain), on the gait's clock, as people do. We found no recording of a whole horse that a sold game may use. The trial (piece 0) holds: [what it showed](../research/horse-and-riding.md#3-recorded-movement) |
 | 2 | Which horse? | Strong, about 1.5 m, like a Black Forest horse: one free series shows it standing and in every gait. Others are other numbers |
-| 3 | Which gaits? | Walk, trot, canter. The gallop is a fourth clip once they hold |
+| 3 | Which gaits? | Walk, trot, canter, traced from the plates. The gallop is a fourth clip once they hold |
 | 4 | Who steers? | The rider says where to and how fast; the horse goes round trees and stops before what it can't cross. How much will of its own it has is a number |
 | 5 | Which rules in the sample? | Getting on and off, no more: no falling, tiring or taming |
 | 6 | 16 days instead of 7? | Yes, in halves with a look at each: the horse (8), then Seat and riding (8). The 7 had no clips for four legs, no long body, no saddle |
-| 7 | May photographs, films and data be fetched? | **Decided on 2026-12-31: yes.** Photographs, films and one set of data are there; two small sets are missing, and the trial can begin without them |
+| 7 | May photographs, films and data be fetched? | Yes. Photographs, films and one set of data are there; two small sets are missing, and nothing waits for them |
 
 ## The systems, and unlike uses
 
@@ -36,7 +38,7 @@ Back, neck and jaw are numbers it has already.
 
 ## The Seat
 
-Data and no rule: a place on a bone or a thing. The glossary's Seat, on Mounts and Vehicles so far, widens to things such as a bench.
+Data and no rule: a place on a bone or a thing. The glossary's Seat covers things such as a bench too since this plan, not Mounts and Vehicles alone.
 
 ```csharp
 var saddle = new Seat("trunk 2", at, facing) { Pose = ride, Hands = [leftRein, rightRein], Feet = [leftStirrup, rightStirrup], Exits = [left, right] };
@@ -71,7 +73,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 **Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent.
 
-16 days, 13 to 20 possible. **Order:** 0, then 1 to 3. Pieces 4 and 5 can go beside them. Piece 2 waits for #660, #665, #670, #677 and for blending by speed ([m4-people-clips.md](m4-people-clips.md)), piece 7 for the traveller by clips.
+16 days, 13 to 20 possible. **Order:** 0, then 1 to 3. Pieces 4 and 5 can go beside them. What pieces 2 and 7 waited for is on main since 2026-12-31: gaits that go over into one another (#660), movements at rest (#665), an upright walk (#670), feet under any pose (#677), clips by stride, blended by speed (#682, [m4-people-clips.md](m4-people-clips.md)), and the traveller by clips (#688).
 
 ## Budget
 
