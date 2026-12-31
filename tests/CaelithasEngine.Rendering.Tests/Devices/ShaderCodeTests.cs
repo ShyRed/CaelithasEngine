@@ -1,11 +1,15 @@
+using System.Security.Cryptography;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Tests.Shaders;
+using CaelithasEngine.Rendering.Ui;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 
 namespace CaelithasEngine.Rendering.Tests.Devices;
 
@@ -63,15 +67,22 @@ public sealed class ShaderCodeTests
     // AMD's compiler loses device addresses in a module that holds other entry points too (docs/research/amd-shader-compiler.md). Every GPU gets the same modules.
     [Fact]
     [Trait("Category", "Gpu")]
-    public void Every_shader_module_that_Vulkan_gets_has_one_entry_point()
+    public void Every_entry_point_of_the_engine_reaches_Vulkan_in_a_module_of_its_own()
     {
         var code = new ShaderCode { CompilesOnly = true };
         using var folder = new TemporaryFolder();
         using var host = Start(folder, code);
         MakePipelines(host);
 
-        Assert.True(code.EntryPointsOfModules.Length > 50, $"Only {code.EntryPointsOfModules.Length} modules were seen.");
-        Assert.All(code.EntryPointsOfModules, count => Assert.Equal(1, count));
+        Assert.All(code.Modules, module => Assert.Equal(1, module.EntryPoints));
+
+        // So the test below reads the machine code of all of them on an AMD GPU. What is missing here: let Renderer.MakeEveryPipeline make it.
+        var made = code.Modules.Select(module => module.Hash).ToHashSet();
+        var missing = EngineShaders.Compile(folder.Combine("cache"))
+            .SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader, entry))
+            .Where(s => !made.Contains(Convert.ToHexString(SHA256.HashData(EngineShaders.Alone(s.shader, s.entry).Span))))
+            .Select(s => $"{s.shader.Request.Module} {s.entry.Name}");
+        Assert.Empty(missing.Distinct());
     }
 
     // Run it on an AMD GPU before a new or changed shader draws there for the first time: the GPU does no work here, so nothing can lose the device.
@@ -118,13 +129,24 @@ public sealed class ShaderCodeTests
             ShaderCode = code,
         }));
 
-    // Every form of the terrain's and the water's, what a View draws with, and the Effects'; a renderer's start makes the rest.
+    // Every pipeline of the engine; a renderer's start makes the rest.
     private static void MakePipelines(TestHost host)
     {
         var renderer = host.Game.Rendering;
-        renderer.MakeTerrainPipelines();
         var place = new UniversePosition(new ReferenceFrames().Root, default);
         renderer.AddView(new Camera { Position = place });
+        renderer.AddAtmosphere(AtmosphereDesc.Earth, place);
+        renderer.AddGrass(place);
         renderer.AddEffect(EffectRecipes.Torch, place);
+        renderer.AddUi(new NoUi());
+        renderer.AutoExposure = new AutoExposure();
+        renderer.MakeEveryPipeline();
+    }
+
+    private sealed class NoUi : IUiSource
+    {
+        public void Build(IUiRecorder recorder)
+        {
+        }
     }
 }
