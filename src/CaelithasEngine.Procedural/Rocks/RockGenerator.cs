@@ -66,6 +66,9 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
     public override int Version => GameplayVersion;
 
     /// <inheritdoc/>
+    public override int LookRevision => 1; // no level is pressed flat
+
+    /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">A parameter is outside its range.</exception>
     public override MeshBundle Generate(in RockRecipe recipe, in GenContext context)
     {
