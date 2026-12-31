@@ -99,8 +99,8 @@ public sealed unsafe class UiPassTests
             GpuDevice.Check(table.vkEndCommandBuffer.Invoke(commands), "vkEndCommandBuffer");
             var info = new VkCommandBufferSubmitInfo { CommandBuffer = commands };
             var submit = new VkSubmitInfo2 { CommandBufferInfoCount = 1, CommandBufferInfos = &info };
-            GpuDevice.Check(table.vkQueueSubmit2.Invoke(gpu.Queue.Handle, 1, &submit, default), "vkQueueSubmit2");
-            GpuDevice.Check(table.vkQueueWaitIdle.Invoke(gpu.Queue.Handle), "vkQueueWaitIdle");
+            gpu.CheckDevice(table.vkQueueSubmit2.Invoke(gpu.Queue.Handle, 1, &submit, default), "vkQueueSubmit2");
+            gpu.WaitIdle();
         }
         finally
         {

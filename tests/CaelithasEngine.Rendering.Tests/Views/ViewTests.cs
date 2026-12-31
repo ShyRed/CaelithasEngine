@@ -185,7 +185,7 @@ public sealed unsafe class ViewTests : IDisposable
             .Use(renderer.DepthTarget, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var depth = readback.Read<float>();
 
         var problems = new List<string>();
@@ -266,7 +266,7 @@ public sealed unsafe class ViewTests : IDisposable
         {
             readback.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var halves = readback.Read<ushort>();
             var (red, green) = (0, 0);
             var (redHighest, greenLowest) = (-1, 128);
@@ -370,7 +370,7 @@ public sealed unsafe class ViewTests : IDisposable
             normals.Arm();
             materials.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var normal = normals.Read<uint>();
             var surface = materials.Read<ushort>();
             var expected = ThinGBuffer.MaterialByte(Surface.Solid, preset.Index);
@@ -556,7 +556,7 @@ public sealed unsafe class ViewTests : IDisposable
             .Use(renderer.DepthTarget, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var bytes = readback.Read();
         var depth = depthReadback.Read<float>();
         var pyramid = new float[HiZ.Length(size)];
@@ -823,7 +823,7 @@ public sealed unsafe class ViewTests : IDisposable
         // One Frame at a time: the readbacks above stay in the graph, and no two copies into one buffer may be in flight.
         void Frame()
         {
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             host.Client.RunFrame();
         }
 
@@ -831,7 +831,7 @@ public sealed unsafe class ViewTests : IDisposable
         // castShadow, castCached), against the slots in the GPU's lists. A millimetre from the edge either may be right.
         (int All, int OnlySwaying) Compare(CullReadback readback, int cascade, float sway)
         {
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var read = readback.Read();
             var work = views.CullWork(0, 1 + cascade);
             Assert.True(work.Bytes <= bytes, "The readback is too small.");
@@ -940,7 +940,7 @@ public sealed unsafe class ViewTests : IDisposable
         using var readback = new CullReadback(renderer.Gpu, views.CullWork(0, 0).Bytes, views);
         renderer.Graph.AddPass("cull readback", RenderPhase.Capture, CullReadback.Record, readback).KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var bytes = readback.Read();
         var work = views.CullWork(0, 0);
         var commands = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan(0, (views.CommandCount + 1) * sizeof(DrawCommand))).ToArray();
@@ -1001,7 +1001,7 @@ public sealed unsafe class ViewTests : IDisposable
         using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ShadowReadback.Record, readback).KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var before = readback.Read();
 
         // Along the cascade's x axis to the far side of its cell's centre: 0.4 to 0.9 texels, the cell kept.
@@ -1018,7 +1018,7 @@ public sealed unsafe class ViewTests : IDisposable
         var step = along * (((offset > 0 ? -0.4 : 0.4) - offset) * cascade.Texel);
         camera.Position = new UniversePosition(system, camera.Position.Offset + step);
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var after = readback.Read();
 
         Assert.Equal((cascade.CellX, cascade.CellY, cascade.CellZ), (views.Sun[0].CellX, views.Sun[0].CellY, views.Sun[0].CellZ));
@@ -1067,7 +1067,7 @@ public sealed unsafe class ViewTests : IDisposable
             normals.Arm();
             contact.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
 
             // The View's own pixels, as an image of its own size, as the march sees them.
             var (offset, pixels) = area.Pixels(size);
@@ -1183,10 +1183,10 @@ public sealed unsafe class ViewTests : IDisposable
         // Read back once the walk is over, one Frame at a time, so no two copies are in flight together.
         using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps, layer);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ShadowReadback.Record, readback).KeepAlive();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         bending.SetPose(far);
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var scrolled = readback.Read();
         var (ox, oy) = (views.Sun[layer].OffsetX(size), views.Sun[layer].OffsetY(size));
         var box = views.Sun[layer].Box(size);
@@ -1204,7 +1204,7 @@ public sealed unsafe class ViewTests : IDisposable
         for (var f = 0; f < cached; f++)
         {
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
         }
 
         var whole = readback.Read();
@@ -1273,7 +1273,7 @@ public sealed unsafe class ViewTests : IDisposable
         void Draw()
         {
             host.Client.RunFrame();
-            host.Game.Rendering.Gpu.Device.WaitIdle();
+            host.Game.Rendering.Gpu.WaitIdle();
         }
 
         // The tube stands on its foot, so this one falls upwards.
@@ -1513,7 +1513,7 @@ public sealed unsafe class ViewTests : IDisposable
         void Run()
         {
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
         }
 
         InstanceRecord Bush(float x, float scale) => new(new float3(x, 0, 0), doubleQuat.Identity, scale, cube.Row, new float3(1, 1, 1));

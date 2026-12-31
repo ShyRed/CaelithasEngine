@@ -156,8 +156,9 @@ public sealed unsafe partial class Swapchain : IDisposable
     /// <summary>Acquires the next image and begins its command buffer; <see langword="false"/> when this Frame draws nothing.</summary>
     /// <remarks>
     /// Waits until the frame slot's previous commands finished, so with FIFO this is where a Frame waits for vsync.
-    /// Recreates the swapchain first when it is stale. Returns false while the window is minimised or zero-sized, and once
-    /// when the swapchain turned out of date, which recreates it next time.
+    /// Recreates the swapchain first when it is stale. Returns false while the window is minimised or zero-sized, once
+    /// when the swapchain turned out of date, which recreates it next time, and when the window system gave no image, or
+    /// kept the last one, for <see cref="GpuDevice.WaitLimit"/>, as it may for a hidden window. Throws once the device is lost.
     /// </remarks>
     /// <param name="frame">The image and the command buffer to record into; begun, with one-time submit.</param>
     [HotPath]
@@ -189,14 +190,21 @@ public sealed unsafe partial class Swapchain : IDisposable
         var device = _device.Handle;
         ref var table = ref _device.PInvoke;
         _gpu.Step("vkWaitForFences");
-        if (!_gpu.WaitForFences(_inFlight.AsSpan(slot, 1), bounded: false, "vkWaitForFences") || !WaitForPresent(slot, bounded: false))
+        if (!_gpu.WaitForFences(_inFlight.AsSpan(slot, 1), "vkWaitForFences") || !WaitForPresent(slot))
         {
+            // Not lost: the window system still holds the slot's last present, so this Frame draws nothing.
             _gpu.ThrowIfLost();
+            return false;
         }
 
-        int index;
         _gpu.Step("vkAcquireNextImageKHR");
-        var result = table.vkAcquireNextImageKHR.Invoke(device, _handle, -1, _acquired[slot], default, &index);
+        var result = _gpu.Acquire(_handle, _acquired[slot], _inFlight, out var index);
+        if (result == VkResult.Timeout)
+        {
+            // No image for a window nobody sees: this Frame draws nothing, and the next one asks again.
+            return false;
+        }
+
         if (result == VkResult.ErrorOutOfDateKHR)
         {
             // The acquire semaphore and fence are unaffected by a failed acquire: the slot is ready to try again.
@@ -217,6 +225,7 @@ public sealed unsafe partial class Swapchain : IDisposable
         var begin = new VkCommandBufferBeginInfo { Flags = VkCommandBufferUsageFlags.OneTimeSubmitBit };
         GpuDevice.Check(table.vkBeginCommandBuffer.Invoke(_commands[slot], &begin), "vkBeginCommandBuffer");
         frame = new SwapchainFrame(_commands[slot], _images[index], _views[index], Format, Extent, index, slot);
+        BeginParts();
         return true;
     }
 
@@ -227,15 +236,16 @@ public sealed unsafe partial class Swapchain : IDisposable
     public void EndFrame(in SwapchainFrame frame) => EndFrame(frame, default, 0);
 
     // Also waits for a timeline semaphore to reach a value (above 0) before any of the Frame's commands run: the transfer queue's
-    // uploads, whose ownership the Frame's first commands acquire. A value of 0 waits for nothing more.
+    // uploads, whose ownership the Frame's first commands acquire. A value of 0 waits for nothing more. The number is the Frame's in
+    // the log.
     [HotPath]
-    internal void EndFrame(in SwapchainFrame frame, VkSemaphore uploads, ulong uploaded)
+    internal void EndFrame(in SwapchainFrame frame, VkSemaphore uploads, ulong uploaded, long number = 0)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var slot = frame.Slot;
         var index = frame.ImageIndex;
         ref var table = ref _device.PInvoke;
-        GpuDevice.Check(table.vkEndCommandBuffer.Invoke(frame.Commands), "vkEndCommandBuffer");
+        GpuDevice.Check(table.vkEndCommandBuffer.Invoke(PartCommands(slot, PartCount - 1)), "vkEndCommandBuffer");
 
         var waits = stackalloc VkSemaphoreSubmitInfo[2];
         waits[0] = new VkSemaphoreSubmitInfo
@@ -244,19 +254,26 @@ public sealed unsafe partial class Swapchain : IDisposable
         };
         waits[1] = new VkSemaphoreSubmitInfo { Semaphore = uploads, Value = (nint)uploaded, StageMask = VkPipelineStageFlags2.AllCommandsBit };
         var signal = new VkSemaphoreSubmitInfo { Semaphore = _rendered[index], StageMask = VkPipelineStageFlags2.AllCommandsBit };
-        var commands = new VkCommandBufferSubmitInfo { CommandBuffer = frame.Commands };
-        var submit = new VkSubmitInfo2
-        {
-            WaitSemaphoreInfoCount = uploaded == 0 ? 1 : 2, WaitSemaphoreInfos = waits,
-            CommandBufferInfoCount = 1, CommandBufferInfos = &commands,
-            SignalSemaphoreInfoCount = 1, SignalSemaphoreInfos = &signal,
-        };
-        // The fence is reset only here, at the submit that signals it: a Frame that fails before its submit leaves its
-        // fence signalled, so no later wait waits for a signal that was never queued (#142).
         var fence = _inFlight[slot];
-        _gpu.CheckDevice(table.vkResetFences.Invoke(_device.Handle, 1, &fence), "vkResetFences");
-        _gpu.Step("vkQueueSubmit2");
-        _gpu.CheckDevice(table.vkQueueSubmit2.Invoke(_gpu.Queue.Handle, 1, &submit, fence), "vkQueueSubmit2");
+        for (var part = 0; part < PartCount; part++)
+        {
+            // One part, unless this is a careful Frame. The first waits for all of them, and the last tells the present.
+            var commands = new VkCommandBufferSubmitInfo { CommandBuffer = PartCommands(slot, part) };
+            var submit = new VkSubmitInfo2
+            {
+                WaitSemaphoreInfoCount = part > 0 ? 0 : uploaded == 0 ? 1 : 2, WaitSemaphoreInfos = waits,
+                CommandBufferInfoCount = 1, CommandBufferInfos = &commands,
+                SignalSemaphoreInfoCount = part == PartCount - 1 ? 1 : 0, SignalSemaphoreInfos = &signal,
+            };
+            AnnouncePart(part, number);
+
+            // The fence is reset only here, at the submit that signals it: a Frame that fails before its submit leaves its
+            // fence signalled, so no later wait waits for a signal that was never queued (#142).
+            _gpu.CheckDevice(table.vkResetFences.Invoke(_device.Handle, 1, &fence), "vkResetFences");
+            _gpu.Step("vkQueueSubmit2");
+            _gpu.CheckDevice(table.vkQueueSubmit2.Invoke(_gpu.Queue.Handle, 1, &submit, fence), "vkQueueSubmit2");
+            WaitForPart(slot, part, number);
+        }
 
         var swapchain = _handle;
         var rendered = _rendered[index];
@@ -284,7 +301,7 @@ public sealed unsafe partial class Swapchain : IDisposable
     }
 
     /// <summary>Waits for the GPU and the presentation engine, then destroys the swapchain and its window's surface.</summary>
-    /// <remarks>The wait is bounded, and skipped on a lost device (<see cref="GpuDevice.IsLost"/>), so a crashed run still exits.</remarks>
+    /// <remarks>The wait has a limit (<see cref="GpuDevice.WaitLimit"/>) and is skipped on a lost device (<see cref="GpuDevice.IsLost"/>), so a crashed run still exits.</remarks>
     public void Dispose()
     {
         if (_disposed)
@@ -293,7 +310,7 @@ public sealed unsafe partial class Swapchain : IDisposable
         }
 
         _disposed = true;
-        WaitForAll(bounded: true);
+        WaitForAll();
         DestroyAll();
     }
 
@@ -337,7 +354,8 @@ public sealed unsafe partial class Swapchain : IDisposable
             : VkPresentModeKHR.FifoKHR;
     }
 
-    // Creates the swapchain anew for the window's size and the surface's formats; false while the size is zero.
+    // Creates the swapchain anew for the window's size and the surface's formats; false while the size is zero, or the old
+    // one's images are still held back.
     private bool Recreate()
     {
         var physical = _gpu.Physical;
@@ -378,9 +396,10 @@ public sealed unsafe partial class Swapchain : IDisposable
             ? VkCompositeAlphaFlagsKHR.OpaqueBitKHR
             : (VkCompositeAlphaFlagsKHR)((int)capabilities.SupportedCompositeAlpha & -(int)capabilities.SupportedCompositeAlpha);
 
-        if (!WaitForAll(bounded: false))
+        if (!WaitForAll())
         {
             _gpu.ThrowIfLost();
+            return false;
         }
 
         var old = _handle;
@@ -481,10 +500,11 @@ public sealed unsafe partial class Swapchain : IDisposable
     }
 
     // Before the swapchain's images or semaphores go: every submitted Frame finished, and every present let go of its
-    // semaphore. False once the device is lost, which ends the waits: nothing signals on a lost device.
-    private bool WaitForAll(bool bounded)
+    // semaphore. False once the device is lost, which ends the waits, as nothing signals on a lost device, and when a present
+    // was held back for too long.
+    private bool WaitForAll()
     {
-        if (!_gpu.WaitForFences(_inFlight, bounded, "vkWaitForFences"))
+        if (!_gpu.WaitForFences(_inFlight, "vkWaitForFences"))
         {
             return false;
         }
@@ -493,7 +513,7 @@ public sealed unsafe partial class Swapchain : IDisposable
         {
             for (var i = 0; i < FramesInFlight; i++)
             {
-                if (!WaitForPresent(i, bounded))
+                if (!WaitForPresent(i))
                 {
                     return false;
                 }
@@ -502,7 +522,8 @@ public sealed unsafe partial class Swapchain : IDisposable
             return true;
         }
 
-        // Without present fences nothing says when a present let go of its semaphore: wait for the queue.
+        // Without present fences nothing says when a present let go of its semaphore: wait for the queue. This wait takes no
+        // limit, but the GPU's own work is done by now.
         var result = _device.PInvoke.vkQueueWaitIdle.Invoke(_gpu.Queue.Handle);
         if (result == VkResult.ErrorDeviceLost)
         {
@@ -515,15 +536,15 @@ public sealed unsafe partial class Swapchain : IDisposable
     }
 
     // A present fence must be unsignalled when it is passed again, so wait for the slot's last one and reset it. False
-    // once the device is lost.
-    private bool WaitForPresent(int slot, bool bounded)
+    // once the device is lost, and when the window system held it back for too long.
+    private bool WaitForPresent(int slot)
     {
         if (!_presentPending[slot])
         {
             return true;
         }
 
-        if (!_gpu.WaitForFences(_presented.AsSpan(slot, 1), bounded, "vkWaitForFences"))
+        if (!_gpu.WaitWithinLimit(_presented.AsSpan(slot, 1), "vkWaitForFences for a present"))
         {
             return false;
         }
