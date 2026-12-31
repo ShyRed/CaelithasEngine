@@ -29,7 +29,7 @@ public sealed record WeatherRecipe
     /// <remarks>A read costs the same at any size. The smallest takes about a fifth more time to make, as it has thousands of rings.</remarks>
     public double Size { get; init; } = 1;
 
-    /// <summary>Times how much the wind gusts, 0 to 3: 0 for none, which also makes <see cref="BodyWeather.Air(Brutal.Numerics.double3, double, CaelithasEngine.Universe.UniverseTime)"/> three
+    /// <summary>Times how much the wind gusts, 0 to 3: 0 for none, which also makes <see cref="BodyWeather.Air(Brutal.Numerics.double3, double, CaelithasEngine.Universe.Atmospheres.WindTime)"/> three
     /// times as cheap.</summary>
     public double Gustiness { get; init; } = 1;
 

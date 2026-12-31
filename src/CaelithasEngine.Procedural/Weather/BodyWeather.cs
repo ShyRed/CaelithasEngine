@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 using CaelithasEngine.Universe.Rails;
 using static CaelithasEngine.Procedural.Weather.WeatherCurves;
 
@@ -35,7 +36,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// var isWet = now.Precipitation * 3.6e6 &gt; 0.2;                              // more than 0.2 mm an hour
 /// var tomorrow = weather.At(direction, 350, clock.Now + 86_400_000_000);    // the forecast
 /// var stormy = weather.With(storm);                                         // a WeatherOverride on top
-/// var sail = weather.Air(direction, altitude: 8, clock.Now).Wind;            // with this second's gust
+/// var sail = weather.Air(direction, altitude: 8, clock.Now).Wind;            // with this second's gust; for faster days see WindTime
 /// </code>
 /// </example>
 [Deterministic]
@@ -107,7 +108,7 @@ public sealed class BodyWeather
     /// <param name="altitude">Metres above the ground.</param>
     /// <param name="time">The instant.</param>
     [HotPath]
-    public AirSample Air(double3 direction, double altitude, UniverseTime time) => Air(direction, altitude, time, GroundAt(direction));
+    public AirSample Air(double3 direction, double altitude, WindTime time) => Air(direction, altitude, time, GroundAt(direction));
 
     /// <summary>The same over ground that the caller knows better than the Body Map does.</summary>
     /// <param name="direction">The unit direction.</param>
@@ -115,15 +116,15 @@ public sealed class BodyWeather
     /// <param name="time">The instant.</param>
     /// <param name="ground">The ground there, <see cref="GroundAt"/> with a change or one's own.</param>
     [HotPath]
-    public AirSample Air(double3 direction, double altitude, UniverseTime time, in WindGround ground) =>
+    public AirSample Air(double3 direction, double altitude, WindTime time, in WindGround ground) =>
         HasAir || !_overrides.IsEmpty ? AirOver(direction, altitude, time, ground, _tables.Gustiness > 0) : default;
 
-    /// <summary>The mean of <see cref="Air(double3, double, UniverseTime)"/> alone, to the bit, for less than half of what that costs.</summary>
+    /// <summary>The mean of <see cref="Air(double3, double, WindTime)"/> alone, to the bit, for less than half of what that costs.</summary>
     /// <param name="direction">The unit direction.</param>
     /// <param name="altitude">Metres above the ground.</param>
     /// <param name="time">The instant.</param>
     [HotPath]
-    public double3 MeanWind(double3 direction, double altitude, UniverseTime time) =>
+    public double3 MeanWind(double3 direction, double altitude, WindTime time) =>
         HasAir || !_overrides.IsEmpty ? AirOver(direction, altitude, time, GroundAt(direction), isGusty: false).Mean : default;
 
     /// <summary>What the Body Map knows of the ground at a place that matters to the wind.</summary>
@@ -186,9 +187,12 @@ public sealed class BodyWeather
         };
     }
 
-    private AirSample AirOver(double3 direction, double altitude, UniverseTime time, in WindGround ground, bool isGusty)
+    private AirSample AirOver(double3 direction, double altitude, WindTime when, in WindGround ground, bool isGusty)
     {
-        var (old, next) = WindGusts.CarriedFrom(time);
+        var time = when.Time;
+        var left = WindGusts.ShareAt(when.Rate);
+        isGusty &= left > 0;
+        var (old, next) = WindGusts.CarriedFrom(when);
         var (now, before, after) = (default(WeatherSum), default(WeatherSum), default(WeatherSum));
         now.Gusts = PlainGusts;
         if (_tables.Ground is { } climate)
@@ -228,8 +232,8 @@ public sealed class BodyWeather
         }
 
         // The weather's gusts, 0 to 1, as times those that open land makes by itself.
-        spread *= _tables.Gustiness * (now.Gusts < PlainGusts ? now.Gusts / PlainGusts : 1 + ((GustiestTimes - 1) * (now.Gusts - PlainGusts) / (1 - PlainGusts)));
-        return new(mean, WindGusts.At(_tables.GustSeed, direction, _tables.Radius, Math.Max(0, altitude), time, GroundWind.CarriesAt(before.Wind, ground), GroundWind.CarriesAt(after.Wind, ground), spread));
+        spread *= left * _tables.Gustiness * (now.Gusts < PlainGusts ? now.Gusts / PlainGusts : 1 + ((GustiestTimes - 1) * (now.Gusts - PlainGusts) / (1 - PlainGusts)));
+        return new(mean, WindGusts.At(_tables.GustSeed, direction, _tables.Radius, Math.Max(0, altitude), when.Gusts, GroundWind.CarriesAt(before.Wind, ground), GroundWind.CarriesAt(after.Wind, ground), spread));
     }
 
     private static WeatherMoment MomentOf(double3 direction, UniverseTime time) => new(

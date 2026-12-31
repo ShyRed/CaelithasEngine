@@ -22,12 +22,12 @@ public interface IAtmosphere
     /// <remarks>Gameplay Output: sails, wings, projectiles and sound read it. It allocates nothing.</remarks>
     /// <param name="direction">The unit direction from the body's centre, in the body-fixed frame.</param>
     /// <param name="altitude">Metres above the ground.</param>
-    /// <param name="time">The instant.</param>
-    double3 Wind(double3 direction, double altitude, UniverseTime time) => default;
+    /// <param name="time">The instant: a <see cref="UniverseTime"/>, or with the gusts' own seconds where days are faster.</param>
+    double3 Wind(double3 direction, double altitude, WindTime time) => default;
 
     /// <summary>The same wind over some minutes, without its gusts, for less: for a forecast, clouds or the trim of a sail.</summary>
     /// <param name="direction">The unit direction from the body's centre, in the body-fixed frame.</param>
     /// <param name="altitude">Metres above the ground.</param>
-    /// <param name="time">The instant.</param>
-    double3 MeanWind(double3 direction, double altitude, UniverseTime time) => Wind(direction, altitude, time);
+    /// <param name="time">The instant: a <see cref="UniverseTime"/>, or with the gusts' own seconds where days are faster.</param>
+    double3 MeanWind(double3 direction, double altitude, WindTime time) => Wind(direction, altitude, time);
 }

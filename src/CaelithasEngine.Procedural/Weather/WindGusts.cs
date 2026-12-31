@@ -2,6 +2,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 using static CaelithasEngine.Procedural.Weather.WeatherCurves;
 
 namespace CaelithasEngine.Procedural.Weather;
@@ -37,20 +38,28 @@ internal static class WindGusts
     private const double Upward = 0.5;
     private const double Rises = 10;
 
-    /// <summary>The two instants whose wind carries the patterns of a time.</summary>
+    // Times as fast a day up to which gusts are as ever, and from which on there are none.
+    private const double Fast = 30;
+    private const double TooFast = 60;
+
+    /// <summary>The two instants of the weather whose wind carries the patterns of a time.</summary>
     [HotPath]
-    public static (UniverseTime Old, UniverseTime New) CarriedFrom(UniverseTime time)
+    public static (UniverseTime Old, UniverseTime New) CarriedFrom(WindTime time)
     {
-        var beat = BeatOf(time, out _);
-        return (new UniverseTime(beat * Beat), new UniverseTime((beat + 1) * Beat));
+        BeatOf(time.Gusts, out var into);
+        return (new UniverseTime(time.Time.Microseconds - (long)Math.Round(into * time.Rate)), new UniverseTime(time.Time.Microseconds + (long)Math.Round((Beat - into) * time.Rate)));
     }
+
+    /// <summary>How much of the gusts is left where days are so many times as fast.</summary>
+    [HotPath]
+    public static double ShareAt(double rate) => 1 - Rise((rate - Fast) / (TooFast - Fast));
 
     /// <summary>The gust at a spot.</summary>
     /// <param name="seed">Picks the patterns.</param>
     /// <param name="direction">The unit direction.</param>
     /// <param name="radius">The body's radius, in metres.</param>
     /// <param name="altitude">Metres above the ground.</param>
-    /// <param name="time">The instant.</param>
+    /// <param name="time">The gusts' own time.</param>
     /// <param name="old">The wind that carries eddies at the first instant of <see cref="CarriedFrom"/>, m/s.</param>
     /// <param name="next">And at the second.</param>
     /// <param name="spread">From <see cref="GroundWind.At"/>.</param>

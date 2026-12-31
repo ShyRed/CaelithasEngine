@@ -553,7 +553,7 @@ Short for parallax occlusion mapping: a Material's height map moves its other te
 _Avoid_: displacement (that moves vertices), relief mapping, bump mapping
 
 **Gust**:
-What the wind of a second adds to its mean over some minutes: eddies that the wind carries along. A formula of place and time, so everybody who asks for one spot and second gets the same.
+What the wind of a second adds to its mean over some minutes: eddies that the wind carries along. A formula of place and time, so everybody who asks for one spot and second gets the same. Gusts pass in the seconds of who stands in them, not in Universe Time, which may run faster.
 _Avoid_: turbulence (as a name in code), squall
 
 **Wind**:

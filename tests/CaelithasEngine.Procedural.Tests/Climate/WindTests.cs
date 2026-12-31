@@ -94,20 +94,21 @@ public sealed class WindTests
     }
 
     // A game turns the wind right round within two minutes. Who goes along with it at the eddies' speed feels nearly the same gust all the way, then as
-    // before and as on day 9000; who stands still doesn't.
+    // before and as on day 9000; who stands still doesn't. Nor does it matter how fast the day goes by, as in the sample, whose days are 20 times as fast.
     [Fact]
     public void Gusts_WhileTheWindTurns_StillTravelWithIt()
     {
         var (first, second) = (new double3(5, 15, 3), new double3(-18, 6, 0));
-        foreach (var start in (long[])[0, 9_000 * 86_400 * Second])
+        foreach (var (start, rate) in ((long, int)[])[(0, 1), (9_000 * 86_400 * Second, 1), (0, 20)])
         {
             var before = new WeatherOverride { Radius = double.PositiveInfinity, Start = new(start - (900 * Second)), RampIn = 0, Wind = first, Gusts = 0.25 };
-            var turning = Earths.With(before, new WeatherOverride { Radius = double.PositiveInfinity, Start = new(start), RampIn = 120, Wind = second });
+            var turning = Earths.With(before, new WeatherOverride { Radius = double.PositiveInfinity, Start = new(start), RampIn = 120 * rate, Wind = second });
             var random = new Random(7);
             var (stands, goes, all) = (0.0, 0.0, 0.0);
             for (var k = 0; k < 4_000; k++)
             {
-                var (place, time) = (Direction(10 + random.NextDouble(), 30 + random.NextDouble()), new UniverseTime(start + (long)(random.NextDouble() * 120 * Second)));
+                var passed = (long)(random.NextDouble() * 120 * Second);
+                var (place, time) = (Direction(10 + random.NextDouble(), 30 + random.NextDouble()), At(passed));
                 var here = turning.Air(place, 10, time, new WindGround());
                 var gust = here.Gust * (1 / Length(here.Mean));
 
@@ -119,13 +120,20 @@ public sealed class WindTests
 
                 double3 Later(double3 at)
                 {
-                    var air = turning.Air(at, 10, time + (1_500 * 1_000), new WindGround());
+                    var air = turning.Air(at, 10, At(passed + (1_500 * 1_000)), new WindGround());
                     return air.Gust * (1 / Length(air.Mean));
                 }
             }
 
+            WindTime At(long passed) => rate == 1 ? new UniverseTime(start + passed) : new WindTime(new(start + (passed * rate)), new(passed + 77_000), rate);
+
             Assert.True(goes < 0.4 * stands && stands < 1.2 * all, $"In a second and a half {stands / all:P0} of a gust changes for who stands, {goes / all:P0} for who goes along.");
         }
+
+        // Where a day goes by in minutes the wind turns within seconds, and no gust is left.
+        var noon = new UniverseTime(50_000 * Second);
+        Assert.Equal(default, Earths.Air(Direction(50, 10), 10, new WindTime(noon, noon, 60)).Gust);
+        Assert.Equal(Earths.MeanWind(Direction(50, 10), 10, noon), Earths.Air(Direction(50, 10), 10, new WindTime(noon, noon, 300)).Wind);
     }
 
     [Fact]

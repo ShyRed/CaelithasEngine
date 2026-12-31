@@ -1,7 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
-using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
 
 namespace CaelithasEngine.Procedural.Weather;
@@ -41,11 +40,11 @@ public sealed class SteadyWind(IAtmosphere still) : IAtmosphere
 
     /// <inheritdoc/>
     [HotPath]
-    public double3 Wind(double3 direction, double altitude, UniverseTime time) => Air(direction, altitude, time, Ground).Wind;
+    public double3 Wind(double3 direction, double altitude, WindTime time) => Air(direction, altitude, time, Ground).Wind;
 
     /// <inheritdoc/>
     [HotPath]
-    public double3 MeanWind(double3 direction, double altitude, UniverseTime time) => GroundWind.At(Mean - (direction * double3.Dot(Mean, direction)), direction, altitude, Ground, out _);
+    public double3 MeanWind(double3 direction, double altitude, WindTime time) => GroundWind.At(Mean - (direction * double3.Dot(Mean, direction)), direction, altitude, Ground, out _);
 
     /// <summary>The air at a spot over ground that the caller knows, mean and gust apart.</summary>
     /// <param name="direction">The unit direction.</param>
@@ -53,7 +52,7 @@ public sealed class SteadyWind(IAtmosphere still) : IAtmosphere
     /// <param name="time">The instant.</param>
     /// <param name="ground">The ground there.</param>
     [HotPath]
-    public AirSample Air(double3 direction, double altitude, UniverseTime time, in WindGround ground)
+    public AirSample Air(double3 direction, double altitude, WindTime time, in WindGround ground)
     {
         var open = Mean - (direction * double3.Dot(Mean, direction));
         var mean = GroundWind.At(open, direction, altitude, ground, out var spread);
@@ -63,6 +62,6 @@ public sealed class SteadyWind(IAtmosphere still) : IAtmosphere
         }
 
         var carries = GroundWind.CarriesAt(open, ground);
-        return new(mean, WindGusts.At(Seed, direction, Desc.GroundRadius, Math.Max(0, altitude), time, carries, carries, spread * Math.Min(3, Gustiness)));
+        return new(mean, WindGusts.At(Seed, direction, Desc.GroundRadius, Math.Max(0, altitude), time.Gusts, carries, carries, spread * (Math.Min(3, Gustiness) * WindGusts.ShareAt(time.Rate))));
     }
 }

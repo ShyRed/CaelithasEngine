@@ -3,7 +3,7 @@ using CaelithasEngine.Core.Analysis;
 
 namespace CaelithasEngine.Procedural.Weather;
 
-/// <summary>The air that moves at a spot, from <see cref="BodyWeather.Air(double3, double, CaelithasEngine.Universe.UniverseTime)"/>. All in m/s in the
+/// <summary>The air that moves at a spot, from <see cref="BodyWeather.Air(double3, double, CaelithasEngine.Universe.Atmospheres.WindTime)"/>. All in m/s in the
 /// body-fixed frame.</summary>
 /// <param name="Mean">The wind over some minutes, as the ground there lets it through. Over ground that climbs with the wind it rises.</param>
 /// <param name="Gust">What the gust of this second adds to it.</param>
