@@ -38,6 +38,13 @@ public sealed class SheetTests
             var (again, _) = Lay(coarser, surface, out _);
             Assert.True(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(again.Vertices.AsSpan())) && mesh.Indices.AsSpan().SequenceEqual(again.Indices), $"{what}: laid twice it differs");
 
+            // By its quads it lies in the same places, and is lit from the same side.
+            var (byQuads, _) = Lay(coarser with { HasQuadNormals = true }, surface, out _);
+            for (var v = 0; v < mesh.Vertices.Length; v++)
+            {
+                Assert.True(byQuads.Vertices[v].Position == mesh.Vertices[v].Position && Vector3.Dot(byQuads.Vertices[v].Normal, mesh.Vertices[v].Normal) > 0.5f, $"{what}: by its quads {byQuads.Vertices[v]} for {mesh.Vertices[v]}");
+            }
+
             var here = new HashSet<Vector3>();
             for (var v = 0; v < spots.Length; v++)
             {
