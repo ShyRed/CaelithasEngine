@@ -160,19 +160,20 @@ internal sealed unsafe partial class ViewPass
         constants.PreviousGroups = groups;
     }
 
-    // What a caster's shaders, a cascade's or a lamp face's, have no use for: the tables that only a camera's View has.
+    // A caster's shaders, a cascade's or a lamp face's, have no use for the tables that a camera's View has. They get the first View's, as a read
+    // that the driver moves before its branch may come with any index of theirs. What the cull counts down is none of theirs: it finds no room left.
     [HotPath]
-    private void WriteNoAddresses(ref ViewConstants constants)
+    private void WriteUnusedAddresses(ref ViewConstants constants, in ViewConstants first)
     {
-        constants.Materials = _gpu.Zeros;
-        constants.Ambient = _gpu.Zeros;
-        constants.TerrainMotion = _gpu.Zeros;
-        constants.TerrainLooks = _gpu.Zeros;
-        constants.MeshData = _gpu.Zeros;
-        constants.Placements = _gpu.Zeros;
-        constants.PlacementsLeft = _gpu.Zeros;
-        constants.Clouds.SunThrough = _gpu.Zeros;
-        constants.Clouds.TerrainWater = _gpu.Zeros;
+        constants.Materials = first.Materials;
+        constants.Ambient = first.Ambient;
+        constants.TerrainMotion = first.TerrainMotion;
+        constants.TerrainLooks = first.TerrainLooks;
+        constants.MeshData = first.MeshData;
+        constants.Placements = first.Placements;
+        constants.PlacementsLeft = _gpu.Scratch;
+        constants.Clouds.SunThrough = first.Clouds.SunThrough;
+        constants.Clouds.TerrainWater = first.Clouds.TerrainWater;
     }
 
     // With the Views' tables (Grow), keeping what each View had.

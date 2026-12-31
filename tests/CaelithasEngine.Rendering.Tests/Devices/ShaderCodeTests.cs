@@ -61,6 +61,20 @@ public sealed class ShaderCodeTests
         Assert.StartsWith(fault ?? "", found.FirstOrDefault() ?? "", StringComparison.Ordinal);
     }
 
+    // AMD's compiler loses device addresses in a module that holds other entry points too (docs/research/amd-shader-compiler.md). Every GPU gets the same modules.
+    [Fact]
+    [Trait("Category", "Gpu")]
+    public void Every_shader_module_that_Vulkan_gets_has_one_entry_point()
+    {
+        var code = new ShaderCode { CompilesOnly = true };
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder, code);
+        MakePipelines(host);
+
+        Assert.True(code.EntryPointsOfModules.Length > 50, $"Only {code.EntryPointsOfModules.Length} modules were seen.");
+        Assert.All(code.EntryPointsOfModules, count => Assert.Equal(1, count));
+    }
+
     // Run it on an AMD GPU before a new or changed shader draws there for the first time: the GPU does no work here, so nothing can lose the device.
     // SHADER_CODE names a folder for the machine code. LocalGpu: only AMD's driver tells it.
     [Fact]
@@ -70,28 +84,11 @@ public sealed class ShaderCodeTests
     {
         var code = new ShaderCode { CompilesOnly = true };
         using var folder = new TemporaryFolder();
-        using var host = TestHost.Start(builder => builder
-            .UseClient()
-            .UsePlatform()
-            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
-            .UseRendering(new RenderingOptions
-            {
-                NoBrutalSplash = "Engine test, not distributed",
-                MainWindow = new WindowOptions { Title = nameof(ShaderCodeTests), Size = new int2(64, 48) },
-                ShaderCode = code,
-            }));
+        using var host = Start(folder, code);
         var renderer = host.Game.Rendering;
         Assert.SkipUnless(code.IsSupported, $"{renderer.Gpu.Info.Name} has no {ShaderCode.Extension}: hide the other drivers with VK_LOADER_DRIVERS_SELECT=\"*amd*\".");
 
-        renderer.MakeTerrainPipelines();
-        var place = new UniversePosition(new ReferenceFrames().Root, default);
-        renderer.AddView(new Camera { Position = place });
-        renderer.AddEffect(EffectRecipes.Torch, place);
-        renderer.AddGrass(place);
-
-        // The gusts' map is read by whoever bends or blows; the probe reads it alone.
-        GustMapGpuTests.Destroy(renderer.Gpu, GustMapGpuTests.MakePipeline(renderer.Gpu, GustMapGpuTests.Compile(host.Game.Assets.Cache)));
-
+        MakePipelines(host);
         var stages = code.Stages;
         if (Environment.GetEnvironmentVariable("SHADER_CODE") is { Length: > 0 } output)
         {
@@ -117,5 +114,29 @@ public sealed class ShaderCodeTests
             "gustProbe", "meshFragment 0=1", "prepassFragment 0=1", "prepassFragmentFaded 0=1", "prepassFragmentMasked 0=1", "shadowFragmentMasked 0=1",
         ];
         Assert.All(made, name => Assert.Contains(stages, stage => stage.Name.StartsWith(name, StringComparison.Ordinal)));
+    }
+
+    private static TestHost Start(TemporaryFolder folder, ShaderCode code) => TestHost.Start(builder => builder
+        .UseClient()
+        .UsePlatform()
+        .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+        .UseRendering(new RenderingOptions
+        {
+            NoBrutalSplash = "Engine test, not distributed",
+            MainWindow = new WindowOptions { Title = nameof(ShaderCodeTests), Size = new int2(64, 48) },
+            ShaderCode = code,
+        }));
+
+    // Every form of the terrain's and the water's, what a View draws with, the Effects', the grass's and a reader of the gust map, which whoever bends or
+    // blows will be; a renderer's start makes the rest.
+    private static void MakePipelines(TestHost host)
+    {
+        var renderer = host.Game.Rendering;
+        renderer.MakeTerrainPipelines();
+        var place = new UniversePosition(new ReferenceFrames().Root, default);
+        renderer.AddView(new Camera { Position = place });
+        renderer.AddEffect(EffectRecipes.Torch, place);
+        renderer.AddGrass(place);
+        GustMapGpuTests.Destroy(renderer.Gpu, GustMapGpuTests.MakePipeline(renderer.Gpu, GustMapGpuTests.Compile(host.Game.Assets.Cache)));
     }
 }

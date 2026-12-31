@@ -169,7 +169,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private readonly ViewContent _content;
-    private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
+    private readonly PipelineShader[] _modules = new PipelineShader[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
 
     private readonly MaterialTable _materials;
@@ -250,13 +250,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             for (var i = 0; i < _modules.Length; i++)
             {
-                fixed (byte* code = shaders[i].Spirv.Span)
-                {
-                    var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shaders[i].Spirv.Length, Code = (int*)code };
-                    VkShaderModule module;
-                    GpuDevice.Check(vk.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                    _modules[i] = module;
-                }
+                _modules[i] = new PipelineShader(_device, shaders[i]);
             }
 
             _shadowSetLayout = ShadowMaps.CreateSetLayout(_device);
@@ -838,8 +832,8 @@ internal sealed unsafe class GrassDraw : IDisposable
             LayShift = inputs.Follows ? lay.Shift : new int4(lay.Shift.X, lay.Shift.Y, 0, 0),
             LayLive = lay.Live,
             LayLiveBefore = inputs.Follows ? lay.LiveBefore : lay.Live,
-            LayNow = isPressed ? lay.Now : _gpu.Zeros,
-            LayBefore = !isPressed ? _gpu.Zeros : inputs.Follows ? lay.Before : lay.Now,
+            LayNow = isPressed ? lay.Now : _content.Interaction!.AnyField,
+            LayBefore = !isPressed ? _content.Interaction!.AnyField : inputs.Follows ? lay.Before : lay.Now,
             Planes = inputs.Planes,
             Wind = new float4((float)_content.Gusts.Offset, 0, (float)_content.Gusts.LastOffset, 0),
             WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
@@ -860,9 +854,10 @@ internal sealed unsafe class GrassDraw : IDisposable
         return w < 0 ? w + GrassWind.Period : w;
     }
 
-    // Where a View's gusts are, or zeros while the game hands in no air: its row tells the shader which (GrassView.atlas).
+    // Where a View's gusts are. While the game hands in no air, which its row tells the shader (GrassView.atlas): zeros for the header, which holds no
+    // address, and for the 128 KB of texels a buffer that is as large.
     private (ulong Gusts, ulong Texels) GustsFor(int slot, int view) =>
-        _content is { Air: not null, GustMaps: { } maps } && maps.AddressOf(view, slot) is { Header: not 0 } map ? map : (_gpu.Zeros, _gpu.Zeros);
+        _content is { Air: not null, GustMaps: { } maps } && maps.AddressOf(view, slot) is { Header: not 0 } map ? map : (_gpu.Zeros, _content.Interaction!.AnyField);
 
     // The shared lists for this Frame's Quality, the slot's counts, settings and node table.
     private Push PushFor(Frame frame, int slot, int view, in GrassInputs inputs)
@@ -920,12 +915,10 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _modules[0], Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return _modules[0].CreateCompute(cache, info);
         }
     }
 
@@ -955,7 +948,7 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     // As the foliage's pipelines: double-sided, the pre-pass writing depth, normal, material and motion, the shading
     // testing depth EQUAL and writing colour alone.
-    private VkPipeline CreateDraw(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass, VkPipelineLayout layout)
+    private VkPipeline CreateDraw(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass, VkPipelineLayout layout)
     {
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
@@ -964,8 +957,8 @@ internal sealed unsafe class GrassDraw : IDisposable
             var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &presetValue };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment, SpecializationInfo = &specialization };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -1030,9 +1023,7 @@ internal sealed unsafe class GrassDraw : IDisposable
                 DynamicState = &dynamic,
                 Layout = layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return module.CreateGraphics(cache, info);
         }
     }
 
@@ -1129,13 +1120,6 @@ internal sealed unsafe class GrassDraw : IDisposable
             table.vkDestroyDescriptorSetLayout.Invoke(handle, _shadowSetLayout, null);
         }
 
-        foreach (var module in _modules)
-        {
-            if (!module.IsNull())
-            {
-                table.vkDestroyShaderModule.Invoke(handle, module, null);
-            }
-        }
     }
 
     internal enum SliceState
@@ -1215,7 +1199,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         public float4 Up;
         public float4 East;
 
-        public readonly string? NullAddress =>
+        public readonly string? WrongAddress(ulong zeros) =>
             Field == 0 ? nameof(Field) :
             Ground == 0 ? nameof(Ground) : null;
     }
@@ -1240,7 +1224,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         public ulong LayNow;
         public ulong LayBefore;
 
-        public readonly string? NullAddress =>
+        public readonly string? WrongAddress(ulong zeros) =>
             LayNow == 0 ? nameof(LayNow) :
             LayBefore == 0 ? nameof(LayBefore) : null;
     }
@@ -1270,13 +1254,13 @@ internal sealed unsafe class GrassDraw : IDisposable
         public ulong Gusts;
         public ulong GustTexels;
 
-        public readonly string? NullAddress =>
+        public readonly string? WrongAddress(ulong zeros) =>
             View == 0 ? nameof(View) :
             Groups == 0 ? nameof(Groups) :
             Nodes == 0 ? nameof(Nodes) :
-            Items == 0 ? nameof(Items) :
-            Blades == 0 ? nameof(Blades) :
-            Counts == 0 ? nameof(Counts) :
+            Items == 0 || Items == zeros ? nameof(Items) :
+            Blades == 0 || Blades == zeros ? nameof(Blades) :
+            Counts == 0 || Counts == zeros ? nameof(Counts) :
             Settings == 0 ? nameof(Settings) :
             Gusts == 0 ? nameof(Gusts) :
             GustTexels == 0 ? nameof(GustTexels) : null;

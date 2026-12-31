@@ -106,35 +106,25 @@ public sealed unsafe class GustMapGpuTests
         return shader;
     }
 
-    // The probe's pipeline, which ShaderCodeTests reads too. The caller destroys all three.
-    internal static (VkShaderModule Module, VkPipelineLayout Layout, VkPipeline Pipeline) MakePipeline(GpuDevice gpu, CompiledShader shader)
+    // The probe's pipeline, which ShaderCodeTests reads too. The caller destroys both.
+    internal static (VkPipelineLayout Layout, VkPipeline Pipeline) MakePipeline(GpuDevice gpu, CompiledShader shader)
     {
-        var device = gpu.Device;
-        ref var table = ref device.PInvoke;
-        VkShaderModule module;
+        var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(Push) };
+        var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
-        VkPipeline pipeline;
-        fixed (byte* code = shader.Spirv.Span)
+        GpuDevice.Check(gpu.Device.PInvoke.vkCreatePipelineLayout.Invoke(gpu.Device.Handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         fixed (byte* name = "gustProbe\0"u8)
         {
-            var moduleInfo = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(device.Handle, &moduleInfo, null, &module), "vkCreateShaderModule");
-            var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(Push) };
-            var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
-            GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(device.Handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
-            var info = new VkComputePipelineCreateInfo { Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = name }, Layout = layout };
-            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(device.Handle, default, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+            var info = new VkComputePipelineCreateInfo { Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name }, Layout = layout };
+            return (layout, new PipelineShader(gpu.Device, shader).CreateCompute(default, info));
         }
-
-        return (module, layout, pipeline);
     }
 
-    internal static void Destroy(GpuDevice gpu, (VkShaderModule Module, VkPipelineLayout Layout, VkPipeline Pipeline) made)
+    internal static void Destroy(GpuDevice gpu, (VkPipelineLayout Layout, VkPipeline Pipeline) made)
     {
         ref var table = ref gpu.Device.PInvoke;
         table.vkDestroyPipeline.Invoke(gpu.Device.Handle, made.Pipeline, null);
         table.vkDestroyPipelineLayout.Invoke(gpu.Device.Handle, made.Layout, null);
-        table.vkDestroyShaderModule.Invoke(gpu.Device.Handle, made.Module, null);
     }
 
     private static double3[] Run(GpuDevice gpu, CompiledShader shader, (ulong Header, ulong Texels) map, double3[] places)
@@ -154,7 +144,7 @@ public sealed unsafe class GustMapGpuTests
 
         GpuDevice.Check(gpu.Allocator.FlushAllocation(memory, default, (Brutal.ByteSize)(nuint)bytes), "vmaFlushAllocation");
         var made = MakePipeline(gpu, shader);
-        var (_, layout, pipeline) = made;
+        var (layout, pipeline) = made;
         var pool = device.CreateCommandPool(new VkCommandPoolCreateInfo { QueueFamilyIndex = gpu.QueueFamily }, null);
         try
         {

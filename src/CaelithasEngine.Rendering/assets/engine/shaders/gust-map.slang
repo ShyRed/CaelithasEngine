@@ -3,7 +3,7 @@
 //
 // AMD's compiler gets device addresses wrong in some forms (docs/design/gpu-workarounds.md, #402, #494, #597), so whoever reads the map:
 // - takes both addresses from a push constant or a binding of its own, never out of a row of some other buffer, and never null: a flag says
-//   whether there is a map, and zeros stand for none (GpuDevice.Zeros);
+//   whether there is a map, and without one zeros stand for the header and some buffer of GustMap.Texels words of 64 bits or more for the texels;
 // - reads fields through the header's pointer and hands them on, and copies no GustRow or GustHeader by value;
 // - builds the index of a texel from unsigned terms alone.
 

@@ -9,8 +9,10 @@ namespace CaelithasEngine.Rendering.Tests.Devices;
 // (GpuDevice.CheckAddresses). The Gpu tests hold that for what the passes hand over; here, that no record is forgotten.
 public sealed class AddressRecordTests
 {
+    private const ulong Zeros = 7;
+
     [Fact]
-    public void Every_record_with_addresses_names_the_one_that_is_null()
+    public void Every_record_with_addresses_names_one_that_is_null_or_writes_to_the_zeros()
     {
         // Device addresses are the only public fields of 64 bits; beside a buffer's handle or an object one never leaves the processor. The clouds'
         // shadow lies in the Views' constants, which name its two.
@@ -19,26 +21,36 @@ public sealed class AddressRecordTests
             .ToArray();
 
         Assert.True(records.Length >= 20, $"Only {records.Length} records have addresses.");
+        var written = 0;
         foreach (var type in records)
         {
             Assert.True(type.IsAssignableTo(typeof(IAddressRecord)), $"{type} has addresses: make it an IAddressRecord and check it where a shader gets it.");
             var record = Activator.CreateInstance(type)!;
             foreach (var field in Addresses(type))
             {
-                Assert.Equal(field.Name, ((IAddressRecord)record).NullAddress);
+                Assert.Equal(field.Name, ((IAddressRecord)record).WrongAddress(Zeros));
                 field.SetValue(record, 1UL);
             }
 
+            // The zeros are right for what is read, never for what is written.
             foreach (var field in Addresses(type))
             {
                 field.SetValue(record, 0UL);
-                Assert.Equal(field.Name, ((IAddressRecord)record).NullAddress);
+                Assert.Equal(field.Name, ((IAddressRecord)record).WrongAddress(Zeros));
+                field.SetValue(record, Zeros);
+                if (((IAddressRecord)record).WrongAddress(Zeros) == field.Name)
+                {
+                    written++;
+                }
+
                 field.SetValue(record, 1UL);
             }
         }
 
-        Assert.Contains("One.Second is a null address", Assert.Throws<InvalidOperationException>(() => GpuDevice.ThrowIfNullAddress(new One(1, 0))).Message, StringComparison.Ordinal);
-        GpuDevice.ThrowIfNullAddress(new One(1, 2));
+        Assert.True(written >= 25, $"Only {written} addresses that shaders write are kept from the zeros.");
+        Assert.Contains("One.Second is a null address", Assert.Throws<InvalidOperationException>(() => GpuDevice.ThrowIfWrongAddress(new One(1, 0), Zeros)).Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => GpuDevice.ThrowIfWrongAddress(new One(Zeros, Zeros), Zeros));
+        GpuDevice.ThrowIfWrongAddress(new One(Zeros, 1), Zeros);
     }
 
     private static bool StaysHere(Type type) =>
@@ -49,6 +61,7 @@ public sealed class AddressRecordTests
 
     private readonly record struct One(ulong First, ulong Second) : IAddressRecord
     {
-        public string? NullAddress => First == 0 ? nameof(First) : Second == 0 ? nameof(Second) : null;
+        // A shader reads the first and writes the second.
+        public string? WrongAddress(ulong zeros) => First == 0 ? nameof(First) : Second == 0 || Second == zeros ? nameof(Second) : null;
     }
 }

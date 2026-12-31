@@ -158,7 +158,7 @@ struct GrassView
     int4 layLive;        // the rectangle of the map this Frame's field was written in: xy its first texel, zw past its last;
                          // all grass outside stands
     int4 layLiveBefore;  // the last field's, on its own map
-    uint2* layNow;       // this Frame's Interaction Field (grass-interaction.slang), zeros while no grass is pressed
+    uint2* layNow;       // this Frame's Interaction Field (grass-interaction.slang); no press pass reads it while no grass is pressed
     uint2* layBefore;    // the last Frame's; read only while atlas.y is 1
 };
 
