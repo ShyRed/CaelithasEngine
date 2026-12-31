@@ -840,6 +840,10 @@ _Avoid_: morphs, blend shapes, morph pack
 One piece of clothing in the order it is worn: a tunic, a hood, a helm. It is made for the body under it, hides what it covers, and bends with it.
 _Avoid_: outfit (that is all of them), cloth (a material), skin, proxy
 
+**Cloak**:
+A Garment that is held at the throat and hangs free from the shoulders on Linked Chains of its own. It is laid over all else that is worn, and is a mesh of its own.
+_Avoid_: cape (a short Cloak), mantle, coat (that has sleeves)
+
 **Stone Walker**:
 A Creature of 12 to 20 loose rocks on two, four or six legs. Every stone is rigid and hangs on one bone, so nothing bends. `StoneWalkerGenerator` makes it.
 _Avoid_: golem, stone golem, rock monster
