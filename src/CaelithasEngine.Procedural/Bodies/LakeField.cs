@@ -566,10 +566,10 @@ internal sealed class LakeField
             return (level, Math.Min(strength, _size * AtShore * (1 - FlatAt(weight))));
         }
 
-        // Inside, hills make islands near the shore only.
+        // Inside, hills make islands near the shore only, and in a dry bed as few as outside: where a lake ends right at its bed's edge the ground leapt there.
         var deep = (DeepAt(weight) * (1 - (Shallower * inBed))) + (_size * Dry * Math.Min(1, (weight - Shore) / Flats) * inBed);
         deep += Math.Max(0, level - deep - smooth) * Ease((weight - Shore) / 0.3);
-        return (level - deep, Math.Min(strength, _size * AtShore * (1 - Ease((weight - Shore) / 0.3))));
+        return (level - deep, Math.Min(strength, _size * AtShore * (1 - inBed) * (1 - Ease((weight - Shore) / 0.3))));
     }
 
     // From the edge on hills are gone within some hundred metres.

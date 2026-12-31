@@ -154,7 +154,7 @@ With lakes on, One Continent had an inland ocean of 5,050,000 km² at 5,697 m, a
 | Thousand Islands | 2 of 152 | 997,000 → 989,000 | 14,391, the same |
 | One Continent | 32 of 502 | 6,711,000 → 3,702,000 | 30,011 → 31,394 |
 
-- **The ocean** has 2,108,000 km² at 277 m now. Finer ground has a lower way out still, which the map doesn't know.
+- **The ocean** has 2,108,000 km² (1.9 million by true cell area) at 277 m now, a true balance: as much leaves as comes.
 - **No water is lost:** 0.3% of what runs off One Continent was sent into a basin that couldn't lose it. Now all of it reaches the sea or goes into the air.
 - **River Country lost its fourth largest lake,** 154,000 km² at 86 m over a floor under -3,300 m. It is open to the sea and is a bay now.
 - **The ground isn't routed again** once a basin runs over. A river that falls into an empty hollow passes by a full one, which then dries up: judged again and again, the two took turns. The ways are turned round from the lake's floor to its way out, and a river on the way itself passes by.
