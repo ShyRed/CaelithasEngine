@@ -62,11 +62,11 @@ public sealed record PostEffects
     /// <summary>How far colour fades into scotopic blue in the dark, from 0 (never) to 1 (as an eye does): 1 by default.</summary>
     public float NightVision { get; init; } = 1f;
 
-    /// <summary>From how many stops over Middle Grey what a <see cref="LocalLight"/> lights holds its colour: 1.5 by default. 16 is as good as never.</summary>
+    /// <summary>From how many stops over Middle Grey what a <see cref="LocalLight"/> lights and what glows by itself hold their colour: 1.5 by default. 16 is as good as never.</summary>
     /// <remarks>
     /// A fire far off in a dark night is bright beyond what the tone curve shows in colour: without this the ground beside
     /// it turns white. Past the start each stop counts a quarter, so it stays orange and near is still brighter than far.
-    /// The light itself, and what the sun or the moon lights, stay as they are.
+    /// A flame and a <see cref="Materials.Material.Emissive"/> are held alike. What the sun or the moon lights stays as it is.
     /// </remarks>
     public float HoldColorStops { get; init; } = 1.5f;
 
