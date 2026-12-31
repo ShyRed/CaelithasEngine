@@ -280,7 +280,10 @@ public sealed class BodyWeather : IGustSource
         if (hasSystems)
         {
             var moment = MomentOf(direction, time);
-            Blow(moment, prevailing, chances, isWindOnly: false, ref sum);
+            var gusts = sum.Gusts;
+            sum = default;
+            Blow(moment, [time], prevailing, chances, hasRain: true, new Span<WeatherSum>(ref sum));
+            sum.Gusts += gusts;
             if (sum.Showers > 0 && _tables.Showers is { } showers)
             {
                 // The showers share out what the areas have for them. More of them at their hour, not heavier ones.
@@ -375,13 +378,13 @@ public sealed class BodyWeather : IGustSource
             Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
             chances = chances[.._tables.Rings.Length];
             var prevailing = climate.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out _, out _, out _) * _tables.WindFactor;
-            var moment = MomentOf(direction, time);
-            Blow(moment, prevailing, chances, isWindOnly: true, ref now);
-            if (isGusty)
-            {
-                Blow(moment with { Time = old }, prevailing, chances, isWindOnly: true, ref before);
-                Blow(moment with { Time = next }, prevailing, chances, isWindOnly: true, ref after);
-            }
+            Span<WeatherSum> sums = stackalloc WeatherSum[3];
+            sums.Clear();
+            ReadOnlySpan<UniverseTime> times = [time, old, next];
+            var count = isGusty ? 3 : 1;
+            Blow(MomentOf(direction, time), times[..count], prevailing, chances, hasRain: false, sums[..count]);
+            (now, before, after) = (sums[0], sums[1], sums[2]);
+            now.Gusts += PlainGusts;
         }
 
         now.Gusts = Math.Min(1, now.Gusts);
@@ -416,7 +419,8 @@ public sealed class BodyWeather : IGustSource
         DetMath.Atan2(direction.Y, direction.X) / (2 * Math.PI),
         time);
 
-    private void Blow(in WeatherMoment moment, double3 prevailing, ReadOnlySpan<WeatherChance> chances, bool isWindOnly, ref WeatherSum sum)
+    // The wind of all systems at some instants, and at the first one the rest too, with rain if it is asked for.
+    private void Blow(in WeatherMoment moment, ReadOnlySpan<UniverseTime> times, double3 prevailing, ReadOnlySpan<WeatherChance> chances, bool hasRain, Span<WeatherSum> sums)
     {
         var shares = 0.0;
         for (var kind = 0; kind < chances.Length; kind++)
@@ -425,19 +429,22 @@ public sealed class BodyWeather : IGustSource
         }
 
         var showers = 0.0;
-        var added = default(WeatherSum);
         for (var kind = 0; kind < chances.Length; kind++)
         {
             var chance = chances[kind];
-            var before = added.Rain;
-            _tables.Rings[kind].Add(moment, chance with { RainShare = isWindOnly || shares <= 0 ? 0 : chance.RainShare / shares }, ref added);
-            showers += (added.Rain - before) * _tables.Rings[kind].Showery;
+            var before = sums[0].Rain;
+            _tables.Rings[kind].AddAll(moment, times, chance with { RainShare = !hasRain || shares <= 0 ? 0 : chance.RainShare / shares }, sums);
+            showers += (sums[0].Rain - before) * _tables.Rings[kind].Showery;
         }
 
-        sum.Wind = prevailing + (Level(added.Wind, moment.Place) * _tables.Storminess);
-        sum.Warmer = added.Warmer * _tables.Storminess;
-        sum.Gusts += added.Gusts * _tables.Storminess;
-        (sum.Rain, sum.Clouds, sum.Showers) = (added.Rain, added.Rain, showers);
+        foreach (ref var sum in sums)
+        {
+            sum.Wind = prevailing + (Level(sum.Wind, moment.Place) * _tables.Storminess);
+        }
+
+        ref var now = ref sums[0];
+        (now.Warmer, now.Gusts) = (now.Warmer * _tables.Storminess, now.Gusts * _tables.Storminess);
+        (now.Clouds, now.Showers) = (now.Rain, showers);
     }
 
     // What the Climate has of rain: this time of year's share, and metres a year.
