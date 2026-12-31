@@ -1,6 +1,6 @@
 # Animals
 
-Status: a red deer hind and her coat (M4 slice B5) and a horse's body (B9, piece 1) are built; its strides, mane and tail follow ([m4-horse.md](../plans/m4-horse.md)) · Package: `CaelithasEngine.Procedural` (`Creatures`) · Part of [creatures.md](creatures.md)
+Status: a red deer hind and her coat (M4 slice B5) and a horse's body and strides (B9, pieces 1 and 2) are built; its mane and tail follow ([m4-horse.md](../plans/m4-horse.md)) · Package: `CaelithasEngine.Procedural` (`Creatures`) · Part of [creatures.md](creatures.md)
 
 How an animal's bones, skin and coat come from a Body Plan. How it walks is in [gaits.md](gaits.md), and what grazes together in [herds.md](herds.md).
 
@@ -32,7 +32,7 @@ All of it is data, off by default: the hind's and the barrel's bones, poses and 
 
 - **A hoof is a bone of its own** (`AnimalLeg.Hoof`, `Leg.Hoof`). It lies flat while it carries, and the pastern over it goes down under the weight (`Gives`); in the air it is tucked under (`Tucks`). In one piece with the pastern it cost 4 to 5 cm at the fetlock when a horse's walk was traced ([gaits.md](gaits.md#a-hoof-under-its-pastern)).
 - **The right foot lands when it says** (`AnimalLeg.Right`, `AnimalGait.Right`), for a canter, a gallop or a limp. Left out, half a stride after the left.
-- **A trunk of several bones** is only more joints in the plan. The horse has pelvis, loins and chest, in this order: legs, neck and tail hang on whichever is nearest. Nothing bends them yet; traced strides will.
+- **A trunk of several bones** is only more joints in the plan. The horse has pelvis, loins and chest, in this order: legs, neck and tail hang on whichever is nearest. Traced strides bend them ([gaits.md](gaits.md#going-by-clips)); its calculated gait doesn't.
 - **A crest** (`AnimalPart.Crest`) is a part without bones that lies along another and bends with it: a cropped mane on a neck, spikes on a back.
 
 **How a horse is told from a deer in numbers** ([research](../research/horse-and-riding.md)): the lower legs are shorter and thicker, the chest is about half of the height, the head hangs steeper, and the croup is a little higher than the withers. The outline is read off side photographs of a Black Forest horse, and the leg's bones are within 5% of measured ones, which a test holds. The breed weighs 500 to 600 kg at 1.48 to 1.56 m ([Wikipedia](https://en.wikipedia.org/wiki/Black_Forest_Horse)) [S], so the plan has 150 kg at 1 m, about 500 at 1.5; the hind has 80.

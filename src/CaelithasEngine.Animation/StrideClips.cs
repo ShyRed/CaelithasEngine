@@ -34,6 +34,9 @@ public sealed class StrideClips(Skeleton skeleton, BoneNames names)
     // fall; with a third they step as on the level, and lean by the same share.
     private const float SlopeShare = 0.35f;
 
+    // On more legs the trunk lies along the slope, and its legs with it. With none of it the forelegs landed 9 cm short of ground that falls 12 degrees, and slid; with all of it hooves lag behind as the gait changes.
+    private const float SlopeShareOnMore = 0.7f;
+
     private readonly List<StrideClip> _clips = [];
     private readonly List<Gait> _gaits = [];
 
@@ -73,7 +76,7 @@ public sealed class StrideClips(Skeleton skeleton, BoneNames names)
 
         _gaits.Add(new Gait
         {
-            Phases = stride.Phases, Duty = down / (down + air), Stride = speed * (down + air), Speed = speed, Trail = stride.Trail, Leans = skeleton.Legs.Length == 2 ? SlopeShare : 0, Lift = 0.1f * stride.Stride, Longest = 1.3,
+            Phases = stride.Phases, Duty = down / (down + air), Stride = speed * (down + air), Speed = speed, Trail = stride.Trail, Leans = skeleton.Legs.Length == 2 ? SlopeShare : SlopeShareOnMore, Lift = 0.1f * stride.Stride, Longest = 1.3,
         });
         return this;
     }
@@ -329,7 +332,7 @@ internal sealed class StrideClip
 
         // How far to the side it stands, and how much farther ahead it lands than the feet do on average.
         public void Stands(float trail, float stride) =>
-            Beside = new Vector3(Enumerable.Range(0, 33).Average(i => Sole(i / 32.0).X) - leg.Sole.X, 0, Sole(0).Z - leg.Sole.Z - ((0.5f - trail) * (float)duty * stride));
+            Beside = new Vector3(Enumerable.Range(0, 33).Average(i => Sole(i / 32.0).X) - leg.Sole.X, 0, ComesDown(stride) - leg.Sole.Z - ((0.5f - trail) * (float)duty * stride));
 
         public void Take(int key, Vector3[] places, Quaternion[] turns)
         {
@@ -402,7 +405,7 @@ internal sealed class StrideClip
             for (var i = 0; i <= 32; i++)
             {
                 var at = Around(lands + (i / 32.0 * duty), keys);
-                var place = new Vector3(leg.Sole.X + Beside.X, 0, Sole(0).Z - (i / 32f * (float)duty * stride));
+                var place = new Vector3(leg.Sole.X + Beside.X, 0, ComesDown(stride) - (i / 32f * (float)duty * stride));
                 most = MathF.Max(most, LegIk.Missing(StrideClip.At(_hip, at) - place - Over(at), Reaches * length));
             }
 
@@ -438,7 +441,7 @@ internal sealed class StrideClip
         {
             const double Little = 0.04;
             Settles = (Off(Little) - Off(0)) / (float)Little;
-            return 0.5f - ((Sole(0).Z - leg.Sole.Z) / ((float)duty * stride));
+            return 0.5f - ((ComesDown(stride) - leg.Sole.Z) / ((float)duty * stride));
 
             Vector3 Off(double since)
             {
@@ -456,6 +459,10 @@ internal sealed class StrideClip
             var (stands, gives) = Down(ankle.Y, _shape.Rolls(roll), toes);
             return new LegMoment(ankle, roll, toes, stands, gives, StrideClip.At(_knee, at), StrideClip.At(_hip, at));
         }
+
+        // Where along the way it lands. A hoof comes down on its heel and says so only once it lies flat: by where it is through the middle of its stand, and how far the ground has gone by then.
+        private float ComesDown(float stride) =>
+            _shape.IsHoof ? Enumerable.Range(4, 9).Average(i => Sole(i / 16.0).Z + (i / 16f * (float)duty * stride)) : Sole(0).Z;
 
         // Where the sole would lie flat under the foot as it is rolled, at a share of its time down.
         private Vector3 Sole(double share)
@@ -477,6 +484,12 @@ internal sealed class StrideClip
         {
             // As the heel comes up the toes tip over as far as that takes. By how far the clip's own turn up it would be too much or too little: whoever was recorded has other toes.
             // They begin to softly: a foot that rolls higher than the clip's for a while has no use for it until then.
+            if (_shape.IsHoof)
+            {
+                // A hoof stands as the clip's does: flat, then over its tip. The pastern on it gives of itself.
+                return (MathF.Max(0, toes), 0);
+            }
+
             var rise = (ankle + _lies - _shape.Over(roll, 0).Y) / _give;
             var stands = roll > 0 ? _shape.ToesUp(_give * (rise > 20 ? rise : MathF.Log(1 + MathF.Exp(rise))) * (float)Eased(roll / 0.2)) : toes * (float)Eased(-roll / 0.3);
 
@@ -537,6 +550,7 @@ internal sealed class FootShape
     private readonly Vector3 _heel;
     private readonly Vector3 _tip;
     private readonly float _highest;
+    private readonly bool _isHoof;
 
     public FootShape(Leg leg, Skeleton skeleton)
     {
@@ -546,6 +560,8 @@ internal sealed class FootShape
             Toes = skeleton.Bones[i].Parent == leg.Foot ? i : Toes;
         }
 
+        (_isHoof, Toes) = leg.Hoof >= 0 ? (true, leg.Hoof) : (false, Toes);
+
         (_ankle, _heel, _tip) = (skeleton.Bones[leg.Foot].Position - leg.Sole, new Vector3(0, 0, -leg.Heel), new Vector3(0, 0, leg.Toe));
 
         // Without toes the whole foot rolls over its tip.
@@ -554,8 +570,11 @@ internal sealed class FootShape
         _highest = MathF.Atan2(MathF.Max(0.01f, Reach), MathF.Max(0.01f, _ankle.Y - _ball.Y));
     }
 
-    // The bone of the toes, or -1.
+    // The bone of the toes, or of a hoof, or -1.
     public int Toes { get; }
+
+    // Whether the foot stands on a hoof: then it turns about the hoof's joint both ways, and goes down behind it as it bears weight, where a person's comes to stand on its heel.
+    public bool IsHoof => _isHoof;
 
     // How far ahead of the ankle the ball is.
     public float Reach { get; }
@@ -572,6 +591,12 @@ internal sealed class FootShape
     [HotPath]
     public float Rolls(float roll)
     {
+        // A pastern goes as far as the clip's: what comes off the ground with it is the hoof, which has its own turn.
+        if (_isHoof)
+        {
+            return roll;
+        }
+
         var easy = 0.7f * _highest;
         return roll <= easy ? roll : easy + ((_highest - easy) * MathF.Tanh((roll - easy) / (_highest - easy)));
     }
@@ -590,7 +615,7 @@ internal sealed class FootShape
     public Vector3 Ball(float toes) => _tip + Vector3.Transform(_ball - _tip, Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.Max(0, toes)));
 
     [HotPath]
-    public Vector3 Over(float roll, float toes) => roll < 0
+    public Vector3 Over(float roll, float toes) => roll < 0 && !_isHoof
         ? _heel + Vector3.Transform(_ankle - _heel, Quaternion.CreateFromAxisAngle(Vector3.UnitX, roll))
         : Ball(toes) + Vector3.Transform(_ankle - _ball, Quaternion.CreateFromAxisAngle(Vector3.UnitX, roll));
 }

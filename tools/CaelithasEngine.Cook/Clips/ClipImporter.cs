@@ -74,7 +74,7 @@ public sealed class ClipImporter : IImporter
             ClipFile clip;
             try
             {
-                clip = ClipCooker.Cook(movement, BoneMap.Find(movement.Bones, list.Bones, list.BoneMap), Stance(movement, rest), entry, list.Scale);
+                clip = ClipCooker.Cook(movement, BoneMap.Find(movement.Bones, list.Bones, list.BoneMap, list.Body ?? ClipBody.Person), Stance(movement, rest), entry, list.Scale, list.Body);
             }
             catch (InvalidDataException exception)
             {
