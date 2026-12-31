@@ -11,13 +11,17 @@ namespace CaelithasEngine.Animation.Tests;
 public sealed class CloakTests
 {
     // The traveller's cloak on a broad man, and unlike it a short cape, open alike on both sides, on a slim woman. As they walk and run no sleeve comes
-    // through the cloth. An arm swings back at every step, so a cloak that lets it through shows it at once.
+    // through the cloth: an arm swings back at every step, so a cloak that lets it through shows it at once. Nor does one of arms held as a clip may hold
+    // them. And the cloak stays on: a sleeve that nothing covers would pass too, so the back of shoulders and upper arms has to be under cloth.
     [Theory]
     [Trait("Category", "Slow")]
-    [InlineData("cloak", 1.4)]
-    [InlineData("cloak", 3.5)]
-    [InlineData("cape", 1.4)]
-    public void Of_OnSomebodyWhoWalks_KeepsSleevesBeneath(string what, double speed)
+    [InlineData("cloak", 1.4, "swing")]
+    [InlineData("cloak", 3.5, "swing")]
+    [InlineData("cape", 1.4, "swing")]
+    [InlineData("cloak", 1.4, "elbows back")]
+    [InlineData("cloak", 1.4, "ahead")]
+    [InlineData("cloak", 1.4, "torch")]
+    public void Of_OnSomebodyWhoWalks_KeepsSleevesBeneath(string what, double speed, string arms)
     {
         var who = what == "cloak" ? HumanRecipe.From(1.85f, Seed.From(4)) with { Male = 1, Muscle = 0.85f, Weight = 0.65f } : HumanRecipe.From(1.6f, Seed.From(3)) with { Male = 0, Muscle = 0.35f, Weight = 0.25f };
         var dressed = new HumanMeshRecipe(who, HumanLook.InTunic);
@@ -29,12 +33,22 @@ public sealed class CloakTests
 
         var chains = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak));
         var driver = new GaitDriver(cloak.Skeleton, human.Gait);
+        var layers = new PoseLayers(cloak.Skeleton, cloak.Names);
+        if (arms != "swing")
+        {
+            layers.Add(HumanoidBones.LeftUpperArm, HumanoidBones.LeftLowerArm, HumanoidBones.RightUpperArm, HumanoidBones.RightLowerArm).Play(Held(arms));
+        }
+
         var ground = new HillySurface(6_371_000, height: 0.02, length: 22);
         var (cloth, joints) = (cloak.Mesh.Levels[1], cloak.Skeleton.Joints);
-        int[] arms = [human.Names.IndexOf(HumanoidBones.LeftUpperArm), human.Names.IndexOf(HumanoidBones.LeftLowerArm), human.Names.IndexOf(HumanoidBones.RightUpperArm), human.Names.IndexOf(HumanoidBones.RightLowerArm)];
-        var sleeves = Enumerable.Range(0, body.Vertices.Length).Where(vertex => vertex % 3 == 0 && arms.Contains(body.Weights[vertex][0].Bone)).ToArray();
+        int[] parts = [human.Names.IndexOf(HumanoidBones.LeftUpperArm), human.Names.IndexOf(HumanoidBones.LeftLowerArm), human.Names.IndexOf(HumanoidBones.RightUpperArm), human.Names.IndexOf(HumanoidBones.RightLowerArm)];
+        var sleeves = Enumerable.Range(0, body.Vertices.Length).Where(vertex => vertex % 3 == 0 && parts.Contains(body.Weights[vertex][0].Bone)).ToArray();
         double3 up = new(0, 1, 0), heading = new(0, 0, 1);
-        var (through, looked) = (0, 0);
+        int[] trunk = [human.Names.IndexOf(HumanoidBones.UpperChest), human.Names.IndexOf(HumanoidBones.LeftShoulder), human.Names.IndexOf(HumanoidBones.RightShoulder)];
+        var shoulders = Enumerable.Range(0, body.Vertices.Length).Where(vertex => trunk.Contains(body.Weights[vertex][0].Bone) && body.Vertices[vertex].Normal is { Z: < -0.6f } && MathF.Abs(body.Vertices[vertex].Position.X) > 0.06f).ToArray();
+        int[] uppers = [parts[0], parts[2]];
+        var backs = Enumerable.Range(0, body.Vertices.Length).Where(vertex => uppers.Contains(body.Weights[vertex][0].Bone) && body.Vertices[vertex].Normal is { Z: < -0.6f }).ToArray();
+        var (through, looked, bare, seen, bareArms, seenArms) = (0, 0, 0, 0, 0, 0);
         for (var frame = 0; frame < 270; frame++)
         {
             up += heading * (speed / 60 / 6_371_000);
@@ -42,8 +56,9 @@ public sealed class CloakTests
             heading -= up * double3.Dot(heading, up);
             heading *= 1 / heading.Length();
             driver.Advance(ground, new CreatureMotion(up, heading, speed, 0), 1.0 / 60);
+            layers.Apply(driver.Pose, 1.0 / 60);
             chains.Apply(driver.Pose, up * -9.81, default, 1.0 / 60);
-            if (frame < 120 || frame % 7 != 0)
+            if (frame < 120 || frame % 2 != 0)
             {
                 continue;
             }
@@ -51,6 +66,24 @@ public sealed class CloakTests
             var bones = driver.Pose.Bones.ToArray();
             var places = cloth.Vertices.ToArray().Select((vertex, i) => Moved(vertex.Position, cloth.Weights[i], bones, joints)).ToArray();
             var indices = cloth.Indices.ToArray();
+            (bare, seen) = (bare + shoulders.Count(vertex => !IsCovered(vertex)), seen + shoulders.Length);
+            (bareArms, seenArms) = (bareArms + backs.Count(vertex => !IsCovered(vertex)), seenArms + backs.Length);
+
+            // Straight out from the back: cloth within a forearm's length.
+            bool IsCovered(int vertex)
+            {
+                var at = Moved(body.Vertices[vertex].Position, body.Weights[vertex], bones, joints);
+                for (var i = 0; i < indices.Length; i += 3)
+                {
+                    if (Meets(at, at - new Vector3(0, 0, 0.25f), places[indices[i]], places[indices[i + 1]], places[indices[i + 2]]))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
             foreach (var vertex in sleeves)
             {
                 // From the middle of the arm to its sleeve: cloth on that way means that the sleeve is outside.
@@ -67,8 +100,29 @@ public sealed class CloakTests
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"{what} at {speed} m/s: {through} of {looked} places on the sleeves are outside");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{what} at {speed} m/s, arms {arms}: {through} of {looked} places on the sleeves are outside, {bare} of {seen} on the shoulders and {bareArms} of {seenArms} on the upper arms bare");
         Assert.True(looked > 5_000 && through < looked / 1000, $"{through} of {looked} places on the sleeves are outside the {what}.");
+
+        // Arms that are held ahead or raised come out in front, and leave their backs bare.
+        Assert.True(arms is "ahead" or "torch" || (seen > 500 && bare < seen / 20 && bareArms < seenArms / 5), $"{bare} of {seen} places on the back of the shoulders are bare, and {bareArms} of {seenArms} on the upper arms.");
+    }
+
+    // Arms as a clip may hold them: elbows bent to a right angle and swung far back, both stretched ahead, and the right one raised with a torch.
+    private static Clip Held(string arms)
+    {
+        var draft = new ClipDraft(arms, seconds: 1);
+        foreach (var side in (ReadOnlySpan<string>)["left", "right"])
+        {
+            var (upper, lower) = arms switch
+            {
+                "elbows back" => (0.9f, -1.57f),
+                "ahead" => (-1.3f, -0.2f),
+                _ => side == "right" ? (-0.9f, -1.5f) : (0, 0),
+            };
+            draft.Turn(side + "UpperArm", 0, Quaternion.CreateFromAxisAngle(Vector3.UnitX, upper)).Turn(side + "LowerArm", 0, Quaternion.CreateFromAxisAngle(Vector3.UnitX, lower));
+        }
+
+        return draft.Build();
     }
 
     // As much as the sample gives a Generator.

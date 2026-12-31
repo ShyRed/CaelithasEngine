@@ -15,7 +15,7 @@ internal sealed class CloakDrape
 {
     // Up to here it is the turned-over collar; and from here on it hangs free.
     public const float Roll = 0.08f;
-    public const float Free = 0.34f;
+    public const float Free = 0.21f;
 
     private const int Round = 96;
     private const int Upper = 24;
@@ -38,11 +38,16 @@ internal sealed class CloakDrape
     // About how many metres of cloth lie between two whole numbers along, on the shoulders.
     private const float Metre = 0.9f;
 
-    // How much thicker than its sleeve an arm's capsule is at its lower end, in metres.
+    // How much thicker than its sleeve an elbow counts, in metres.
     private const float Elbow = 0.02f;
 
-    // How far below the arms' joints it begins to hang, in metres; from the middle in front, how far round each edge is held at the throat.
-    private const float Drop = 0.075f;
+    // How far above the arms' joints it begins to hang, in metres. Beside an arm lower, just outside it, or the cloth slides off the shoulder; behind
+    // and before it higher, on top of the shoulder, as an arm that swings sweeps through what lies below. An arm turns about a line from side to side,
+    // so beside it nothing sweeps.
+    private const float BesideArms = 0.03f;
+    private const float BehindArms = 0.08f;
+
+    // From the middle in front, how far round each edge is held at the throat.
     private const float Throat = 0.10f;
 
     private readonly Cloak _cloak;
@@ -158,8 +163,9 @@ internal sealed class CloakDrape
         var (spine, hips) = (At(HumanoidBones.Spine), At(HumanoidBones.Hips));
         var (left, right) = (At(HumanoidBones.LeftUpperLeg), At(HumanoidBones.RightUpperLeg));
 
-        // A trunk is wider than deep, and most of a cloak lies behind it: between the two.
-        shapes.Add(Fit(HumanoidBones.Spine, spine, At(HumanoidBones.UpperChest) + new Vector3(0, 0.08f, 0), [HumanoidBones.Spine, HumanoidBones.Chest, HumanoidBones.UpperChest], 0.5f));
+        // A trunk is wider than deep, and most of a cloak lies behind it: between the two. It goes with the chest: on the lowest bone of the back it
+        // would stay behind as somebody twists at a run, and the cloak hangs on the chest.
+        shapes.Add(Fit(HumanoidBones.Chest, spine, At(HumanoidBones.UpperChest) + new Vector3(0, 0.08f, 0), [HumanoidBones.Spine, HumanoidBones.Chest, HumanoidBones.UpperChest], 0.5f));
         shapes.Add(Seat());
         foreach (var side in (ReadOnlySpan<string>)["left", "right"])
         {
@@ -167,9 +173,13 @@ internal sealed class CloakDrape
             shapes.Add(Fit(side + "UpperLeg", hip, knee, [side + "UpperLeg"], 0.85f));
             shapes.Add(Fit(side + "LowerLeg", knee, ankle, [side + "LowerLeg"], 0.9f));
 
-            // One for the whole arm, which is nearly straight when it swings back; thicker below, for the elbow that stands out behind it and the hand.
-            var arm = Fit(side + "UpperArm", At(side + "UpperArm"), Vector3.Lerp(At(side + "LowerArm"), At(side + "Hand"), 0.8f), [side + "UpperArm", side + "LowerArm"], 0.9f);
-            shapes.Add(arm with { ToRadius = arm.ToRadius + Elbow });
+            // An arm in two, as a runner's is bent; the lower one with the hand. Thicker at the elbow, or it comes out between two strips.
+            var (elbow, hand) = (At(side + "LowerArm"), At(side + "Hand"));
+            // The upper one as wide as nearly all that hangs on it, or the edge of a cape comes out behind the shoulder.
+            var upper = Fit(side + "UpperArm", At(side + "UpperArm"), elbow, [side + "UpperArm"], 0.97f);
+            var lower = Fit(side + "LowerArm", elbow, hand + (0.3f * (hand - elbow)), [side + "LowerArm"], 0.9f);
+            shapes.Add(upper with { ToRadius = upper.ToRadius + Elbow });
+            shapes.Add(lower with { FromRadius = lower.FromRadius + Elbow });
         }
 
         return shapes.ToImmutable();
@@ -229,14 +239,15 @@ internal sealed class CloakDrape
     {
         var (arms, knees, hips, feet) = ((At(HumanoidBones.LeftUpperArm).Y + At(HumanoidBones.RightUpperArm).Y) / 2, At(HumanoidBones.LeftLowerLeg).Y, At(HumanoidBones.LeftUpperLeg).Y, At(HumanoidBones.LeftFoot).Y);
         var hem = _cloak.Reach < 1 ? float.Lerp(hips, knees, _cloak.Reach) : float.Lerp(knees, feet, _cloak.Reach - 1);
-        var (top, free) = (neck + 0.075f, arms - Drop);
+        var top = neck + 0.075f;
         var slices = (int)((top - hem) / Slice) + 2;
         var wide = Measure(top, slices);
         var lines = new Vector2[slices + 1];
-        var freeSlice = (int)((top - free) / Slice);
         var begins = Begins(wide, top - neck);
         for (var a = 0; a < Round; a++)
         {
+            var beside = 1 - Smooth((MathF.Abs(MathF.Abs(MathF.IEEERemainder(Angle(a), MathF.Tau)) - (MathF.PI / 2)) - 0.15f) / 0.35f);
+            var freeSlice = (int)((top - arms - float.Lerp(BehindArms, BesideArms, beside)) / Slice);
             var first = (int)(begins[a] / Slice) + 1;
             var far = float.MaxValue;
             for (var row = 0; row <= first; row++)

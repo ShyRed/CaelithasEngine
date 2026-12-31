@@ -29,6 +29,7 @@ public sealed class ChainShapesTests
     [InlineData("cloak", "wind from behind", 60, true)]
     [InlineData("cloak", "wind from behind", 30, true)]
     [InlineData("cloak", "quarter turns", 60, true)]
+    [InlineData("cloak", "quarter turns", 90, true)]
     [InlineData("cloak", "standing in wind", 60, true)]
     [InlineData("cloak", "right about", 60, true)]
     [InlineData("lantern", "quarter turns", 60, false)]
@@ -95,12 +96,11 @@ public sealed class ChainShapesTests
         }
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{what}, {move}, {rate}, {hasShapes}: {deepest * 100:F1} cm inside, threads up to {longest:F2}, shakes {shakes * 1000:F2} mm");
-
-        // At a run in a quarter turn, faster than a body turns, the thigh strikes the hem's front corner: a few Frames, and not to be seen in the game's.
-        var most = what == "cloak" && move == "quarter turns" ? 0.03f : Inside;
-        Assert.True(hasShapes ? deepest < most : deepest > 0.05f, $"It gets {deepest * 100:F1} cm into the body.");
+        Assert.True(hasShapes ? deepest < Inside : deepest > 0.05f, $"It gets {deepest * 100:F1} cm into the body.");
         Assert.True(move != "standing in wind" || shakes < 0.001f, $"Its joints tremble by {shakes * 1000:F1} mm a Frame.");
-        Assert.True(!hasShapes || longest < 1.1f, $"Its chains get {longest:F2} times as far from each other as at rest.");
+
+        // Never farther apart than its folds give, and a little.
+        Assert.True(!hasShapes || longest < 1.1f * (1 + plan.Fullness), $"Its chains get {longest:F2} times as far from each other as at rest.");
     }
 
     // A rope that lies aslant on a ball comes to rest there, stays at rest while the body creeps, and falls once the ball is taken away.
