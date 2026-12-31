@@ -188,12 +188,13 @@ internal static class RiverGround
         var (_, water, deepest) = rivers.LevelsIn(node);
         var highest = Math.Min(water, ground.Max + deepest);
         var lakes = rivers.LakesIn(node);
+        var lowest = Math.Min(sea.Level, rivers.Rivers?.Lakes?.SeaIn(node) ?? double.PositiveInfinity);
         if (lakes.Lowest <= lakes.Highest)
         {
-            return new HeightRange(Math.Min(sea.Level, lakes.Lowest), Math.Max(Math.Max(sea.Level, highest), lakes.Highest));
+            return new HeightRange(Math.Min(lowest, lakes.Lowest), Math.Max(Math.Max(sea.Level, highest), lakes.Highest));
         }
 
-        return new HeightRange(sea.Level, Math.Max(sea.Level, highest));
+        return new HeightRange(lowest, Math.Max(sea.Level, highest));
     }
 
     /// <summary>A Node's liquid (<see cref="ISurface.BuildLiquid"/>). Free right after the same thread has built the Node.</summary>
@@ -232,13 +233,13 @@ internal static class RiverGround
 
     // A river's level goes on under its banks; where the sea stands higher, it is the sea's. A lake's goes on under its shore, and rivers have it there.
     private static LiquidSample Higher(in LiquidSample sea, in RiverWater water) =>
-        (water.Lake is not null || water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Highest(sea.Level)) : sea) with
+        (water.Lake is not null || water.Sea is not null || water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Highest(sea.Level)) : sea) with
         {
             Across = water.Across,
             RiverWidth = water.Width,
-            IsRiver = water.Level > sea.Level && !water.IsInLake,
+            IsRiver = water.Level > (water.Sea ?? sea.Level) && !water.IsInLake,
             FrozenShare = water.Lake is not null ? water.LakeFrozen : 0,
-            IsLake = water.Lake is not null && (water.IsInLake || !(water.Level > sea.Level)),
+            IsLake = water.Lake is not null && (water.IsInLake || !(water.Level > (water.Sea ?? sea.Level))),
             LakeBed = water.LakeBed,
             IsJoining = water.IsJoining,
             OtherAcross = water.OtherAcross,
