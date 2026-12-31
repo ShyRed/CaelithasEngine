@@ -23,6 +23,7 @@ internal sealed class PersonClothes : IDisposable
     private readonly Cloth _quilted;
     private readonly Cloth _metal;
     private readonly Cloth _wood;
+    private Material? _hangingWool;
 
     public PersonClothes(GameContext game)
     {
@@ -43,6 +44,15 @@ internal sealed class PersonClothes : IDisposable
 
     // Each null until it is made.
     public Material? Wool => Of(_wool);
+
+    // The same wool on the same textures, for what one sees both sides of, such as a cloak.
+    public Material? HangingWool => _hangingWool ??= Wool is { } wool
+        ? new Material
+        {
+            BaseColor = wool.BaseColor, BaseColorTexture = wool.BaseColorTexture, NormalTexture = wool.NormalTexture, MetallicRoughnessTexture = wool.MetallicRoughnessTexture,
+            OcclusionTexture = wool.OcclusionTexture, HeightScale = wool.HeightScale, Metallic = wool.Metallic, DoubleSided = true,
+        }
+        : null;
 
     public Material? Leather => Of(_leather);
 

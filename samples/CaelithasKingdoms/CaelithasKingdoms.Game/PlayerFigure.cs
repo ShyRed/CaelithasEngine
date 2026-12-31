@@ -172,7 +172,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         _scene ??= game.Services.TryGet<DawnScene>(out var scene) ? scene : null;
         var level = _scene is null ? 0 : QualityLevel.Of(_scene.DrawnGraphics).PersonLevel;
         _isDrawn = level < MeshBundle.LevelCount;
-        if (_isDrawn && (_mesh is null || level != _level) && clothes.Wool is { } wool && clothes.Leather is { } leather && _made is { } bundle && _cloak is { } cloak)
+        if (_isDrawn && (_mesh is null || level != _level) && clothes.Wool is { } wool && clothes.HangingWool is { } hanging && clothes.Leather is { } leather && _made is { } bundle && _cloak is { } cloak)
         {
             Hide();
             _mesh?.Dispose();
@@ -180,7 +180,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
 
             // By HumanMeshGenerator's slots: cloth, eyes, leather.
             (_mesh, _level) = (game.Rendering.CreateMesh(bundle, [wool, clothes.Eyes, leather], finestLevel: level), level);
-            _cloakMaterials ??= [new Material { Roughness = 0.92f, DoubleSided = true }, new Material { Roughness = 0.35f, Metallic = 1, DoubleSided = true }];
+            _cloakMaterials ??= [hanging, new Material { Roughness = 0.35f, Metallic = 1, DoubleSided = true }];
             _cloakMesh = game.Rendering.CreateMesh(cloak.Mesh, _cloakMaterials, finestLevel: level);
         }
     }
