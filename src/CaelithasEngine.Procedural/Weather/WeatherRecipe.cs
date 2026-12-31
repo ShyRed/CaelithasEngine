@@ -1,3 +1,4 @@
+using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Rails;
 
 namespace CaelithasEngine.Procedural.Weather;
@@ -48,7 +49,18 @@ public sealed record WeatherRecipe
         ["rock"] = 0.1, ["wet rock"] = 0.1, ["ochre rock"] = 0.1, ["dry rock"] = 0.1, ["cold rock"] = 0.1, ["volcano rock"] = 0.1, ["lava rock"] = 0.1,
     }.AsReadOnly();
 
+    /// <summary>Times how far the day's afternoon and night lie apart, 0 to 3: 0 for the day's mean at every hour, which costs less.</summary>
+    public double DaySwing { get; init; } = 1;
+
+    /// <summary>Times how far wet and dry seasons lie apart, 0 to 5: 0 for the same rain all the year. The year's rain stays, and no season has less than
+    /// none. The Climate's own seasons are weaker than Earth's in the tropics.</summary>
+    public double RainSeasons { get; init; } = 1;
+
     /// <summary>The orbit round the star that tells the season, <c>BodyOrbit.AroundStar</c>. Null for a year that starts at
     /// the Universe epoch, with the body nearest to its star.</summary>
     public Orbit? AroundStar { get; init; }
+
+    /// <summary>How the body turns, which tells the hour: <c>BodyPlace.Spin</c>. Null for the day and tilt of the Recipe's <c>BodyOrbit</c>, with noon at
+    /// the prime meridian at some hour that no sky knows.</summary>
+    public Spin? Spin { get; init; }
 }

@@ -2,7 +2,7 @@
 
 Status: built (M4, B10d, [plan](../plans/m4-weather.md)); nothing drawn reads it yet · Package: `CaelithasEngine.Rendering` (`GustMap`, `GustMaps`, `gust-map.slang`), fed by `IGustSource` of `Procedural`
 
-Grass, trees and particles bend by thousands, and none of them can ask the [air](weather.md#wind-near-the-ground) for itself. So each View keeps a map of the gusts round its camera. It is Visual Output, but its numbers are the very ones that Gameplay asks for: a banner that the processor blows and the grass below it feel one gust.
+Grass, trees and particles bend by thousands, and none of them can ask the [air](wind.md) for itself. So each View keeps a map of the gusts round its camera. It is Visual Output, but its numbers are the very ones that Gameplay asks for: a banner that the processor blows and the grass below it feel one gust.
 
 ## Decisions at a glance
 
@@ -20,7 +20,7 @@ Grass, trees and particles bend by thousands, and none of them can ask the [air]
 - **A pattern lasts two minutes** and has no strength when it comes in, so its texels are filled while it grows and none is made ahead.
 - **After a jump,** as on landing, all is missing at once. 256 texels a Frame are filled for all Views together, nearest first, and the gusts reach out from the camera by half a texel a Frame, so they grow in and never pop.
 - **No Frame in flight reads a texel that is being written.** Gusts end 6 texels inside the window's edge, and only what left the window is written over. That holds up to near 2 km/s, or 72 m within the Frames in flight; a faster camera may see a far gust of another place for a Frame. Every write is flushed, as the memory needn't be coherent.
-- **Fast days.** From 60 times real time on there are no gusts ([two clocks](weather.md#wind-near-the-ground)), so the map has nothing to fill.
+- **Fast days.** From 60 times real time on there are no gusts ([two clocks](wind.md)), so the map has nothing to fill.
 - **The grass's own field** picks new axes as soon as the wind has turned by 2.6 degrees, and its gusts would jump. The map's axes stay with their pattern, so B10e cures that.
 
 ## Cost
