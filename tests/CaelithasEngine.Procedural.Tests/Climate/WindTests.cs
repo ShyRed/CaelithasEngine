@@ -26,17 +26,13 @@ public sealed class WindTests
         var spots = Enumerable.Range(0, 800).Select(k => (Place: Direction(DetMath.Asin((2 * random.NextDouble()) - 1) / Degree, 360 * random.NextDouble()), Altitude: (double)(k % 40 * (k % 40)), Time: WindTime.AtRealPace(new((k - 400) * 987_654_321_987L)))).ToArray();
         var steady = new SteadyWind(new Plain()) { Mean = new double3(4, -7, 3), Seed = 9 };
         var alone = new (AirSample Air, double3 Steady)[spots.Length];
-        var allocated = 0L;
-        for (var round = 0; round < 3; round++)
+        var allocated = ParallelAllocations.EachTime(() =>
         {
-            allocated = GC.GetAllocatedBytesForCurrentThread();
             for (var k = 0; k < spots.Length; k++)
             {
                 alone[k] = (Earths.Air(spots[k].Place, spots[k].Altitude, spots[k].Time), steady.Wind(spots[k].Place, spots[k].Altitude, spots[k].Time));
             }
-
-            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        }
+        });
 
         var atmosphere = new WeatherAtmosphere(new Plain(), Earths);
         var together = new (double3 Air, double3 Steady)[spots.Length];

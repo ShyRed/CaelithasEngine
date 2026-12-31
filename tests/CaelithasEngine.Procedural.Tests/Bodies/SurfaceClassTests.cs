@@ -177,9 +177,7 @@ public sealed class SurfaceClassTests
             {
                 own.Build(part, chunk);
                 chunk.BuildLiquid(own);
-                var bytes = GC.GetAllocatedBytesForCurrentThread();
-                chunk.BuildClasses(own);
-                allocated = n < 8 ? 0 : allocated + GC.GetAllocatedBytesForCurrentThread() - bytes;
+                allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(own));
                 for (var k = 0; k < 65 * 65; k += 7)
                 {
                     var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(k % 65, k / 65)]);
@@ -193,13 +191,8 @@ public sealed class SurfaceClassTests
         Assert.True(all > 5_000 && right > 0.97 * all && blended > 50 && allocated == 0, $"{right} of {all} points as asked, {blended} blended, {allocated} bytes.");
 
         // A game asks for every wheel and every step.
-        var (toMiddle, before) = (CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level)), GC.GetAllocatedBytesForCurrentThread());
-        for (var n = 0; n < 100; n++)
-        {
-            surface.SampleClass(toMiddle);
-        }
-
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        var toMiddle = CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level));
+        Assert.Equal(0, ParallelAllocations.EachTime(() => surface.SampleClass(toMiddle)));
         Assert.True(same > 3 * others && count["steep"] > 50 && count["low"] > 50, $"{same} of {same + others} as on the map; {string.Join(", ", count)}");
     }
 
@@ -256,9 +249,7 @@ public sealed class SurfaceClassTests
             var node = CubeSphere.NodeAt(steepest, level);
             ground.Build(node, chunk);
             chunk.BuildClasses(ground);
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            chunk.BuildClasses(ground);
-            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+            allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(ground));
             for (var k = 0; k < 65 * 65; k += 7)
             {
                 var (i, j) = (k % 65, k / 65);
@@ -318,9 +309,7 @@ public sealed class SurfaceClassTests
                 var up = place.Level - level;
                 ground.Build(new NodeId(place.Face, level, place.X >> up, place.Y >> up), chunk);
                 chunk.BuildClasses(ground);
-                var before = GC.GetAllocatedBytesForCurrentThread();
-                chunk.BuildClasses(ground);
-                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(ground));
                 for (var k = 0; k < 65 * 65; k++)
                 {
                     var at = SurfaceChunk.IndexOf(k % 65, k / 65);
