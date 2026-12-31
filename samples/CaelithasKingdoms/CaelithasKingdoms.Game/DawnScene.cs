@@ -460,7 +460,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _structures.Add(_wallPlace);
             _structures.Add(_towerPlace);
             _structures.Hang(_towerPlace, HomeBanner.Sample);
-            _bench = new BenchSeat(_towerPlace.Bench, world.Ground, (at, _) => _player.HasRoom(at));
+            // Their body goes on standing before the bench while they sit: it holds the place they get up to, however near the fire lies.
+            _bench = new BenchSeat(_towerPlace.Bench, world.Ground, (at, _) => _player.HasRoom(at) || (at - _player.Feet.Position).Length() < 0.2);
             _guard = _guardPlace is { } place ? new TowerGuard(_game, _clothes, _body, place, world.Ground) : null;
         }
 

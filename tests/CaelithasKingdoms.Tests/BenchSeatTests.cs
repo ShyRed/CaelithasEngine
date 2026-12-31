@@ -1,6 +1,7 @@
 using Brutal.Numerics;
 using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasKingdoms.Game;
 
@@ -29,6 +30,10 @@ public sealed class BenchSeatTests
         var bench = new BenchSeat(place.Bench, world.Ground, (_, _) => hasRoom);
         bench.Fit(skeleton, names);
 
+        // With a torch in the right hand, whose arm goes over the Seat.
+        var (torch, layers, near) = (new TorchHand(human), new PoseLayers(skeleton, names), double.MaxValue);
+        layers.Add(HumanoidBones.RightUpperArm).Play(torch.Arm, fade: 0);
+
         var site = place.Bench.SeatAt;
         var at = site.Origin + (site.X * along) + (site.Z * before);
         var up = at * (1 / at.Length());
@@ -55,6 +60,11 @@ public sealed class BenchSeatTests
             heading *= 1 / heading.Length();
             moves.Frame(world.Ground, new CreatureMotion(up, heading, double3.Dot(velocity, heading), turning), new FootPlace(feet, up, true), 0, false, Frame);
             bench.Apply(moves.Pose, Frame);
+            layers.Apply(moves.Pose, Frame);
+            foreach (var part in (string[])[HumanoidBones.Head, HumanoidBones.Neck, HumanoidBones.Chest, HumanoidBones.LeftLowerArm])
+            {
+                near = Math.Min(near, (torch.Hold(moves.Pose).Flame - moves.Pose.Place(names.IndexOf(part), default, System.Numerics.Quaternion.Identity).Position).Length());
+            }
             double3[] now = [.. skeleton.Legs.Select(leg => moves.Pose.Place(leg.Foot, leg.Sole - skeleton.Bones[leg.Foot].Position, System.Numerics.Quaternion.Identity).Position)];
             for (var i = 0; i < stood.Length; i++)
             {
@@ -79,6 +89,8 @@ public sealed class BenchSeatTests
             }
         }
 
+        TestContext.Current.TestOutputHelper?.WriteLine($"flame at least {near:F2} m from head, trunk and left arm");
+        Assert.True(near > 0.35, $"The torch burns {near * 100:F0} cm from them.");
         Assert.Equal(isNear, sat);
         Assert.False(bench.IsBusy);
         Assert.True(!isNear || sits > 3.5 / Frame, $"They sat for {sits * Frame:F1} s.");

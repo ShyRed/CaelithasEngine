@@ -29,9 +29,10 @@ internal sealed class BenchSeat
     private const float Aside = -0.2f;
     private const float Back = 0.01f;
 
-    // What a cloak lies on there: the plank as three rods side by side, and the ground as a ball so large that it is flat.
-    public const int Things = 4;
+    // What a cloak lies on there: the plank as three rods side by side, its two logs, and the ground as a ball so large that it is flat. Plank and logs a little thicker than they are, as cloth sags between the strips it hangs on.
+    public const int Things = 6;
     private const float Floor = 25;
+    private const double Sags = 0.02;
 
     // Who sits breathes, shifts their weight now and then to one side or ahead, and looks round.
     public static RestPlan AtEase { get; } = new()
@@ -71,12 +72,19 @@ internal sealed class BenchSeat
         for (var i = 0; i < 3; i++)
         {
             var middle = site.Origin + (site.Z * ((i - 1) * (wide - high))) - (site.Y * (bench.Seat.Sag / 3));
-            _things[i] = (middle - half, middle + half, (float)high);
+            _things[i] = (middle - half, middle + half, (float)(high + Sags));
+        }
+
+        for (var i = 0; i < 2; i++)
+        {
+            var (log, lies) = bench.Logs[i];
+            var end = lies.X * ((log.Length - log.Thickness) / 2);
+            _things[3 + i] = (lies.Origin - end, lies.Origin + end, (float)((log.Thickness / 2) + Sags));
         }
 
         var up = site.Origin * (1 / site.Origin.Length());
         var under = up * (ground.Radius + ground.Sample(up).Height - Floor);
-        _things[3] = (under, under, Floor);
+        _things[5] = (under, under, Floor);
         _at = new Vector3(Aside, (float)((bench.Seat.Thickness / 2) - (bench.Seat.Sag / 3)), Back);
     }
 
