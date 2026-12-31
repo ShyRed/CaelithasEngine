@@ -1,6 +1,6 @@
 # The proof: does a shared module break our shaders?
 
-Status: **proposed**, waits for the maintainer's yes. Part of [amd-safe-shaders.md](amd-safe-shaders.md). It compiles on AMD's driver and draws nothing.
+Status: **accepted** by the maintainer, 2026-12-31 ("Yes, compile only"); not run yet. Part of [amd-safe-shaders.md](amd-safe-shaders.md). It compiles on AMD's driver and draws nothing.
 
 **Question:** does another entry point in the module make AMD's compiler lose addresses in our shaders, as AMD-Gfx-Drivers#115 reports? One short job answers it.
 

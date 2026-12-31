@@ -91,7 +91,7 @@ Descriptors aren't free of faults either (#108, #140), but a chip checks a descr
 
 **What helps, by us:** stop everything on that chip after the first loss, as today the next test starts a new renderer on it; one process, one scene. `VK_EXT_device_fault` is in use already and names the address afterwards. Smaller submits don't stop a shader that reads a bad address, they only keep more work from piling up behind it ([the plan](../plans/amd-safe-shaders.md#step-2-a-hang-stays-small)).
 
-**Advice only, for the maintainer to decide:** a page file on the system drive, so that a crash leaves a record; no change of driver, clocks or timeouts. Microsoft asks users not to change the timeout keys.
+**The computer itself:** a page file on the system drive lets a crash leave a record; the test machine has one again since 2026-12-31, from its next restart on. No change of driver, clocks or timeouts. Microsoft asks users not to change the timeout keys.
 
 ## 5. How others handle it
 

@@ -1,6 +1,6 @@
 # Plan: shaders that AMD's compiler can't break
 
-Status: **proposed**, 2026-12-31. Waits for the maintainer's yes. Until then no job runs on any GPU. Evidence: [amd-shader-compiler.md](../research/amd-shader-compiler.md) and [our SPIR-V](../research/amd-shader-compiler-spirv.md).
+Status: **accepted** by the maintainer, 2026-12-31. No job runs on any GPU until they say so again. Evidence: [amd-shader-compiler.md](../research/amd-shader-compiler.md) and [our SPIR-V](../research/amd-shader-compiler-spirv.md).
 
 **Goal:** no shader of ours hangs an RDNA 1 or 2 GPU, and a bad one is found before it is drawn. One way of working for every shader instead of one workaround per crash.
 
@@ -46,7 +46,7 @@ Each step is one pull request. S is up to a day of a session's work, M two or th
 | 2 | **A hang stays small** (below) | `GpuTestLock.cs`, `Swapchain.cs`, `GpuDevice.cs`, `RenderingFeature.cs` | M | Low |
 | 3 | **No null addresses** | `GrassDraw.cs`, `InteractionField.cs`, `GpuScatter.cs`, `ViewPass.Cull.cs` (a cascade's View), their shaders' tests for null | S | Low |
 | 4 | **Forms test** with its shrinking list | `tests/CaelithasEngine.Rendering.Tests/Shaders/` | S | None |
-| 5 | **Machine code for all pipelines, without the chip** | `ShaderCode.cs`, `ShaderCodeTests`, `AmdMachineCode`, each pass's pipelines reachable from the test | M | Starts AMD's compiler: needs the maintainer's yes |
+| 5 | **Machine code for all pipelines, without the chip** | `ShaderCode.cs`, `ShaderCodeTests`, `AmdMachineCode`, each pass's pipelines reachable from the test | M | The test's run starts AMD's compiler, on a named start signal only |
 | 6 | **Sky and canopy:** no whole `Sky`, no addresses in either record | `sky-objects.slang`, `canopy.slang`, their passes | S | Low |
 | 7 | **Water and ground:** the three river buffers, the terrain's row, the casts | `water.slang`, `terrain.slang`, `TerrainDraw*.cs` | M | Medium: the largest shaders |
 | 8 | **Grass:** `GrassNode` and `GrassView` hold numbers, the gusts come from bindings | `grass.slang`, `ground-cover.slang`, `GrassDraw.cs`, `GroundCover.cs` | M | Medium: hot code |
@@ -89,11 +89,11 @@ Only once steps 1 to 5 are in main, and with the maintainer's yes for that day.
 5. New shaders only after all of main has passed.
 6. **At the first loss, hang or report, everything stops.** No second try, not even of another scene. The computer is restarted before that chip draws again.
 
-## Questions for the maintainer
+## Decided by the maintainer, 2026-12-31
 
-1. Is the order right, with step 1 for every GPU?
-2. May AMD's compiler run on a development machine without using its chip, for the proof and for step 5?
-3. May CI fetch AMD's driver? Recommended: no. The [licence](../research/amd-shader-compiler-spirv.md#the-licence) covers a machine with an AMD processor and leaves GitHub's machines unclear.
+1. The order stands, with step 1 for every GPU. If the proof refutes step 1, the order changes, and step 1 is still built.
+2. AMD's compiler may run on a development machine for the proof, compile only, with a null device: files saved, nobody playing. Its later runs for step 5 are asked for again.
+3. CI doesn't fetch AMD's driver. The [licence](../research/amd-shader-compiler-spirv.md#the-licence) covers a machine with an AMD processor and leaves GitHub's machines unclear.
 
 ## What would prove the approach wrong
 
