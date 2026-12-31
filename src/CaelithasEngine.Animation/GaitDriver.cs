@@ -1042,16 +1042,16 @@ public sealed partial class GaitDriver
         var (foot, hoof) = (_skeleton.Legs[leg].Foot, _skeleton.Legs[leg].Hoof);
         if (hoof < 0)
         {
-            return OnSole(leg, foot, place, body, roll);
+            return Bearing(leg, foot, place, body, roll);
         }
 
-        var under = OnSole(leg, hoof, place, body, roll);
+        var under = Bearing(leg, hoof, place, body, roll);
         var turn = under.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -flex);
         return new BoneTransform(under.Position + Vector3.Transform(_skeleton.Bones[foot].Position - _skeleton.Bones[hoof].Position, turn), turn);
     }
 
     // The bone that bears a leg's sole, with that at a place.
-    private BoneTransform OnSole(int leg, int bone, double3 place, in BodyFrame body, float roll)
+    private BoneTransform Bearing(int leg, int bone, double3 place, in BodyFrame body, float roll)
     {
         ref readonly var foot = ref _feet[leg];
         var up = ToSingle(body.Along(foot.Normal));
