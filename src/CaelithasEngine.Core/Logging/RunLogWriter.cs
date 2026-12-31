@@ -25,6 +25,10 @@ internal sealed class RunLogWriter
     private bool _atLineStart = true;
     private long _dropped;
     private long _reportedDropped;
+
+    // How often FlushToDisk was asked for, and up to which of them the disk has it.
+    private long _diskAsked;
+    private long _diskDone;
     private volatile bool _closing;
 
     /// <param name="record">Whose ring to empty.</param>
@@ -61,6 +65,17 @@ internal sealed class RunLogWriter
         }
     }
 
+    /// <summary>As <see cref="Flush"/>, and the operating system has put the file on the disk too.</summary>
+    public void FlushToDisk()
+    {
+        var asked = Interlocked.Increment(ref _diskAsked);
+        _wake.Set();
+        for (var i = 0; i < 1000 && Volatile.Read(ref _diskDone) < asked; i++)
+        {
+            Thread.Sleep(1);
+        }
+    }
+
     /// <summary>Writes what is left and closes the file, on the writer's thread. The task ends when that is done.</summary>
     public Task Close()
     {
@@ -80,7 +95,14 @@ internal sealed class RunLogWriter
         {
             _wake.WaitOne();
             var closing = _closing;
+            var asked = Volatile.Read(ref _diskAsked);
             Drain();
+            if (asked != _diskDone)
+            {
+                Sync();
+                Volatile.Write(ref _diskDone, asked);
+            }
+
             if (closing)
             {
                 _file?.Dispose();
@@ -143,6 +165,20 @@ internal sealed class RunLogWriter
         }
     }
 
+    // What the operating system still holds of the file goes to the disk: a computer that goes down keeps only that.
+    private void Sync()
+    {
+        try
+        {
+            _file?.Flush(flushToDisk: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _file?.Dispose();
+            _file = null;
+        }
+    }
+
     // How much of the text this part takes: whole lines up to its size, and at least one, or the rest of one the ring's edge
     // cut in two. 0 when the next part's turn has come.
     private int Fitting(ReadOnlySpan<byte> text)
@@ -172,7 +208,8 @@ internal sealed class RunLogWriter
             return;
         }
 
-        _file.Dispose();
+        Sync();
+        _file?.Dispose();
         _part++;
         _file = Open(_folder.LogFile(_stem, _part));
         if (_part - (Parts - 1) > 1)

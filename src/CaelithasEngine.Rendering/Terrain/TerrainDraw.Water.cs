@@ -3,7 +3,6 @@ using System.Runtime.CompilerServices;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
-using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Shaders;
 
 namespace CaelithasEngine.Rendering.Terrain;
@@ -34,7 +33,7 @@ internal sealed unsafe partial class TerrainDraw
 
     // Per preset, the shading and then the pre-pass: without a third river and with one, and all of these again for a step.
     private readonly VkPipeline[] _waterPipelines = new VkPipeline[4 * ShadingPreset.All.Length * 2];
-    private VkShaderModule[] _waterModules = [];
+    private PipelineShader[] _waterModules = [];
     private TerrainWater[] _waters = new TerrainWater[8];
     private double _seconds;
 
@@ -69,16 +68,10 @@ internal sealed unsafe partial class TerrainDraw
             }
         }
 
-        var modules = new VkShaderModule[shaders.Count];
+        var modules = new PipelineShader[shaders.Count];
         for (var i = 0; i < modules.Length; i++)
         {
-            fixed (byte* code = shaders[i].Spirv.Span)
-            {
-                var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shaders[i].Spirv.Length, Code = (int*)code };
-                VkShaderModule module;
-                GpuDevice.Check(_device.PInvoke.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
-                modules[i] = module;
-            }
+            modules[i] = new PipelineShader(_device, shaders[i]);
         }
 
         _waterModules = modules;
@@ -147,9 +140,10 @@ internal sealed unsafe partial class TerrainDraw
         return false;
     }
 
-    private void ClearWater(int index)
+    private void ClearWater(TerrainInstance terrain, int index)
     {
-        _waters[index] = default;
+        _waters[index] = TerrainWater.None(terrain.Pool.Address, _gpu.Zeros);
+        _gpu.CheckAddresses(_waters[index]);
         for (var b = index + _placed; b < _batchCount; b += _placed)
         {
             _batches[b] = default;
@@ -164,6 +158,7 @@ internal sealed unsafe partial class TerrainDraw
     {
         var streamer = terrain.Streamer;
         _waters[index] = TerrainWater.Of(terrain.Pool.DepthAddress, terrain.Pool.LineAddress, terrain.Pool.ThirdAddress, ground.Textured ? layers.X : TerrainWater.NoRow, sward, eye.Position, _seconds);
+        _gpu.CheckAddresses(_waters[index]);
         for (var kind = 1; kind < BatchKinds; kind++)
         {
             var batch = index + (kind * _placed);
@@ -222,7 +217,7 @@ internal sealed unsafe partial class TerrainDraw
     private static int WaterPipelineOf(int preset, bool thirds, bool prepass) => ((preset + (thirds ? ShadingPreset.All.Length : 0)) * 2) + (prepass ? 1 : 0);
 
     // Fills one half of _waterPipelines. Stops early once work is stopped.
-    private void CreateWaterPipelines(VkPipelineCache cache, VkShaderModule[] modules, Span<VkPipeline> into, bool step = false, StepWork? work = null)
+    private void CreateWaterPipelines(VkPipelineCache cache, PipelineShader[] modules, Span<VkPipeline> into, bool step = false, StepWork? work = null)
     {
         for (var k = 0; k < 2 * modules.Length && work is not { IsStopped: true }; k++)
         {

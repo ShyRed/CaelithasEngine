@@ -45,7 +45,7 @@ internal sealed unsafe class InteractionField : IDisposable
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _pipeline;
     private readonly Buffer[] _fields = new Buffer[2];
@@ -93,13 +93,7 @@ internal sealed unsafe class InteractionField : IDisposable
         _gpu = gpu;
         _device = gpu.Device;
         ref var table = ref _device.PInvoke;
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
-            _module = module;
-        }
+        _module = new PipelineShader(_device, shader);
 
         var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(Push) };
         var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
@@ -111,11 +105,10 @@ internal sealed unsafe class InteractionField : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+            var pipeline = _module.CreateCompute(cache, info);
             _pipeline = pipeline;
         }
 
@@ -132,6 +125,9 @@ internal sealed unsafe class InteractionField : IDisposable
 
     // What the blades read this Frame, once Record has run: the fields' addresses, 0 for none, and the lattice's axes.
     public InteractionFrame Current { get; private set; }
+
+    // A field of that size, for the blades' settings while no grass is pressed. What it holds doesn't count.
+    public ulong AnyField => _fields[_current].Address;
 
     // The contacts within reach this Frame.
     public int Contacts => _count;
@@ -249,7 +245,8 @@ internal sealed unsafe class InteractionField : IDisposable
         var next = 1 - _current;
         var push = new Push
         {
-            Last = _continues ? _fields[_current].Address : 0,
+            // Its rectangle, LastLive, is empty where there is none.
+            Last = _fields[_current].Address,
             Next = _fields[next].Address,
             Contacts = table.Address,
             Phase = _lattice.Phase,
@@ -267,6 +264,7 @@ internal sealed unsafe class InteractionField : IDisposable
         GpuArena.Barrier(_device, commands, VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.CopyBit, VkAccessFlags2.ShaderStorageWriteBit, VkPipelineStageFlags2.ComputeShaderBit, both);
         ref var vk = ref _device.PInvoke;
         vk.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _pipeline);
+        _gpu.CheckAddresses(push);
         vk.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         vk.vkCmdDispatch.Invoke(commands, (live.Z - live.X) / 8, (live.W - live.Y) / 8, 1);
         GpuArena.Barrier(
@@ -274,7 +272,7 @@ internal sealed unsafe class InteractionField : IDisposable
             VkPipelineStageFlags2.ComputeShaderBit | VkPipelineStageFlags2.CopyBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.TransferReadBit);
 
         Current = new InteractionFrame(
-            _fields[next].Address, push.Last, Narrow(_lattice.East, 1 / InteractionLattice.Texel), Narrow(_lattice.North, 1 / InteractionLattice.Texel),
+            _fields[next].Address, push.Last, _continues, Narrow(_lattice.East, 1 / InteractionLattice.Texel), Narrow(_lattice.North, 1 / InteractionLattice.Texel),
             new int4(_lattice.Phase.X, _lattice.Phase.Y, _move.X, _move.Y), live, push.LastLive);
         (_current, _recordedPhase, _continues, _move, _step) = (next, _lattice.Phase, true, default, 0);
         Passes++;
@@ -391,7 +389,6 @@ internal sealed unsafe class InteractionField : IDisposable
         ref var table = ref _device.PInvoke;
         table.vkDestroyPipeline.Invoke(_device.Handle, _pipeline, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
-        table.vkDestroyShaderModule.Invoke(_device.Handle, _module, null);
     }
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
@@ -438,7 +435,7 @@ internal sealed unsafe class InteractionField : IDisposable
 
     // grass-interaction.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong Last;
         public ulong Next;
@@ -451,6 +448,11 @@ internal sealed unsafe class InteractionField : IDisposable
         public int2 Origin;
         public int4 LastLive;
         public float4 Rise;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Last) ? nameof(Last) :
+            GpuDevice.IsNull(Next) || Next == zeros ? nameof(Next) :
+            GpuDevice.IsNull(Contacts) ? nameof(Contacts) : null;
     }
 
     private struct Trod
@@ -463,4 +465,4 @@ internal sealed unsafe class InteractionField : IDisposable
 // What grass.slang reads of the Interaction Field: this field and the last, the lattice's axes in body-fixed axes with
 // texels a metre in w, its phase with the centre's move since the last field, and the rectangle of its map each field was
 // written in (xy its first texel, zw past its last), outside which the grass stands.
-internal readonly record struct InteractionFrame(ulong Now, ulong Before, float4 East, float4 North, int4 Shift, int4 Live, int4 LiveBefore);
+internal readonly record struct InteractionFrame(ulong Now, ulong Before, bool HasBefore, float4 East, float4 North, int4 Shift, int4 Live, int4 LiveBefore);

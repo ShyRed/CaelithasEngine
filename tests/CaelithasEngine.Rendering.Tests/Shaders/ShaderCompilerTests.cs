@@ -23,6 +23,7 @@ public sealed class ShaderCompilerTests : IDisposable
         [[vk::push_constant]] cbuffer Push { float4x4 mvp; };
         Texture2D albedo;
         SamplerState linear;
+        [[vk::binding(3, 2)]] StructuredBuffer<float4> tints[2];
         [shader("vertex")] VOut vs(float3 p : POSITION, float3 c : COLOR)
         {
             VOut o;
@@ -35,7 +36,7 @@ public sealed class ShaderCompilerTests : IDisposable
         #if RED
             return float4(1, 0, 0, 1);
         #else
-            return float4(i.col, 1) * albedo.Sample(linear, i.col.xy);
+            return float4(i.col, 1) * albedo.Sample(linear, i.col.xy) * tints[1][0];
         #endif
         }
         """;
@@ -70,7 +71,7 @@ public sealed class ShaderCompilerTests : IDisposable
             [new ShaderEntryPoint("vs", ShaderStage.Vertex, default), new ShaderEntryPoint("fs", ShaderStage.Fragment, default)],
             shader.Layout.EntryPoints);
         Assert.Equal(
-            [new ShaderBinding(0, 0, ShaderDescriptorKind.SampledImage, 1), new ShaderBinding(0, 1, ShaderDescriptorKind.Sampler, 1)],
+            [new ShaderBinding(0, 0, ShaderDescriptorKind.SampledImage, 1), new ShaderBinding(0, 1, ShaderDescriptorKind.Sampler, 1), new ShaderBinding(2, 3, ShaderDescriptorKind.StorageBuffer, 2)],
             shader.Layout.Bindings);
         Assert.Equal(64, shader.Layout.PushConstantBytes);
     }

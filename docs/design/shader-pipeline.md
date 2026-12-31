@@ -16,6 +16,7 @@ How Slang shaders become SPIR-V and pipelines without hitches or repeated work. 
 | Reflection | Our `ShaderLayout` stored beside the SPIR-V | A warm start never loads Slang |
 | Pipeline cache | Driver blob behind our 80-byte header, checked before the driver sees it | A foreign blob crashes some drivers |
 | Pipelines | Monolithic, built at load from the permutation table | M1 has a handful; GPL later |
+| Vulkan's shader modules | One entry point each, for every GPU, made for one pipeline and gone after it (`PipelineShader`) | AMD's compiler for RDNA 1 and 2 loses device addresses beside other entry points |
 
 ## Compiling
 
@@ -28,6 +29,14 @@ Slang reads every file through our `ISlangFileSystem`, which serves the Asset so
 A request's `Links` names modules composed with the root before linking, which supply what it declares `extern` (Slang's link-time specialisation; the Shading Presets use it, [shading-presets.md](shading-presets.md#linking)). Each is read through the same file system, so its content is in the key, and the permutation table stores the names.
 
 A request's `Floats` (`ShaderFloats`) asks for precise floats, for kernels the CPU must match ([gpu-noise.md](../research/gpu-noise.md) section 7). The pinned Slang 2026.7 ignores its precise mode, so `SpirvFloats` then decorates every float arithmetic result with `NoContraction` itself; `PreciseKeepDenormals` also asks for `DenormPreserve`, only for devices that report it.
+
+## From SPIR-V to a pipeline
+
+A request compiles to one SPIR-V module with all its entry points, and so it is cached. Vulkan never gets that module. `PipelineShader` makes each pipeline and gives every stage a module of its own, cut down by `SpirvEntryPoint`: the other entry points and their execution modes are left out, and every other word stays. So no shader's result changes on any GPU, the cache keeps its size, and Slang compiles once.
+
+- **Why:** AMD's compiler for RDNA 1 and 2 is reported to lose the base of a device address when another entry point stands in the module ([research](../research/amd-shader-compiler.md)). Whether that was the cause of our own cases isn't shown yet ([the proof](../plans/amd-safe-shaders-proof.md)).
+- **For passes:** keep a `PipelineShader` for each compiled shader, name the entry points in the stages and leave `Module` unset. There is nothing to dispose, and any thread may make pipelines from one. `PipelineShader` is the only place that calls `vkCreateShaderModule`.
+- **Cost:** the modules live only while their pipeline is made. The driver's pipeline cache misses once, as the modules are new to it. How long pipelines take on real GPUs isn't measured yet.
 
 ## Permutations
 
@@ -44,6 +53,10 @@ Each permutation that compiled is recorded. `SavePermutations` stores the table 
 - A game that pins another `Ahwoo.BRUTAL.Slang.Native` than the engine package was built with keeps the engine's version in the key: run once with `--rebuild-cache`.
 - Release order: BRUTAL's proxies are never released by the GC; every release is explicit and ordered.
 - Slang declares a sampled integer texture in its element type's 32-bit format (`Texture2D<uint2>` is `Rg32ui`). Loads through a view of another format are undefined, and validation only warns, so a texture with a narrower view declares its format, as `[format("rg8ui")]` on the thin G-buffer's material target.
+
+## Forms a new shader leaves out
+
+AMD's compiler for RDNA 1 and 2 gets some valid SPIR-V wrong ([rules](../plans/amd-safe-shaders.md#rules-for-shader-code)). `ShaderFormTests` reads every shader's SPIR-V on the processor and fails on more than its list allows: addresses taken out of buffers, loads of a whole struct that holds addresses, casts between address types, and any 8- or 16-bit load through an address. A new shader has none. A shader that loses some lowers its row, so the list only gets shorter.
 
 ## Tests and measurements
 
