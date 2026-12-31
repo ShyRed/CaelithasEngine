@@ -25,7 +25,15 @@ Grass, trees and particles bend by thousands, and none of them can ask the [air]
 
 ## Cost
 
-131 KB for each View, 526 KB for four. A View that rides at 12 m/s needs some texels a Frame, and at most 256 for all Views together, about 40 µs [calc: 0.17 µs each]. Four Views fill four times as slowly after a jump, not more at once.
+131 KB for each View, 526 KB for four. The processor pays all of it, as no GPU pass fills or copies the map. A Frame of one View, in a lane shared with other jobs [M]:
+
+| | p50 | p95 | p99 | Texels a Frame, mean |
+| --- | --- | --- | --- | --- |
+| Riding at 12 m/s, new patterns included | 0.8 µs | 30 µs | 82 µs | 8.5 |
+| Flying at 100 m/s | 0.2 µs | 30 µs | 63 µs | 33 |
+| The 40 Frames after a jump | 32 µs | 33 µs | 39 µs | 248 |
+
+At most 256 texels a Frame are worked out for all Views together, so four Views fill four times as slowly after a jump, not at four times the cost. Asking the air for its patterns comes on top, once a View and Frame: about 5 µs with a body's weather.
 
 ## Tests
 
