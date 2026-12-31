@@ -34,7 +34,9 @@ All of it is data, off by default: the hind's and the barrel's bones, poses and 
 - **The right foot lands when it says** (`AnimalLeg.Right`, `AnimalGait.Right`), for a canter, a gallop or a limp. Left out, half a stride after the left.
 - **A trunk of several bones** is only more joints in the plan. The horse has pelvis, loins and chest, in this order: legs, neck and tail hang on whichever is nearest. Traced strides bend them ([gaits.md](gaits.md#going-by-clips)); its calculated gait doesn't.
 - **A crest** (`AnimalPart.Crest`) is a part without bones that lies along another and bends with it: a cropped mane on a neck, spikes on a back.
-- **How the skin bends at a joint** (`AnimalJoint.Bend`, `Later`): over how many sections, and how much later behind than in front. One number for all of them suited the hind, but left a dark crease behind the horse's thigh and a notch under the point of her shoulder. The side a joint folds towards gives way later: behind at a stifle, in front at an elbow. A wide bend has a price, as it thins the limb: at 1.5 sections the forearm lost a third.
+- **How the skin bends at a joint** (`AnimalJoint.Bend`, `Later`): over how many sections, and how much later behind than in front. One number for all of them suited the hind, but left a dark crease behind the horse's thigh and crumpled skin under her breast. The side a joint folds towards gives way later: behind at a stifle, in front at an elbow. A wide bend has a price, as it thins the limb: at 1.5 sections the forearm lost a third.
+
+**The hollow under the breast is a horse's own.** On the plates it is 11 to 13 cm deep where a raised foreleg begins; here it is 5 to 14. Still off: the point of the shoulder travels 14 cm ahead on the chest, as blade and upper arm carry the whole step, so the breast stands out like a ball. A lower pivot for the blade moves it up instead of ahead.
 
 **Pasterns are as flat as they should be.** They look so, but fetlocks lie within 3 cm and 3 degrees of the plates' while a horse walks, and bones are as long as there. Standing, the fore fetlock is 2 cm lower than in one photograph; the hair at the fetlock fills that place.
 

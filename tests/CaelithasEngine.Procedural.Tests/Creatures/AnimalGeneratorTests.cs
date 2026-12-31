@@ -197,7 +197,7 @@ public sealed class AnimalGeneratorTests
     }
 
     // Where trot and canter fold a horse's legs most, little of the skin is squeezed into a crease: a joint says how much of a limb its bend takes, and on which side it comes later. With one number for every joint it was 141 cm² behind
-    // the thigh, a dark crease, and 483 under the point of the shoulder, a notch. The angles are each bone's own, in degrees ahead of how it stands.
+    // the thigh, a dark crease, and 483 under the breast. The angles are each bone's own, in degrees ahead of how it stands.
     [Theory]
     [Trait("Category", "Slow")]
     [InlineData("left hind leg", new[] { 3f, -26, 7 }, 40)]
