@@ -4,14 +4,14 @@ Date: 2026-12-31. Why shaders of ours hang RDNA 2 GPUs, and what avoids the whol
 
 **Issue numbers:** #142, #144, #402, #494, #533 and #597 are ours; #35, #108, #115, #131, #133, #134, #137, #140, #141 and #153 are on AMD's tracker, `GPUOpen-Drivers/AMD-Gfx-Drivers`.
 
-**Legend:** [R] read in the source named. [O] measured by the reporter named, not by us. [W] measured by us. [G] our guess. No GPU, driver or build was run for this; the SPIR-V comes from `slangc` on the processor.
+**Legend:** [R] read in the source named. [O] measured by the reporter named, not by us. [W] measured by us. [G] our guess. No GPU was used for this; the SPIR-V comes from `slangc` on the processor, and the machine code from [the proof](../plans/amd-safe-shaders-proof.md), compiled by AMD's driver without a chip.
 
 ## In short
 
 - **It is a known fault of AMD's compiler, not one of ours alone.** AMD's own tracker holds open reports with our forms, our symptom and, in one case, our machine code [R].
-- **One trigger is likely shared by several of our cases:** a SPIR-V module with more than one entry point (AMD-Gfx-Drivers#115). 24 of our 42 shader requests make such modules, and every shader that failed stood behind another entry point in its module.
+- **One trigger is shared by three of our cases:** another entry point in the SPIR-V module (AMD-Gfx-Drivers#115). #494, #597 and the grass of 2026-12-31 lose addresses with it and don't without it [W]. 24 of our 42 shader requests made such modules.
 - **It isn't the only one.** #144 has a cause of its own, and there are reports from modules with one entry point.
-- **The likeliest cause of 2026-12-31** is a null address behind a branch (#153): the test drew before any air was set [G].
+- **The likeliest cause of 2026-12-31** is the same fault: the grass wrote all its blades to addresses without their high half [W]. That this is what hung the chip isn't shown [G]. Its null address behind a branch (#153) could have done it too.
 - So: one entry point per module and no null addresses first, then no pointers inside buffers, then AMD's real compiler asked before any first draw, which works without an AMD chip.
 
 ## 1. What our cases have in common
@@ -25,11 +25,11 @@ AMD's Windows driver holds two compilers. RDNA 1 and 2, discrete and integrated,
 | #494, star above the air | "Invalid read at 0, to 4096 bytes" [W] | #115: the same fault text [O] |
 | #533, row read in a branch | The wrong register is added to the address [W] | #115, third case in its comments: live registers reused [O] |
 | #597, address out of a row | High half of the address is 0, the base is missing [W] | #115 and AltRaw#1519: the same instructions [O] |
-| 2026-12-31, grass by the gusts (never in main) | Hung at the first draw, with a null address behind a branch, and `GrassNode` loaded whole. Its machine code was never read | #153: the same form, driver and chip family [G]; #131; #115 |
+| 2026-12-31, grass by the gusts (never in main) | Hung at the first draw, with a null address behind a branch, and `GrassNode` loaded whole. Its machine code writes near address 0 [W] | #115 [W]; #153: the same form, driver and chip family [G]; #131 |
 
 **The entry point fault (#115).** The compiler numbers its temporary registers by a count that depends on the entry points before the one it compiles, so an address can be overwritten with 0 before it is used (the reporter's reading of the driver's intermediate code). An empty entry point declared first is enough. In AltRaw, which uses Slang and Vulkan as we do, swapping only the two `OpEntryPoint` lines of one module made its machine code right. With shared modules 5 of 112 shaders were wrong for RDNA 1 and 2, with one entry point per module none [O, driver 26.11.2].
 
-**Where ours stood:** `scatterPlace` 2nd of 2, `texturedFragment` 2nd of 10, `starVertex` 3rd of 4, `grassBlades` 3rd of 14 [R, our requests]. This fits, and proves nothing: most shaders of ours that work stand behind another one too.
+**Where ours stood:** `scatterPlace` 2nd of 2, `texturedFragment` 2nd of 10, `starVertex` 3rd of 4, `grassBlades` 3rd of 14 [R, our requests]. Most shaders of ours that worked stood behind another one too: which one is in front decides as well, so they worked by luck [W, [the proof](../plans/amd-safe-shaders-proof.md#the-result)].
 
 **A mend can be luck.** One reporter found that any change of the source moves the fault, as registers are assigned anew [O]. Our rules "read the row in one place" and "by pointer, not by value" changed the outcome each time, but may have treated the symptom [G]: #494's mend changed 35 of 1,686 operations and left the suspicious load in place [W].
 
@@ -66,9 +66,9 @@ Descriptors aren't free of faults either (#108, #140), but a chip checks a descr
 
 | Check | #144 | #402 | #494 | #533 | #597 | 2026-12-31 | Needs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| One entry point per module | no | unknown | likely | possible | likely | possible | nothing |
+| One entry point per module | no | unknown | yes | possible | yes | yes | nothing |
 | Our own check of the SPIR-V's forms | no | by its addresses | yes, the whole `Sky` | yes | yes | yes | nothing, an ordinary CI test |
-| AMD's real compiler, machine code read | with a new rule | yes, by its spills | unknown | yes | yes | unknown, never read | the driver's file, no chip |
+| AMD's real compiler, machine code read | with a new rule | yes, by its spills | with a new rule | yes | yes | yes | the driver's file, no chip |
 | Radeon GPU Analyzer's offline mode, LLPC | no | no | no | no | no | no | another compiler |
 | RADV's compiler on CI | no | no | no | no | no | no | another compiler |
 | GPU-assisted validation | no | no | no | no | no | no | it checks our addresses, not what the driver makes of them |
@@ -76,7 +76,7 @@ Descriptors aren't free of faults either (#108, #140), but a chip checks a descr
 - **AMD's compiler runs without a chip.** With `AMDVLK_NULL_GPU` set, `amdvlk64.dll` offers "null devices" such as NAVI21: they make pipelines and give out machine code, and can't draw. AMD's Radeon GPU Analyzer uses it, and AltRaw checks every kernel for RDNA 1 to 4 with it [R]. How far AMD's source shows that the chip stays untouched: [the null device](amd-shader-compiler-spirv.md#the-null-device-in-amds-source).
 - **Its licence** covers a machine with an AMD processor and leaves GitHub's machines unclear ([the text](amd-shader-compiler-spirv.md#the-licence)).
 - **A check of forms exists elsewhere:** AltRaw's build stops on SPIR-V forms that vendor compilers get wrong, the shared module among them. Ours can be a test in C#, beside `SpirvFloats` and `SpirvInvariance`, which walk SPIR-V already.
-- **`ShaderCodeTests` missed the grass** because it makes only some pipelines. It should make all, and fail when a shader request has none.
+- **`ShaderCodeTests` missed the grass** because it made only some pipelines. It makes all now, and fails when an entry point has none.
 
 ## 4. What keeps a hang from taking the computer down
 
@@ -108,6 +108,6 @@ No engine was found that follows pointers inside buffers on this driver and repo
 
 ## What would prove this wrong
 
-- Our shaders with one entry point per module still show a missing base in AMD's machine code. [The proof](../plans/amd-safe-shaders-proof.md) tests it on #597: all 16 forms had the fault, and none should.
+- Shaders of main, with one entry point per module, still show a missing base in AMD's machine code. The proof found none in #494's, #597's and the grass's; [step 5](../plans/amd-safe-shaders.md#step-5-machine-code-for-all-pipelines) reads all.
 - A shader without nested pointers, with one entry point and clean machine code, hangs the chip. Then the cause lies elsewhere: our data, a barrier or the hardware.
 - The engine's own SPIR-V, from its older Slang, shows a wrong alignment that the SDK's doesn't.
