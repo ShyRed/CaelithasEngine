@@ -893,6 +893,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                     Right = new float4(right.X, right.Y, right.Z, 0),
                     Up = new float4(up.X, up.Y, up.Z, 0),
                 };
+                _gpu.CheckAddresses(push);
                 table.vkCmdPushConstants.Invoke(commands, _bakeLayout, GraphicsStages, 0, sizeof(BakePush), &push);
                 table.vkCmdSetCullMode.Invoke(commands, material.DoubleSided ? VkCullModeFlags.None : VkCullModeFlags.BackBit);
                 table.vkCmdDrawIndexed.Invoke(commands, count, 1, (int)(firstIndex + first), (int)placement.Start, 0);
@@ -920,6 +921,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             FirstRow = (uint)(row * cell),
             Side = (uint)side,
         };
+        _gpu.CheckAddresses(resolve);
         table.vkCmdPushConstants.Invoke(commands, _resolveLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(ResolvePush), &resolve);
         table.vkCmdDispatch.Invoke(commands, (int)((resolve.Width + 7) / 8), (cell + 7) / 8, 1);
     }
@@ -1166,7 +1168,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
 
     // impostor-bake.slang's push constants, cbuffer Bake.
     [StructLayout(LayoutKind.Sequential)]
-    private struct BakePush
+    private struct BakePush : IAddressRecord
     {
         public ulong Materials;
         public uint Material;
@@ -1175,11 +1177,14 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         public float4 Direction;
         public float4 Right;
         public float4 Up;
+
+        public readonly string? NullAddress =>
+            Materials == 0 ? nameof(Materials) : null;
     }
 
     // impostor-resolve.slang's push constants, cbuffer Resolve.
     [StructLayout(LayoutKind.Sequential)]
-    private struct ResolvePush
+    private struct ResolvePush : IAddressRecord
     {
         public ulong Albedo;
         public ulong NormalDepth;
@@ -1187,6 +1192,10 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         public uint Rows;
         public uint FirstRow;
         public uint Side;
+
+        public readonly string? NullAddress =>
+            Albedo == 0 ? nameof(Albedo) :
+            NormalDepth == 0 ? nameof(NormalDepth) : null;
     }
 
     private struct Strip

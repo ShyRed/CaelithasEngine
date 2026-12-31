@@ -79,6 +79,8 @@ public sealed unsafe partial class GpuDevice : IDisposable
     private volatile bool _lost;
     private RunLog? _runLog;
     private bool _disposed;
+    private readonly VkBuffer _zeroBuffer;
+    private readonly VmaAllocation _zeroMemory;
 
     private GpuDevice(
         Instance instance, ValidationLog? validation, VkDebugUtilsMessengerEXT messenger, ILogger logger,
@@ -131,10 +133,16 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 Instance = instance.Handle,
                 VulkanApiVersion = (uint)VulkanHelpers.Api.VERSION_1_3,
             });
+            (_zeroBuffer, _zeroMemory, Zeros) = CreateZeros();
         }
         catch
         {
             // Create destroys the surface and the instance.
+            if (Allocator is { } allocator)
+            {
+                Device.DestroyVmaAllocator(allocator);
+            }
+
             Marks?.Dispose();
             Device.Dispose();
             throw;
@@ -155,6 +163,14 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     /// <summary>The features enabled on the device: every required one, and the optional ones it offers.</summary>
     public DeviceFeatures EnabledFeatures { get; }
+
+    // The address of ZeroBytes of zeros, for every address in a record or push constants that has nothing to point at: a number or a flag says so, never
+    // a 0 in its place. A shader's branch that keeps from a null address isn't enough, as AMD's compiler may read through it before the branch
+    // (docs/design/rendering.md). Shaders never write here. What is longer, such as the Interaction Field, gives an address of its own.
+    internal ulong Zeros { get; }
+
+    // More than any one record or table that a shader reads through one of these addresses.
+    internal const int ZeroBytes = 64 * 1024;
 
     /// <summary>Whether the validation layer runs.</summary>
     public bool IsValidating => _validation is not null;
@@ -429,6 +445,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
 
         Marks?.Dispose();
+        Allocator.DestroyBuffer(_zeroBuffer, _zeroMemory);
         Device.DestroyVmaAllocator(Allocator);
         Device.Dispose();
         DestroyInstance(Instance, _messenger, _validation);
@@ -436,6 +453,41 @@ public sealed unsafe partial class GpuDevice : IDisposable
         {
             LogValidationTotal(_logger, validation.Errors);
         }
+    }
+
+    // Under validation, that a record handed to a shader has no address 0. Costs a comparison without.
+    [HotPath]
+    internal void CheckAddresses<T>(in T record)
+        where T : unmanaged, IAddressRecord
+    {
+        if (IsValidating)
+        {
+            ThrowIfNullAddress(record);
+        }
+    }
+
+    internal static void ThrowIfNullAddress<T>(in T record)
+        where T : unmanaged, IAddressRecord
+    {
+        if (record.NullAddress is { } field)
+        {
+            throw new InvalidOperationException($"{typeof(T)}.{field} is a null address, which some GPU drivers read whatever branch the shader puts before it: give it GpuDevice.Zeros and a flag or a count that says there is nothing.");
+        }
+    }
+
+    private unsafe (VkBuffer Buffer, VmaAllocation Memory, ulong Address) CreateZeros()
+    {
+        var info = new VkBufferCreateInfo
+        {
+            Size = (Brutal.ByteSize64)ZeroBytes,
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
+            SharingMode = VkSharingMode.Exclusive,
+        };
+        var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto, Flags = VmaAllocationCreateFlags.HostAccessSequentialWriteBit | VmaAllocationCreateFlags.MappedBit };
+        Check(Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
+        NativeMemory.Clear(allocated.PMappedData, ZeroBytes);
+        Check(Allocator.FlushAllocation(memory, default, (Brutal.ByteSize)ZeroBytes), "vmaFlushAllocation");
+        return (buffer, memory, Unsafe.BitCast<VkDeviceAddress, ulong>(Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer })));
     }
 
     internal static void Check(VkResult result, string call)

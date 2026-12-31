@@ -413,6 +413,7 @@ internal sealed unsafe class Canopy : IDisposable
                 Count = (uint)node.Count,
                 Offset = new float4((float)offset.X, (float)offset.Y, (float)offset.Z, 0),
             };
+            _gpu.CheckAddresses(records[i]);
         }
 
         Array.Clear(_inRange, 0, count);
@@ -453,6 +454,7 @@ internal sealed unsafe class Canopy : IDisposable
         };
         var set = _set;
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         if (count > 0)
         {
@@ -607,17 +609,20 @@ internal sealed unsafe class Canopy : IDisposable
 
     // canopy.slang's CanopyNode.
     [StructLayout(LayoutKind.Sequential)]
-    private struct NodeRecord
+    private struct NodeRecord : IAddressRecord
     {
         public ulong Crowns;
         public uint Count;
         public uint Pad;
         public float4 Offset;
+
+        public readonly string? NullAddress =>
+            Crowns == 0 ? nameof(Crowns) : null;
     }
 
     // canopy.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong Nodes;
         public ulong Cover;
@@ -626,5 +631,11 @@ internal sealed unsafe class Canopy : IDisposable
         public float4 East;
         public float4 North;
         public float4 Up;
+
+        public readonly string? NullAddress =>
+            Nodes == 0 ? nameof(Nodes) :
+            Cover == 0 ? nameof(Cover) :
+            Tops == 0 ? nameof(Tops) :
+            Bases == 0 ? nameof(Bases) : null;
     }
 }

@@ -159,6 +159,7 @@ internal sealed unsafe partial class ViewPass
                 Target = (uint)shape.Bend(),
                 Count = (uint)count,
             };
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _posingLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(PosingPush), &push);
             table.vkCmdDispatch.Invoke(commands, (count + PosingGroup - 1) / PosingGroup, 1, 1);
             at += shape.Rows.Length * (long)sizeof(float4);
@@ -188,7 +189,7 @@ internal sealed unsafe partial class ViewPass
 
     // posing.slang's push constants, cbuffer Bend.
     [StructLayout(LayoutKind.Sequential)]
-    private struct PosingPush
+    private struct PosingPush : IAddressRecord
     {
         public ulong Data;
         public ulong Bones;
@@ -196,5 +197,9 @@ internal sealed unsafe partial class ViewPass
         public uint Weights;
         public uint Target;
         public uint Count;
+
+        public readonly string? NullAddress =>
+            Data == 0 ? nameof(Data) :
+            Bones == 0 ? nameof(Bones) : null;
     }
 }

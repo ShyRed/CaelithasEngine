@@ -12,7 +12,7 @@ public sealed partial record AnimalCoat
     private static readonly Vector3 Hoof = new(0.026f, 0.022f, 0.019f);
 
     /// <summary>A red deer's summer coat, for <see cref="AnimalPlan.RedDeerHind"/>: a reddish body, greyer neck, face and legs, pale belly and insides of the legs, cream beside the tail and down the back of the thighs, with a dark edge, and a reddish tail with a darker line down its outside. One hind is redder, another greyer.</summary>
-    /// <remarks>How the colours stand to each other is after photographs of hinds, none of them calibrated (docs/design/creatures.md).</remarks>
+    /// <remarks>How the colours stand to each other is after photographs of hinds, none of them calibrated (docs/design/animals.md).</remarks>
     public static AnimalCoat RedDeerSummer { get; } = new()
     {
         Colour = new(0.132f, 0.061f, 0.028f),

@@ -177,7 +177,8 @@ internal sealed unsafe partial class AtmospherePass
 
         _flatBaked = (seed, record.Layer);
         ref var table = ref _device.PInvoke;
-        var push = new Push { Atmosphere = ring + (ulong)(v * sizeof(Record)), Views = ring, View = (uint)v, ViewCount = 1, Clouds = cloudRing };
+        var push = _noPush with { Atmosphere = ring + (ulong)(v * sizeof(Record)), Views = ring, View = (uint)v, ViewCount = 1, Clouds = cloudRing };
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &push);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudFlat);
         table.vkCmdDispatch.Invoke(commands, _flatSide / 8, _flatSide / 8, 1);
@@ -188,6 +189,7 @@ internal sealed unsafe partial class AtmospherePass
         {
             Barrier(commands, VkAccessFlags2.ShaderStorageWriteBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
             push.Pad = line;
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &push);
             table.vkCmdDispatch.Invoke(commands, 1, _flatSide, 1);
         }
@@ -300,11 +302,12 @@ internal sealed unsafe partial class AtmospherePass
 
             var set = _content.Atmospheres[_bodyOf[v]].Tables!.Set;
             table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
-            var push = new Push
+            var push = _noPush with
             {
                 Atmosphere = ring + (ulong)(v * sizeof(Record)), Views = ring, View = (uint)v, ViewCount = (uint)_preparedViews,
                 AmbientOut = _ambient[slot].Address, Clouds = CloudAddress(slot), Pad = every ? 1u : 0,
             };
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit, 0, sizeof(Push), &push);
             var area = _cloudRecords[v].Area;
             var pixels = keeps || every ? 8 : 8 * _cloudRecords[v].Tile.Z;

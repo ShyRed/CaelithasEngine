@@ -303,9 +303,10 @@ internal sealed unsafe class ExposurePass : IDisposable
         var atmosphere = OpenLight;
         var push = new Push
         {
-            Size = size, Open = atmosphere?.AmbientAddress(slot, 0) ?? 0, HasOpen = atmosphere is null ? 0u : 1u,
+            Size = size, Open = atmosphere?.AmbientAddress(slot, 0) ?? _gpu.Zeros, HasOpen = atmosphere is null ? 0u : 1u,
             SkyWeight = _hasDepth ? (uint)Math.Round(Settings.SkyWeight * ExposureMeter.Weight) : ExposureMeter.Weight,
         };
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         table.vkCmdDispatch.Invoke(commands, (size.X + GroupPixels - 1) / GroupPixels, (size.Y + GroupPixels - 1) / GroupPixels, 1);
 
@@ -334,11 +335,14 @@ internal sealed unsafe class ExposurePass : IDisposable
 
     // exposure.slang's push constants.
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public int2 Size;
         public ulong Open;
         public uint HasOpen;
         public uint SkyWeight;
+
+        public readonly string? NullAddress =>
+            Open == 0 ? nameof(Open) : null;
     }
 }

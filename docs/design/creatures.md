@@ -1,6 +1,6 @@
 # Creatures
 
-Status: the stone walker is built (M4 slice B2), and animals from a body plan with their coats (B5); people come later ([research](../research/creature-generators.md)) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
+Status: the stone walker is built (M4 slice B2), and animals from a Body Plan with their coats (B5, B9: [animals.md](animals.md)); people have [their own Generator](humans.md) · Packages: `CaelithasEngine.Procedural` (`Creatures`), `CaelithasEngine.Animation`, `CaelithasEngine.Core` (`Snapshots<T>`)
 
 How creatures are made and walk, and how an entity gets from the Authority's Tick into a Frame. Clips, blending and skinning are in [animation.md](animation.md).
 
@@ -20,29 +20,8 @@ How creatures are made and walk, and how an entity gets from the Authority's Tic
 
 - **By the Recipe:** Seed, 2, 4 or 6 legs, the hips' height, gravity, the pace for its size, and how round, rough and broken its round and its flat stones are (`StoneLook`), within limits at which a test holds the joints closed.
 - **By its own code:** a `StoneWalker` of its own arrangement of rocks on bones. The stones' Material, moss and tint, how many there are and where they go, all of it the sample's. `Skeleton`, `Gait` and `GaitDriver` know nothing of stones: a body of a game's own, up to 64 bones and 1 to 8 legs of two or three bones each, walks and stands by them, and `Pose.Place` puts any mesh on a bone.
-- **An animal:** all of it, by its Body Plan (below).
+- **An animal:** all of it, by its Body Plan ([animals.md](animals.md)).
 - **Not yet:** a Stone Walker's proportions, the number and size of its stones, its head, other numbers of legs. They are fixed in `StoneWalkerGenerator`.
-
-## Animals
-
-An `AnimalPlan` is one kind of animal as numbers alone: parts with their cross-sections as a side view shows them, joints, which parts are legs, mass and gait. Another kind is another plan, not other code: the tests hold a lean one on long legs (`AnimalPlan.RedDeerHind`) and a barrel on short ones without shoulder blades to the same rules. All lengths are shares of the shoulder height, so a Recipe sets size, girth, how much single ones differ, and gravity.
-
-- **What hangs loose** is a part's `Loose`: how fast it comes back to its place and how fast a swing dies out. The hind's tail and ears have it; by default a part is stiff. `ChainPlan.Of(animal)` makes a Chain Plan of it ([swinging-chains.md](swinging-chains.md)), which goes over the gait's pose last. For looks alone: bones, gait and colliders don't know of it.
-- **Two Generators, one Recipe.** `AnimalGenerator` makes bones, names, gait and what others run into in microseconds: Gameplay Output, with golden hashes. `AnimalMeshGenerator` makes the Posed Mesh in four Detail Levels in 1.6 to 3 s of a worker: look only, so an Authority never waits for it.
-- **The mesh** is one closed surface, a Loft a part, blended where they meet ([shapes.md](shapes.md)). Legs grow out of the trunk without a seam, which tubes pushed into one another don't.
-- **Bone Weights are worked out, not painted:** which part made a place and how far along it that is say which bones it hangs on. Where a part grows out of another, the one below gives way, or the trunk would hold half of a thigh back. A part of a pair has no say beyond the middle of the body, or the trunk between two legs would join each to the other's bones.
-- **A coat is data too** (`AnimalCoat`): one colour and zones on the plan's parts, each from where to where along and around it. It is look only, so it isn't in the `AnimalRecipe` but beside it, in the `AnimalMeshRecipe`. It becomes vertex colours, a few centimetres fine on a deer. What is finer comes from the material: `MaterialTemplate.Fur` is a grey to multiply it by. A small thing with a colour of its own, such as an eye, is a part of the plan without a joint.
-- **One differs from the next** by the Seed: height by up to 6% either way (`AnimalRecipe.Variety`), girth by 14% (`GirthVariety`), and the coat in brightness and between the coat's own colours and another end (`AnimalCoat.Other`), redder to greyer for a hind. That spreads their weights by 12 to 14% about the mean, as measured herds' ([Mesola, 76 kg, SD 10.5](https://www.tandfonline.com/doi/pdf/10.1080/11250003.2014.895432)) [S]; a test holds it.
-- **Hair lies along each part:** the mesh's texture coordinates run from a part's first Station to its last and around it (`MeshBundle.WithUvsAlong`), so the fur's texture goes down the legs and along neck and back. At least nine tenths of the skin show it at half to twice its size, at the two finer Detail Levels. Where two parts meet it breaks off and turns within one triangle: not seen from 3 m, and there to be found from nearer. `AnimalCoat.MetresPerTile` sets the size, 0 leaves the coordinates out.
-- **The weight is checked:** without 2 cm of coat a plan's body holds as many litres as it has kilograms, 15% less to 10% more. A side view alone doesn't show it: the first hind fitted three photographs and held 167 litres.
-
-What to keep to in a plan:
-
-- **End a trunk bluntly,** at nearly its full height, and let its round end close it. A trunk that tapers to a point looks nearer to the neck around it than it is, and the blend swells to a collar there.
-- **Begin a leg small and deep** inside the trunk. A leg ends flat at both ends, so a wide beginning shows as a shelf over the thigh.
-- **Reach** is how far a joint pulls the surface around it along: 0.15 to 0.2 of the height at a hip, or the flank folds sharply before the thigh.
-
-The red deer's summer coat is set by photographs, none of them calibrated, so only relations count: red : green : blue of the back 0.54 : 0.27 : 0.19 and 0.56 : 0.27 : 0.17, the neck 1.15 to 1.26 times as bright as the back and greyer, brightness within the back varying by 41 to 54%, and the back 0.6 and 0.95 times as bright as green grass beside it.
 
 ## The walk
 

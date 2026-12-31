@@ -52,7 +52,7 @@ public sealed partial class GaitDriver
     // Where a foot of the pose is, and how high over the ground.
     private (double3 Place, double Height) FootOf(Pose pose, int leg, double radius, ISurface ground)
     {
-        var (sole, foot) = (_skeleton.Legs[leg].Sole, _skeleton.Legs[leg].Foot);
+        var (sole, foot) = (_skeleton.Legs[leg].Sole, _skeleton.Legs[leg].Hoof < 0 ? _skeleton.Legs[leg].Foot : _skeleton.Legs[leg].Hoof);
         var place = pose.Place(foot, sole - _skeleton.Bones[foot].Position, Quaternion.Identity).Position;
         return (place, place.Length() - radius - ground.Sample(Unit(place)).Height);
     }

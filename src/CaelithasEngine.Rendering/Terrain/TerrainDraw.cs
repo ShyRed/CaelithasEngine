@@ -740,6 +740,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             var constants = _batches[t].Constants;
             constants.Nodes = records + (ulong)(run.X * sizeof(NodeRecord));
             constants.View = viewConstants;
+            _gpu.CheckAddresses(constants);
             table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
             if (run.Y > 0)
             {
@@ -750,6 +751,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             if (run.Z > 0)
             {
                 constants.Nodes += (ulong)(run.Y * sizeof(NodeRecord));
+                _gpu.CheckAddresses(constants);
                 table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
                 table.vkCmdDrawIndexed.Invoke(commands, IndexCount, run.Z, 0, 0, 0);
                 ShadowDraws++;
@@ -781,6 +783,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var constants = batch.Constants;
         constants.Nodes = work.Address + (ulong)(visible + (((phase * (long)_recordCount) + batch.First) * sizeof(NodeRecord)));
         constants.View = viewConstants;
+        _gpu.CheckAddresses(constants);
         table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawConstants), &constants);
         var at = ((2 * b) + phase) * CommandBytes;
         table.vkCmdDrawIndexedIndirectCount.Invoke(
@@ -1624,7 +1627,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
     // terrain.slang's push constants, cbuffer Draw: std430 rounds the block up to its 16-byte alignment.
     [StructLayout(LayoutKind.Sequential, Size = 128)]
-    private struct DrawConstants
+    private struct DrawConstants : IAddressRecord
     {
         public float4 Model0;
         public float4 Model1;
@@ -1636,6 +1639,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         public ulong PoolLow;
         public ulong Nodes;
         public ulong View;
+
+        public readonly string? NullAddress =>
+            Pool == 0 ? nameof(Pool) :
+            PoolLow == 0 ? nameof(PoolLow) :
+            Nodes == 0 ? nameof(Nodes) :
+            View == 0 ? nameof(View) : null;
     }
 
     // One terrain's casters among _casterRecords, and how to bring the cascades into its body's axes: toBody from the

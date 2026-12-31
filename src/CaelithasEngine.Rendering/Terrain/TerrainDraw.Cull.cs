@@ -103,6 +103,7 @@ internal sealed unsafe partial class TerrainDraw
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cullPipelines[0]);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _cullLayout, 0, 1, &pyramid, 0, null);
         var push = CullPushFor(ring, work, default, default, 0, 0, _recordCount);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
         table.vkCmdDispatch.Invoke(commands, (_recordCount + CullGroup - 1) / CullGroup, 1, 1);
         ToDraws(commands);
@@ -129,6 +130,7 @@ internal sealed unsafe partial class TerrainDraw
                 }
 
                 var push = CullPushFor(ring, work, batch.Projection, batch.Area, batch.Levels, batch.First, batch.Count);
+                _gpu.CheckAddresses(push);
                 table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
                 table.vkCmdDispatch.Invoke(commands, (batch.Count + CullGroup - 1) / CullGroup, 1, 1);
             }
@@ -495,7 +497,7 @@ internal sealed unsafe partial class TerrainDraw
 
     // terrain-cull.slang's push constants, cbuffer NodeCulls.
     [StructLayout(LayoutKind.Sequential)]
-    private struct CullPush
+    private struct CullPush : IAddressRecord
     {
         public float4 Projection;
         public ulong Records;
@@ -508,6 +510,13 @@ internal sealed unsafe partial class TerrainDraw
         public uint Count;
         public uint Levels;
         public uint LateBase;
+
+        public readonly string? NullAddress =>
+            Records == 0 ? nameof(Records) :
+            Culls == 0 ? nameof(Culls) :
+            Commands == 0 ? nameof(Commands) :
+            Visible == 0 ? nameof(Visible) :
+            Visibility == 0 ? nameof(Visibility) : null;
     }
 
     // The ring: every NodeRecord, every NodeCull, two empty commands per batch, then the shadow cascades' records,
