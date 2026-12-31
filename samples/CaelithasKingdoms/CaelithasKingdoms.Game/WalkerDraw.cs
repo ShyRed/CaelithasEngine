@@ -238,6 +238,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         var seconds = Math.Max(0, now.Age - walker.Age);
         walker.Driver.Advance(_rules.World.Ground, motion, seconds);
         walker.Grazing?.Apply(_rules.World.Ground, motion, now.Habit, now.Age, seconds, walker.Driver.Pose);
+        walker.Rest?.Apply(walker.Driver.Pose, seconds, Resting.Often(now.Habit));
         walker.Age = now.Age;
         var frame = scene.View!.Camera.Position.Frame;
         _walkers.Show(walker, frame, seconds);

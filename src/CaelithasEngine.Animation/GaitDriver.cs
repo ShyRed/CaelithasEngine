@@ -82,6 +82,11 @@ public sealed class GaitDriver
     private const double RollFrom = 0.3;
     private const double FlatBy = 0.5;
 
+    // When in its swing a leg folds the most at its second joint beyond what the first does (Leg.Fold), and when it is done with that: soon after the foot
+    // has left the ground, and well before it lands, or the joint would open faster than an animal's does.
+    private const double FoldsMostAt = 0.4;
+    private const double FoldsUntil = 0.7;
+
     private readonly Skeleton _skeleton;
     // How it goes now: one of its gaits, or while it goes over from one to another a mixture of both.
     private readonly Gait[] _gaits;
@@ -841,14 +846,14 @@ public sealed class GaitDriver
 
     private void Bend(int leg, Span<BoneTransform> bones, in BodyFrame body)
     {
-        var (upper, lower, end, _, pole, cannon, _, _, _) = _skeleton.Legs[leg];
+        var (upper, lower, end, _, pole, cannon, _, _, _, fold) = _skeleton.Legs[leg];
         ref readonly var limb = ref _limbs[leg];
         var ankle = Ankle(leg, _feet[leg].Place, body, Roll(leg, body, 0));
         var hip = bones[upper].Position;
         var towards = Vector3.Transform(pole, bones[_skeleton.Bones[upper].Parent].Rotation);
         if (cannon >= 0)
         {
-            var (stifle, hock, fetlock) = ThreeBoneIk.Solve(hip, ankle.Position, towards, limb.Upper, limb.Lower, limb.Cannon, limb.Knee, limb.Hock);
+            var (stifle, hock, fetlock) = ThreeBoneIk.Solve(hip, ankle.Position, towards, limb.Upper, limb.Lower, limb.Cannon, limb.Knee, limb.Hock, (float)Folds(_feet[leg], fold));
 
             // Turned about the axis the whole leg bends about: a shank lies nearly along the pole when the leg folds, and would flip.
             var across = Across(hip, ankle.Position, towards);
@@ -875,7 +880,7 @@ public sealed class GaitDriver
         ahead = Vector3.Cross(left, up);
         var turn = Quaternion.CreateFromRotationMatrix(Rows(left, up, ahead));
         var sole = ToSingle(body.In(place) - new double3(0, _height.Value, 0));
-        var (_, _, end, at, _, _, toe, _, heel) = _skeleton.Legs[leg];
+        var (_, _, end, at, _, _, toe, _, heel, _) = _skeleton.Legs[leg];
         var ankle = _skeleton.Bones[end].Position - at;
         if (roll != 0)
         {
@@ -930,6 +935,18 @@ public sealed class GaitDriver
         Quaternion.Normalize(Quaternion.CreateFromRotationMatrix(Matrix4x4.Transpose(from) * to));
 
     private static double Wrap(double x) => x - Math.Floor(x);
+
+    // How far a leg's second joint folds now for each radian of the first: alike while the foot stands, to the bit.
+    private static double Folds(in Foot foot, float fold)
+    {
+        if (fold == 1 || foot.IsDown || foot.Swung >= FoldsUntil)
+        {
+            return 1;
+        }
+
+        var part = foot.Swung < FoldsMostAt ? Smooth(foot.Swung / FoldsMostAt) : 1 - Smooth((foot.Swung - FoldsMostAt) / (FoldsUntil - FoldsMostAt));
+        return 1 + ((fold - 1) * part);
+    }
 
     private static double Smooth(double x) => x * x * (3 - (2 * x));
 

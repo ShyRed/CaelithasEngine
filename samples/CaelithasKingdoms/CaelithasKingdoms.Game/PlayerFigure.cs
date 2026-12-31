@@ -8,6 +8,7 @@ using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Terrain;
@@ -26,6 +27,13 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
 
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
+
+    // The same at every Quality, so that nothing is made anew when it changes: half of it at Low would save about 6 MB.
+    private const int TextureSize = 1024;
+
+    // Their textures' own grey, made up for: what colour they are comes with the mesh.
+    private const float WoolBrightness = 2.2f;
+    private const float LeatherBrightness = 1.65f;
 
     private static readonly HumanRecipe Traveller = HumanRecipe.From(height: 1.74f, Seed.From(7)) with { Male = 0.8f };
 
@@ -46,6 +54,10 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     private int _bones;
     private PoseLayers? _layers;
     private GenerationScheduler? _scheduler;
+    private GeneratorRequests<MaterialRecipe, MaterialTextures>? _cloths;
+    private MaterialTextures? _wool;
+    private MaterialTextures? _leather;
+    private UInt128 _woolKey;
     private MeshBundle? _made;
     private DawnScene? _scene;
     private Mesh? _mesh;
@@ -109,9 +121,10 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
             _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
             _scheduler.Add(new HumanMeshGenerator(), sink).Request(dressed, 0, out _);
             _scheduler.Add(new CloakGenerator(), sink).Request(new CloakRecipe(dressed, Cloak.Traveller), 0, out _);
+            _cloths = _scheduler.Add(new MaterialTextureGenerator(), sink, MaterialTextures.Codec);
         }
 
-        if (_made is null || _driver is null)
+        if (_made is null || _driver is null || _wool is null || _leather is null)
         {
             _scheduler.Integrate();
         }
@@ -119,16 +132,36 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         _scene ??= game.Services.TryGet<DawnScene>(out var scene) ? scene : null;
         var level = _scene is null ? 0 : QualityLevel.Of(_scene.DrawnGraphics).PersonLevel;
         _isDrawn = level < MeshBundle.LevelCount;
-        if (_made is { } bundle && _cloak is { } cloak && _isDrawn && (_mesh is null || level != _level))
+        if (_isDrawn && _woolKey == default)
+        {
+            var wool = MaterialRecipe.From(MaterialTemplate.Wool, Seed.From(63), TextureSize);
+            _woolKey = _cloths!.Generator.Key(wool);
+            _cloths.Request(wool, 0, out _);
+            _cloths.Request(MaterialRecipe.From(MaterialTemplate.Leather, Seed.From(64), TextureSize), 0, out _);
+        }
+
+        if (_made is { } bundle && _cloak is { } cloak && _isDrawn && _wool is not null && _leather is not null && (_mesh is null || level != _level))
         {
             Hide();
             _mesh?.Dispose();
             _cloakMesh?.Dispose();
-            _materials ??= [new Material { Roughness = 0.9f }, new Material { Roughness = 0.12f }];
+
+            // By HumanMeshGenerator's slots: cloth, eyes, leather.
+            _materials ??= [Of(_wool, WoolBrightness), new Material { Roughness = 0.12f }, Of(_leather, LeatherBrightness)];
             (_mesh, _level) = (game.Rendering.CreateMesh(bundle, _materials, finestLevel: level), level);
             _cloakMaterials ??= [new Material { Roughness = 0.92f, DoubleSided = true }, new Material { Roughness = 0.35f, Metallic = 1, DoubleSided = true }];
             _cloakMesh = game.Rendering.CreateMesh(cloak.Mesh, _cloakMaterials, finestLevel: level);
         }
+    }
+
+    private Material Of(MaterialTextures maps, float brightness)
+    {
+        var orm = game.Rendering.CreateTexture(maps.OcclusionRoughnessMetallic);
+        return new Material
+        {
+            BaseColor = new(brightness, brightness, brightness, 1), BaseColorTexture = game.Rendering.CreateTexture(maps.Albedo), NormalTexture = game.Rendering.CreateTexture(maps.Normal),
+            MetallicRoughnessTexture = orm, OcclusionTexture = orm, HeightScale = 0,
+        };
     }
 
     // Not drawn from now on.
@@ -215,7 +248,7 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     }
 
     // Both are made by workers: the first Human of a run unpacks the base body, which no Frame should wait for.
-    private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>, IGenerationSink<CloakRecipe, CloakBundle>
+    private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>, IGenerationSink<CloakRecipe, CloakBundle>, IGenerationSink<MaterialRecipe, MaterialTextures>
     {
         private Human? _human;
 
@@ -240,5 +273,8 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
                 figure.Take(human, cloak);
             }
         }
+
+        public void Integrate(UInt128 key, in MaterialRecipe recipe, MaterialTextures output) =>
+            (figure._wool, figure._leather) = key == figure._woolKey ? (output, figure._leather) : (figure._wool, output);
     }
 }

@@ -93,7 +93,7 @@ public sealed class GaitDriverTests
     // A leg's bones are as long as at rest, joined, and turned as their joints lie; and a hock never bends the knee's way.
     private static void KeepsItsBones(Skeleton skeleton, Pose pose, int leg, string where)
     {
-        var (upper, lower, foot, _, _, cannon, _, _, _) = skeleton.Legs[leg];
+        var (upper, lower, foot, _, _, cannon, _, _, _, _) = skeleton.Legs[leg];
         ReadOnlySpan<int> chain = cannon < 0 ? [upper, lower, foot] : [upper, lower, cannon, foot];
         for (var k = 1; k < chain.Length; k++)
         {
@@ -168,7 +168,7 @@ public sealed class GaitDriverTests
         var legs = skeleton.Legs.Length;
         var (direction, heading) = (new double3(1, 0, 0), new double3(0, 1, 0));
         var (last, before, landed) = (new FootContact[legs], new BoneTransform[skeleton.Bones.Length], new double[legs]);
-        var (turn, most, up) = (0f, 0, 0f);
+        var (turn, evenTurn, most, up) = (0f, 0f, 0, 0f);
 
         // How fast the body goes up or down and how suddenly that changes, a Frame, and when: in the steady run and at any other time.
         var (steady, going) = ((Step: 0f, Jerk: 0f), (Step: 0f, Jerk: 0f, At: 0.0));
@@ -227,7 +227,8 @@ public sealed class GaitDriverTests
                     going = Math.Abs(now - was) > going.Jerk ? (Math.Max(going.Step, Math.Abs(now)), Math.Abs(now - was), seconds) : (Math.Max(going.Step, Math.Abs(now)), going.Jerk, going.At);
                 }
 
-                turn = Math.Max(turn, Enumerable.Range(0, bones.Length).Max(i => Angle(driver.Pose.Bones[i].Rotation, before[i].Rotation)));
+                var turned = Enumerable.Range(0, bones.Length).Max(i => Angle(driver.Pose.Bones[i].Rotation, before[i].Rotation));
+                (turn, evenTurn) = seconds is (> 5 and < 8) or (> 14 and < 20) ? (turn, Math.Max(evenTurn, turned)) : (Math.Max(turn, turned), evenTurn);
             }
 
             if (seconds is > 14 and < 20)
@@ -241,14 +242,16 @@ public sealed class GaitDriverTests
         }
 
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"{body}: most in the air {most}, body {steady.Step * 1000:F1} mm a Frame in the run and {going.Step * 1000:F1} else, changing by {steady.Jerk * 1000:F1} and {going.Jerk * 1000:F1} at {going.At:F1} s, a bone {turn:F2} rad, in the air {(high.Count == 0 ? 0 : high.Average() - low.Average()) * 1000:F0} mm higher, off the ground {(double)high.Count / (high.Count + low.Count):P0}, second lands {inWalk.DefaultIfEmpty().Average():F2} in the walk and {inRun.DefaultIfEmpty().Average():F2} in the run");
+            $"{body}: most in the air {most}, body {steady.Step * 1000:F1} mm a Frame in the run and {going.Step * 1000:F1} else, changing by {steady.Jerk * 1000:F1} and {going.Jerk * 1000:F1} at {going.At:F1} s, a bone {evenTurn:F2} and {turn:F2} rad, in the air {(high.Count == 0 ? 0 : high.Average() - low.Average()) * 1000:F0} mm higher, off the ground {(double)high.Count / (high.Count + low.Count):P0}, second lands {inWalk.DefaultIfEmpty().Average():F2} in the walk and {inRun.DefaultIfEmpty().Average():F2} in the run");
         Assert.True(most <= inTheAir, $"{most} feet were in the air at once.");
         Assert.InRange(going.Step, 0, 1.25f * steady.Step);
         Assert.InRange(going.Jerk, 0, 1.25f * steady.Jerk);
-        Assert.InRange(turn, 0, 0.35f);
+        Assert.InRange(Math.Max(turn, evenTurn), 0, 0.35f);
         Assert.True(high.Count > 0 && high.Average() > low.Average(), "It isn't highest in the air.");
         if (body == "hind")
         {
+            // Her folding knee turns no faster than in her own steady gaits. The others walk well above their own pace before they go over, and their legs turn faster there.
+            Assert.InRange(turn, 0, 1.25f * evenTurn);
             Assert.InRange(inWalk.Average(), 0.28, 0.34);
             Assert.InRange(inRun.Average(), 0.47, 0.53);
         }
@@ -518,7 +521,7 @@ public sealed class GaitDriverTests
     // short legs, with three bones behind and two ahead.
     private static (Skeleton Skeleton, Gait Gait) Planned(AnimalPlan plan, float height)
     {
-        var animal = new AnimalGenerator().Generate(AnimalRecipe.From(plan, height, Seed.From(1)) with { Variety = 0 }, new GenContext(new GenScratch(0)));
+        var animal = new AnimalGenerator().Generate(AnimalRecipe.From(plan, height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 }, new GenContext(new GenScratch(0)));
         return (animal.Skeleton, animal.Gait);
     }
 

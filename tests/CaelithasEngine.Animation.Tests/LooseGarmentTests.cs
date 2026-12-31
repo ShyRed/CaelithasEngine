@@ -67,7 +67,7 @@ public sealed class LooseGarmentTests
     public void A_broken_piece_is_refused_by_name()
     {
         var trunk = Garment.Tunic.Wraps[0];
-        foreach (var (what, broken) in ((string, GarmentWrap)[])[("Pulls", trunk with { Pulls = default }), ("Pulls", trunk with { Pulls = [new(1, 0, Reach: 0, 0.01f)] }), ("Creased", trunk with { Creased = (0, 0) })])
+        foreach (var (what, broken) in ((string, GarmentWrap)[])[("Pulls", trunk with { Pulls = default }), ("Pulls", trunk with { Pulls = [new(1, 0, Reach: 0, 0.01f)] }), ("Creased", trunk with { Creased = (0, 0) }), ("Material", trunk with { Material = HumanMeshGenerator.Eyes })])
         {
             var look = HumanLook.Traveller with { Wears = [Garment.Tunic with { Wraps = [broken] }] };
             var fault = Assert.Throws<ArgumentException>(() => new HumanMeshGenerator().Key(new HumanMeshRecipe(HumanRecipe.From(1.7f, Seed.From(1)), look)));
@@ -82,7 +82,10 @@ public sealed class LooseGarmentTests
             : HumanRecipe.From(1.85f, Seed.From(4)) with { Male = 1, Muscle = 0.85f, Weight = 0.65f, Shoulders = 1.06f };
         var human = new HumanGenerator().Generate(recipe, new GenContext(new GenScratch(0)));
         var level = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.Traveller with { Wears = [.. HumanLook.Traveller.Wears.Where(static garment => garment is TightGarment)] }), new GenContext(new GenScratch(64 << 20))).Levels[0];
-        return (new GarmentForm([.. level.Vertices.ToArray().Select(static vertex => vertex.Position)], [.. level.Weights], human.Names, human.Skeleton.Joints), human);
+
+        // Each place once: where two pieces of a texture meet, the mesh has it twice.
+        var points = level.Vertices.ToArray().Zip(level.Weights.ToArray(), static (vertex, weights) => (vertex.Position, Weights: weights)).Distinct().ToArray();
+        return (new GarmentForm([.. points.Select(static point => point.Position)], [.. points.Select(static point => point.Weights)], human.Names, human.Skeleton.Joints), human);
     }
 
     // A pole and a crossbar, as thick as an arm, with the names of a person's bones where cloth asks for them.
