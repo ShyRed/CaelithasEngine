@@ -196,6 +196,60 @@ public sealed class AnimalGeneratorTests
         Assert.True(hues.Max() > 1.15 * hues.Min(), $"All are alike: {string.Join(", ", hues.Select(static hue => hue.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)))}");
     }
 
+    // Where trot and canter fold a horse's legs most, little of the skin is squeezed into a crease: a joint says how much of a limb its bend takes, and on which side it comes later. With one number for every joint it was 141 cm² behind
+    // the thigh, a dark crease, and 483 under the breast. The angles are each bone's own, in degrees ahead of how it stands.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("left hind leg", new[] { 3f, -26, 7 }, 40)]
+    [InlineData("left foreleg", new[] { 16f, -24, 34, -48 }, 350)]
+    public void A_folded_leg_keeps_its_skin(string limb, float[] ahead, double most)
+    {
+        var recipe = AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
+        var context = new GenContext(new GenScratch(16 << 20));
+        var animal = new AnimalGenerator().Generate(recipe, context);
+        var fine = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe) { Fineness = 1.6f }, context).Levels[0];
+        var bones = animal.Skeleton.Bones;
+        var pose = new (Vector3 Place, Quaternion Turn)[bones.Length];
+        for (var bone = 0; bone < bones.Length; bone++)
+        {
+            var parent = bones[bone].Parent;
+            var name = animal.Names.All[bone];
+            var turn = parent < 0 ? Quaternion.Identity : pose[parent].Turn;
+            for (var k = 0; k < ahead.Length; k++)
+            {
+                turn = name == (k == 0 ? limb : $"{limb} {k + 1}") ? Quaternion.CreateFromAxisAngle(Vector3.UnitX, -ahead[k] * MathF.PI / 180) : turn;
+            }
+
+            pose[bone] = (parent < 0 ? bones[bone].Position : pose[parent].Place + Vector3.Transform(bones[bone].Position - bones[parent].Position, pose[parent].Turn), turn);
+        }
+
+        var squeezed = 0.0;
+        for (var i = 0; i < fine.Indices.Length; i += 3)
+        {
+            var (rest, bent) = (new Vector3[3], new Vector3[3]);
+            for (var k = 0; k < 3; k++)
+            {
+                rest[k] = fine.Vertices[(int)fine.Indices[i + k]].Position;
+            }
+
+            for (var k = 0; k < 3; k++)
+            {
+                var weights = fine.Weights[(int)fine.Indices[i + k]];
+                for (var b = 0; b < BoneWeights.MaxBones; b++)
+                {
+                    var (bone, share) = weights[b];
+                    bent[k] += share / (float)BoneWeights.Whole * (pose[bone].Place + Vector3.Transform(rest[k] - bones[bone].Position, pose[bone].Turn));
+                }
+            }
+
+            var (before, after) = (Vector3.Cross(rest[1] - rest[0], rest[2] - rest[0]).Length() / 2, Vector3.Cross(bent[1] - bent[0], bent[2] - bent[0]).Length() / 2);
+            squeezed += after < 0.35f * before ? before * 10_000 : 0;
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{limb}: {squeezed:F1} cm² of skin squeezed to about a third or less");
+        Assert.InRange(squeezed, 0, most);
+    }
+
     // A plan with more bones than a body has room for is refused for that, and at once: the mesh is never begun.
     [Fact]
     public void A_plan_with_too_many_bones_is_refused_before_its_mesh_is_made()

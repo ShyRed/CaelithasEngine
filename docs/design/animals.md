@@ -34,6 +34,11 @@ All of it is data, off by default: the hind's and the barrel's bones, poses and 
 - **The right foot lands when it says** (`AnimalLeg.Right`, `AnimalGait.Right`), for a canter, a gallop or a limp. Left out, half a stride after the left.
 - **A trunk of several bones** is only more joints in the plan. The horse has pelvis, loins and chest, in this order: legs, neck and tail hang on whichever is nearest. Traced strides bend them ([gaits.md](gaits.md#going-by-clips)); its calculated gait doesn't.
 - **A crest** (`AnimalPart.Crest`) is a part without bones that lies along another and bends with it: a cropped mane on a neck, spikes on a back.
+- **How the skin bends at a joint** (`AnimalJoint.Bend`, `Later`): over how many sections, and how much later behind than in front. One number for all of them suited the hind, but left a dark crease behind the horse's thigh and crumpled skin under her breast. The side a joint folds towards gives way later: behind at a stifle, in front at an elbow. A wide bend has a price, as it thins the limb: at 1.5 sections the forearm lost a third.
+
+**The hollow under the breast is a horse's own.** On the plates it is 11 to 13 cm deep where a raised foreleg begins; here it is 5 to 14. Still off: the point of the shoulder travels 14 cm ahead on the chest, as blade and upper arm carry the whole step, so the breast stands out like a ball. A lower pivot for the blade moves it up instead of ahead.
+
+**Pasterns are as flat as they should be.** They look so, but fetlocks lie within 3 cm and 3 degrees of the plates' while a horse walks, and bones are as long as there. Standing, the fore fetlock is 2 cm lower than in one photograph; the hair at the fetlock fills that place.
 
 **How a horse is told from a deer in numbers** ([research](../research/horse-and-riding.md)): the lower legs are shorter and thicker, the chest is about half of the height, the head hangs steeper, and the croup is a little higher than the withers. The outline is read off side photographs of a Black Forest horse, and the leg's bones are within 5% of measured ones, which a test holds. The breed weighs 500 to 600 kg at 1.48 to 1.56 m ([Wikipedia](https://en.wikipedia.org/wiki/Black_Forest_Horse)) [S], so the plan has 150 kg at 1 m, about 500 at 1.5; the hind has 80.
 
