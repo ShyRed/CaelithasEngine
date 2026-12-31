@@ -1,0 +1,6 @@
+{
+  "source": "riglet-walk.glb",
+  "clips": {
+    "easy": { "stride": true, "tags": ["ground"] }
+  }
+}

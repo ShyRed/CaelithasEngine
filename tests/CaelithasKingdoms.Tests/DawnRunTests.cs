@@ -255,7 +255,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--stop", "meadow", "--face", "265", "--settle", "--wait", "60", "--screenshot", walkers,
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
             "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
-            "--stop", "meadow", "--settle", "--wait", "10",
+            "--stop", "meadow", "--settle", "--wait", "60",
             "--quit",
             "--validation", "--timeout", "600",
         ];

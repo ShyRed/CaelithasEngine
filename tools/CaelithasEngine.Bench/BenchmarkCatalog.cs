@@ -47,6 +47,8 @@ internal static class BenchmarkCatalog
         new ChainJoints(ChainJoints.Kind.Cloak),
         new HerdMembers(8),
         new HerdMembers(100),
+        new HerdMembers(8, flees: true),
+        new HerdMembers(100, flees: true),
         new GrassFieldNode(place: false),
         new GrassFieldNode(place: true),
         .. NoiseSample.All(),

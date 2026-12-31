@@ -39,5 +39,6 @@ Version 2 cooks embedded images into textures and names textures, not images; ve
 
 ## Not built
 
-- Skins, morph targets, animations, cameras, `KHR_lights_punctual`, material extensions beyond emissive strength (clearcoat, sheen, transmission and the rest), UV sets past 1, and MikkTSpace tangents (missing tangents are zero).
+- Animations cook through the `clip` importer ([clip-import.md](clip-import.md)), not into a mesh. A `.glb` that a `.clips` file names cooks no mesh.
+- Skins, morph targets, cameras, `KHR_lights_punctual`, material extensions beyond emissive strength (clearcoat, sheen, transmission and the rest), UV sets past 1, and MikkTSpace tangents (missing tangents are zero).
 - `EXT_texture_webp` images, and DirectX-style normal maps in a model (glTF defines OpenGL style).

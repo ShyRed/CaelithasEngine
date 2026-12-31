@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Procedural.Creatures;
 
 namespace CaelithasEngine.Animation;
 
@@ -38,6 +40,76 @@ public sealed class Clip
 
     /// <summary>Whether it begins again at its end; otherwise it holds its last key.</summary>
     public bool IsLoop { get; }
+
+    /// <summary>A cooked clip, fitted to a body: from how its bones lie at rest, whether its arms hang down there or are held out.</summary>
+    /// <remarks>Do it once for each body and clip, where the body is made: it takes some microseconds and allocates the clip. Bones that either lacks are left out, and what hangs on one the clip lacks turns as seen from where that stays.</remarks>
+    /// <param name="file">The cooked clip. Its length is rounded to whole keys, which <see cref="KeysPerSecond"/> are to the second.</param>
+    /// <param name="name">What to call it.</param>
+    /// <param name="skeleton">The body's bones at rest.</param>
+    /// <param name="names">What they are called.</param>
+    /// <exception cref="ArgumentException">The clip and the body have no bone in common.</exception>
+    public static Clip From(ClipFile file, string name, Skeleton skeleton, BoneNames names)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        ArgumentNullException.ThrowIfNull(skeleton);
+        ArgumentNullException.ThrowIfNull(names);
+        var count = skeleton.Bones.Length;
+        var (theirs, toStance, moved) = (new int[count], new Quaternion[count], new List<int>());
+        for (var i = 0; i < count; i++)
+        {
+            theirs[i] = i < names.All.Length && names.All[i].Length > 0 ? file.Bones.IndexOf(names.All[i]) : -1;
+            toStance[i] = ToStance(i, skeleton, names, toStance);
+            if (theirs[i] >= 0)
+            {
+                moved.Add(i);
+            }
+        }
+
+        if (moved.Count == 0)
+        {
+            throw new ArgumentException($"'{name}' moves {string.Join(", ", file.Bones)}, and the body has none of them.", nameof(file));
+        }
+
+        var turns = new Quaternion[file.Keys * moved.Count];
+        var now = new Quaternion[count];
+        for (var (key, at) = (0, 0); key < file.Keys; key++)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var on = skeleton.Bones[i].Parent < 0 ? Quaternion.Identity : now[skeleton.Bones[i].Parent];
+                now[i] = theirs[i] < 0 ? on : Quaternion.Normalize(file.Turn(theirs[i], key) * toStance[i]);
+                if (theirs[i] >= 0)
+                {
+                    turns[at++] = Quaternion.Normalize(Quaternion.Conjugate(on) * now[i]);
+                }
+            }
+        }
+
+        return new Clip(name, [.. moved.Select(i => names.All[i])], file.IsLoop, file.Keys, turns);
+    }
+
+    // The turn from how a bone points at rest to how it points in the stance the cooked clips turn from.
+    private static Quaternion ToStance(int bone, Skeleton skeleton, BoneNames names, Quaternion[] known)
+    {
+        if (bone >= names.All.Length || !HumanoidStance.TryGet(names.All[bone], out var stands, out var next))
+        {
+            return Quaternion.Identity;
+        }
+
+        var end = next is null ? -1 : names.IndexOf(next);
+        var way = end < 0 ? default : skeleton.Bones[end].Position - skeleton.Bones[bone].Position;
+        if (way.LengthSquared() < 1e-12f)
+        {
+            return skeleton.Bones[bone].Parent < 0 ? Quaternion.Identity : known[skeleton.Bones[bone].Parent];
+        }
+
+        way = Vector3.Normalize(way);
+        var dot = Vector3.Dot(way, stands);
+        return dot > -0.9999f
+            ? Quaternion.Normalize(new Quaternion(Vector3.Cross(way, stands), 1 + dot))
+            : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI);
+    }
 
     /// <summary>How a bone is turned at a time.</summary>
     /// <param name="bone">Which of <see cref="Bones"/>.</param>

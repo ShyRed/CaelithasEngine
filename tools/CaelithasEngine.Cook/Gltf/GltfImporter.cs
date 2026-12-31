@@ -33,14 +33,21 @@ public sealed class GltfImporter : IImporter
     /// <inheritdoc/>
     public IReadOnlyList<string> Extensions { get; } = [".glb", ".gltf", ".bin"];
 
+    /// <summary>The option of a <c>.glb</c> that is there for its movements alone: it cooks into nothing by itself. A <c>.clips</c> file that takes clips out of it gives it this.</summary>
+    public const string Movements = "movements";
+
     /// <inheritdoc/>
     public string Settings(AssetName source) => IsBuffer(source) ? "buffer" : "mesh";
+
+    /// <inheritdoc/>
+    public string Settings(AssetName source, string choice) =>
+        choice == Movements && source.Value.EndsWith(".glb", StringComparison.Ordinal) ? Movements : throw new InvalidDataException($"the {Id} importer's only option is '{Movements}', for a .glb.");
 
     /// <inheritdoc/>
     public IReadOnlyList<AssetName> FindDependencies(ImportSource source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (IsBuffer(source.Name))
+        if (IsBuffer(source.Name) || source.Settings == Movements)
         {
             return [];
         }
@@ -66,7 +73,7 @@ public sealed class GltfImporter : IImporter
     public IReadOnlyDictionary<AssetName, string> FindOptions(ImportSource source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (IsBuffer(source.Name))
+        if (IsBuffer(source.Name) || source.Settings == Movements)
         {
             return ReadOnlyDictionary<AssetName, string>.Empty;
         }
@@ -101,7 +108,7 @@ public sealed class GltfImporter : IImporter
     public IReadOnlyList<AssetName> FindReferences(ImportSource source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (IsBuffer(source.Name))
+        if (IsBuffer(source.Name) || source.Settings == Movements)
         {
             return [];
         }
@@ -123,7 +130,7 @@ public sealed class GltfImporter : IImporter
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(output);
-        if (IsBuffer(source.Name))
+        if (IsBuffer(source.Name) || source.Settings == Movements)
         {
             return;
         }
