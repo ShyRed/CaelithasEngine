@@ -16,10 +16,10 @@ public sealed class HumanGeneratorTests
 
     // A person's bones and gait are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData("slim", "803da8558dc8dfbe2cf42c74323faab4")]
-    [InlineData("broad", "ef1b939c0cafa37770dcf549ef76a8d9")]
+    [InlineData("slim", "e90b28306e6d854b31759aa2f5325600")]
+    [InlineData("broad", "1681db208a6c82e2aaabcd60881c2f89")]
     public void Bones_and_gait_are_pinned(string who, string hash) =>
-        GoldenTest.Check(new HumanGenerator(), Person(who) with { Variety = 0.05f }, version: 1, hash, static (human, golden) =>
+        GoldenTest.Check(new HumanGenerator(), Person(who) with { Variety = 0.05f }, version: 3, hash, static (human, golden) =>
         {
             foreach (var bone in human.Skeleton.Bones)
             {
@@ -31,8 +31,14 @@ public sealed class HumanGeneratorTests
                 golden.Add(leg.Upper).Add(leg.Lower).Add(leg.Foot).Add<Vector3>([leg.Sole, leg.Pole]).Add<float>([leg.Toe, leg.Heel]);
             }
 
+            golden.Add(human.Skeleton.Head).Add<float>([human.Height, human.EyeHeight]);
             var gait = human.Gait;
-            golden.Add(human.Skeleton.Head).Add<float>(gait.Phases.AsSpan()).Add<float>([gait.Duty, gait.Stride, gait.Speed, gait.Lift, gait.Sway, gait.Roll, gait.Strike, human.Height, human.EyeHeight]);
+            golden.Add<float>(gait.Phases.AsSpan())
+                .Add<float>([gait.Duty, gait.Stride, gait.Speed, gait.Lift, gait.Trail, gait.Leans, gait.Upright, gait.Bob, gait.Sway, gait.Roll, gait.Strike, gait.Until, gait.Least]).Add<double>([gait.Longest]);
+            foreach (var swing in gait.Swings)
+            {
+                golden.Add(swing.Bone).Add<float>([swing.Phase, swing.Angle]);
+            }
         });
 
     // Two unlike people are built as people are, by the shares of the height that Drillis and Contini measured

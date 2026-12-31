@@ -28,7 +28,7 @@ public sealed class HumanGenerator : Generator<HumanRecipe, Human>
     public override string Id => "human";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => 3;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">A number of the Recipe is out of range.</exception>
@@ -47,8 +47,11 @@ public sealed class HumanGenerator : Generator<HumanRecipe, Human>
             Speed = (float)Math.Sqrt(Pace * recipe.Gravity * hips),
             Lift = (float)(Lift * hips),
             Sway = (float)(Sway * hips),
-            Roll = 0.75f,
-            Strike = 0.35f,
+            Upright = 1,
+            Trail = 0.05f,
+            Leans = 1,
+            Roll = 0.95f,
+            Strike = 0.5f,
             Swings =
             [
                 new(HumanBones.Index(HumanoidBones.LeftUpperArm), 0.5f, 0.30f), new(HumanBones.Index(HumanoidBones.LeftLowerArm), 0.55f, 0.18f),

@@ -73,6 +73,11 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
             {
                 yield return new GroundNear(null, beside);
             }
+
+            if (row.Hollow is { } hollow)
+            {
+                yield return new GroundNear(null, hollow.Reach) { Hollow = hollow };
+            }
         }
     }
 
@@ -84,7 +89,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Earth's Biomes where there is air and rain, and ice, lava and regolith for other worlds.</summary>
     /// <remarks>
-    /// "shallows", "sea", "lake", "river bed", "lava scree", "volcano scree", "scree", "wet scree", "ochre scree", "dry scree", "cold scree", "lava rock", "volcano rock", "rock", "wet rock", "ochre rock", "dry rock", "cold rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "mud flat", "salt flat", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
+    /// "shallows", "sea", "lake", "river bed", "lava scree", "volcano scree", "scree", "wet scree", "ochre scree", "dry scree", "cold scree", "lava rock", "volcano rock", "rock", "wet rock", "ochre rock", "dry rock", "cold rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "mud flat", "salt flat", "river bank", "regolith", "polar desert", "tundra", "sand", "hot desert", "cold desert", "savanna", "tropical seasonal
     /// forest", "tropical rain forest", "boreal forest", "steppe", "woodland", "temperate rain forest", "temperate forest".
     /// Rock and its scree go by the Climate, "cold" where no other fits: without air too. "rock" and "scree" are the first of their five, so a row put
     /// before one of them goes before all five.
@@ -136,6 +141,10 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("regolith") { Pressure = (null, BodyNature.LeastAir) },
         new("polar desert") { Warmest = (null, Freezing + 3) },
         new("tundra") { Warmest = (null, Freezing + 10), Wetness = (0.5, null) },
+
+        // Wind and floods leave sand in the hollows of dry land, about a fifth of it, and blow the backs between them bare. Most of a plain is so level that
+        // half a step is a hollow; in hills only the bottoms are gentle enough.
+        new("sand") { Wetness = (null, 0.5), Slope = (null, 10), Hollow = new SurfaceHollow(0.4, 200) },
         new("hot desert") { Wetness = (null, 0.5), Mean = (Freezing + 18, null) },
         new("cold desert") { Wetness = (null, 0.5) },
         new("savanna") { Coldest = (Freezing + 15.5, null), Wetness = (null, 2) },
@@ -251,7 +260,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>What the rows ask for by <see cref="SurfaceClass.Below"/> and <see cref="SurfaceClass.Beside"/>, each once.</summary>
+    /// <summary>What the rows ask for by <see cref="SurfaceClass.Below"/>, <see cref="SurfaceClass.Beside"/> and <see cref="SurfaceClass.Hollow"/>, each once.</summary>
     internal GroundNear[] Rules { get; }
 
     /// <summary>The number of the first row that fits; −1 for none.</summary>
@@ -324,6 +333,19 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Whether a row asks nothing of the ground itself, so that where its climate fits it takes all.</summary>
     internal bool TakesAll(int row) => _rules[row] == 0 && _rows[row] is { Liquid: null, Slope: (null, null), OverWater: (null, null), FromWater: (null, null) };
+
+    /// <summary>Some rows without those that ask for any of these rules.</summary>
+    internal SurfaceRows Without(SurfaceRows rows, ulong rules)
+    {
+        var possible = rows.Possible;
+        for (var left = possible; left != 0; left &= left - 1)
+        {
+            var row = BitOperations.TrailingZeroCount(left);
+            possible &= (_rules[row] & rules) != 0 ? ~(1UL << row) : ulong.MaxValue;
+        }
+
+        return new SurfaceRows(possible, rows.Sure & possible);
+    }
 
     /// <summary>What some rows ask for of <see cref="Rules"/>.</summary>
     internal ulong RulesOf(SurfaceRows rows)
@@ -412,6 +434,11 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
             throw new ArgumentException($"Surface Class '{row.Name}' lies below ground of {below.Steeper} degrees within {below.Reach} m: expected a slope above 0 and below 90 degrees, and a reach from 1 to {UphillGround.MaxReach} m.", name);
         }
 
+        if (row.Hollow is { } hollow && !(Math.Abs(hollow.Depth) is >= 0.01 and <= 1_000 && hollow.Reach is >= 10 and <= UphillGround.MaxReach && hollow.Usual is >= 0 and <= 1))
+        {
+            throw new ArgumentException($"Surface Class '{row.Name}' lies {hollow.Depth} m below the ground within {hollow.Reach} m, usually {hollow.Usual} of it: expected 0.01 to 1,000 m either way, a reach from 10 to {UphillGround.MaxReach} m and a share from 0 to 1.", name);
+        }
+
         // NaN is in no range and before none, so it is found here too.
         void ThrowIfEmpty(string value, (double? From, double? To) range)
         {
@@ -423,8 +450,12 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     }
 }
 
-/// <summary>Ground nearby that a row asks for: of at least <see cref="Steeper"/> degrees and higher, or under the sea's level where that is null.</summary>
-internal readonly record struct GroundNear(double? Steeper, double Reach);
+/// <summary>Ground nearby that a row asks for: of at least <see cref="Steeper"/> degrees and higher, or under the sea's level where that is null. With a
+/// <see cref="Hollow"/> it is all of the ground around.</summary>
+internal readonly record struct GroundNear(double? Steeper, double Reach)
+{
+    public SurfaceHollow? Hollow { get; init; }
+}
 
 /// <summary>Some rows of a table, a bit for each.</summary>
 /// <param name="Possible">The rows of which one is the first to fit.</param>

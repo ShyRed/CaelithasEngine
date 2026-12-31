@@ -60,9 +60,13 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Humans.HumanBody",
         "CaelithasEngine.Procedural.Humans.HumanRecipe",
         "CaelithasEngine.Procedural.Terrain.TerrainSurface",
+        "CaelithasEngine.Procedural.Weather.BodyWeather",
+        "CaelithasEngine.Procedural.Weather.WeatherAtmosphere",
+        "CaelithasEngine.Procedural.Weather.WeatherSample",
         "CaelithasEngine.Procedural.Wood.WoodPile",
         "CaelithasEngine.Universe.Galaxy.GalaxySector",
         "CaelithasEngine.Universe.Surfaces.SurfaceClass",
+        "CaelithasEngine.Universe.Surfaces.SurfaceHollow",
         "CaelithasEngine.Universe.Systems.StarSystem",
     ];
 

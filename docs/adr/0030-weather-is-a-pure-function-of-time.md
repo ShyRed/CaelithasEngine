@@ -29,3 +29,7 @@ Weather is `Weather.At(position, time)`, a pure function of the body's Seed, a p
 - `IAtmosphere.Wind` gains `altitude`: `Wind(position, altitude, time)`. `Renderer.Wind` stays only as an override for tests and fixed scenes. [foliage.md](../design/foliage.md) and [universe.md](../design/universe.md) already say so.
 - A change of Gameplay weather output bumps the Version and updates its goldens in the same change.
 - Tests check: golden hashes of the Gameplay fields on both OSes; a forecast equals a live sample at the same time; Overrides appear in the integrals; `Weather.At` is allocation-free; Visual Output is checked by invariants and the Preview drift bound only.
+
+## As built (2026-12-31)
+
+The decision stands; three details were settled with M4's weather core ([plan](../plans/m4-weather.md)). The reader is `BodyWeather.At(direction, height, time)`, as `Weather` is its namespace and every other reader of a body takes a direction. Weather Systems stand on rings of latitude that turn at exact rates, not on fixed cells. The storm statistics are worked out from the Climate when a body's weather is made, not baked, and an Override says what to set instead of naming a Weather Kind.

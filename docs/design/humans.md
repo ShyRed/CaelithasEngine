@@ -38,7 +38,7 @@ Human guard = new HumanGenerator().Generate(recipe, context);
 MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.Traveller), context);
 ```
 
-- **Two, as for animals:** `HumanGenerator` makes bones, names and gait in milliseconds. They are Gameplay Output, exact, with golden hashes. `HumanMeshGenerator` makes the Posed Mesh in four Detail Levels, look only, so an Authority never waits for it.
+- **Two, as for animals:** `HumanGenerator` makes bones, names and gait in milliseconds. They are Gameplay Output, exact, with golden hashes. A person has one calculated gait, a walk ([gaits.md](gaits.md#a-body-that-goes-over-its-standing-leg)); a run comes from recorded strides ([gaits.md](gaits.md#going-by-clips)). `HumanMeshGenerator` makes the Posed Mesh in four Detail Levels, look only, so an Authority never waits for it.
 - **What a game sets:** height, female to male, muscle, weight, length of legs and arms, width of shoulders and hips, size of the head, gravity, and how much people with the same numbers differ. No number does nothing: there is no age, as everybody is about 25.
 - **46 bones** with VRM's names, plus two lids for each eye. Middle, ring and little finger share three. More are added at the end.
 - **At rest the arms hang down.** MakeHuman's stand out; they are turned down about its own 163 bones, and so are fingers and legs.
@@ -61,7 +61,7 @@ MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, 
 - **What moves out from under a Garment is built all the same** (`Bared`): the arms under a cape, and whatever lies under a part of it that they move.
 - **What a Garment is made of** (`Garment.Material`, or a piece's own) is a material slot: cloth, leather, or a game's own from 3 on. All of one material is one draw, so a traveller takes three: cloth, leather with the skin, eyes. The colour comes with the mesh, and the textures are grey (`MaterialTemplate.Wool`, `MaterialTemplate.Leather`), so any number of people in clothes of any colour share them.
 - **The threads follow the cloth:** a loose Garment's texture runs round it and along it, a tight one's is laid from six sides, as a tight one has no way of its own.
-- **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A skirt that swings later would need its own bones, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
+- **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A [cloak](cloaks.md) hangs on bones of its own. A skirt that swings later would need some too, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
 - **A loose Garment asks only for points on a skin and what each hangs on** (`GarmentForm`), so one without a body works too: a scarecrow of two sticks wears the same tunic.
 
 ### Next to MakeClothes

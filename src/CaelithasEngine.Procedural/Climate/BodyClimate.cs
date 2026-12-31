@@ -53,12 +53,15 @@ public sealed class BodyClimate
     public BodyClimate(BodyMap map, in BodyRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(map);
-        _mean = new BodyField(map, ClimateStage.Temperature);
-        _cosine = new BodyField(map, ClimateStage.Cosine);
-        _sine = new BodyField(map, ClimateStage.Sine);
-        _rain = new BodyField(map, RainStage.Rain);
-        _runoff = new BodyField(map, RainStage.Runoff);
+        _mean = Field(ClimateStage.Temperature);
+        _cosine = Field(ClimateStage.Cosine);
+        _sine = Field(ClimateStage.Sine);
+        _rain = Field(RainStage.Rain);
+        _runoff = Field(RainStage.Runoff);
         _lapse = BodyNature.Of(recipe.Nearest(nameof(recipe))).Lapse;
+
+        // Nobody asks it for a Node's range.
+        BodyField Field(string layer) => new(map, layer, unfinished: false, isForSamples: true);
     }
 
     /// <summary>The time of year, as an angle in radians: 0 when the body is nearest to its star.</summary>

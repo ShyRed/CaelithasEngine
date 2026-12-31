@@ -62,6 +62,9 @@ internal sealed class LakeField
     private const double AtShore = 17;
     private const double HillsReach = 0.82;
 
+    // By this weight of dry low ground the sea's level has gone under all of it.
+    private const double SinksOver = 0.02;
+
     private const int PageSide = BakeRegions.Fineness;
 
     private readonly BodyGrid _grid;
@@ -83,6 +86,9 @@ internal sealed class LakeField
     // Whether these are beds and not lakes.
     private bool _isDry;
     private LakeField? _beds;
+
+    // The low ground about basins under the sea's level, by a level under all of it.
+    private LakeField? _dryLow;
 
     /// <param name="grid">The whole body's cells that the lakes are given in.</param>
     /// <param name="levels">Each lake's level, in metres above the sea.</param>
@@ -208,7 +214,7 @@ internal sealed class LakeField
             }
         }
 
-        return new LakeField(fine, [.. levels], cells, size, FrozenOf(map, numbers, levels, lapse)) { Beds = BedsOf(map, waters, ground, size) };
+        return new LakeField(fine, [.. levels], cells, size, FrozenOf(map, numbers, levels, lapse)) { Beds = BedsOf(map, waters, ground, size), _dryLow = DryLowOf(fine, waters.DryPieces, size) };
     }
 
     // For how much of the year the air over each is colder than 0 °C, by the mean of its cells of the map.
@@ -241,6 +247,9 @@ internal sealed class LakeField
 
         return frozen;
     }
+
+    private static LakeField? DryLowOf(BodyGrid fine, IReadOnlyList<(double Level, List<int> Cells)> pieces, double size) => pieces.Count == 0 ? null
+        : new(fine, [.. pieces.Select(piece => piece.Level)], pieces.SelectMany((piece, k) => piece.Cells.Select(cell => (cell, k))), size);
 
     /// <summary>The flat beds of dry basins, as <see cref="HeldWaters.IsInBed"/> has them; null for none.</summary>
     /// <param name="map">The body's coarse map.</param>
@@ -453,6 +462,10 @@ internal sealed class LakeField
         return _beds?.LevelsIn(node) is var (lowest, highest) ? (Math.Min(own.Lowest, lowest), Math.Max(own.Highest, highest)) : own;
     }
 
+    /// <summary>The lowest level the sea has in a Node where the land keeps it out (<see cref="Near.Sea"/>); infinity where it has its own.</summary>
+    [HotPath]
+    public double SeaIn(NodeId node) => _dryLow?.LevelsIn(node).Lowest ?? double.PositiveInfinity;
+
     /// <summary>How far under the lowest of its lakes' levels a Node's smooth ground and its rivers can lie for them, and how far over the highest.</summary>
     /// <param name="size">As for the constructor.</param>
     public static (double Under, double Over) ReachOf(double size) => (2 * Floor * size, Bank * size);
@@ -483,6 +496,7 @@ internal sealed class LakeField
     public void AddTo(ref Near near, double3 direction, LakeField? others = null)
     {
         _beds?.AddTo(ref near.Beds, direction, others?._beds?.GoneOfOthers);
+        _dryLow?.AddTo(ref near.DryLow, direction, gone: null);
         AddTo(ref near.Lakes, direction, others?.GoneOfOthers);
     }
 
@@ -583,6 +597,14 @@ internal sealed class LakeField
 
         /// <summary>The beds.</summary>
         public Say Beds;
+
+        /// <summary>Low ground about basins under the sea's level that the land keeps from the sea.</summary>
+        public Say DryLow;
+
+        /// <summary>What counts there in place of the sea's level: one under all ground where the land keeps the sea out, else null.</summary>
+        /// <remarks>It sinks from the sea's own over the first kilometres, 20 m in the first 200 m on Earth. Where a hollow lies right at the edge, deeper
+        /// than was known when that was laid (<see cref="LowGround"/>), its water runs out against the slope and doesn't end as a wall.</remarks>
+        public readonly double? Sea => DryLow.IsNone ? null : DryLow.Nearest * Math.Min(1, DryLow.Weight / SinksOver);
 
         /// <summary>Whether neither is near.</summary>
         public readonly bool IsNone => Lakes.IsNone && Beds.IsNone;

@@ -11,14 +11,16 @@ namespace CaelithasEngine.Animation.Tests;
 public sealed class ChainShapesTests
 {
     private const double Radius = 6_371_000;
-    private const int Strips = 5;
+    private const int Strips = 7;
     private const int Bones = 5;
 
     // The deepest a chain's middle line may get into a shape for a moment, in metres.
     private const float Inside = 0.005f;
 
     private static readonly double3 Down = new(0, -9.81, 0);
-    private static readonly Lazy<Human> Person = new(static () => new HumanGenerator().Generate(HumanRecipe.From(height: 1.74f, Seed.From(7)), new GenContext(new GenScratch(64 << 20))));
+    private static readonly HumanRecipe Somebody = HumanRecipe.From(height: 1.74f, Seed.From(7));
+    private static readonly Lazy<Human> Person = new(static () => new HumanGenerator().Generate(Somebody, new GenContext(new GenScratch(64 << 20))));
+    private static readonly Lazy<CloakBundle> Worn = new(static () => new CloakGenerator().Generate(new CloakRecipe(new HumanMeshRecipe(Somebody, HumanLook.InTunic), Cloak.Traveller), new GenContext(new GenScratch(64 << 20))));
 
     // Two unlike things on somebody who runs, turns at once by a quarter or right about, or has the wind behind, running or standing: a cloak of linked chains to the knee,
     // and a lantern on a belt, heavy and thick. Without shapes both go deep into the legs, so these are the cases that tell.
@@ -27,6 +29,7 @@ public sealed class ChainShapesTests
     [InlineData("cloak", "wind from behind", 60, true)]
     [InlineData("cloak", "wind from behind", 30, true)]
     [InlineData("cloak", "quarter turns", 60, true)]
+    [InlineData("cloak", "quarter turns", 90, true)]
     [InlineData("cloak", "standing in wind", 60, true)]
     [InlineData("cloak", "right about", 60, true)]
     [InlineData("lantern", "quarter turns", 60, false)]
@@ -34,9 +37,9 @@ public sealed class ChainShapesTests
     public void Apply_OnAPersonWhoMoves_StaysOutOfThem(string what, string move, int rate, bool hasShapes)
     {
         var person = Person.Value;
-        var (skeleton, names, plan) = what == "cloak" ? Cloak(person) : Lantern(person);
-        var swinging = new SwingingChains(skeleton, names, hasShapes ? plan : plan with { Shapes = [] });
-        var driver = new GaitDriver(skeleton, person.Gait);
+        var (skeleton, names, plan) = what == "cloak" ? (Worn.Value.Skeleton, Worn.Value.Names, ChainPlan.Of(Worn.Value)) : Lantern(person);
+        var swinging = new SwingingChains(skeleton, names, hasShapes ? plan : plan with { Shapes = default });
+        var driver = new GaitDriver(skeleton, CloakTests.Recorded(skeleton, names));
         var ground = new HillySurface(Radius, height: 0.02, length: 22);
         var (up, heading, velocity, turning) = (new double3(0, 1, 0), new double3(0, 0, 1), default(double3), 0.0);
         var (deepest, longest, seconds) = (float.MinValue, 0f, 1.0 / rate);
@@ -85,7 +88,7 @@ public sealed class ChainShapesTests
                     (ends[joint], went[joint]) = (end, end - ends[joint]);
                     if (c > 0 && plan.IsLinked)
                     {
-                        var rest = Vector3.Distance(CloakAt(person, c, i + 1), CloakAt(person, c - 1, i + 1));
+                        var rest = Vector3.Distance(Rest(skeleton, names, plan.Chains[c], i), Rest(skeleton, names, plan.Chains[c - 1], i));
                         longest = MathF.Max(longest, Vector3.Distance(end, End(plan.Chains[c - 1], i, bones, names)) / rest);
                     }
                 }
@@ -95,7 +98,9 @@ public sealed class ChainShapesTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{what}, {move}, {rate}, {hasShapes}: {deepest * 100:F1} cm inside, threads up to {longest:F2}, shakes {shakes * 1000:F2} mm");
         Assert.True(hasShapes ? deepest < Inside : deepest > 0.05f, $"It gets {deepest * 100:F1} cm into the body.");
         Assert.True(move != "standing in wind" || shakes < 0.001f, $"Its joints tremble by {shakes * 1000:F1} mm a Frame.");
-        Assert.True(!hasShapes || longest < 1.1f, $"Its chains get {longest:F2} times as far from each other as at rest.");
+
+        // Never farther apart than its folds give, and a little.
+        Assert.True(!hasShapes || longest < 1.1f * (1 + plan.Fullness), $"Its chains get {longest:F2} times as far from each other as at rest.");
     }
 
     // A rope that lies aslant on a ball comes to rest there, stays at rest while the body creeps, and falls once the ball is taken away.
@@ -141,34 +146,6 @@ public sealed class ChainShapesTests
         Assert.True(MathF.Abs(pose.Bones[^1].Position.X) < 0.01f, $"Its end hangs at {pose.Bones[^1].Position}.");
     }
 
-    // From the shoulders to the knee, round the back, wider below; the shapes are those of somebody in a tunic.
-    private static (Skeleton Skeleton, BoneNames Names, ChainPlan Plan) Cloak(Human person)
-    {
-        var cloth = new ChainJoint { Air = 1.2f, Drag = 0.8f, Flutter = 0.15f, Radius = 0.03f };
-        var bones = ImmutableArray.CreateBuilder<Bone>();
-        var chains = ImmutableArray.CreateBuilder<Chain>();
-        for (var c = 0; c < Strips; c++)
-        {
-            for (var i = 0; i < Bones; i++)
-            {
-                bones.Add(new Bone(i == 0 ? person.Names.IndexOf("upperChest") : person.Skeleton.Bones.Length + bones.Count - 1, CloakAt(person, c, i)));
-            }
-
-            chains.Add(new Chain([.. Enumerable.Range(0, Bones).Select(i => $"cloak{c}.{i}")], CloakAt(person, c, Bones) - CloakAt(person, c, Bones - 1),
-                [cloth with { PullBack = 3, Drag = 3 }, .. Enumerable.Repeat(cloth, Bones - 1)]));
-        }
-
-        var (hips, spine) = (At(person, "hips"), At(person, "spine"));
-        var lift = new Vector3(0, 0.02f, 0);
-        ImmutableArray<ChainShape> shapes =
-        [
-            new("spine", Vector3.Zero, At(person, "upperChest") - spine + new Vector3(0, 0.08f, 0), 0.14f, 0.14f),
-            new("hips", At(person, "leftUpperLeg") - hips + lift, At(person, "rightUpperLeg") - hips + lift, 0.13f, 0.13f),
-            .. Legs(person, thigh: 0.155f, calf: 0.065f, hem: 0.57f),
-        ];
-        return Wearing(person, bones, new ChainPlan { Chains = chains.ToImmutable(), IsLinked = true, Slack = 0.2f, Shapes = shapes });
-    }
-
     // On a strap in front of the left hip, against bare legs. The belt is above the thighs even when a sharp turn throws one up to level: what hangs
     // from inside a leg can't be kept out of it.
     private static (Skeleton Skeleton, BoneNames Names, ChainPlan Plan) Lantern(Human person)
@@ -195,13 +172,9 @@ public sealed class ChainShapesTests
     private static (Skeleton Skeleton, BoneNames Names, ChainPlan Plan) Wearing(Human person, IEnumerable<Bone> bones, ChainPlan plan) =>
         (new Skeleton([.. person.Skeleton.Bones, .. bones], person.Skeleton.Legs, person.Skeleton.Head), new BoneNames([.. person.Names.All, .. plan.Chains.SelectMany(static chain => chain.Bones)]), plan);
 
-    private static Vector3 CloakAt(Human person, int strip, int joint)
-    {
-        var along = joint / (float)Bones;
-        var (sin, cos) = MathF.SinCos(1.25f * ((2f * strip / (Strips - 1)) - 1));
-        var height = float.Lerp(At(person, "leftUpperArm").Y + 0.05f, At(person, "leftLowerLeg").Y, along);
-        return new Vector3(sin * (0.17f + (0.16f * along)), height, At(person, "upperChest").Z - (cos * (0.17f + (0.15f * along))) + 0.02f);
-    }
+    // Where a joint of a chain ends at rest.
+    private static Vector3 Rest(Skeleton skeleton, BoneNames names, Chain chain, int joint) =>
+        joint + 1 < chain.Bones.Length ? skeleton.Bones[names.IndexOf(chain.Bones[joint + 1])].Position : skeleton.Bones[names.IndexOf(chain.Bones[joint])].Position + chain.Tip;
 
     private static Vector3 At(Human person, string bone) => person.Skeleton.Bones[person.Names.IndexOf(bone)].Position;
 

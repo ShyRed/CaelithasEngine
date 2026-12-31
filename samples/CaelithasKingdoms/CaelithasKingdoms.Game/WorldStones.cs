@@ -28,7 +28,7 @@ internal static class WorldStones
         return [.. stones.Select((recipe, i) => recipe with
         {
             Seed = i == 0 ? seed : seed.At((ulong)i),
-            Colour = kind is WorldKind.Desert ? new Vector3(WorldGrounds.Dry.X, WorldGrounds.Dry.Y, WorldGrounds.Dry.Z) : recipe.Colour,
+            Colour = kind is WorldKind.Desert ? new Vector3(WorldGrounds.PlainStones.X, WorldGrounds.PlainStones.Y, WorldGrounds.PlainStones.Z) : recipe.Colour,
         })];
     }
 }
