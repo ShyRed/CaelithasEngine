@@ -631,7 +631,15 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f,
     s.rim = 1.0;
     s.highlight = 1.0;
     s.transmission = (m.flags & FoliageBit) != 0 ? foliageColor(s.diffuseColor) : float3(0.0);
-    s.emitted = m.emissive.rgb * sampleSlotGrad(lowSlot(m.emissiveHeight), c.uv, c.dx, c.dy, 1.0).rgb * view->sky.w;
+    s.emitted = float3(0.0);
+    float glows = dot(m.emissive.rgb, float3(0.2126, 0.7152, 0.0722)) * view->sky.w;
+    [branch]
+    if (glows > 0.0)
+    {
+        s.emitted = m.emissive.rgb * sampleSlotGrad(lowSlot(m.emissiveHeight), c.uv, c.dx, c.dy, 1.0).rgb
+            * (view->sky.w * holdGlow(glows, view->localLook.x) / glows);
+    }
+
     return s;
 }
 
