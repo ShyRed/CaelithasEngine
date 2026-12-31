@@ -2,6 +2,8 @@
 
 Date: 2026-12-18. Scope: weather as a deterministic function of Seed, position and Universe Time at planet scale: what shipped games do, which closed-form models can be evaluated at any (position, time) without simulating history, wind, precipitation, lightning, accumulated state, overrides, forecasts and networking. It feeds the design doc and ADR for the Climate and Weather layers. Read with [universe.md](../design/universe.md) (Atmosphere seam), [foliage.md](../design/foliage.md) (Wind), [flora-wind.md](flora-wind.md) and [foliage-shading-and-wind.md](foliage-shading-and-wind.md). Per-game detail, scales, wind constants and lightning fits are in [procedural-weather-sources.md](procedural-weather-sources.md).
 
+Checked again on 2026-12-31, before the weather core was built: [what still holds and what doesn't](procedural-weather-sources.md#6-checked-again-2026-12-31). In short: cells must travel with the wind, and no compressed clock is needed.
+
 Legend: [V] verified at the source this session (URL given); [S] secondary source, search summary or fan resource; [M] memory, re-verify; [calc] our arithmetic; [A] our analysis.
 
 ## 1. What shipped games do
