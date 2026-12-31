@@ -29,12 +29,12 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     /// <summary>The most triangles of an animal's Detail Levels, at a <see cref="AnimalMeshRecipe.Fineness"/> of 1.</summary>
     public static DetailBudgets Budgets => new(8_000, 3_000, 1_000, 400);
 
-    /// <summary>The most triangles of the Detail Levels of a finer mesh: they grow with the square of its fineness. The coarsest level stays as it is, as far off nobody sees more.</summary>
+    /// <summary>The most triangles of the Detail Levels of a finer mesh: they grow with the square of its fineness, and the coarsest, which is only seen far off, with the fineness alone.</summary>
     /// <param name="fineness">The recipe's <see cref="AnimalMeshRecipe.Fineness"/>.</param>
     public static DetailBudgets BudgetsAt(float fineness)
     {
         var more = (double)fineness * fineness;
-        return new((int)(Budgets.Level0 * more), (int)(Budgets.Level1 * more), (int)(Budgets.Level2 * more), Budgets.Level3);
+        return new((int)(Budgets.Level0 * more), (int)(Budgets.Level1 * more), (int)(Budgets.Level2 * more), (int)(Budgets.Level3 * (double)fineness));
     }
 
     /// <inheritdoc/>

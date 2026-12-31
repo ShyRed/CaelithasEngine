@@ -44,10 +44,10 @@ public sealed partial record AnimalPlan
             new("cheek", [new(0.735f, 0.975f, 0.662f, 0.925f, 0.02f, 0.042f), new(0.762f, 0.935f, 0.69f, 0.885f, 0.02f, 0.04f)], []) { Onto = 2, Blend = 0.03f, Reach = 0.02f, IsPaired = true },
             new("brow", [new(0.765f, 1.03f, 0.75f, 1.013f, 0.01f, 0.05f), new(0.798f, 1.018f, 0.784f, 1.003f, 0.01f, 0.048f)], []) { Onto = 2, Blend = 0.018f, Reach = 0.01f, IsPaired = true },
             new("ear", [
-                new(0.722f, 1.088f, 0.688f, 1.088f, 0.016f, 0.032f), new(0.729f, 1.115f, 0.677f, 1.111f, 0.025f, 0.042f), new(0.728f, 1.147f, 0.68f, 1.144f, 0.022f, 0.05f),
+                new(0.72f, 1.07f, 0.688f, 1.07f, 0.016f, 0.03f), new(0.729f, 1.115f, 0.677f, 1.111f, 0.025f, 0.042f), new(0.728f, 1.147f, 0.68f, 1.144f, 0.022f, 0.05f),
                 new(0.721f, 1.172f, 0.692f, 1.171f, 0.014f, 0.054f), new(0.717f, 1.187f, 0.697f, 1.187f, 0.0099f, 0.055f),
             ], [new(0.705f, 1.1f, 0.036f, 0.6f)]) { Onto = 2, Blend = 0.012f, Reach = 0.05f, IsPaired = true, Loose = new(PullBack: 7, Drag: 15) },
-            new("eye", [new(0.785f, 0.998f, 0.773f, 0.981f, 0.011f, 0.056f), new(0.796f, 0.989f, 0.784f, 0.972f, 0.011f, 0.054f)], []) { Onto = 2, Blend = 0.003f, Reach = 0.003f, IsPaired = true },
+            new("eye", [new(0.781f, 1f, 0.769f, 0.981f, 0.011f, 0.0525f), new(0.797f, 0.989f, 0.785f, 0.971f, 0.011f, 0.0505f)], []) { Onto = 2, Blend = 0.003f, Reach = 0.003f, IsPaired = true },
             new("nostril", [new(0.847f, 0.818f, 0.835f, 0.802f, 0.0099f, 0.034f), new(0.857f, 0.801f, 0.84f, 0.787f, 0.0099f, 0.033f)], []) { Onto = 2, Blend = 0.006f, Reach = 0.004f, IsPaired = true },
             // A cropped mane, which bends with the neck.
             new("mane", [

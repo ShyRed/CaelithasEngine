@@ -59,9 +59,7 @@ public sealed class AnimalGeneratorTests
         var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
         var context = new GenContext(new GenScratch(16 << 20));
         var animal = new AnimalGenerator().Generate(recipe, context);
-
-        // One stands beside a horse, so its mesh is finer, as the sample's is.
-        var fineness = kind == "horse" ? 1.6f : 1;
+        var fineness = Fineness(kind);
         var skin = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, kind == "hind" ? Coat with { Zones = Coat.Zones.Add(new("eye", new(0.01f))) } : Coat) { Fineness = fineness }, context);
         var (names, feet) = (animal.Names.All, animal.Skeleton.Legs.Select(static leg => leg.Hoof < 0 ? leg.Foot : leg.Hoof).ToArray());
         Assert.Equal(animal.Skeleton.Joints, skin.Joints);
@@ -137,8 +135,8 @@ public sealed class AnimalGeneratorTests
         var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
         var coat = Coat with { MetresPerTile = 0.5f };
         var context = new GenContext(new GenScratch(16 << 20));
-        var plain = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, Coat), context);
-        var haired = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, coat), context);
+        var plain = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, Coat) { Fineness = Fineness(kind) }, context);
+        var haired = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, coat) { Fineness = Fineness(kind) }, context);
         for (var n = 0; n < MeshBundle.LevelCount; n++)
         {
             var level = haired.Levels[n];
@@ -249,6 +247,9 @@ public sealed class AnimalGeneratorTests
         Assert.InRange(horse.Gait.Speed, 1.48f * 0.9f, 1.48f * 1.1f);
         Assert.InRange(horse.Gait.Stride, 1.8f * 0.9f, 1.8f * 1.1f);
     }
+
+    // One stands beside a horse, so its mesh is meant to be finer.
+    private static float Fineness(string kind) => kind == "horse" ? 1.6f : 1;
 
     private static AnimalPlan Plan(string kind) => kind switch { "hind" => AnimalPlan.RedDeerHind, "horse" => AnimalPlan.BlackForestHorse, "donkey" => TestAnimals.Donkey, _ => TestAnimals.Barrel };
 
