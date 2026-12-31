@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
@@ -20,6 +21,9 @@ public sealed class GarmentTailor
 {
     // The share of Level 0's rows and columns that each level has.
     private static ReadOnlySpan<float> Shares => [1, 0.5f, 0.26f, 0.15f];
+
+    // How much further off each level lies, in metres: large triangles cut across what is round, and what is under them would come through.
+    private static ReadOnlySpan<float> Spares => [0, 0.004f, 0.012f, 0.024f];
 
     private readonly LooseGarment _garment;
     private readonly GarmentForm _form;
@@ -50,17 +54,26 @@ public sealed class GarmentTailor
     /// <summary>Adds it to a draft.</summary>
     /// <param name="mesh">A draft with bones or an empty one.</param>
     /// <param name="level">0 to 3: every coarser one has fewer rows and columns in the same places.</param>
-    public void Lay(ref MeshDraft mesh, int level)
+    public void Lay(ref MeshDraft mesh, int level) => Lay(ref mesh, level, material: null);
+
+    // Only the pieces of one material.
+    internal void Lay(ref MeshDraft mesh, int level, uint? material)
     {
         for (var i = 0; i < _skins.Length; i++)
         {
             var (wrap, skin) = (_garment.Wraps[i], _skins[i]);
+            if (material is not null && material != MaterialOf(wrap))
+            {
+                continue;
+            }
+
+            skin.Spare = wrap.IsOnTop ? 1.5f * Spares[level] : Spares[level];
             var sheet = SheetOf(wrap, level) with { Start = skin.Start, End = skin.End };
             Lay(ref mesh, sheet, wrap, skin, isInner: false);
             if (wrap.LinedFrom < wrap.To)
             {
-                // Laid the other way round, so that it faces inwards.
-                var rows = Math.Max((int)(sheet.Rows * (wrap.To - wrap.LinedFrom) / (wrap.To - wrap.From)), 1);
+                // Laid the other way round, so that it faces inwards. Half the rows will do: only its folds are seen, and they run along it.
+                var rows = Math.Max((int)(sheet.Rows * (wrap.To - wrap.LinedFrom) / (wrap.To - wrap.From) / 2), 1);
                 Lay(ref mesh, sheet with { Rows = rows, Keep = [], Start = _ => wrap.LinedFrom, End = around => skin.End(-around) }, wrap, skin, isInner: true);
             }
         }
@@ -78,15 +91,20 @@ public sealed class GarmentTailor
             var at = vertex.Position;
             var light = isInner ? 0.4f : skin.Light(along, around);
             var colour = Vector3.Clamp((wrap.Colour ?? _garment.Colour) * light * (1 + (_garment.Mottle * (float)_mottle.Sample(new double3(at.X, at.Y, at.Z)))), Vector3.Zero, Vector3.One) * 255;
-            vertex = vertex with { Color = (uint)(colour.X + 0.5f) | ((uint)(colour.Y + 0.5f) << 8) | ((uint)(colour.Z + 0.5f) << 16) | 0xFF000000, TexCoord1 = default };
+            vertex = vertex with { Color = (uint)(colour.X + 0.5f) | ((uint)(colour.Y + 0.5f) << 8) | ((uint)(colour.Z + 0.5f) << 16) | 0xFF000000, TexCoord1 = default, TexCoord0 = vertex.TexCoord0 / HumanMeshGenerator.TileMetres, Tangent = skin.Tangent(along, around, vertex.Normal, turn) };
             mesh.Weigh(v, skin.Weigh(along, around, at));
         }
     }
 
+    // What its pieces are made of.
+    internal IEnumerable<uint> Materials => _garment.Wraps.Select(MaterialOf);
+
+    private uint MaterialOf(GarmentWrap wrap) => wrap.Material ?? _garment.Material;
+
     // The form with the pieces it wears already.
     private static GarmentForm Clothed(GarmentForm form, ReadOnlySpan<WrapSkin> pieces)
     {
-        const int Down = 64;
+        const int Down = 128;
         const int Round = 72;
         var (points, weights) = (form.Points.ToBuilder(), form.Weights.ToBuilder());
         foreach (var piece in pieces)
@@ -109,16 +127,22 @@ public sealed class GarmentTailor
 
     private static Sheet SheetOf(GarmentWrap wrap, int level)
     {
+        // A row at every stop, or a coarse level would cut across where a belt draws the cloth in. The coarsest two have one only there.
+        var stops = wrap.Stops;
         var share = Shares[level];
+        ImmutableArray<float> keep =
+        [
+            .. Enumerable.Range(0, stops.Length).Where(i => stops[i].Along > wrap.From + wrap.Neckline + 0.01f && stops[i].Along < wrap.To - 0.05f && (level < 2 || IsDrawnIn(i))).Select(i => stops[i].Along),
+        ];
         return new Sheet
         {
-            Rows = Math.Max((int)(wrap.Grid.Rows * share), wrap.Stops.Length + 1), Columns = Math.Max((int)(wrap.Grid.Columns * share), 6),
-            Start = _ => wrap.From, End = _ => wrap.To,
-
-            // A row at every stop, or a coarse level would cut across where a belt draws it in.
-            Keep = [.. wrap.Stops.Select(static stop => stop.Along).Where(along => along > wrap.From + wrap.Neckline + 0.01f && along < wrap.To - 0.05f)],
+            Rows = Math.Max((int)(wrap.Grid.Rows * share), Math.Max(keep.Length + 1, 3)), Columns = Math.Max((int)(wrap.Grid.Columns * share), 6),
+            Start = _ => wrap.From, End = _ => wrap.To, Keep = keep,
             Part = wrap.Slit.Width > 0 ? along => (Slit(along), MathF.Tau - Slit(along)) : null,
         };
+
+        bool IsDrawnIn(int i) =>
+            i > 0 && i < stops.Length - 1 && stops[i].Room <= stops[i - 1].Room && stops[i].Room <= stops[i + 1].Room && stops[i].Room < Math.Max(stops[i - 1].Room, stops[i + 1].Room);
 
         float Slit(float along) => wrap.Slit.Width * Math.Clamp((along - wrap.Slit.From) / (wrap.To - wrap.Slit.From), 0, 1);
     }
@@ -132,6 +156,9 @@ public sealed class GarmentTailor
         // Points this near to a ring's plane belong to it, in metres.
         private const float Near = 0.02f;
 
+        // And this near for what lies on other cloth: a belt sits in the bulge that it makes, not round it.
+        private const float NearCloth = 0.007f;
+
         // From which share on skin counts as hanging on the bones it lies over, though it hangs on others more.
         private const float Shared = 0.33f;
 
@@ -139,7 +166,7 @@ public sealed class GarmentTailor
         private const float Thickness = 0.004f;
 
         // How far off the skin it has to lie to hide it, in metres.
-        private const float Clear = 0.009f;
+        private const float Clear = 0.0065f;
 
         // How far from an edge that is open a point has to lie to be hidden.
         private const float Unseen = 0.05f;
@@ -192,6 +219,9 @@ public sealed class GarmentTailor
             int Bone(string name) => form.Names.IndexOf(name) is >= 0 and var bone ? bone : throw new ArgumentException($"The {garment} goes round \"{name}\", and what wears it has no such bone.", nameof(wrap));
         }
 
+        // Added to the room all over.
+        public float Spare { get; set; }
+
         public bool Hides(int point) => _hides[point];
 
         public float Start(float around) => _wrap.From + (_wrap.Neckline * Smooth((MathF.Cos(around) - 0.35f) / 0.65f));
@@ -216,16 +246,21 @@ public sealed class GarmentTailor
 
         private Vector3 At(float along, float around, float inside)
         {
-            const float Hair = 0.03f;
+            // Which way the skin faces over as wide a place as cloth stands off it: over a narrower one every small bump turns it, and the cloth gets dents.
+            const float Wide = 0.02f;
             var stop = StopAt(along);
-            var (down, round) = (Under(along + Hair, around) - Under(along - Hair, around), Under(along, around + (2 * Hair)) - Under(along, around - (2 * Hair)));
+            var (length, turn) = (Wide / _length, Wide / Math.Max(Skin(along, around), 0.05f));
+            var (down, round) = (Under(along + length, around) - Under(along - length, around), Under(along, around + turn) - Under(along, around - turn));
             var way = Vector3.Cross(round, down);
 
             // Close to the skin along a neckline, but only there: behind and on the shoulders it lies over everything.
             var start = Start(around);
             var dip = _wrap.Neckline > 0 ? (start - _wrap.From) / _wrap.Neckline : 0;
             var room = stop.Room * (1 - (0.65f * dip * (1 - Smooth((along - start) * _length / 0.04f))));
-            return Under(along, around) + (Vector3.Normalize(way) * (room + (stop.Folds * Fold(along, around)) + (stop.Rings * Ring(along, around)) - inside));
+
+            // Never all of it to one side: cloth that lies on something has a thickness.
+            room = Math.Max(room * (1 + (_wrap.Slack.Share * MathF.Cos(around - _wrap.Slack.Around))), Math.Min(room, Thickness));
+            return Under(along, around) + (Vector3.Normalize(way) * (room + Spare + Relief(along, around, stop).Height - inside));
         }
 
         // The skin itself.
@@ -235,12 +270,18 @@ public sealed class GarmentTailor
             return Middle(along) + (((ahead * MathF.Cos(around)) + (side * MathF.Sin(around))) * Skin(along, around));
         }
 
-        // Darker in the depth of a fold.
-        public float Light(float along, float around)
+        // The way u runs, round the cloth, laid onto its surface, and on which side of it v does.
+        public Vector4 Tangent(float along, float around, Vector3 normal, int turn)
         {
-            var stop = StopAt(along);
-            return 1 - (0.45f * (1 - Fold(along, around)) * Math.Min(stop.Folds / 0.012f, 1)) - (0.3f * (1 - Ring(along, around)) * Math.Min(stop.Rings / 0.005f, 1));
+            const float Hair = 0.01f;
+            var round = (At(along, around + Hair) - At(along, around - Hair)) * turn;
+            var down = At(along + Hair, around) - At(along - Hair, around);
+            var tangent = BoxCharts.OnSurface(round, normal);
+            return new Vector4(tangent, Vector3.Dot(Vector3.Cross(normal, tangent), down) > 0 ? -1 : 1);
         }
+
+        // Darker in the depth of a fold.
+        public float Light(float along, float around) => Math.Max(1 - Relief(along, around, StopAt(along)).Shade, 0.3f);
 
         // What the nearest of the skin hangs on, and where it hangs free, the more on the leg of its side the lower it is.
         public BoneWeights Weigh(float along, float around, Vector3 at)
@@ -312,7 +353,7 @@ public sealed class GarmentTailor
                 foreach (var point in _points)
                 {
                     var to = _form.Points[point] - middle;
-                    if (_shares[point] >= least && Math.Abs(Vector3.Dot(to, way)) < Near)
+                    if (_shares[point] >= least && Math.Abs(Vector3.Dot(to, way)) < (_wrap.IsOnTop ? NearCloth : Near))
                     {
                         var (x, y) = (Vector3.Dot(to, ahead), Vector3.Dot(to, side));
                         for (var a = 0; a < Around; a++)
@@ -359,21 +400,19 @@ public sealed class GarmentTailor
 
         private void Even()
         {
-            // As wide as the widest place beside it on its ring, then evened out: smooth, and yet hardly anywhere closer than measured. Cloth laid square to a
-            // rough outline would get pits.
-            var measured = (float[])_skin.Clone();
-            for (var row = 0; row <= Rows; row++)
+            // Dents are filled, as wide as the widest place beside each and back again, which leaves the outline as wide as it was. Then it is evened out:
+            // cloth laid square to a rough outline would get pits.
+            Beside(Math.Max, 2, 0);
+            Beside(Math.Min, 2, 0);
+            var rows = (int)MathF.Round(_wrap.Spanning / 2 / ((_wrap.To - _wrap.From) * _length / Rows));
+            if (rows > 0)
             {
-                for (var a = 0; a < Around; a++)
-                {
-                    for (var turn = -2; turn <= 2; turn++)
-                    {
-                        _skin[(row * Around) + a] = Math.Max(_skin[(row * Around) + a], measured[(row * Around) + ((a + turn + Around) % Around)]);
-                    }
-                }
+                Beside(Math.Max, 0, rows);
+                Beside(Math.Min, 0, rows);
             }
 
-            for (var time = 0; time < 10; time++)
+            // What lies on other cloth is drawn tight, and spans its folds.
+            for (var time = 0; time < (_wrap.IsOnTop ? 24 : 6); time++)
             {
                 var old = (float[])_skin.Clone();
                 for (var row = 0; row <= Rows; row++)
@@ -385,6 +424,27 @@ public sealed class GarmentTailor
                         var round = (old[(row * Around) + ((a + 1) % Around)] + old[(row * Around) + ((a + Around - 1) % Around)]) / 2;
                         var mean = time < 3 ? (round + ((old[(up * Around) + a] + old[(down * Around) + a]) / 2)) / 2 : round;
                         _skin[(row * Around) + a] = (old[(row * Around) + a] + mean) / 2;
+                    }
+                }
+            }
+        }
+
+        // For each place the most or the least of what lies beside it, so many columns to either side and so many rows up and down.
+        private void Beside(Func<float, float, float> choose, int columns, int rows)
+        {
+            var old = (float[])_skin.Clone();
+            for (var row = 0; row <= Rows; row++)
+            {
+                for (var a = 0; a < Around; a++)
+                {
+                    for (var turn = -columns; turn <= columns; turn++)
+                    {
+                        _skin[(row * Around) + a] = choose(_skin[(row * Around) + a], old[(row * Around) + ((a + turn + Around) % Around)]);
+                    }
+
+                    for (var other = Math.Max(row - rows, 0); other <= Math.Min(row + rows, Rows); other++)
+                    {
+                        _skin[(row * Around) + a] = choose(_skin[(row * Around) + a], old[(other * Around) + a]);
                     }
                 }
             }
@@ -406,6 +466,51 @@ public sealed class GarmentTailor
             static int Wrapped(int a) => ((a % Around) + Around) % Around;
         }
 
+        // How far folds of all kinds stand out here, and how much darker it is in their depths.
+        private (float Height, float Shade) Relief(float along, float around, in GarmentStop stop)
+        {
+            var (height, shade) = (0f, 0f);
+            Add(stop.Folds, 0.012f, 0.45f, stop.Folds > 0 ? Fold(along, around) : 0);
+            Add(stop.Gathers, 0.008f, 0.4f, stop.Gathers > 0 ? Gather(along, around) : 0);
+            var side = MathF.Abs(MathF.IEEERemainder(around - _wrap.Creased.Around, MathF.Tau)) / _wrap.Creased.Reach;
+            Add(stop.Rings * (1 - Smooth(side)), 0.005f, 0.3f, stop.Rings > 0 ? Ring(along, around) : 0);
+            foreach (var pull in _wrap.Pulls)
+            {
+                // As if the cloth lay flat: down it and round it from the place that holds it.
+                var (down, round) = ((along - pull.Along) * _length, MathF.IEEERemainder(around - pull.Around, MathF.Tau) * Skin(pull.Along, pull.Around));
+                var far = MathF.Sqrt((down * down) + (round * round)) / pull.Reach;
+                if (far < 1)
+                {
+                    var ray = 0.5f + (0.5f * MathF.Sin((5 * MathF.Atan2(round, down)) + _rings.W + (2 * far)));
+                    Add(pull.Height * Smooth((far - 0.12f) * 3) * (1 - Smooth(far)), 0.006f, 0.35f, ray);
+                }
+            }
+
+            return (height, shade);
+
+            void Add(float high, float full, float dark, float part)
+            {
+                height += high * part;
+                shade += dark * (1 - part) * Math.Min(high / full, 1);
+            }
+        }
+
+        // Folds come in groups with smooth cloth between them: 1 in one, 0 between.
+        private float Group(float around, float along) =>
+            Smooth((0.75f * MathF.Sin((5 * around) + (1.6f * MathF.Sin((2 * around) + _rings.Z)) + (along * 0.8f) + _rings.X)) + 0.55f);
+
+        // Gathers, from 0 to 1: some wide and some narrow, some high and some low, and each ends somewhere else.
+        private float Gather(float along, float around)
+        {
+            var wander = (1.7f * MathF.Sin((3 * around) + _rings.X)) + (0.9f * MathF.Sin((7 * around) + _rings.Y)) + (1.2f * MathF.Sin((2 * around) + (along * 4) + _rings.Z));
+            var ridge = 0.5f + (0.5f * MathF.Sin((_wrap.GatherCount * around) + wander));
+
+            // Deepest at the sides, where the cloth is pushed to, and hardly any in front.
+            var ahead = MathF.Cos(around);
+            var side = 1 - (ahead > 0 ? 0.85f * ahead : -0.45f * ahead);
+            return ridge * MathF.Sqrt(ridge) * Group(around, along) * side;
+        }
+
         // Lengthwise folds, from 0 in a depth to 1 on a ridge.
         private float Fold(float along, float around)
         {
@@ -415,7 +520,7 @@ public sealed class GarmentTailor
                 sum += part * MathF.Sin((count * around) + phase + (drift * along * 3));
             }
 
-            return Smooth(0.5f + (0.4f * sum));
+            return Smooth(0.5f + (0.4f * sum)) * (0.55f + (0.45f * Group(around + 0.7f, 0)));
         }
 
         // Creases round it, 4 to 5 cm apart, that begin and end.
@@ -443,7 +548,7 @@ public sealed class GarmentTailor
 
             var (a, b) = (stops[next - 1], stops[next]);
             var part = Smooth((along - a.Along) / (b.Along - a.Along));
-            return new GarmentStop(along, a.Room + ((b.Room - a.Room) * part), a.Folds + ((b.Folds - a.Folds) * part), a.Rings + ((b.Rings - a.Rings) * part));
+            return new GarmentStop(along, a.Room + ((b.Room - a.Room) * part), a.Folds + ((b.Folds - a.Folds) * part), a.Rings + ((b.Rings - a.Rings) * part), a.Gathers + ((b.Gathers - a.Gathers) * part));
         }
 
         // Deep enough under it: off its ends, and above a slit.
@@ -457,7 +562,10 @@ public sealed class GarmentTailor
                 (best, nearest) = far < nearest ? (along, far) : (best, nearest);
             }
 
-            var end = Math.Min(_wrap.To, _wrap.Slit.Width > 0 ? _wrap.Slit.From : _wrap.To);
+            // A slit opens in a stride, and what is right behind it shows from further up.
+            var to = at - OnAxis(best);
+            var behind = to.Z > MathF.Abs(to.X) ? Unseen / _length : 0;
+            var end = Math.Min(_wrap.To, _wrap.Slit.Width > 0 ? _wrap.Slit.From - behind : _wrap.To);
 
             // Where it begins it lies close to the skin, and that would come through.
             var begin = _wrap.From + _wrap.Neckline;
@@ -495,7 +603,8 @@ public sealed class GarmentTailor
         private (Vector3 Ahead, Vector3 Side) Frame(float along)
         {
             // From far enough before to far enough behind that it turns slowly at a joint: rings that tilt fast cross one another in front of a chest.
-            var way = Vector3.Normalize(OnAxis(Math.Min(along + 0.4f, _axis.Length - 1)) - OnAxis(Math.Max(along - 0.4f, 0)));
+            var way = Vector3.Normalize(OnAxis(Math.Min(along + 0.4f, _axis.Length - 1)) - OnAxis(Math.Max(along - 0.4f, Math.Min(_wrap.From, 0))));
+            way = Vector3.Normalize(Vector3.Lerp(way, way.Y > 0 ? Vector3.UnitY : -Vector3.UnitY, _wrap.Level));
             var ahead = Vector3.Normalize(Vector3.UnitZ - (way * way.Z));
             return (ahead, Vector3.Cross(way, ahead));
         }

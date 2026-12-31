@@ -10,6 +10,7 @@ namespace CaelithasEngine.Preview.Generators;
 [JsonConverter(typeof(JsonStringEnumConverter<GroundKind>))]
 internal enum GroundKind
 {
+    Lava,
     BrokenLava,
     Cinder,
     RiverGravel,
@@ -21,12 +22,13 @@ internal enum GroundKind
 /// <summary>A material Recipe file: a built-in template or a kind of ground, and the maps' size.</summary>
 /// <param name="Template">bark, leaf, rock, moss, soil or grass.</param>
 /// <param name="Size">Texels along a side, a power of two from 4 to 4096.</param>
-/// <param name="Ground">In place of a template: brokenLava, cinder, riverGravel, saltCrust, saltPlates or driedMud.</param>
+/// <param name="Ground">In place of a template: lava, brokenLava, cinder, riverGravel, saltCrust, saltPlates or driedMud.</param>
 internal sealed record MaterialFile(MaterialTemplate? Template = null, int Size = 256, GroundKind? Ground = null)
 {
     public MaterialRecipe For(Seed seed) => Ground switch
     {
         null => MaterialRecipe.From(Template!.Value, seed, Size),
+        GroundKind.Lava => GroundMaterials.Of(new LavaGround(), seed, Size),
         GroundKind.BrokenLava => GroundMaterials.Of(RubbleGround.BrokenLava, seed, Size),
         GroundKind.Cinder => GroundMaterials.Of(RubbleGround.Cinder, seed, Size),
         GroundKind.SaltCrust => GroundMaterials.Of(CrustGround.Salt, seed, Size),
@@ -50,7 +52,7 @@ internal sealed class MaterialPreview : PreviewGenerator<MaterialFile>
 
     public override int LookRevision => Generator.LookRevision;
 
-    public override string Summary => """material maps as albedo, normal, height and ORM: {"template": "bark|leaf|rock|moss|soil|grass", "size": 256}, or a ground: {"ground": "brokenLava|cinder|riverGravel|saltCrust|saltPlates|driedMud"}""";
+    public override string Summary => """material maps as albedo, normal, height and ORM: {"template": "bark|leaf|rock|moss|soil|grass", "size": 256}, or a ground: {"ground": "lava|brokenLava|cinder|riverGravel|saltCrust|saltPlates|driedMud"}""";
 
     private static readonly JsonTypeInfo<MaterialFile> File = new MaterialFileJson(PreviewJson.RecipeOptions()).MaterialFile;
 

@@ -496,10 +496,10 @@ internal sealed class TextureGraphRunner : IDisposable
         Span<Part> parts = stackalloc Part[MaxParts];
         Span<double3> sides = stackalloc double3[StoneSides + 1];
 
-        // Numbers need the heights beside them, to know which stamp is on top.
-        var givesNumber = (SplatOutput)(node.I0 >> 24) == SplatOutput.Number;
-        var heights = givesNumber ? ArrayPool<float>.Shared.Rent(output.Length) : null;
-        var tops = givesNumber ? heights.AsSpan(0, output.Length) : output;
+        // Anything but heights needs the heights beside it, to know which stamp is on top.
+        var gives = (SplatOutput)(node.I0 >> 24);
+        var heights = gives != SplatOutput.Height ? ArrayPool<float>.Shared.Rent(output.Length) : null;
+        var tops = heights is not null ? heights.AsSpan(0, output.Length) : output;
         tops.Clear();
         for (var i = 0; i < count; i++)
         {
@@ -521,11 +521,15 @@ internal sealed class TextureGraphRunner : IDisposable
             var length = radius * node.P3;
             var turn = 2 * Math.PI * node.P4 * stamp.At(3).ToUnitDouble();
             var height = 1 - (node.P5 * stamp.At(4).ToUnitDouble());
-            var number = givesNumber ? (float)stamp.At(NumberDraw).ToUnitDouble() : 0;
+            var number = gives == SplatOutput.Number ? (float)stamp.At(NumberDraw).ToUnitDouble() : 0;
             if (shape == SplatShape.Stone)
             {
                 height *= radius / node.P1;
                 Break(stamp, sides);
+            }
+            else if (shape == SplatShape.Lobe)
+            {
+                height *= 0.55 + (0.45 * radius / node.P1);
             }
 
             var cos = DetMath.Cos(turn);
@@ -552,9 +556,13 @@ internal sealed class TextureGraphRunner : IDisposable
                     if (value > tops[t])
                     {
                         tops[t] = (float)value;
-                        if (givesNumber)
+                        if (gives == SplatOutput.Number)
                         {
                             output[t] = number;
+                        }
+                        else if (gives == SplatOutput.Along)
+                        {
+                            output[t] = (float)(0.5 * length * (1 + along + (0.55 * across * across)));
                         }
                     }
                 }
@@ -768,6 +776,17 @@ internal sealed class TextureGraphRunner : IDisposable
                 var half = 0.45 * (1 - (along * along)) * (1 - (0.3 * along));
                 var a = Math.Abs(across);
                 return along > -1 && along < 1 && a < half ? 1 - (a / half) : 0;
+            case SplatShape.Lobe:
+                // Half a dome from its far end, rising towards along = +1, where it ends as steeply as at its sides.
+                var reach = (across * across) + (along * along);
+                if (reach >= 1)
+                {
+                    return 0;
+                }
+
+                var rise = Math.Min(1, (along + 1) / 1.7);
+                var inside = 1 - (reach * reach);
+                return (0.12 + (0.88 * rise * rise * (3 - (2 * rise)))) * inside * (2 - inside);
             default:
                 // From a 0.24 half-width base at along = −1 to a point at +1.
                 var blade = 0.12 * (1 - along);
@@ -877,10 +896,15 @@ internal sealed class TextureGraphRunner : IDisposable
             {
                 for (var c = 0; c < channels; c++)
                 {
+                    // All rows, then all columns: one after the other in turn, a column would see some rows blurred and some not.
                     for (var i = 0; i < _size; i++)
                     {
-                        BoxLine(output, (i * _size * channels) + c, channels, radius, line); // a row
-                        BoxLine(output, (i * channels) + c, _size * channels, radius, line); // a column
+                        BoxLine(output, (i * _size * channels) + c, channels, radius, line);
+                    }
+
+                    for (var i = 0; i < _size; i++)
+                    {
+                        BoxLine(output, (i * channels) + c, _size * channels, radius, line);
                     }
                 }
             }
