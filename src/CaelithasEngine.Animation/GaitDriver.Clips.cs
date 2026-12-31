@@ -277,7 +277,7 @@ public sealed partial class GaitDriver
         {
             // One that stands on for longer goes on by the clip for a moment, then rolls back to how it lands. One that landed out of turn waits for its time.
             var late = _gait.Duty + OutOfTurn;
-            by.IsEarly = since > Math.Max(OutOfTurn, 2 * rate * seconds) && (by.IsEarly || !by.Stood);
+            by.IsEarly = since > Math.Max(OutOfTurn, 2 * rate * seconds) && (by.IsEarly || (!by.Stood && !_begins));
             since = by.IsEarly ? 0 : since;
             var moment = Math.Min(since, late);
             now = ClipLeg(leg, moment).Down;
