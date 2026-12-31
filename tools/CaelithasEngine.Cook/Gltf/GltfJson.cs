@@ -37,6 +37,8 @@ internal sealed class GltfRoot
     public GltfImage[]? Images { get; init; }
 
     public GltfSampler[]? Samplers { get; init; }
+
+    public GltfAnimation[]? Animations { get; init; }
 }
 
 internal sealed class GltfAsset
@@ -177,8 +179,42 @@ internal sealed class GltfPrimitiveExtensions
 /// <summary>An object whose presence matters and whose content is not read.</summary>
 internal sealed class GltfAnyObject;
 
+internal sealed class GltfAnimation
+{
+    public string? Name { get; init; }
+
+    public GltfChannel[]? Channels { get; init; }
+
+    public GltfAnimationSampler[]? Samplers { get; init; }
+}
+
+internal sealed class GltfChannel
+{
+    public int? Sampler { get; init; }
+
+    public GltfTarget? Target { get; init; }
+}
+
+internal sealed class GltfTarget
+{
+    public int? Node { get; init; }
+
+    public string? Path { get; init; }
+}
+
+internal sealed class GltfAnimationSampler
+{
+    public int? Input { get; init; }
+
+    public int? Output { get; init; }
+
+    public string? Interpolation { get; init; } = "LINEAR";
+}
+
 internal sealed class GltfNode
 {
+    public string? Name { get; init; }
+
     public int[]? Children { get; init; }
 
     public int? Mesh { get; init; }

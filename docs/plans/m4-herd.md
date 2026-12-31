@@ -19,8 +19,8 @@ Status: **accepted** on 2026-12-30, parts 1 to 5 built · Slice B6 of [M4](m4-bo
 | 3 | A second gait and going over from one to the other, for two legs as well as four: they trot away. Built | The same, faster |
 | 4 | Movements at rest: a flick of the tail, an ear that turns, as data for any body with named bones (maintainer, 2026-12-30). Built | They do it while they stand and graze; a stone walker that lifts an arm, in the tests |
 | 5 | A person's run, and a foot that lands closer under the body downhill; first an upright walk (maintainer, 2026-12-30). Built | A person |
-| 6 | Hinds that differ a little in size, girth and coat; a pale patch on the rump and a tail that stands out from it, brownish with a darker line | A herd, not eight copies |
+| 6 | Hinds that differ a little in size, girth and coat; a pale patch on the rump and a tail that stands out from it, reddish with a darker line. Built | A herd, not eight copies |
 
 ## Budget
 
-At Low on an AMD integrated GPU, 1280 × 720: at most 0.5 ms on the GPU and 0.2 ms on the main thread for all eight. With part 1 they take 0.11 to 0.15 ms and 0.1 ms ([creatures.md](../design/creatures.md#what-they-cost)) [M]. So one shape for several far bodies and fewer poses for far ones stay designs, until a game wants a hundred.
+At Low on an AMD integrated GPU, 1280 × 720: at most 0.5 ms on the GPU and 0.2 ms on the main thread for all eight. They take 0.11 to 0.15 ms and 0.1 ms, grazing or fleeing ([creatures.md](../design/creatures.md#what-they-cost)) [M]. So one shape for several far bodies and fewer poses for far ones stay designs, until a game wants a hundred.

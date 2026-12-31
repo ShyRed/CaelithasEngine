@@ -39,6 +39,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/assets.md](design/assets.md) | Names, handles, sources, the Asset Cache, Provenance |
 | [design/asset-cook.md](design/asset-cook.md) | `Cook`: importers, import keys, `cook.lock.json`, `--check`, source formats |
 | [design/gltf-import.md](design/gltf-import.md) | The `gltf` importer: reader, limits, mesh optimisation, `MeshFile`, materials, textures and their kinds |
+| [design/clip-import.md](design/clip-import.md) | The `clip` importer: movements out of `.glb` and `.bvh`, bone maps, the shared stance, footfalls, `ClipFile` |
 | [design/asset-streaming.md](design/asset-streaming.md) | Streaming priorities, the `Streaming` scheduler, cancellation, byte budgets, residency |
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
