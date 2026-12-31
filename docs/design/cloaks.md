@@ -51,4 +51,4 @@ About 190 exact tests a step at most and 230 to 260 comparisons of boxes, for 35
 
 ## Tests
 
-`CloakTests` (`Slow`): the real sleeves against the real cloth, on a broad man who walks and runs and on a slim woman in a short cape: nothing comes out. `ChainShapesTests`: the traveller's cloak with the wind behind at 60 and 30 Frames a second, in quarter turns at 60 and 90, turning right about and standing in wind stays out of the body by its capsules, and without them it doesn't.
+`CloakTests` (`Slow`): the real clothes against the real cloth, by the recorded strides at 1.4, 2.2, 3.0 and 3.5 m/s: on a broad man, on a slim woman in a short cape, over a hood, with elbows held back, ahead or up with a torch, and on a runner in a headwind. Nothing comes out, and shoulders and arms stay covered. `ChainShapesTests`: the traveller's cloak with the wind behind at 60 and 30 Frames a second, in quarter turns at 60 and 90, turning right about and standing in wind stays out of the body by its capsules, and without them it doesn't.
