@@ -78,3 +78,7 @@ Before M4's weather core was built. Read as abstracts, open texts and search sum
 | Spread of the wind over all seas, 10 m | 6.7 m/s east and west, 5.6 m/s north and south, about the mean of the whole globe; most common speed 7 m/s; remembers itself for 1 to 2 days | [V] Monahan 2006 http://web.uvic.ca/~monahana/wind_speed_pdf_I.pdf |
 
 The speed of lows, 10 to 15 m/s, is still [M].
+
+## 7. Not verified in the main note
+
+BotW and Valheim mechanics come only from fan wikis and a fan datamine. Horizon and NMS facts are from search summaries. Nothing technical was found on Death Stranding or Elite Dangerous. Fog and dust thresholds, low sizes and the Taylor validity condition are from memory. The 2 J/kg Bourgouin value is from training notes.

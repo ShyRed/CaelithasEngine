@@ -128,7 +128,3 @@ Options compared in the companion, section 5. Recommended [A]: a windowed integr
 10. **Terrain-modified wind.** Body map only, or Surface Chunks near the player (lee waves)? Recommend body map only.
 11. **Time warp ceiling.** Recommend climatology above 60x, tunable.
 12. **Authoring.** Are story or art overrides (fixed-weather areas) in scope for the first build?
-
-## Not verified
-
-BotW and Valheim mechanics come only from fan wikis and a fan datamine. Horizon and NMS facts are from search summaries. Nothing technical was found on Death Stranding or Elite Dangerous. Fog and dust thresholds, low sizes and the Taylor validity condition are from memory. The 2 J/kg Bourgouin value is from training notes.
