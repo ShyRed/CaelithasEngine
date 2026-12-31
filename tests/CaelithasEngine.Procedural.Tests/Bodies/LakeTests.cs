@@ -272,11 +272,11 @@ public sealed class LakeTests
     [InlineData(0.3, 1, 1_000_000)]
     public void HeldLakes_WhereRiversMeetThem_HaveWaterAtTheirLevel(double ocean, double rain, double radius)
     {
-        var recipe = new BodyRecipe { Seed = 1, OceanShare = ocean, Rainfall = rain, Radius = radius };
+        var recipe = new BodyRecipe { Seed = 1, OceanShare = ocean, Rainfall = rain, Radius = radius, Lakes = new Lakes { HaveWater = true } };
         var map = SharedBodies.Bake(recipe);
         var fine = BodyGrid.Whole(map.Grid.Size * BakeRegions.Fineness);
         var ground = new FineGround(new MapShape(recipe, map), fine);
-        var waters = new HeldWaters(map, ground, HeightLimits.Of(new BodyInput(recipe)), recipe.Seed.Derive("river-ways"), 0);
+        var waters = new HeldWaters(map, ground, HeightLimits.Of(new BodyInput(recipe)), recipe.Seed.Derive("river-ways"), 0, LakeParameters.Of(new BodyInput(recipe)));
         Assert.True(waters.Lay(int.MaxValue));
 
         // The waters let go of the ground they were laid on.
@@ -296,6 +296,83 @@ public sealed class LakeTests
         }
 
         Assert.InRange(met, 5, int.MaxValue);
+    }
+
+    // On finer ground a lake ends where the land stands higher than its water, or beside another water, and nowhere at a border of the map's cells. What comes
+    // to it leaves it: over its lowest way out, or into the air.
+    [Theory]
+    [MemberData(nameof(Worlds))]
+    public void Shores_OnFinerGround_FollowIt_AndNoWaterIsLost(string world)
+    {
+        var recipe = Recipe(world) with { Lakes = Lakes.Natural };
+        var map = SharedBodies.Bake(recipe);
+        var ((held, ground, fine), grid) = (WatersOf(recipe, map), map.Grid);
+        var (air, waterOf) = (new OpenWater(LakeParameters.Of(new BodyInput(recipe)), map), new Dictionary<int, LakeWater>());
+        foreach (var water in held.LakeWaters)
+        {
+            water.Cells.ForEach(cell => waterOf.Add(cell, water));
+        }
+
+        var (shores, borders) = (0, 0);
+        foreach (var (cell, water) in waterOf)
+        {
+            Assert.Equal((Water.Lake, water.Level), (held.At(cell, ground.At(cell), out var level), level));
+            Assert.True(ground.At(cell) < water.Level, $"Ground at {ground.At(cell)} m stands out of a lake at {water.Level} m.");
+            foreach (var beside in Around(cell).Where(other => waterOf.GetValueOrDefault(other) != water))
+            {
+                Assert.False(waterOf.ContainsKey(beside), $"Lakes at {water.Level} and {waterOf.GetValueOrDefault(beside)?.Level} m touch.");
+                Assert.True(
+                    ground.At(beside) >= water.Level || held.At(beside, ground.At(beside), out _) == Water.Sea || Around(beside).Any(other => waterOf.TryGetValue(other, out var next) && next != water),
+                    $"A lake at {water.Level} m ends beside ground at {ground.At(beside)} m.");
+                shores++;
+                borders += held.BlockOf(beside) != held.BlockOf(cell) ? 1 : 0;
+            }
+        }
+
+        // Of a cell's 32 edges to cells around in one of 4 x 4, over sides and corners, 14 in 32 go out of that.
+        Assert.InRange(shores, 100, int.MaxValue);
+        Assert.InRange(borders / (double)shores, 0, 0.45);
+
+        // What is missing below a lake's coarse cells is what its cells lose, or all that came.
+        var (lakeOf, runoff, downstream) = (map.Layer<int>("lake"), map.Layer<float>("runoff"), map.Layer<byte>("downstream"));
+        var (missing, came) = (new Dictionary<int, double>(), new Dictionary<int, double>());
+        for (var block = 0; block < grid.Count; block++)
+        {
+            var gives = lakeOf[block] < 0 && downstream[block] == DrainageStage.Ends ? 0 : (long)(runoff[block] * Erosion.UnitsPerMetre) * grid.Area(block);
+            var comes = gives + Enumerable.Range(0, BodyGrid.Slots).Select(slot => held.DonorOver(block, slot)).Where(donor => donor >= 0).Sum(donor => (double)held.WaterOf(donor));
+            if (lakeOf[block] < 0)
+            {
+                Assert.Equal(comes, held.WaterOf(block));
+                continue;
+            }
+
+            missing[lakeOf[block]] = missing.GetValueOrDefault(lakeOf[block]) + comes - held.WaterOf(block);
+            came[lakeOf[block]] = Math.Max(came.GetValueOrDefault(lakeOf[block]), held.NextOf(block) < 0 ? held.WaterOf(block) : 0);
+        }
+
+        var (losses, most) = (new Dictionary<int, double>(), new Dictionary<int, double>());
+        foreach (var (cell, water) in waterOf)
+        {
+            var loses = air.LossIn(held.BlockOf(cell)) * Erosion.UnitsPerMetre * fine.Area(cell);
+            losses[water.Lake] = losses.GetValueOrDefault(water.Lake) + loses;
+            most[water.Lake] = Math.Max(most.GetValueOrDefault(water.Lake), loses);
+        }
+
+        foreach (var (lake, less) in missing)
+        {
+            var loses = losses.GetValueOrDefault(lake);
+            Assert.True(less > 0 || came[lake] > 0 || loses == 0, $"Lake {lake} loses {loses:E3} and nothing is missing.");
+            if (less > 0)
+            {
+                Assert.InRange(less - loses, -1 - (1e-9 * less), 1 + (2 * most.GetValueOrDefault(lake)));
+            }
+            else if (losses.ContainsKey(lake) && loses > 0)
+            {
+                Assert.InRange(came[lake] - loses, -2 * most[lake], 2 * most[lake]);
+            }
+        }
+
+        IEnumerable<int> Around(int cell) => Enumerable.Range(0, BodyGrid.Slots).Select(slot => fine.Neighbour(cell, slot)).Where(other => other >= 0);
     }
 
     // The ground a game stands on: hills, rivers and lakes together, on Earth's size and a small moon.
@@ -325,6 +402,7 @@ public sealed class LakeTests
             .SelectMany(block => Enumerable.Range(0, 16).Select(k => held.FirstCellOf(block) + (k % 4) + (k / 4 * fine.Size)))
             .Where(cell => held.At(cell, coarse.At(cell), out _) == Water.Lake && lakes.At(fine.Direction(cell)).Weight > LakeField.Shore).ToArray();
         Assert.InRange(cells.Length, 50, int.MaxValue);
+        var rims = cells.Where(cell => Enumerable.Range(0, BodyGrid.Slots).Any(slot => fine.Neighbour(cell, slot) is >= 0 and var other && held.At(other, coarse.At(other), out _) != Water.Lake)).ToArray();
         var islands = 0;
         foreach (var cell in cells)
         {
@@ -340,7 +418,7 @@ public sealed class LakeTests
         var (shores, low, wrong) = (0, 0, new List<string>());
         for (var n = 0; n < places; n++)
         {
-            var cellNear = cells[random.Next(cells.Length)];
+            var cellNear = n % 10 == 0 ? rims[random.Next(rims.Length)] : cells[random.Next(cells.Length)];
             var place = Near(fine.Direction(cellNear), 2 * Math.PI / 2 / fine.Size);
             var near = lakes.At(place);
             if (n % 10 == 0 && near.Weight < LakeField.Holds)
@@ -437,10 +515,10 @@ public sealed class LakeTests
             Seed = 1, Lakes = Lakes.Natural, SurfaceClasses = SurfaceClasses.Default.Before("lake", new SurfaceClass("clear shallows") { LakeBed = (0, 0.7), Liquid = SurfaceLiquid.Lake }),
         };
         var map = SharedBodies.Bake(recipe);
-        var (lake, level) = map.Layer<int>("lake") is var lakes && Lake.Of(map).Where(one => !one.IsClosed && one.Level > 5).MaxBy(one => one.Cells) is var largest
-            ? (Enumerable.Range(0, map.Grid.Count).Where(cell => lakes[cell] == largest.Id).MinBy(cell => map.Layer<float>("height")[cell]), largest.Level)
-            : default;
-        var place = map.Grid.Direction(lake);
+        var (waters, coarse, grid) = WatersOf(recipe, map);
+        var full = Lake.Of(map).Where(one => !one.IsClosed).Select(one => one.Id).ToHashSet();
+        var largest = waters.LakeWaters.Where(water => full.Contains(water.Lake) && water.Level > 5).MaxBy(water => water.Cells.Count)!;
+        var (place, level) = (grid.Direction(largest.Cells.MinBy(coarse.At)), largest.Level);
         var node = CubeSphere.NodeAt(place, 9);
         using var launch = new BodyRegionsTests.Launch();
         var (ground, plain) = (launch.Regions.Of(recipe, map, 1), launch.Regions.Of(recipe with { Lakes = new Lakes() }, SharedBodies.Bake(recipe with { Lakes = new Lakes() }), 2));
@@ -566,9 +644,10 @@ public sealed class LakeTests
         if (hasVolcano)
         {
             // Where a full lake is deepest, and as narrow as there are any, so that water is left all around: a usual one is an island 30 km wide.
-            var (lakeOf, levels) = (map.Layer<int>("lake"), Lake.Of(map).Where(one => !one.IsClosed).ToDictionary(one => one.Id, one => one.Level));
-            var middle = Enumerable.Range(0, map.Grid.Count).Where(cell => levels.ContainsKey(lakeOf[cell])).MaxBy(cell => levels[lakeOf[cell]] - map.Layer<float>("height")[cell]);
-            var at = map.Grid.Direction(middle);
+            var (waters, before, grid) = WatersOf(recipe, map);
+            var full = Lake.Of(map).Where(one => !one.IsClosed).Select(one => one.Id).ToHashSet();
+            var (_, middle) = waters.LakeWaters.Where(water => full.Contains(water.Lake)).SelectMany(water => water.Cells.Select(cell => (Deep: water.Level - before.At(cell), Cell: cell))).Max();
+            var at = grid.Direction(middle);
             var pin = new LandformPin("in a lake", LandformKind.SteepVolcano, Math.Asin(at.Z) * 180 / Math.PI, Math.Atan2(at.Y, at.X) * 180 / Math.PI) { Width = 12_000, Height = 1_200 };
             recipe = recipe with { Landforms = new Landforms { Pins = [pin] } };
             map = SharedBodies.Bake(recipe);
@@ -694,6 +773,15 @@ public sealed class LakeTests
         "basins that fill up" => new BodyRecipe { OceanShare = 0.3, MeanTemperature = 298 },
         _ => new BodyRecipe(),
     } with { Seed = Seed.From(world == "basins that fill up" ? 7UL : 47UL) };
+
+    // The waters that all regions of a body share, and the ground they were made from.
+    private static (HeldWaters Held, FineGround Ground, BodyGrid Fine) WatersOf(BodyRecipe recipe, BodyMap map)
+    {
+        var (shape, fine) = (new MapShape(recipe, map), BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size));
+        var wear = CoarseWear.Of(recipe, map, shape)!;
+        wear.Lay(int.MaxValue);
+        return (wear.Waters, new FineGround(shape, fine), fine);
+    }
 
     private static BodyMap WithLakes(BodyRecipe recipe, Lakes lakes)
     {

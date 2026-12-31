@@ -92,8 +92,8 @@ internal sealed class CoarseWear
     /// <param name="ground">Metres above the sea there, by which it is colder.</param>
     public double ThawOf(double3 direction, double ground) => ErosionStage.ThawOf(_warmest.Sample(direction, out _) - (_lapse * Math.Max(0, ground)));
 
-    /// <summary>Goes on with the body's waters: first how far the sea reaches (<see cref="SeaReach.Look"/>), then the rivers, as <see cref="HeldWaters.Lay"/>
-    /// does, and at the end their curves. No solve may read this before all are.</summary>
+    /// <summary>Goes on with the body's waters: first how far the sea reaches (<see cref="SeaReach.Look"/>), then lakes and rivers, as
+    /// <see cref="HeldWaters.Lay"/> does, and at the end their curves. No solve may read this before all are.</summary>
     /// <param name="most">How much at most, in what those two count.</param>
     /// <returns>Whether all is laid out.</returns>
     public bool Lay(int most)

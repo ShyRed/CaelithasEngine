@@ -184,43 +184,27 @@ internal sealed class LakeField
     public static LakeField Of(BodyMap map, HeldWaters waters, FineGround ground, double size, double lapse)
     {
         var fine = BodyGrid.Whole(map.Grid.Size * BakeRegions.Fineness);
-        var levels = new List<double>();
-        var cells = new List<(int, int)>();
-        var numbers = new Dictionary<int, int>();
-        foreach (var lake in Lake.Of(map))
+        var (levels, cells) = (new List<(int Lake, double Level)>(), new List<(int, int)>());
+        foreach (var water in waters.LakeWaters)
         {
-            numbers.Add(lake.Id, levels.Count);
-            levels.Add(0);
-        }
-
-        var lakes = map.Find<int>(DrainageStage.Lake);
-        for (var block = 0; numbers.Count > 0 && block < map.Grid.Count; block++)
-        {
-            if (lakes![block] < 0)
+            foreach (var cell in water.Cells)
             {
-                continue;
+                cells.Add((cell, levels.Count));
             }
 
-            // As the waters have it: a dry basin's is found on fine cells, and the map's is only about right. NaN for a dry bed, which has no cell.
-            levels[numbers[lakes[block]]] = waters.LakeIn(block);
-            var (face, x, y) = fine.Place(waters.FirstCellOf(block));
-            for (var k = 0; k < BakeRegions.Fineness * BakeRegions.Fineness; k++)
+            if (water.Cells.Count > 0)
             {
-                var cell = BodyGrid.Number(face, x + (k % BakeRegions.Fineness), y + (k / BakeRegions.Fineness), fine.Size);
-                if (waters.At(cell, ground.At(cell), out _) == Water.Lake)
-                {
-                    cells.Add((cell, numbers[lakes[block]]));
-                }
+                levels.Add((water.Lake, water.Level));
             }
         }
 
-        return new LakeField(fine, [.. levels], cells, size, FrozenOf(map, numbers, levels, lapse)) { Beds = BedsOf(map, waters, ground, size), _dryLow = DryLowOf(fine, waters.DryPieces, size) };
+        return new LakeField(fine, [.. levels.Select(one => one.Level)], cells, size, FrozenOf(map, levels, lapse)) { Beds = BedsOf(map, waters, ground, size), _dryLow = DryLowOf(fine, waters.DryPieces, size) };
     }
 
     // For how much of the year the air over each is colder than 0 °C, by the mean of its cells of the map.
-    private static float[] FrozenOf(BodyMap map, Dictionary<int, int> numbers, List<double> levels, double lapse)
+    private static float[] FrozenOf(BodyMap map, List<(int Lake, double Level)> levels, double lapse)
     {
-        var (sums, cells) = (new double3[levels.Count], new int[levels.Count]);
+        var years = levels.Select(one => one.Lake).Distinct().ToDictionary(lake => lake, _ => (Sum: default(double3), Cells: 0));
         var frozen = new float[levels.Count];
         if (map.Find<float>(Climate.ClimateStage.Temperature) is not { } mean || levels.Count == 0)
         {
@@ -230,19 +214,17 @@ internal sealed class LakeField
         var (cosine, sine, lakes) = (map.Layer<float>(Climate.ClimateStage.Cosine), map.Layer<float>(Climate.ClimateStage.Sine), map.Layer<int>(DrainageStage.Lake));
         for (var cell = 0; cell < map.Grid.Count; cell++)
         {
-            if (lakes[cell] >= 0)
+            if (lakes[cell] >= 0 && years.TryGetValue(lakes[cell], out var before))
             {
-                var lake = numbers[lakes[cell]];
-                sums[lake] += new double3(mean[cell], cosine[cell], sine[cell]);
-                cells[lake]++;
+                years[lakes[cell]] = (before.Sum + new double3(mean[cell], cosine[cell], sine[cell]), before.Cells + 1);
             }
         }
 
         for (var lake = 0; lake < frozen.Length; lake++)
         {
-            // A dry bed has no level, and nothing asks for it.
-            var year = sums[lake] * (1.0 / Math.Max(1, cells[lake]));
-            frozen[lake] = LakeStage.FrozenShareOf(year.X - Climate.BodyClimate.Freezing - (lapse * Math.Max(0, levels[lake])), year.Y, year.Z);
+            var (sum, cells) = years[levels[lake].Lake];
+            var year = sum * (1.0 / cells);
+            frozen[lake] = LakeStage.FrozenShareOf(year.X - Climate.BodyClimate.Freezing - (lapse * Math.Max(0, levels[lake].Level)), year.Y, year.Z);
         }
 
         return frozen;
@@ -282,6 +264,16 @@ internal sealed class LakeField
                 {
                     cells.Add((cell, bed));
                 }
+            }
+        }
+
+        // What stands in it today is of it too, also where that reaches out of the map's cells.
+        var known = cells.Select(one => one.Item1).ToHashSet();
+        foreach (var water in waters.LakeWaters)
+        {
+            if (numbers.TryGetValue(water.Lake, out var bed))
+            {
+                cells.AddRange(water.Cells.Where(known.Add).Select(cell => (cell, bed)));
             }
         }
 

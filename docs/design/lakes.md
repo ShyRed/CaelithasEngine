@@ -1,6 +1,6 @@
 # Lakes, dry basins and salt flats
 
-Status: the balance (W5g, first part) and water and shores of the lakes every region holds (second part) built, for bodies that ask for them; a region's small lakes (third part) and the flat beds of dry basins built too; steep shores and drawn ice designed ([plan](../plans/worlds-slices-later.md#rivers-and-lakes)) · Package: `CaelithasEngine.Procedural` (`Lakes`, `LakeStage`, `LakeBalance`, `DryBasins`, `LakeField`, `Lake`), `CaelithasEngine.Universe` (`LiquidSample.IsLake`, `FrozenShare`, `LakeBed`, `SurfaceClass.LakeBed`) · Extends [planet-drainage.md](planet-drainage.md)
+Status: the balance (W5g, first part) and water and shores of the lakes every region holds (second part) built, for bodies that ask for them; a region's small lakes (third part) and the flat beds of dry basins built too; steep shores and drawn ice designed ([plan](../plans/worlds-slices-later.md#rivers-and-lakes)) · Package: `CaelithasEngine.Procedural` (`Lakes`, `LakeStage`, `LakeBalance`, `LakeReach`, `DryBasins`, `LakeField`, `Lake`), `CaelithasEngine.Universe` (`LiquidSample.IsLake`, `FrozenShare`, `LakeBed`, `SurfaceClass.LakeBed`) · Extends [planet-drainage.md](planet-drainage.md)
 
 Standing water on a generated body: how much each hollow holds, and how the ground lies around it. All of it is Gameplay Output.
 
@@ -19,9 +19,23 @@ Standing water on a generated body: how much each hollow holds, and how the grou
 | **A stage of its own,** not a part of `body-drainage` | Erosion's key holds that one's version, so every body would be worn anew. Left out, every hollow is full |
 | Where the balance is asked for, no runoff means no lake, and the ways stay as they are | Else frozen hollows, where the air takes nothing, would count as full |
 
-**A coarse cell is larger than most such lakes,** 1,500 km² on Earth, where the Dead Sea has 600. So here the level is only about right. Where [a body's waters are laid out](planet-drainage.md#waters-every-region-holds) the lowest of the bed's cells of 10 km are filled until the air takes from them what comes (`DryBasins`), and rivers end there. With less than a tenth of such a cell the bed is dry, and they end on it.
+**A coarse cell is larger than most such lakes,** 1,500 km² on Earth, where the Dead Sea has 600. So here the level is only about right, and [finer ground](#how-far-a-lake-reaches) says how high the water stands. With less than a tenth of a cell of 10 km the bed is dry, and rivers end on it.
 
 **What a game sets** (`Lakes`): `Evaporation`, 0 for lakes that are all full (the default), 1 for the Climate's, 100 for hardly any water, and `WetTimes`. `BodyRecipe.Lakes` holds them.
+
+## How far a lake reaches
+
+The map says where a lake is, about how high, and what comes to it. Where [a body's waters are laid out](planet-drainage.md#waters-every-region-holds) `LakeReach` finds its shore on cells of 10 km, for a body whose ground has water in its lakes. What it changed on four planets: [results](../plans/worlds-results-lake-shores.md).
+
+| Decision | Why |
+| --- | --- |
+| **A lake covers all ground lower than its water that hangs together with it,** in whichever of the map's cells that lies | Kept to its own cells, half of all shores ran along their borders, in steps of 39 km, and a third had lower ground right behind them |
+| **One that runs over keeps its level. One without a way out keeps its area,** by what comes to it and what the air takes: the lowest cells it can reach are filled. So does one that would lose more than comes | A lake that loses its water to the air has the size at which as much leaves as comes. A larger one would have to be fed |
+| **None stands over its lowest way out:** to the sea, to water that stands lower, or to land lower than its own floor from which the map's rivers don't come back. It stands at that gap, and what the air doesn't take goes on through it (`HeldWaters.NextOf`) | The map's cells don't know the gap. No water is lost there: the ways are turned round to it. A dam to keep it in is what no ground has |
+| **Where the gap lies under the sea's level the lake is a bay,** and its rivers end in it | At a gap 12 m below the sea a lake can't stand beside the sea |
+| **Lakes are filled down the rivers, from the sources.** A lake whose way down leads into another one's hollow has no water of its own there, and its water goes on into that one | What comes to a lake is known only once those above have lost theirs. The order is the map's, so nothing depends on threads |
+| **A dry cell stays between two waters.** One that stopped at a neighbour's water, or at what the map kept for it, is filled again if that turns out smaller | Else a straight shore is left where the other one would have been |
+| **Not one search with the sea's** (`SeaReach`) | The sea's level is given, and finished ground says how far it gets. A lake's level is what is looked for |
 
 ## Lakes in the ground
 
@@ -63,7 +77,7 @@ As far as `Lakes.WetTimes` as much water reached, the floor of a basin that does
 | Decision | Why |
 | --- | --- |
 | **The floor stands half a metre over today's water,** or over where the rivers end if there is none, level to a third of a metre. A lake's shore in it is a gentle slope, over some hundred metres to each side | On photographs such floors are level to the horizon. A lake that rises by half a metre covers all of it, as they do after rain. The little unevenness makes its shore run in bays |
-| **Its cells are the lowest of 10 km,** found by the same rule as the water's (`DryBasins`, `LakeBalance.Spread`), with more of it | So the water always lies in its bed |
+| **Its cells are the lowest of 10 km,** found by the same rule as the water's (`DryBasins`, `LakeBalance.Spread`), with more of it. Where the water reaches out of the map's cells the bed does too | So the water always lies in its bed |
 | **A bed has a level as a lake has,** just under its floor, and its ground is salt or mud below the sea's level too, on the map as well | The Dead Sea's shore and Death Valley lie below it. All ground there without a level of its own is drawn as sea, and has the sea's floor |
 | **What hangs together below 0 m has one water** (`LowGround`). A basin that the sea reaches is sea: it has no bed and no lake, and its rivers end at 0 m. All low ground about another is dry, on to where the land stands 40 m over the sea all round | The map has land between, but its cells are 39 km wide, and the ground dips below 0 m there. A bed's own level ended some kilometres off, and from inside the sea hung in the air over its bank. The 40 m are for what regions still take away |
 | **A river has come down at the bed's edge,** and crosses the floor at the level it ends at | Laid by the ground from before, it ran over the flat on a dam |
