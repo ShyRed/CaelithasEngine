@@ -31,7 +31,8 @@ public sealed class CloakGenerator : Generator<CloakRecipe, CloakBundle>
 
     private static ReadOnlySpan<int> Rim => [16, 12, 8, 5];
 
-    private static ReadOnlySpan<float> Switches => [0.35f, 0.14f, 0.05f, 0];
+    // The third has three columns a fold, which leaves little of one: not before the cloth is less than about a twelfth of the screen high.
+    private static ReadOnlySpan<float> Switches => [0.35f, 0.07f, 0.03f, 0];
 
     /// <inheritdoc/>
     public override string Id => "cloak";
@@ -85,7 +86,9 @@ public sealed class CloakGenerator : Generator<CloakRecipe, CloakBundle>
             var mesh = MeshDraft.Take(scratch, 2 * Budgets.Of(0), 3 * Budgets.Of(0));
             var spots = new SheetSpot[2 * Budgets.Of(0)];
             mesh.StartPart(Cloth);
-            var sheet = new Sheet { Rows = Rows[level], Columns = Columns[level], Part = static _ => (0, 1), Keep = [CloakDrape.Roll, CloakDrape.Free] };
+
+            // A coarse level's quads cut across the folds. Normals from inside those would look away from who sees them, and mirror the sky as pale lines.
+            var sheet = new Sheet { Rows = Rows[level], Columns = Columns[level], Part = static _ => (0, 1), Keep = [CloakDrape.Roll, CloakDrape.Free], HasQuadNormals = level > 0 };
             var first = mesh.Lay(sheet, drape.At, spots);
             for (var v = first; v < mesh.VertexCount; v++)
             {

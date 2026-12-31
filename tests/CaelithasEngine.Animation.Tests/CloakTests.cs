@@ -40,6 +40,13 @@ public sealed class CloakTests
         var tile = Tile(cloak.Mesh.Levels[0]);
         Assert.True(MathF.Abs(tile - HumanMeshGenerator.TileMetres) < HumanMeshGenerator.TileMetres / 3, $"A tile is {tile:F2} m large on the {what}.");
 
+        // However coarse, its normals belong to what is drawn: one from inside a fold that a level cuts across looks away from who sees it, and mirrors the sky as a pale line.
+        for (var level = 0; level < MeshBundle.LevelCount; level++)
+        {
+            var share = TurnedAway(cloak.Mesh.Levels[level]);
+            Assert.True(share < 0.035f, $"Level {level} of the {what}: {share:P1} of it has a normal that is over 45 degrees off.");
+        }
+
         var chains = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak));
         var driver = new GaitDriver(cloak.Skeleton, Recorded(cloak.Skeleton, cloak.Names));
         var layers = new PoseLayers(cloak.Skeleton, cloak.Names);
@@ -138,6 +145,25 @@ public sealed class CloakTests
         }
 
         return draft.Build();
+    }
+
+    // The share of a mesh's area whose triangles have a corner with a normal over 45 degrees off their own.
+    private static float TurnedAway(DetailLevel level)
+    {
+        var (vertices, indices, all, away) = (level.Vertices.ToArray(), level.Indices.ToArray(), 0f, 0f);
+        foreach (var corner in indices.Chunk(3))
+        {
+            var (a, b, c) = (vertices[corner[0]], vertices[corner[1]], vertices[corner[2]]);
+            var across = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+            var size = across.Length();
+            all += 3 * size;
+            foreach (var vertex in (ReadOnlySpan<MeshFileVertex>)[a, b, c])
+            {
+                away += Vector3.Dot(vertex.Normal, across) < 0.707f * size ? size : 0;
+            }
+        }
+
+        return away / all;
     }
 
     // How large one tile of the texture is on a mesh, in metres: on the middle one of its triangles.
