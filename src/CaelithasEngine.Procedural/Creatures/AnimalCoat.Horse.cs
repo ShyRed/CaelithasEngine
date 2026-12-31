@@ -11,7 +11,8 @@ public sealed partial record AnimalCoat
     private static readonly Vector3 Sooty = new(0.022f, 0.0125f, 0.0085f);
     private static readonly Vector3 Feather = new(0.075f, 0.043f, 0.026f);
     private static readonly Vector3 Muzzle = new(0.06f, 0.047f, 0.045f);
-    private static readonly Vector3 Horn = new(0.1f, 0.088f, 0.074f);
+    private static readonly Vector3 Horn = new(0.066f, 0.056f, 0.047f);
+    private static readonly Vector3 Coronet = new(0.016f, 0.013f, 0.011f);
 
     /// <summary>A chestnut horse with a light mane and tail, a blaze and dark legs, for <see cref="AnimalPlan.BlackForestHorse"/>. <c>MaterialTemplate.SleekFur</c> is its hair.</summary>
     /// <remarks>How the colours stand to each other is after photographs of the breed, none of them calibrated.</remarks>
@@ -47,8 +48,12 @@ public sealed partial record AnimalCoat
             new("mane", Flaxen),
             new("tail", Flaxen) { From = 1.1f, Soft = 0.5f },
             .. legs,
-            new("hind leg", Horn) { From = 10.8f, Soft = 0.4f },
-            new("foreleg", Horn) { From = 10.8f, Soft = 0.4f },
+
+            // The hoof, with a dark edge where it begins.
+            new("hind leg", Coronet) { From = 10.72f, Soft = 0.16f },
+            new("foreleg", Coronet) { From = 10.72f, Soft = 0.16f },
+            new("hind leg", Horn) { From = 11.15f, Soft = 0.3f },
+            new("foreleg", Horn) { From = 11.15f, Soft = 0.3f },
         ],
     };
 }

@@ -134,7 +134,7 @@ public sealed class AnimalGeneratorTests
     {
         var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
         var coat = Coat with { MetresPerTile = 0.5f };
-        var context = new GenContext(new GenScratch(16 << 20));
+        var context = new GenContext(new GenScratch(32 << 20));
         var plain = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, Coat) { Fineness = Fineness(kind) }, context);
         var haired = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, coat) { Fineness = Fineness(kind) }, context);
         for (var n = 0; n < MeshBundle.LevelCount; n++)
