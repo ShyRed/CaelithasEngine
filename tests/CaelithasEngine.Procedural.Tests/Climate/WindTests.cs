@@ -20,7 +20,7 @@ public sealed class WindTests
 
     // The hash is a Golden Test of Gameplay Output, as WeatherTests' is of the weather. Without what the sun moves the bits are those from before there was any.
     [Theory]
-    [InlineData(1, "01ddc1b0e9362d085463bab66d0d0492")]
+    [InlineData(1, "b34cf0817d398925d45e8bacb55c8628")]
     [InlineData(0, "369e1bed2f21fd53d0553852b69aa510")]
     public void Air_AtASpotAndTime_IsOneForEveryReader(double sun, string golden)
     {
@@ -166,7 +166,7 @@ public sealed class WindTests
         Assert.InRange(Length(At(10, meadow with { Above = 0.001 }) - At(10, meadow)) + Length(At(2, meadow with { Above = 0.001 }) - At(2, meadow)), 0, 1e-3);
 
         // No kind of ground of the engine's own is forgotten.
-        Assert.All(SurfaceClasses.Default.Concat(SurfaceClasses.Lifeless), row => Assert.Contains(row.Name, WeatherRecipe.DefaultRoughness));
+        Assert.All(SurfaceClasses.Default.Concat(SurfaceClasses.Lifeless), row => Assert.True(WeatherRecipe.DefaultRoughness.ContainsKey(row.Name) && WeatherRecipe.DefaultHeating.ContainsKey(row.Name), row.Name));
 
         // A body all of one level has the same open ground everywhere, and air over it is the weather's own.
         var flat = BodyRecipe.Ocean with { Seed = 2 };
