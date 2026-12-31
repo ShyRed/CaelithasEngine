@@ -39,7 +39,8 @@ internal static class MaterialTemplates
         MaterialTemplate.Ash => Ash(),
         MaterialTemplate.AshenCoal => AshenCoal(),
         MaterialTemplate.Embers => Embers(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, GreyWood, Wool, Leather, Ash, AshenCoal or Embers."),
+        MaterialTemplate.SleekFur => SleekFur(),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, GreyWood, Wool, Leather, Ash, AshenCoal, Embers or SleekFur."),
     };
 
     // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
@@ -409,6 +410,18 @@ internal static class MaterialTemplates
         var colour = g.Map(height, [new ColourStop(0.1, 0.36, 0.35, 0.34), new ColourStop(0.5, 0.7, 0.7, 0.7), new ColourStop(0.9, 1, 1, 1)]);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.008), height, g.Levels(height, 0, 1, 0.9, 0.72), g.HeightToAO(height, 0.02, 0.008), g.Constant(0)));
+    }
+
+    // Strands 2 mm wide and some 6 cm long in half a metre, close to the skin. Light shows them, more than their colour does.
+    private static TextureGraph SleekFur()
+    {
+        var g = new TextureGraphBuilder();
+        var tufts = g.Noise(NoiseKind.Fbm, cells: 5, octaves: 4, seed: 0, cellsDown: 11);
+        var strands = g.Warp(g.Noise(NoiseKind.Fbm, cells: 9, octaves: 3, seed: 1, cellsDown: 210), tufts, 0.02);
+        var height = g.Blend(BlendMode.Lerp, g.Levels(strands, 0.25, 0.75), g.Levels(tufts, 0.25, 0.75), g.Constant(0.3));
+        var colour = g.Map(height, [new ColourStop(0.1, 0.55, 0.54, 0.53), new ColourStop(0.5, 0.71, 0.71, 0.71), new ColourStop(0.9, 0.86, 0.86, 0.86)]);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.0022), height, g.Levels(height, 0, 1, 0.66, 0.5), g.HeightToAO(height, 0.01, 0.0022), g.Constant(0)));
     }
 
     // A twill, two threads over and two under, 200 threads to half a metre. A thread is a wave whose low is the gap beside it; what bends the waves makes some
