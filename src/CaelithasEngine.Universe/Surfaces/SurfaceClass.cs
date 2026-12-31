@@ -89,6 +89,18 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// map.</summary>
     public (double? From, double? To) Cone { get; init; }
 
+    /// <summary>How far inside a lake's bed a place is: 0 at its edge, 1 from some 15 km inside on (less on a small body), less than 0 outside it, where a
+    /// shore can ask for its reeds. Any lake has one: under the water of one that is full, and in a dry basin as far as water once stood, where it is
+    /// salt or mud with nothing on it. Known where a lake with water in the ground, or such a bed, is near
+    /// (<see cref="LiquidSample.LakeBed"/>), not on a lake's islands; on a body's map a bed is 1 all over.</summary>
+    /// <example>
+    /// <code>
+    /// var reeds = new SurfaceClass("reeds") { LakeBed = (-0.02, 0.03), Wetness = (1.3, null) };   // both sides of a shore
+    /// var clear = new SurfaceClass("clear shallows") { LakeBed = (0, 0.05), Liquid = SurfaceLiquid.Lake };
+    /// </code>
+    /// </example>
+    public (double? From, double? To) LakeBed { get; init; }
+
     /// <summary>The foot of steeper ground: a place has some of at least <c>Steeper</c> degrees above it, within <c>Reach</c> metres; null for
     /// anywhere. Known on ground, not on a body's map.</summary>
     /// <remarks>The class covers all of the ground right below, and evenly less down to none at the reach, as stones lie there that follow
@@ -126,6 +138,7 @@ public sealed record SurfaceClass(string Name) : IRecipe
         WriteRange(ref writer, "from-water", FromWater);
         WriteRange(ref writer, "over-sea", OverSea);
         WriteRange(ref writer, "cone", Cone);
+        WriteRange(ref writer, "lake-bed", LakeBed);
         if (Below is { } below)
         {
             writer.Write("below");

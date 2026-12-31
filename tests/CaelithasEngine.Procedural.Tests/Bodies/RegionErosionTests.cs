@@ -259,7 +259,7 @@ public sealed class RegionErosionTests
     // less comes down the large rivers then, so the ground differs too.
     [Theory]
     [InlineData(false, "d6966cf3af5ccbbf27557b9d79b3714c", "827b4a75d77b661853e214ad605966b2")]
-    [InlineData(true, "0a985153f9ffcf2fbd844cd6a2770ac5", "6b9e417f3c2b0910113d8ca7460c67f5")]
+    [InlineData(true, "0a985153f9ffcf2fbd844cd6a2770ac5", "44435b0364274ddde5a73b85c7f1722e")]
     public void Ground_OnAnyThreads_HasThePinnedBits(bool hasLakes, string pinnedGround, string pinnedRivers)
     {
         var recipe = new BodyRecipe { Seed = 1, Lakes = hasLakes ? Lakes.Natural : new Lakes() };

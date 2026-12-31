@@ -9,12 +9,14 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <param name="Table">The kinds of ground. All of it is in the key, the default table too.</param>
 /// <param name="Lapse">Colder by this with each metre of height.</param>
 /// <param name="Pressure">In bar.</param>
-internal readonly record struct SurfaceClassParameters(SurfaceClasses Table, double Lapse, double Pressure) : IRecipe
+/// <param name="Beds">How far over a dry basin's water its flat bed reaches, in metres; 0 where the ground has no beds.</param>
+internal readonly record struct SurfaceClassParameters(SurfaceClasses Table, double Lapse, double Pressure, double Beds) : IRecipe
 {
     public void Write(ref RecipeWriter writer)
     {
         writer.Write(Lapse);
         writer.Write(Pressure);
+        writer.Write(Beds);
         Table.Write(ref writer);
     }
 }
@@ -41,9 +43,10 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
     public override string Id => "body-surface-classes";
 
     // Bump it when what a row is asked changes, and with every change of the default table: a Recipe that names none doesn't show it.
-    public override int Version => 7;
+    public override int Version => 9;
 
-    protected override SurfaceClassParameters Read(BodyInput body) => new(body.Recipe.SurfaceClasses, body.Nature.Lapse, body.Nature.Pressure);
+    protected override SurfaceClassParameters Read(BodyInput body) => new(
+        body.Recipe.SurfaceClasses, body.Nature.Lapse, body.Nature.Pressure, body.Recipe.Lakes is { HaveWater: true, WetTimes: > 1 } ? DryBasins.Filled * HeightLimits.Of(body).Scale : 0);
 
     protected override BodyMap Run(SurfaceClassParameters parameters, BodyStageInput input, GenContext context)
     {
@@ -55,13 +58,19 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
 
         var (height, rain, lake) = (before.Layer<float>(HeightStage.Layer), before.Layer<float>(RainStage.Rain), before.Layer<int>(DrainageStage.Lake));
         var (mean, cosine, sine) = (before.Layer<float>(ClimateStage.Temperature), before.Layer<float>(ClimateStage.Cosine), before.Layer<float>(ClimateStage.Sine));
-        var young = before.Find<byte>(Volcanoes.Young);
+        var (young, level) = (before.Find<byte>(Volcanoes.Young), before.Find<float>(LakeStage.Level));
         var rows = new byte[grid.Count];
         context.For(grid.Count, 4096, (from, to) =>
         {
             for (var cell = from; cell < to; cell++)
             {
                 double ground = height[cell];
+
+                // A hollow without rain is no lake. And of a dry basin's bed this may lie above today's water: that is its floor as far up as the ground has
+                // one, and beyond land like any other.
+                var isIn = lake[cell] >= 0 && rain[cell] > 0;
+                var isWet = isIn && !(level is not null && ground > level[cell]);
+                var isBed = isWet || (isIn && ground < level![cell] + parameters.Beds);
                 var (c, s) = ((double)cosine[cell], (double)sine[cell]);
                 var row = parameters.Table.At(new SurfacePlace(
                     Math.Max(BodyClimate.Least, mean[cell] - (parameters.Lapse * Math.Max(0, ground))),
@@ -70,7 +79,8 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
                     ground,
                     parameters.Pressure,
                     young is null ? 0 : young[cell] / 255.0,
-                    lake[cell] >= 0 && rain[cell] > 0 ? SurfaceLiquid.Lake : ground < 0 ? SurfaceLiquid.Sea : SurfaceLiquid.None));
+                    isWet ? SurfaceLiquid.Lake : ground < 0 ? SurfaceLiquid.Sea : SurfaceLiquid.None,
+                    lakeBed: isBed ? 1 : double.NaN));
                 rows[cell] = row < 0 ? NoClass : (byte)row;
             }
         });

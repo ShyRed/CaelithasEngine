@@ -8,6 +8,7 @@ using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Effects;
+using CaelithasEngine.Procedural.Wood;
 using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
@@ -108,7 +109,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // The other worlds of this morning, the one the player is on, and where they stood at home.
     private OtherWorlds? _worlds;
     private WorldPatterns? _patterns;
-    private VolcanicGrounds? _volcanic;
+    private MadeGrounds? _grounds;
     private OtherWorld? _away;
     private WalkMark _athome;
     private Trip? _trip;
@@ -386,7 +387,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _body = _home = frames.AddBodyFixed(inertial, world.Sky.Spin);
             _worlds = new OtherWorlds(_game, world, frames, _system, inertial);
             _patterns ??= new WorldPatterns(_game);
-            _volcanic ??= new VolcanicGrounds(_game);
+            _grounds ??= new MadeGrounds(_game);
         }
 
         frames.Update(world.Start);
@@ -612,7 +613,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // The planets of the menu get their landing places at once, so that they are ready when the player says go.
         _worlds?.FindLandings();
         var isRicher = _patterns?.Arrive() == true;
-        isRicher |= _volcanic?.Arrive() == true;
+        isRicher |= _grounds?.Arrive() == true;
         if (isRicher && _away is { } waiting && Terrain is { } onIt)
         {
             onIt.Material = MaterialOf(waiting, QualityLevel.Of(DrawnGraphics));
@@ -784,8 +785,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             far = far with { PatchesFrom = 40, PatchSize = 70, Dry = new float3(0.1514f, 0.1785f, 0.0504f), Wet = new float3(0.1141f, 0.1794f, 0.0437f), Brightness = 0.2f };
         }
 
-        _volcanic!.Want(world.Body.Recipe, fine: quality.HexTiling);
-        return _groundMaterial! with { Classes = _patterns!.On(_volcanic.On(WorldGrounds.Of(world.Kind, _groundMaterial!))), FarField = far, HexTiled = true };
+        _grounds!.Want(world.Body.Recipe, world.Kind, fine: quality.HexTiling);
+        return _groundMaterial! with { Classes = _patterns!.On(_grounds.On(WorldGrounds.Of(world.Kind, _groundMaterial!))), FarField = far, HexTiled = true };
     }
 
     // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
@@ -1281,7 +1282,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _structures?.Dispose();
         _wood?.Dispose();
         _patterns?.Dispose();
-        _volcanic?.Dispose();
+        _grounds?.Dispose();
         (_forest, _structures, _wood) = (null, null, null);
     }
 
@@ -1564,12 +1565,20 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         air.Mist = new MistLayer(MistOpen * low, MistDepth, _mistBase, MistUnderCrowns + ((MistUnderCrownsAtDawn - MistUnderCrowns) * low));
     }
 
-    // The torch in the player's right hand, while it burns: a real one's 10 cd (docs/design/local-lights.md).
+    // The torch in the player's right hand, while it burns: a real one's 10 cd (docs/design/local-lights.md). In the hand of the figure while one sees it, else where the
+    // hand would be before the player's eyes.
     private void CarryTorch()
     {
         if (_torch is { } torch)
         {
             var walker = _walker!;
+            if (_figure.Torch is { } held)
+            {
+                (torch.Up, torch.Position) = (held.Way, new UniversePosition(_body, held.Flame));
+                CutWood.Carry(held.Flame, held.Way, walker.Heading);
+                return;
+            }
+
             var right = Cross(walker.Heading, walker.Direction);
             var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
             torch.Up = SampleWood.TorchWay(walker.Direction, walker.Heading);
@@ -1587,6 +1596,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             return;
         }
 
+        _figure.HoldsTorch = burns;
         if (_torch is { } old)
         {
             old.Stop();
@@ -1631,8 +1641,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             old.Stop();
             _campfire = null;
-            _wood?.TakeCampfire();
         }
+
+        _wood?.TakeCampfire();
 
         if (ahead > 0)
         {
@@ -1642,9 +1653,32 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private void LightFire(double3 ground, double wind)
     {
-        _campfire = _game.Rendering.AddEffect(Campfire, new UniversePosition(_body, ground));
+        // The flames stand on the ash.
+        var foot = ground * (1 + (0.8 * SampleWood.BedHeight / ground.Length()));
+        _campfire = _game.Rendering.AddEffect(Campfire, new UniversePosition(_body, foot));
         (_campfire.Up, _campfire.Wind) = (ground, wind);
         CutWood.LayCampfire(ground, _walker!.Surface);
+        CutWood.Heat = 1;
+    }
+
+    // Puts out the campfire's flame, and leaves its coals this hot, 0 to 1. False where none burns.
+    public bool LeaveEmbers(double heat)
+    {
+        if (_campfire is not { } fire)
+        {
+            return false;
+        }
+
+        fire.Stop();
+        _campfire = null;
+        CutWood.Heat = heat;
+        if (heat > 0)
+        {
+            _campfire = _game.Rendering.AddEffect(Coals, fire.Position);
+            (_campfire.Up, _campfire.Wind, _campfire.Strength) = (fire.Up, fire.Wind, EmberBedMaterials.GlowOf(heat) / EmberBedMaterials.GlowOf(1));
+        }
+
+        return true;
     }
 
     // A stack of firewood on the ground this far ahead of the player, across their way.
@@ -1663,6 +1697,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game.Rendering, _game.Assets.Cache, _game.Generation, _body, QualityLevel.Of(DrawnGraphics).BuildingLevel, _game.Logging.CreateLogger("CaelithasKingdoms.Wood"));
 
     private static EffectRecipe Campfire { get; } = EffectRecipes.Campfire();
+    private static EffectRecipe Coals { get; } = EffectRecipes.Embers();
 
     // Dust under the player's feet, and what a run asks to see.
     public SampleEffects Effects => _effects ??= new SampleEffects(_game.Rendering);
@@ -1812,7 +1847,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
         }
 
-        if (!IsAtHome && (_patterns is { IsAwaited: true } || _volcanic is { IsAwaited: true }))
+        if (!IsAtHome && (_patterns is { IsAwaited: true } || _grounds is { IsAwaited: true }))
         {
             return false;
         }

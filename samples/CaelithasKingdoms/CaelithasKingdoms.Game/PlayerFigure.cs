@@ -28,6 +28,9 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
 
+    // How long the arm takes to go up with a torch.
+    private const double ArmSeconds = 0.4;
+
     // The same at every Quality, so that nothing is made anew when it changes: half of it at Low would save about 6 MB.
     private const int TextureSize = 1024;
 
@@ -52,6 +55,9 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     private Material[]? _cloakMaterials;
     private MeshInstance? _cloakShown;
     private int _bones;
+    private PoseLayer? _arm;
+    private TorchHand? _hand;
+    private bool _holdsTorch;
     private PoseLayers? _layers;
     private GenerationScheduler? _scheduler;
     private GeneratorRequests<MaterialRecipe, MaterialTextures>? _cloths;
@@ -73,6 +79,32 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
 
     // Whether they can be seen.
     public bool IsMade => _driver is not null && _cloak is not null && (_mesh is not null || (_made is not null && !_isDrawn));
+
+    // Whether they carry a torch: the arm goes up for it, and comes down again.
+    public bool HoldsTorch
+    {
+        get => _holdsTorch;
+        set
+        {
+            if (_holdsTorch == value)
+            {
+                return;
+            }
+
+            _holdsTorch = value;
+            if (value)
+            {
+                _arm?.Play(_hand!.Arm, ArmSeconds);
+            }
+            else
+            {
+                _arm?.Stop(ArmSeconds);
+            }
+        }
+    }
+
+    // Where the torch in their hand burns and which way it points, about the middle of the world as their pose is; null while nobody sees them.
+    public (double3 Flame, double3 Way)? Torch => _shown is null || _driver is null ? null : _hand!.Hold(_driver.Pose);
 
     // walker: where the player is. ground: exact, for the feet. velocity: how they move, in m/s, with a leap or a fall in it.
     [HotPath]
@@ -237,7 +269,7 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         return draft.Build();
     }
 
-    // Their bones, once they are there: how they walk and blink.
+    // Their bones, once they are there: how they walk and blink, and the arm for a torch.
     private void Take(Human human, CloakBundle cloak)
     {
         _bones = human.Skeleton.Bones.Length;
@@ -245,6 +277,12 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         _layers = new PoseLayers(cloak.Skeleton, cloak.Names);
         _hangs = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak), Traveller.Seed);
         _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
+        _arm = _layers.Add(HumanoidBones.RightUpperArm);
+        _hand = new TorchHand(human);
+        if (_holdsTorch)
+        {
+            _arm.Play(_hand.Arm, fade: 0);
+        }
     }
 
     // Both are made by workers: the first Human of a run unpacks the base body, which no Frame should wait for.

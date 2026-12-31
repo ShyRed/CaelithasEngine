@@ -6,7 +6,9 @@ namespace CaelithasEngine.Animation;
 /// <summary>Bends a limb of three bones, such as a deer's hind leg from hip over knee and hock to the fetlock, so that its end reaches a point.</summary>
 /// <remarks>
 /// Three bones reach a point in many ways. This takes the one an animal's leg has: its two joints bend against each other, and they
-/// fold and stretch together from where they are at rest, much as tendons couple knee and hock of a horse: by the same angle, or the second by a share of the first's.
+/// fold and stretch together from where they are at rest, much as tendons couple knee and hock of a horse: by the same angle, or the second by a share of the first's. With a share it folds no further than where that would make it longer again,
+/// and a share that would do so from rest on is held just short of that.
+/// As a target moves off the limb opens without a jump.
 /// </remarks>
 /// <example>
 /// <code>
@@ -18,9 +20,12 @@ public static class ThreeBoneIk
     // How far a joint folds at most, in radians: beyond, the bones would lie in each other.
     private const double MostBend = 2.7;
 
+    // How fast a limb gets shorter at least as it begins to fold unevenly from rest, as a part of how fast it would with both joints alike.
+    private const double Shortens = 0.02;
+
     /// <summary>Where the two middle joints and the end go.</summary>
     /// <remarks>All bones keep their lengths. A target out of reach is pointed at with the limb stretched straight, and one too close
-    /// with it folded.</remarks>
+    /// with it as short as it folds.</remarks>
     /// <param name="root">The first joint, such as the hip.</param>
     /// <param name="target">Where the end should be.</param>
     /// <param name="pole">The direction the first middle joint bends towards; the second one bends the other way. Any length but zero.</param>
@@ -84,46 +89,87 @@ public static class ThreeBoneIk
             (a * a) + (b * b) + (c * c) + (2 * a * b * Math.Cos(one)) + (2 * b * c * Math.Cos(two)) + (2 * a * c * Math.Cos(one - two));
     }
 
-    // The same with a second joint that folds by a share of the first's angle: s is looked for between the limb as straight as both joints
-    // together make it and as folded, by steps of Newton's that never leave what is known to hold it. Some five are enough.
+    // The same with a second joint that folds by a share of the first's angle. Folded unevenly a limb can get longer again: from where it does so the joints fold no further, and when it opens they go on to
+    // straight by the same part of what is left of each, which makes any limb longer. So it only ever gets longer from folded to straight, and no target makes it jump.
     private static (double First, double Second) Uneven(double distance, double a, double b, double c, double first, double second, double share)
     {
-        var least = Math.Min(first, second / share);
-        var most = Math.Min(MostBend - first, (MostBend - second) / share);
+        // How fast it gets shorter from rest: by one + share · other. With a share too far from 1 it would get longer, so that share is held.
+        var both = a * c * Math.Sin(first - second);
+        var (one, other) = ((a * b * Math.Sin(first)) + both, (b * c * Math.Sin(second)) - both);
+        if (one + (share * other) < Shortens * (one + other))
+        {
+            share = ((Shortens * (one + other)) - one) / other;
+        }
+
         var want = ((distance * distance) - (a * a) - (b * b) - (c * c)) / 2;
-        if (At(-least).Value < want)
+        if (At(first, 1, second, share, 0).Value >= want)
+        {
+            var most = Math.Min(MostBend - first, (MostBend - second) / share);
+            var fold = Find(first, 1, second, share, 0, At(first, 1, second, share, most).Slope > 0 ? Turn(0, most, isLonger: false) : most, 0);
+            return (first + fold, second + (share * fold));
+        }
+
+        var least = Math.Min(first, second / share);
+        var stop = At(first, 1, second, share, -least).Slope > 0 ? Turn(-least, 0, isLonger: true) : -least;
+        if (At(first, 1, second, share, stop).Value >= want)
+        {
+            var open = Find(first, 1, second, share, stop, 0, 0);
+            return (first + open, second + (share * open));
+        }
+
+        if (stop == -least)
         {
             // Longer than with one joint straight: that one stays so, and the other opens.
             var isFirst = first <= second / share;
-            var (whole, rest) = isFirst ? (a + b, c) : (a, b + c);
-            var open = Math.Acos(Math.Clamp(((distance * distance) - (whole * whole) - (rest * rest)) / (2 * whole * rest), -1, 1));
-            return isFirst ? (0, Math.Min(open, second - (share * least))) : (Math.Min(open, first - least), 0);
+            var (whole, end) = isFirst ? (a + b, c) : (a, b + c);
+            var bend = Math.Acos(Math.Clamp(((distance * distance) - (whole * whole) - (end * end)) / (2 * whole * end), -1, 1));
+            return isFirst ? (0, Math.Min(bend, second - (share * least))) : (Math.Min(bend, first - least), 0);
         }
 
-        var (low, high, s) = (-least, most, 0.0);
-        for (var step = 0; step < 40 && high - low > 1e-9; step++)
+        var (left, right) = (first + stop, second + (share * stop));
+        var part = Find(0, left, 0, right, 0, 1, 1);
+        return (left * part, right * part);
+
+        // Where the end is as far away as wanted, or nearest to that, with bends of from + by · s and two + byTwo · s: between low and high, where the limb gets shorter all the way. By steps of Newton's that never
+        // leave what is known to hold it; some five are enough.
+        double Find(double from, double by, double two, double byTwo, double low, double high, double s)
         {
-            var (value, slope) = At(s);
-            (low, high) = value > want ? (s, high) : (low, s);
-            var next = s - ((value - want) / slope);
-            next = next > low && next < high ? next : (low + high) / 2;
-            if (Math.Abs(next - s) < 1e-9)
+            for (var step = 0; step < 40 && high - low > 1e-9; step++)
             {
-                break;
+                var (value, slope) = At(from, by, two, byTwo, s);
+                (low, high) = value > want ? (s, high) : (low, s);
+                var next = s - ((value - want) / slope);
+                next = next > low && next < high ? next : (low + high) / 2;
+                if (Math.Abs(next - s) < 1e-9)
+                {
+                    break;
+                }
+
+                s = next;
             }
 
-            s = next;
+            return s;
         }
 
-        return (first + s, second + (share * s));
+        // Where between the two, both joints folding together, the limb turns from getting longer to getting shorter or the other way. It does so once at most on each side of rest. isLonger: whether it gets longer at low.
+        double Turn(double low, double high, bool isLonger)
+        {
+            for (var step = 0; step < 40; step++)
+            {
+                var middle = (low + high) / 2;
+                (low, high) = At(first, 1, second, share, middle).Slope > 0 == isLonger ? (middle, high) : (low, middle);
+            }
+
+            return (low + high) / 2;
+        }
 
         // Half the square of the distance, without what doesn't change, and how it goes on with s.
-        (double Value, double Slope) At(double s)
+        (double Value, double Slope) At(double from, double by, double two, double byTwo, double s)
         {
-            var (sin1, cos1) = Math.SinCos(first + s);
-            var (sin2, cos2) = Math.SinCos(second + (share * s));
-            var (sin3, cos3) = Math.SinCos(first - second + ((1 - share) * s));
-            return ((a * b * cos1) + (b * c * cos2) + (a * c * cos3), -((a * b * sin1) + (share * b * c * sin2) + ((1 - share) * a * c * sin3)));
+            var (sin1, cos1) = Math.SinCos(from + (by * s));
+            var (sin2, cos2) = Math.SinCos(two + (byTwo * s));
+            var (sin3, cos3) = Math.SinCos(from - two + ((by - byTwo) * s));
+            return ((a * b * cos1) + (b * c * cos2) + (a * c * cos3), -((by * a * b * sin1) + (byTwo * b * c * sin2) + ((by - byTwo) * a * c * sin3)));
         }
     }
 }

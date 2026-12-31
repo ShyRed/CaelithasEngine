@@ -82,6 +82,15 @@ public enum MaterialTemplate
     /// the leather's own colour is multiplied by. One repeat is half a metre.
     /// </summary>
     Leather,
+
+    /// <summary>Wood ash: pale grey flakes and crumbs with dark gaps between them, and bits of coal. One repeat is about 30 cm.</summary>
+    Ash,
+
+    /// <summary><see cref="Charcoal"/> of the same Seed under a coat of grey ash: black in its cracks and where the coat fell off.</summary>
+    AshenCoal,
+
+    /// <summary>What glows on <see cref="Charcoal"/> of the same Seed, in the albedo: orange cracks, dull red around them, nothing where it cooled.</summary>
+    Embers,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>
