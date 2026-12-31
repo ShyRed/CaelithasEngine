@@ -26,7 +26,7 @@ Faults that `AmdMachineCode` counts, by variant ([below](#the-variants)):
 
 **What it doesn't show:**
 
-- "0 faults" means none of the two kinds that `AmdMachineCode` knows, and S shows that it misses some. Step 5 mends that.
+- "0 faults" meant none of the two kinds that `AmdMachineCode` knew then, and S showed that it missed some. **The reader that follows addresses** (step 5a) was tried on the same machine code since: it finds S's fault, 23 places in H-A instead of 14, and nothing in any B, any F, S-D and N. It doesn't look at indices or offsets.
 - #402 and #533 weren't tried, and #144 has another cause.
 - Only four shaders, from before their mends. It doesn't say that main's shaders are right.
 - Whether a chip draws them well: nothing was drawn.
