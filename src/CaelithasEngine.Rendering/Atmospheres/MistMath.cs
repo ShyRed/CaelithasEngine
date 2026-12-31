@@ -8,6 +8,10 @@ internal static class MistMath
     public const double Far = 200;
     public const double Curve = 4;
 
+    // mist.slang's GlowSteps and GlowSpread.
+    private const int GlowSteps = 4;
+    private const double GlowSpread = 0.28;
+
     // Henyey and Greenstein's forward and backward lobes, and the backward one's share.
     private const double Forward = 0.7;
     private const double Backward = -0.2;
@@ -48,6 +52,39 @@ internal static class MistMath
         }
 
         return (light, through);
+    }
+
+    // mist.slang's mistGlow and mistSum for one light all around, unheld and unshadowed: what the mist scatters towards the eye, in
+    // cd/m² for each candela, on a level ray that passes the light `beside` metres off when it is `ahead` metres away. across: a
+    // Froxel's width for each metre of depth.
+    public static double Glow(in MistLayer mist, double height, double ahead, double beside, double reach, double radius, double across, int slices)
+    {
+        var (light, through) = (0.0, 1.0);
+        for (var k = 0; k < slices; k++)
+        {
+            var (start, end) = (SliceDepth(k, slices), SliceDepth(k + 1, slices));
+            var passes = Math.Exp(-Density(mist, height) * (end - start));
+            var spread = GlowSpread * across * SliceDepth(k + 0.5, slices);
+            var h = Math.Sqrt(Math.Max(beside * beside, radius * radius) + (spread * spread));
+            var (a, b) = (start - ahead, end - ahead);
+            var angle = Math.Atan2(h * (b - a), (h * h) + (a * b));
+            var first = Math.Atan2(a, h);
+            var mean = 0.0;
+            for (var i = 0; i < GlowSteps; i++)
+            {
+                var along = Math.Clamp(h * Math.Tan(first + (angle * (i + 0.5) / GlowSteps)), a, b);
+                var square = (beside * beside) + (along * along);
+                var share = square / (reach * reach);
+                var window = Math.Max(1 - (share * share), 0);
+                mean += window * window * Phase(-along / Math.Sqrt(Math.Max(square, 1e-8))) / GlowSteps;
+            }
+
+            var near = mist.LocalLightsNear > 0 ? Math.Min(SliceDepth(k + 0.5, slices) / mist.LocalLightsNear, 1) : 1;
+            light += through * (1 - passes) * mean * angle / (h * (b - a)) * mist.LocalLights * near * near * (3 - (2 * near));
+            through *= passes;
+        }
+
+        return light;
     }
 
     private static double Lobe(double g, double cosTheta)

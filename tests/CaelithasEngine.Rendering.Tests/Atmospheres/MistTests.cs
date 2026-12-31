@@ -40,6 +40,47 @@ public sealed class MistTests
         }
     }
 
+    // The glow around a light: for rays that pass it near and far, before it and beyond its reach's half, the march through the slices
+    // gives what a sum in steps of a centimetre gives, though a slice at 40 m is metres deep and the light falls with the square of the
+    // distance. So for a torch in the player's own hand, with and without the glow's fade before the eye. A ray through the light itself gives a number, the brightest one.
+    [Theory]
+    [InlineData(6, 0.05, 0)]
+    [InlineData(20, 0.3, 4)]
+    [InlineData(40, 0.3, 4)]
+    [InlineData(0.6, 0.1, 0)]
+    [InlineData(0.6, 0.1, 4)]
+    public void Glow_AroundALight_MeetsTheFineSum(double ahead, double radius, double near)
+    {
+        const double Reach = 40;
+        var mist = new MistLayer(0.008, 30, 0, LocalLightsNear: near);
+        var last = MistMath.Glow(mist, 0, ahead, 0, Reach, radius, 0.012, 128);
+        foreach (var beside in new[] { 0.5, 1, 3, 10 })
+        {
+            var glow = MistMath.Glow(mist, 0, ahead, beside, Reach, radius, 0.012, 128);
+            Assert.Equal(1, glow / FineGlow(mist.Scattering, ahead, beside, Reach, MistMath.Far, near), 0.05);
+            Assert.True(glow < last, $"{beside} m beside the light the mist glows by {glow}, nearer to it by {last}.");
+            last = glow;
+        }
+    }
+
+    // What even mist scatters towards the eye from a light of one candela, in cd/m², on a ray that passes it `beside` metres off `ahead`
+    // metres away and ends at `end`, coming in over the first `near` metres; none of it from the air less than `shaded` metres before and behind the point nearest to the light.
+    internal static double FineGlow(double scattering, double ahead, double beside, double reach, double end, double near, double shaded = 0)
+    {
+        const double Step = 0.01;
+        var sum = 0.0;
+        for (var way = Step / 2; way < end; way += Step)
+        {
+            var along = way - ahead;
+            var square = (beside * beside) + (along * along);
+            var window = Math.Max(1 - (square * square / Math.Pow(reach, 4)), 0);
+            var comesIn = near > 0 ? Math.Min(way / near, 1) : 1;
+            sum += Math.Abs(along) < shaded ? 0 : comesIn * comesIn * (3 - (2 * comesIn)) * scattering * Math.Exp(-scattering * way) * MistMath.Phase(-along / Math.Sqrt(square)) * window * window / square * Step;
+        }
+
+        return sum;
+    }
+
     // The mist passes on all the light it scatters: its phase function sums to 1 over the sphere, brightest towards the sun.
     [Fact]
     public void Phase_OverTheSphere_KeepsAllLight()

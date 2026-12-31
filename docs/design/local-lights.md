@@ -41,6 +41,8 @@ So by day nothing changes but for what outshines the sunlit ground. In the dark 
 
 A game that wants glare instead sets `PostEffects.HoldColorStops` to 16, for fires and lit ground too. A glowing mesh lights nothing: it takes a `LocalLight` beside it.
 
+**They glow in mist,** at Ultra, where the mist is: `mist.slang` reads the same cells, lights and shadow maps, with one tap a look, and holds the glow by the ground's rule ([mist.md](mist.md)). In the forest's mist a fire's glow comes near the ground's brightness; over open land it stays some two stops below.
+
 ## Shadows
 
 The lights that light the camera's surroundings most cast, each into a cube of six depth maps (`LocalShadows` picks the lights and the faces, `LocalShadowMaps` holds them). A face is one more cull view after the sun's cascades and draws through the same `DrawCasters`: what casts under the sun casts here, and a caster added there is one here too.
@@ -64,5 +66,4 @@ The maps exist only while the scene has a local light.
 ## To come
 
 - **Flicker and the flame** come with the general effect system, whose fire is one starting Recipe. Flicker is a function of the light's Seed and the clock, so it holds no state. The engine holds its depth under 10%, for every game: more than three flashes a second of 10% or more, over a quarter of the central view, can cause seizures (WCAG 2.3.1), and a torch flickers faster than that. Reduced motion stills it.
-- **Mist (L4)** takes the same lights.
 - **M7:** lamps by the hundred, light from walls (probes), long and flat lights, decals, shadows of fixed lamps made in advance.
