@@ -10,7 +10,7 @@ At runtime a `GaitDriver` keeps one phase per entity and advances it by distance
 
 ## From one gait into another
 
-A `GaitDriver` takes one gait or several, slowest first: a walk and a trot, a walk and a run. Each says from which speed the next takes over (`Gait.Until`) and below which it goes back (`Gait.Least`).
+A `GaitDriver` takes one gait or several, slowest first: a walk and a trot. Each says from which speed the next takes over (`Gait.Until`) and below which it goes back (`Gait.Least`).
 
 - **All numbers are mixed** over about three strides, by the way walked and not by time, with a spring: who turns back half way does it softly.
 - **A foot that stands is never moved.** When a foot lands slides from the one gait's time to the other's only while it is in the air. If that slid while it stands, it would stand too long and hold the body back.
@@ -26,17 +26,17 @@ By itself a body stays as low all the time as its longest step needs. That suits
 - **`Upright`:** the body goes as high as the leg that stands allows, and is down in time for the one that lands. Its heel stays down until then.
 - **`Trail`:** how much farther behind the hip than ahead of it a foot stands. A runner lands nearly under the body.
 - **`Leans`:** how much of that comes from the slope. With 1 the body goes down as far at 15 degrees downhill as on the level [calc]. Not shorter strides: at a steady speed runners' are hardly shorter downhill, about 4% at 10 degrees ([review in a 2026 study](https://pmc.ncbi.nlm.nih.gov/articles/PMC13635875/)) [S].
-- **`Kick` and `Late`:** a foot that comes up behind until the lower leg is level, and goes ahead late.
-- **`Swing.Held`:** what a bone swings about: bent elbows, a trunk that leans.
 
-| A person, on the level | Published | Walk, 1.4 m/s [M] | Run, 3 m/s [M] |
-| --- | --- | --- | --- |
-| Knee at landing | 5 to 11 degrees ([1](https://pmc.ncbi.nlm.nih.gov/articles/PMC13429743/)) [S]; run 13 | 13 | 14 |
-| Knee that carries | about 20 as it takes the weight ([2](https://bmclab.pesquisa.ufabc.edu.br/wp-content/uploads/2023/07/Campos-2022-Kinematics-predictors-of-spatiotemporal-parameters-during-gait-differ-by-age-in-healthy-individuals.pdf)) [S]; run 43 to 46 | 25, then 14 to 18 | 33 |
-| Knee in the swing | about 60; run 87 to 89 [S] | 55 | 94 |
-| Hips up and down | 4.4 to 4.8 cm, the body's middle ([3](https://www.rehab.research.va.gov/jour/04/41/6/orendurff.html)) [S]; run 7.7 | 5.0 | 6.9 |
+There is no calculated run for people. One was built (#670) and had the right numbers, but recorded strides look better, so it went again. Without clips a person walks faster.
 
-They are the base that ready-made clips are to ride on (maintainer, 2026-12-30), so arms, shoulders and hands are left plain.
+| A person, on the level | Published | Walk, 1.4 m/s [M] |
+| --- | --- | --- |
+| Knee at landing | 5 to 11 degrees ([1](https://pmc.ncbi.nlm.nih.gov/articles/PMC13429743/)) [S] | 13 |
+| Knee that carries | about 20 as it takes the weight ([2](https://bmclab.pesquisa.ufabc.edu.br/wp-content/uploads/2023/07/Campos-2022-Kinematics-predictors-of-spatiotemporal-parameters-during-gait-differ-by-age-in-healthy-individuals.pdf)) [S] | 25, then 14 to 18 |
+| Knee in the swing | about 60 [S] | 55 |
+| Hips up and down | 4.4 to 4.8 cm, the body's middle ([3](https://www.rehab.research.va.gov/jour/04/41/6/orendurff.html)) [S] | 5.0 |
+
+It is what a game without clips gets, and what a person falls back to, so arms, shoulders and hands are left plain.
 
 **Both bones of a leg turn about the leg's own axis,** in one of two segments as in one of three. A shin that comes up past level behind goes past the pole its knee bends to; turned by that, it went half round about its own length in one Frame and wrung the skin at knee and ankle to a point.
 
@@ -61,8 +61,9 @@ A body with named bones goes by recorded strides ([clip-import.md](clip-import.m
 - **From lifting to landing** a foot goes over from where it stood to where it will stand, softly in place and speed, and lifts and lands between Frames.
 - **Who turns** faces the new way only a moment after going there. So feet land where the body goes, also sideways, and one that is left out of reach then lifts, but never on the way straight on. Before that a runner who turned back crouched by 31 cm; now by 4 [M]. Recorded runners dip by 9 to 18 cm in a corner of 90 degrees [M].
 - **Legs take turns, whatever happens.** A foot that lifts out of turn swings until its own time to land comes, or takes one quick step before that. When it just took a step, it landed too early, stood too long, was out of reach and lifted too early again: a runner who had turned once limped on for good, and one who ran down 12 degrees hopped on both legs, with every other number fine [M].
-- **On a slope feet stand under the hips on average,** as somebody who keeps a steady pace has to. They make up for only a third of what the slope takes from a leg (`Gait.Leans` 0.35, the share by which the trunk leans too). With all of it, as for calculated gaits, the hips stay higher, but a runner's foot lands 6 cm ahead of the hips downhill, where it is 17 on the level, and they seem to fall [M].
+- **On a slope feet stand under the hips on average,** as somebody who keeps a steady pace has to. They make up for only a third of what the slope takes from a leg (`Gait.Leans` 0.35). With all of it, as for calculated gaits, the hips stay higher, but a runner's foot lands 6 cm ahead of the hips downhill, where it is 17 on the level, and they seem to fall [M].
 - **What a viewer sees as abrupt** is not in the feet. So tests hold hips, thighs and the landing knee against the recording (`StrideClipsTests`): hips within 1 cm, pushes and changes of a thigh's speed no more than 1.5 times as hard, the knee within 10 degrees, for people of four builds, each at its own pace for the clip.
+- **The trunk leans against the slope** by 0.7 of its angle, where a calculated walk has 0.35: a runner is recorded leaning 11 degrees ahead, and down 12 degrees he now leans some 5 [calc], 8 with the walk's share [M]. At 1.05 a walker tipped back (looked at side by side, 2026-12-31).
 - **Known limits:** faster than a fifth above the fastest clip it gets hard, at 5 m/s by a run made for 3 the hips are pushed by 2 g; list a faster one. No leaning into curves: that takes clips of their own.
 - **Choose recordings of people built like the body.** One with other legs goes crouched by them.
 

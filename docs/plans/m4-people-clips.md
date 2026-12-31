@@ -46,15 +46,15 @@ driver.Advance(ground, motion, seconds);
 
 Between trunk and legs in `Write`: blades, `Sink` without `Vault`, `Bend`, what hangs on the feet. Whoever gives the pose gives the tilt, so `Footing` becomes readable, as do the share of the stride and which gaits are mixed. One roll of the foot, about a point that stands still. A straight knee keeps its last good direction.
 
-## What of the calculated run goes again
+## What of the calculated run went again
 
-Once the traveller goes by clips (piece 5), nobody uses these parts of #670. Stone walkers and hinds have none of them, so they come out in piece 5's pull request, with their tests:
+Once the traveller goes by clips (piece 5), nobody uses the calculated run of #670. Stone walkers and hinds have nothing of it, so it came out in a pull request after piece 5's, with its tests: `Gait.Kick`, `Gait.Late` and what turned the sole up with a kick, `Swing.Held`, `Human.Faster` with the run's numbers and arms.
 
-- **`Gait.Upright`** with `GaitDriver.Vault` and its seven constants, and the later roll of the heel that goes with it.
-- **`Gait.Kick`, `Gait.Late`** and what turns the sole up with a kick, **`GaitSwing.Held`**, the way up and down of a gait with moments in the air (`Flies`), unless a faster gait of an animal needs it by then.
-- **`Human.Faster`**, the run's numbers and the arms' swings in `HumanGenerator`.
+What stays:
 
-What stays: several gaits and the way from one to the next, `Trail` and `Leans` (where feet stand on a slope, which clips use too), a leg that turns about its own axis. A person's plain walk stays as well, for a game that ships no clips: calculated, without the parts above.
+- **`Gait.Upright`** with `GaitDriver.Vault`. It was to go too. But a person's calculated walk stands on it: without it the knee that carries is bent by 39 to 55 degrees, as if they crouched, and that walk is what a game without clips gets and what the traveller falls back to (2026-12-31).
+- **The way up and down of a gait with moments in the air** (`Flies`): the hind's trot goes by it.
+- **Several gaits** and the way from one to the next, `Trail` and `Leans`, which clips use too, and a leg that turns about its own axis.
 
 ## What goes on top
 

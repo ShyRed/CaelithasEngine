@@ -14,6 +14,11 @@ internal static class WorldGrounds
     // The Moon's ground as it looks in the astronauts' colour photographs (docs/research/craters.md).
     private static readonly float3 Grey = new(0.102f, 0.102f, 0.092f);
 
+    // A stony plain and sand, as satellites see deserts of either kind, and what stones are left of the first without the dust between them.
+    private static readonly float3 StonyPlain = new(0.211f, 0.146f, 0.090f);
+    private static readonly float3 Sand = new(0.470f, 0.326f, 0.182f);
+    public static readonly float3 PlainStones = new(0.190f, 0.130f, 0.080f);
+
     // Four parts of rock desert to one of sand, as about a fifth of Earth's deserts is sand.
     public static readonly float3 Dry = new(0.263f, 0.182f, 0.108f);
 
@@ -25,7 +30,7 @@ internal static class WorldGrounds
     private static readonly float3 Woods = new(0.028f, 0.058f, 0.023f);
 
     // Whether steps raise dust on a class: dry and loose, with little or nothing on it.
-    public static bool IsDusty(string name) => name is "regolith" or "grey regolith" or "hot desert" or "cold desert" or "polar desert" or "steppe" or "dry shore" or "ash" or "old lava" or "lava scree" or "volcano scree";
+    public static bool IsDusty(string name) => name is "regolith" or "grey regolith" or "hot desert" or "cold desert" or "sand" or "polar desert" or "steppe" or "dry shore" or "ash" or "old lava" or "lava scree" or "volcano scree";
 
     // Lava fields are flat, and one looks along them to the horizon: a pattern this wide repeats too rarely there to draw rays.
     private static readonly RockWeathering Flow = new() { Strength = 0.5f, Width = 90, Longer = 1.5f, Cracks = 0.4f };
@@ -88,8 +93,10 @@ internal static class WorldGrounds
             .With("mud flat", new ClassGround(soil, new float3(0.27f, 0.225f, 0.17f)) { IsTinted = true, Weathering = Pan })
             .With("salt flat", new ClassGround(soil, new float3(0.60f, 0.60f, 0.60f)) { IsTinted = true, Weathering = Pan })
             .With("polar desert", new ClassGround(stony, Mix(Bare, Mud, 0.5f)) { IsTinted = true })
-            .With("hot desert", new ClassGround(stony, Dry) { IsTinted = true })
-            .With("cold desert", new ClassGround(stony, Mix(Dry, Bare, 0.3f)) { IsTinted = true })
+            // Without weathering: on plains this wide its pattern repeats and draws rays, and the far patches vary them already.
+            .With("hot desert", new ClassGround(stony, StonyPlain) { IsTinted = true })
+            .With("cold desert", new ClassGround(stony, Mix(StonyPlain, Bare, 0.3f)) { IsTinted = true })
+            .With("sand", new ClassGround(soil, Sand) { IsTinted = true, Relief = 0.3f })
             .With("tundra", Meadow(Mix(meadow, Mud, 0.5f)))
             .With("steppe", Meadow(Mix(meadow, Dry, 0.45f)))
             .With("savanna", Meadow(Mix(meadow, Dry, 0.35f)))

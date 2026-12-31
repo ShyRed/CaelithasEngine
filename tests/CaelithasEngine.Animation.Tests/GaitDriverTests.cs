@@ -438,13 +438,11 @@ public sealed class GaitDriverTests
     }
 
     // Two people of unlike build walk at their own pace on the level and down a slope of 8 degrees. In the middle of its stand the knee of the leg that carries them is nearly straight, the
-    // hips are highest there and lowest while both feet are down, by a few centimetres and without a jerk, and on the slope they hang hardly any lower. The toes stay on the feet all the time. Faster than their pace of changing over they run: off the
-    // ground for moments, with a foot that comes up high behind, and no knee ever as high as its hip, down the slope neither.
-    // No bone turns faster than 0.35 rad a Frame, about its own length neither: a shin that comes up past level behind once turned half round at once.
+    // hips are highest there and lowest while both feet are down, by a few centimetres and without a jerk, and on the slope they hang hardly any lower. The toes stay on the feet all the time.
     [Theory]
     [InlineData(1.55f, 0f)]
     [InlineData(1.85f, 1f)]
-    public void A_person_goes_over_a_nearly_straight_leg_and_runs(float height, float build)
+    public void A_person_goes_over_a_nearly_straight_leg(float height, float build)
     {
         var person = new HumanGenerator().Generate(HumanRecipe.From(height, Seed.From(3)) with { Male = build, Muscle = build, Weight = build }, new GenContext(new GenScratch(64 << 20)));
         var (level, slope) = (Walks(0), Walks(-8));
@@ -457,45 +455,6 @@ public sealed class GaitDriverTests
         }
 
         Assert.InRange((level.Lowest - slope.Lowest) / height, -0.03f, 0.03f);
-        foreach (var degrees in (ReadOnlySpan<double>)[0, -8])
-        {
-            var (flies, kick, knee, turn) = Runs(degrees);
-            TestContext.Current.TestOutputHelper?.WriteLine($"{height} m, running at {degrees}: off the ground {flies:P0}, foot up by {kick * 100:F0} cm, knee {knee * 100:F0} cm below its hip at least, a bone turns by {turn:F2} rad a Frame");
-            Assert.InRange(flies, 0.1f, 0.35f);
-            Assert.InRange(kick / height, 0.15f, 0.35f);
-            Assert.True(knee > 0.1f * height, "A knee comes up as high as its hip.");
-            Assert.InRange(turn, 0, 0.35f);
-        }
-
-        // How much of the time no foot is down, how far an ankle comes up, and how far a knee stays below its hip, and the most a bone turns in a Frame.
-        (float Flies, float Kick, float Knee, float Turn) Runs(double degrees)
-        {
-            var (ground, driver) = (new Slope(degrees), new GaitDriver(person.Skeleton, [person.Gait, .. person.Faster]));
-            var (speed, leg) = (person.Faster[0].Speed, person.Skeleton.Legs[0]);
-            var (flies, low, high, knee, turn) = (0, float.PositiveInfinity, float.NegativeInfinity, float.PositiveInfinity, 0f);
-            var before = new BoneTransform[person.Skeleton.Bones.Length];
-            for (var frame = 0; frame < 1200; frame++)
-            {
-                var angle = frame * Frame * speed / ground.Radius;
-                driver.Advance(ground, new CreatureMotion(new double3(0, Math.Cos(angle), Math.Sin(angle)), new double3(0, -Math.Sin(angle), Math.Cos(angle)), speed), Frame);
-                var bones = driver.Pose.Bones;
-                if (frame >= 600)
-                {
-                    flies += driver.Feet[0].IsDown || driver.Feet[1].IsDown ? 0 : 1;
-                    (low, high) = (MathF.Min(low, bones[leg.Foot].Position.Y), MathF.Max(high, bones[leg.Foot].Position.Y));
-                    knee = MathF.Min(knee, bones[leg.Upper].Position.Y - bones[leg.Lower].Position.Y);
-                    for (var i = 0; i < bones.Length; i++)
-                    {
-                        turn = MathF.Max(turn, Angle(bones[i].Rotation, before[i].Rotation));
-                    }
-                }
-
-                bones.CopyTo(before);
-            }
-
-            return (flies / 600f, high - low, knee, turn);
-        }
-
         // The most a knee bends from 0.2 to 0.35 of a stride after its foot has landed, how much higher the hips are then than with both feet down, and how low they get.
         (float Knee, float Rise, float Lowest, float Jerk) Walks(double degrees)
         {

@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Procedural.Creatures;
 
@@ -8,8 +7,8 @@ namespace CaelithasEngine.Procedural.Humans;
 [GameplayOutput]
 public sealed class Human
 {
-    internal Human(Skeleton skeleton, BoneNames names, Gait gait, ImmutableArray<Gait> faster, float height, float eyeHeight) =>
-        (Skeleton, Names, Gait, Faster, Height, EyeHeight) = (skeleton, names, gait, faster, height, eyeHeight);
+    internal Human(Skeleton skeleton, BoneNames names, Gait gait, float height, float eyeHeight) =>
+        (Skeleton, Names, Gait, Height, EyeHeight) = (skeleton, names, gait, height, eyeHeight);
 
     /// <summary>Their bones and legs, standing with the arms down.</summary>
     public Skeleton Skeleton { get; }
@@ -17,11 +16,8 @@ public sealed class Human
     /// <summary>What the bones are called: <see cref="HumanoidBones"/>.</summary>
     public BoneNames Names { get; }
 
-    /// <summary>How they walk: a foot lands on its heel and rolls over the toes, and the arms swing against the legs.</summary>
+    /// <summary>How they walk without clips: a foot lands on its heel and rolls over the toes, and the arms swing against the legs. A run is a recorded one (<c>StrideClips</c>); without one they walk faster.</summary>
     public Gait Gait { get; }
-
-    /// <summary>The faster gaits, slowest first, for a <c>GaitDriver</c> after <see cref="Gait"/>: a run, with moments off the ground, elbows bent and the lower leg up behind.</summary>
-    public ImmutableArray<Gait> Faster { get; }
 
     /// <summary>How tall they stand without shoes, in metres.</summary>
     public float Height { get; }
