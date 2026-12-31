@@ -143,6 +143,7 @@ public sealed class ShaderCodeTests
         renderer.AddEffect(EffectRecipes.Torch, place);
         renderer.AddUi(new NoUi());
         renderer.AutoExposure = new AutoExposure();
+        renderer.PostEffects = renderer.PostEffects with { LocalExposureHighlights = 0.5f };
         renderer.Settings = renderer.Settings with { TemporalAa = true, LocalExposure = true, Mist = MistQuality.High };
         renderer.MakeEveryPipeline();
     }
