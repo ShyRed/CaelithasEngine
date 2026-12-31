@@ -15,12 +15,15 @@ internal sealed class WeatherGround
     /// <summary>Cells along a face: 300 km on Earth, where the finest wave of the prevailing wind is 3,300 km long.</summary>
     public const int Size = 32;
 
-    // The wind's mean, cosine and sine, three axes each; then three numbers a Kind.
-    private const int Winds = 9;
+    // The wind's mean, cosine and sine, three axes each; what the day swings by; the rain's two waves a year; how much is sea; then three numbers a Kind.
+    private const int Swing = 9;
+    private const int Year = 10;
+    private const int Sea = 14;
+    private const int Winds = 15;
     private const int PerKind = 3;
 
     // A place whose rain comes from so few systems gets the whole year's in a few hours; fewer would make floods out of nothing.
-    private const double FewestWet = 0.04;
+    public const double FewestWet = 0.04;
 
     private readonly BodyGrid _grid = BodyGrid.Whole(Size);
     private readonly float[] _values;
@@ -31,8 +34,9 @@ internal sealed class WeatherGround
     /// <param name="recipe">What it was made from.</param>
     /// <param name="climate">Its Climate.</param>
     /// <param name="kinds">The Kinds of Weather System it has.</param>
+    /// <param name="seasons">Times how far wet and dry seasons lie apart; 0 for none.</param>
     /// <param name="context">The run whose threads and memory it uses.</param>
-    public WeatherGround(BodyMap map, in BodyRecipe recipe, BodyClimate climate, IReadOnlyList<WeatherKind> kinds, GenContext context)
+    public WeatherGround(BodyMap map, in BodyRecipe recipe, BodyClimate climate, IReadOnlyList<WeatherKind> kinds, double seasons, GenContext context)
     {
         _each = Winds + (PerKind * kinds.Count);
         _values = new float[_each * _grid.Count];
@@ -51,6 +55,7 @@ internal sealed class WeatherGround
         }
 
         var height = new BodyField(map, HeightStage.Layer, unfinished: false, isForSamples: true);
+        var years = seasons > 0 ? RainYear.Over(map, recipe, _grid, seasons, context) : [];
         context.For(_grid.Count, 128, (from, to) =>
         {
             for (var cell = from; cell < to; cell++)
@@ -80,6 +85,10 @@ internal sealed class WeatherGround
                     Rain = climate.RainAt(place),
                     Sea = up < 0 ? 1 : 0,
                 };
+                row[Sea] = (float)here.Sea;
+                row[Swing] = (float)WeatherSun.SwingOf(here.Sea, here.Rain);
+                var year = years.Length > 0 ? years[cell] : default;
+                (row[Year], row[Year + 1], row[Year + 2], row[Year + 3]) = (year.Cosine, year.Sine, year.CosineTwice, year.SineTwice);
                 for (var kind = 0; kind < kinds.Count; kind++)
                 {
                     var chance = kinds[kind].ComesTo(here);
@@ -112,10 +121,15 @@ internal sealed class WeatherGround
     /// <param name="cosine">Of the season's angle.</param>
     /// <param name="sine">And its sine.</param>
     /// <param name="chances">Takes one a Kind; the rain's shares as they are, not yet of one.</param>
+    /// <param name="swing">Takes what the day swings by, <see cref="WeatherSun.SwingOf"/>.</param>
+    /// <param name="year">Takes how much it rains at this time of year against the mean.</param>
+    /// <param name="sea">Takes 1 at sea, 0 on land.</param>
     /// <returns>The prevailing wind, level with the ground, m/s.</returns>
     [HotPath]
-    public double3 Read(double3 place, double cosine, double sine, Span<WeatherChance> chances)
+    public double3 Read(double3 place, double cosine, double sine, Span<WeatherChance> chances, out double swing, out double year, out double sea)
     {
+        (swing, sea) = (0, 0);
+        var (once, onceSine, twice, twiceSine) = (0.0, 0.0, 0.0, 0.0);
         Span<int> cells = stackalloc int[BodyField.MostCells];
         Span<double> weights = stackalloc double[BodyField.MostCells];
         var count = BodyField.CellsAt(_grid, place, cells, weights);
@@ -125,6 +139,10 @@ internal sealed class WeatherGround
         {
             var row = _values.AsSpan(cells[k] * _each, _each);
             var weight = weights[k];
+            swing += weight * row[Swing];
+            sea += weight * row[Sea];
+            (once, onceSine) = (once + (weight * row[Year]), onceSine + (weight * row[Year + 1]));
+            (twice, twiceSine) = (twice + (weight * row[Year + 2]), twiceSine + (weight * row[Year + 3]));
             wind += new double3(
                 row[0] + (row[3] * cosine) + (row[6] * sine), row[1] + (row[4] * cosine) + (row[7] * sine), row[2] + (row[5] * cosine) + (row[8] * sine)) * weight;
             for (var kind = 0; kind < chances.Length; kind++)
@@ -135,6 +153,8 @@ internal sealed class WeatherGround
             }
         }
 
+        // Twice the angle by the angle's own cosine and sine. Rounding alone could take it below 0.
+        year = Math.Max(0, 1 + (once * cosine) + (onceSine * sine) + (twice * ((cosine * cosine) - (sine * sine))) + (twiceSine * 2 * sine * cosine));
         return wind - (place * double3.Dot(wind, place));
     }
 
@@ -148,7 +168,7 @@ internal sealed class WeatherGround
         for (var k = 0; k < Around; k++)
         {
             var (cos, sin) = (DetMath.Cos((k + 0.5) * (2 * Math.PI / Around)), DetMath.Sin((k + 0.5) * (2 * Math.PI / Around)));
-            var wind = Read(new double3(across * cos, across * sin, sine), 0, 0, []);
+            var wind = Read(new double3(across * cos, across * sin, sine), 0, 0, [], out _, out _, out _);
             sum += (wind.Y * cos) - (wind.X * sin);
         }
 

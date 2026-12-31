@@ -296,17 +296,13 @@ public sealed class RiverFieldTests
         }
 
         var turns = new (double, double)[places.Length];
-        var allocated = 0L;
-        for (var round = 0; round < 3; round++)
+        var allocated = ParallelAllocations.EachTime(() =>
         {
-            allocated = GC.GetAllocatedBytesForCurrentThread();
             for (var k = 0; k < places.Length; k++)
             {
                 turns[k] = bodies[k % 2].At(places[k], isSparse: false);
             }
-
-            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        }
+        });
 
         Assert.Equal(alone, turns);
         Assert.Equal(0, allocated);

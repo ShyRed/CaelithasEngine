@@ -1,0 +1,129 @@
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Animation;
+using CaelithasEngine.Animation.Tests;
+using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Humans;
+using CaelithasKingdoms.Game;
+
+namespace CaelithasKingdoms.Tests;
+
+/// <summary>How the traveller leaps, falls and lands, by what their body does.</summary>
+public sealed class TravellerMovesTests
+{
+    private const double Radius = 6_371_000;
+    private const double Frame = 1.0 / 60;
+
+    // On the spot, at a walk and at a run, at home and where the world pulls by a third, and off a wall of 2 m, on low hills: they go through what a viewer expects, no sole gets into the ground, the hips never change their speed at
+    // once but for the leap itself, who lands on the spot goes down and up again in one movement, and who runs on doesn't stop for a landing.
+    [Theory]
+    [InlineData("on the spot", 0, 9.81, "goes leaps falls reaches lands goes")]
+    [InlineData("at a walk", 1.4, 9.81, "goes leaps falls reaches goes")]
+    [InlineData("at a run", 3.5, 9.81, "goes leaps falls reaches goes")]
+    [InlineData("where the world pulls less", 0, 3.7, "goes leaps falls reaches lands goes")]
+    [InlineData("off a wall", 1.4, 9.81, "goes falls reaches goes")]
+    [InlineData("off a wall, and stops", 1.4, 9.81, "goes falls reaches lands goes")]
+    [InlineData("down a step", 1.4, 9.81, "goes")]
+    [InlineData("without the clips", 3.5, 9.81, "goes")]
+    public void A_leap_is_seen_from_the_ground_to_the_ground(string what, double speed, double pull, string expected)
+    {
+        var human = new HumanGenerator().Generate(HumanRecipe.From(1.74f, Seed.From(7)) with { Male = 0.8f }, new GenContext(new GenScratch(0)));
+        var (skeleton, names) = (human.Skeleton, human.Names);
+        var driver = new GaitDriver(skeleton, new StrideClips(skeleton, names).Add(1.4f, Clip("strides", "walk")).Add(3, Clip("strides", "run")));
+        var has = what != "without the clips";
+        var moves = new TravellerMoves(skeleton, names, driver, has ? Clip("leap", "leap") : null, has ? Clip("leap", "fall") : null, has ? Clip("leap", "land") : null);
+
+        // A wall is no Surface: their body stands so high over it, and walks off after two seconds.
+        var ledge = what switch { "off a wall" or "off a wall, and stops" => 2.0, "down a step" => 0.1, _ => 0 };
+        var ground = new HillySurface(Radius, height: 0.1, length: 24);
+        var (up, ahead) = (new double3(0, 1, 0), new double3(0, 0, 1));
+        var (over, rises, isInAir, leaves, seen) = (Height(), 0.0, false, 1000, new List<string>());
+        var heights = new List<double>();
+        var (hips, went, deepest, jerk, lands, bend) = (0.0, 0.0, 0.0, (Most: 0.0, At: 0.0), 0.0, 0f);
+        for (var frame = 0; frame < 4 / Frame; frame++)
+        {
+            var goes = what == "off a wall, and stops" && frame > 140 ? 0 : speed;
+            up += ahead * (goes * Frame / Radius);
+            up /= up.Length();
+            ahead -= up * double3.Dot(ahead, up);
+            ahead /= ahead.Length();
+
+            // As the player's body does it: a leap of 0.4 m, wherever it is, or on over an edge.
+            if (frame == 120 && ledge == 0)
+            {
+                (isInAir, rises) = (true, Math.Sqrt(2 * 9.81 * 0.4) * Math.Sqrt(pull / 9.81));
+            }
+            else if (isInAir || over > Height() + 0.05)
+            {
+                isInAir = true;
+                rises -= pull * Frame;
+                over += rises * Frame;
+                isInAir = over > Height();
+            }
+
+            leaves = isInAir ? Math.Min(leaves, frame) : leaves;
+            (over, rises) = isInAir ? (over, rises) : (Height(), 0);
+            lands = !isInAir && lands == 0 && frame > leaves ? frame * Frame : lands;
+            moves.Frame(ground, new CreatureMotion(up, ahead, goes), new FootPlace(up * (Radius + over), up, !isInAir), rises, isInAir, Frame);
+            if (seen.Count == 0 || seen[^1] != moves.State)
+            {
+                seen.Add(moves.State);
+            }
+
+            var pose = moves.Pose;
+            var now = pose.Place(0, default, Quaternion.Identity).Position.Length() - Radius;
+            var step = (now - hips) / Frame;
+            if (frame > 60)
+            {
+                // The leap itself is the body's doing.
+                jerk = (frame - leaves) is not (0 or 1) && Math.Abs(step - went) > jerk.Most ? (Math.Abs(step - went), frame * Frame) : jerk;
+                foreach (var leg in skeleton.Legs)
+                {
+                    var sole = pose.Place(leg.Foot, leg.Sole - skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position;
+                    deepest = Math.Max(deepest, Radius + (isInAir ? ground.Sample(up).Height : Height()) - sole.Length() - (ledge > 0 ? 0 : Height() - ground.Sample(sole / sole.Length()).Height));
+                    var bones = pose.Bones;
+                    var (thigh, shank) = (bones[leg.Lower].Position - bones[leg.Upper].Position, bones[leg.Foot].Position - bones[leg.Lower].Position);
+                    bend = lands > 0 && (frame * Frame) - lands < 0.5 ? MathF.Max(bend, MathF.Atan2(Vector3.Cross(thigh, shank).Length(), Vector3.Dot(thigh, shank)) * 180 / MathF.PI) : bend;
+                }
+            }
+
+            (hips, went) = (now, step);
+            if (lands > 0)
+            {
+                heights.Add(pose.Place(skeleton.Head, default, Quaternion.Identity).Position.Length() - Radius);
+            }
+        }
+
+        Assert.Equal(expected, string.Join(" ", seen));
+
+        // A step lower than 15 cm is still the Surface to their feet.
+        Assert.True(what == "down a step" || deepest < 0.03, $"A sole is {deepest * 100:F1} cm in what carries them.");
+
+        // In metres a second, from one Frame to the next: after a leap of 0.4 m they come down by 2.8, by 1.7 where the world pulls less, and from the wall by 6.
+        Assert.True(jerk.Most < (ledge > 1 ? 3.5 : 1.5), $"The hips go by {jerk.Most:F2} m/s faster or slower at once, at {jerk.At:F2} s.");
+
+        // The harder they come down, the deeper they crouch; who goes on bends their knees no further than for a step.
+        var (least, most) = what switch { "on the spot" => (60, 90), "where the world pulls less" => (40, 65), "off a wall, and stops" => (90, 120), _ => (0, 90) };
+        Assert.True(bend >= least && bend < most, $"The knees bend by {bend:F0} degrees after a landing, and should by {least} to {most}.");
+
+        // Their head goes down and up without a stop between, and is up again the later the harder they came down.
+        var (soonest, latest) = what switch { "on the spot" => (0.3, 0.45), "where the world pulls less" => (0.2, 0.45), "off a wall, and stops" => (0.7, 1), _ => (0.0, 0.0) };
+        if (latest > 0)
+        {
+            var lowest = heights.IndexOf(heights.Min());
+            var (pushes, isUp) = (Reaches(0.1), Reaches(0.95));
+            var slowest = Enumerable.Range(pushes + 1, isUp - pushes - 1).Min(at => (heights[at] - heights[at - 1]) / Frame);
+            Assert.True((pushes - lowest) * Frame < 0.2, $"They stay down for {(pushes - lowest) * Frame:F2} s.");
+            Assert.True(slowest > 0.1, $"On their way up the head slows down to {slowest:F2} m/s.");
+            Assert.InRange(isUp * Frame, soonest, latest);
+            int Reaches(double part) => heights.FindIndex(lowest, height => height > heights[lowest] + (part * (heights[^1] - heights[lowest])));
+        }
+
+        // What carries their body.
+        double Height() => ground.Sample(up).Height + (Math.Atan2(up.Z, up.Y) * Radius < speed * 2.004 ? ledge : 0);
+    }
+
+    private static ClipFile Clip(string folder, string name) =>
+        ClipFile.TryRead(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", folder, name + ".clip")), out var clip, out var problem) ? clip : throw new InvalidDataException(problem);
+}

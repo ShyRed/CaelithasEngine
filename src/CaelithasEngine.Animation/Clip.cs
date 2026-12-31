@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Procedural.Creatures;
@@ -58,11 +59,14 @@ public sealed class Clip
         ArgumentNullException.ThrowIfNull(skeleton);
         ArgumentNullException.ThrowIfNull(names);
         var count = skeleton.Bones.Length;
-        var (theirs, toStance, moved) = (new int[count], new Quaternion[count], new List<int>());
+        var bones = skeleton.Bones;
+        var toStance = HumanoidStance.TurnsFrom(
+            [.. Enumerable.Range(0, count).Select(i => i < names.All.Length ? names.All[i] : "")], [.. bones.Select(static bone => bone.Parent)],
+            [.. bones.Select(static bone => new double3(bone.Position.X, bone.Position.Y, bone.Position.Z))]).Select(static turn => new Quaternion((float)turn.X, (float)turn.Y, (float)turn.Z, (float)turn.W)).ToArray();
+        var (theirs, moved) = (new int[count], new List<int>());
         for (var i = 0; i < count; i++)
         {
             theirs[i] = i < names.All.Length && names.All[i].Length > 0 ? file.Bones.IndexOf(names.All[i]) : -1;
-            toStance[i] = ToStance(i, skeleton, names, toStance);
             if (theirs[i] >= 0)
             {
                 moved.Add(i);
@@ -90,28 +94,6 @@ public sealed class Clip
         }
 
         return new Clip(name, [.. moved.Select(i => names.All[i])], file.IsLoop, file.Keys, turns, [.. file.Roots.Select(static root => root.Hips)]);
-    }
-
-    // The turn from how a bone points at rest to how it points in the stance the cooked clips turn from.
-    private static Quaternion ToStance(int bone, Skeleton skeleton, BoneNames names, Quaternion[] known)
-    {
-        if (bone >= names.All.Length || !HumanoidStance.TryGet(names.All[bone], out var stands, out var next))
-        {
-            return Quaternion.Identity;
-        }
-
-        var end = next is null ? -1 : names.IndexOf(next);
-        var way = end < 0 ? default : skeleton.Bones[end].Position - skeleton.Bones[bone].Position;
-        if (way.LengthSquared() < 1e-12f)
-        {
-            return skeleton.Bones[bone].Parent < 0 ? Quaternion.Identity : known[skeleton.Bones[bone].Parent];
-        }
-
-        way = Vector3.Normalize(way);
-        var dot = Vector3.Dot(way, stands);
-        return dot > -0.9999f
-            ? Quaternion.Normalize(new Quaternion(Vector3.Cross(way, stands), 1 + dot))
-            : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI);
     }
 
     // How a bone is turned at a key.

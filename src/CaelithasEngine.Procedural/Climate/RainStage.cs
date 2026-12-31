@@ -317,6 +317,32 @@ internal sealed class RainStage : BodyStage<RainParameters>
             }
         }
 
+        /// <summary>The rain of each of the year's times by itself, which <see cref="Fill"/> adds up: for the weather, which shares a year's rain
+        /// out over its seasons. Without the ceiling, which cuts all times of a cell alike.</summary>
+        /// <param name="falls">Takes <see cref="Winds.Seasons"/> times every cell, one time after another. All 0 where it never rains.</param>
+        public void Seasons(Memory<float> falls)
+        {
+            var (mean, derived) = Derive(falls);
+            var wanted = (_parameters.Mean ?? derived) * _parameters.Factor;
+            var bySea = _parameters.Mean is null ? wanted : Math.Min(wanted, 2 * derived);
+            var share = mean > 0 ? bySea / mean : 0;
+            var fromGround = Memory<float>.Empty;
+            var more = 0.0;
+            if (wanted > bySea)
+            {
+                fromGround = _context.Rent<float>(Winds.Seasons * _count);
+                more = (wanted - bySea) / Pattern(fromGround, isWetEverywhere: true).Rain;
+            }
+
+            _context.For(Winds.Seasons * _count, Grain, (from, to) =>
+            {
+                for (var at = from; at < to; at++)
+                {
+                    falls.Span[at] = (float)((falls.Span[at] * share) + (more > 0 ? fromGround.Span[at] * more : 0));
+                }
+            });
+        }
+
         // How many times its rain every cell below the ceiling gets, so that the body's mean stays when none gets more than that.
         // Each round finds the cells that reach it by the last one's, and ends when they are the same.
         private double Shared(ReadOnlySpan<float> rain, double ceiling)

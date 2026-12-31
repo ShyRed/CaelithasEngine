@@ -50,7 +50,8 @@ By Surface Class ([terrain-classes.md](terrain-classes.md)): `WorldGrounds` says
 - **The same start gives the same place.** A search takes the sun of the last full quarter hour since the morning began: a tenth of a degree, a second of loading, moved 2 of 8 landings.
 - **Snow goes by the Climate, not by height,** so some peaks that were white are bare: One Continent's two at 3,500 m have a mean of +0.7 to +1.5 °C, River Country's +3 to +4.
 - **Grey Moon is grey,** as the Moon is in photographs (the maintainer, 2026-12-29). It has two rows of its own, "grey rock" and "grey regolith", so other airless worlds keep their looks. Dust and the colour from afar are grey with it. Rock begins at 45° there, as most walls of its craters are loose ground at some 35°. From Medium up its patches vary by 7% instead of 22%, as they drew a net on those walls.
-- **What is one for a whole world** goes by `WorldKind`, from its air and the mean warmth and rain of its land: its cliffs' colour, its stones and how its ground varies from far.
+- **What is one for a whole world** goes by `WorldKind`, from its air and the mean warmth and rain of its land: its stones, how its ground varies from far, and its cliffs where all is frozen or without air.
+- **Rock goes by the climate of its place** ([colours](../research/rock-colours.md)): grey in green land, brown in deserts, weathered everywhere but without air (the maintainer, 2026-12-30: yes to five sheets beside photographs). **High Desert, Giant Mountains and Thousand Islands keep the look they were approved with,** by rows of their own (`tan rock`, `plain scree`).
 
 **No visible repeat,** though no grass hides it: from Medium up its ground is read through hexagons, and patches vary it from 128 m on. At Low, without hexagons, the patches begin at 14 to 40 m ([texture-repeat.md](texture-repeat.md)).
 

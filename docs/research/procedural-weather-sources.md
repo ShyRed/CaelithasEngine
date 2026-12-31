@@ -46,6 +46,10 @@ Companion to [procedural-weather.md](procedural-weather.md). Legend as there: [V
 
 Luhar et al. call the Price and Rind ocean form unrealistic: it gives a global ocean mean of 0.33 flashes/s against 9.16 observed. They apply a minimum convective cloud thickness of 5 km in their own model. [calc] Price and Rind land: H 6 km 0.22/min, 10 km 2.7/min, 15 km about 20/min.
 
+- **Showers by the hour** (2026-12-31): land has most rain at 15 to 18 h, from satellites, Kikuchi and Wang 2008 and Nesbitt and Zipser 2003 [S]; its swing is often over 50% of the mean, https://doi.org/10.1029/2005JD005763 [S]. The sea has most at 4 to 8 h, usually by less than 25% [S].
+- **Rain for each flash to the ground:** some 1e8 kg over the central United States, 4e8 over tropical continents, 1e10 over the western Pacific, Petersen and Rutledge 1998, https://doi.org/10.1029/97JD02064 [S]. Ours: 2e8 over land, 1e10 over sea [A].
+- **Air that the sun moves:** slope winds 1 to 5 m/s up by day, 1 to 4 m/s down by night, Zardi and Whiteman 2013, https://home.chpc.utah.edu/~whiteman/homepage/articles/ZardiWhiteman_2012.pdf [S]. Sea breeze about 7 m/s at its height in the tropics, 690 m deep, land breeze 180 m, Wexler 1946, https://journals.ametsoc.org/view/journals/bams/27/6/1520-0477-27_6_272.pdf [S]. Thermals: velocity scale 2.56 m/s for 1,401 m, after Allen 2006, https://ntrs.nasa.gov/citations/20060024599 [S].
+
 ## 5. Accumulated state options [A]
 
 | Option | How | Cost | Gotcha |
@@ -78,6 +82,8 @@ Before M4's weather core was built. Read as abstracts, open texts and search sum
 | Spread of the wind over all seas, 10 m | 6.7 m/s east and west, 5.6 m/s north and south, about the mean of the whole globe; most common speed 7 m/s; remembers itself for 1 to 2 days | [V] Monahan 2006 http://web.uvic.ca/~monahana/wind_speed_pdf_I.pdf |
 
 The speed of lows, 10 to 15 m/s, is still [M].
+
+**Near the ground,** for B10c, from search summaries [S]: the spread along the wind is 1 / ln(z / z0) of it, across 0.75 and upwards 0.5 times that (https://www.dlubal.com/en/downloads-and-information/documents/online-manuals/cfd-analysis-application/005801); a gust of 3 s over open land is about 1.5 times the hour's mean (Simiu, *Wind Effects on Structures*); a crest speeds the wind up by about twice height over half-length for a ridge and 1.6 times for a round hill, far less where it is steep (https://ebrary.net/206583/engineering/modification_wind_flow_topography, https://windeng.t.u-tokyo.ac.jp/ishihara/paper/2020-6.pdf). What a slope blocks and a hollow shelters is judgement [A].
 
 ## 7. Not verified in the main note
 
