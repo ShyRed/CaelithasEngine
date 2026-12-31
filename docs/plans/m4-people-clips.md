@@ -11,7 +11,7 @@ Status: **accepted** on 2026-12-30, begun · Part of slice B8 of [M4](m4-bodies-
 | 1 | **Clips through Cook** | Movements from .glb and .bvh, taken over from rest pose to rest pose. A bone map is data: Unreal's, VRM's and Mixamo's names and the two BVH sets built in, a game's own beside them. Provenance is asked for | A game's own .glb in the tests, with other bone names and arms held out | 3 |
 | 2 | **Feet under a given pose** (`FeetOnGround`) | Any pose in, feet on the real ground out | A hind and a six-legged stone on hills, in a pose that knows nothing of them | 2 |
 | 3 | **Blend by speed** | A list of clips, each at its speed | A Stone Walker on two legs by a person's walk | 2 |
-| 4 | **States** | On the ground, in the air, landing, seated, a whole-body clip | A crane or door: two states, no legs | 1.5 |
+| 4 | **States** ([body-states.md](../design/body-states.md)) | On the ground, in the air, landing, seated, a whole-body clip | A crane or door: two states, no legs | 1.5 |
 | 5 | **The traveller by clips** in the sample; the torch arm stays a layer over the right arm, with its own fist | | | 1 |
 
 9.5 days. Later, each by itself: starts, stops and turns with a small search at changes; back and sideways.
