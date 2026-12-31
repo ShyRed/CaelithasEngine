@@ -2,20 +2,22 @@ using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Logging;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Timings;
 
 namespace CaelithasEngine.Rendering.Graph;
 
 // Records a plan into a Vulkan command buffer: each batch of barriers is one vkCmdPipelineBarrier2, timestamps go to
-// the frame slot's query pool. A struct, so RenderPlan.Execute calls it without boxing or virtual calls.
-internal readonly unsafe struct VulkanRecorder(Device device, VkCommandBuffer commands, GraphImages images, GpuTimings timings, int slot, RunStep? step = null, GpuMarks? marks = null)
+// the frame slot's query pool. A struct, so RenderPlan.Execute calls it without boxing or virtual calls. After each pass the
+// swapchain may give it other commands, for a careful Frame.
+internal unsafe struct VulkanRecorder(Device device, VkCommandBuffer commands, GraphImages images, GpuTimings timings, int slot, RunStep? step = null, GpuMarks? marks = null, Swapchain? swapchain = null)
     : IGraphRecorder
 {
     [HotPath]
-    public void Timestamp(int boundary) => timings.Write(commands, slot, boundary);
+    public readonly void Timestamp(int boundary) => timings.Write(commands, slot, boundary);
 
     [HotPath]
-    public void Barriers(ReadOnlySpan<GraphBarrier> barriers)
+    public readonly void Barriers(ReadOnlySpan<GraphBarrier> barriers)
     {
         var imageBarriers = stackalloc VkImageMemoryBarrier2[barriers.Length];
         var memory = default(VkMemoryBarrier2);
@@ -63,9 +65,10 @@ internal readonly unsafe struct VulkanRecorder(Device device, VkCommandBuffer co
     }
 
     [HotPath]
-    public PassContext BeginPass(in PlannedPass pass)
+    public readonly PassContext BeginPass(in PlannedPass pass)
     {
         step?.Detail(pass.Pass.StepName);
+        swapchain?.NamePart(pass.Pass.StepName);
 
         // After the pass's barriers: the GPU gets here once it may start the pass.
         marks?.Enter(GpuMarkQueue.Frame, commands, slot, pass.Pass.Name);
@@ -73,5 +76,9 @@ internal readonly unsafe struct VulkanRecorder(Device device, VkCommandBuffer co
     }
 
     [HotPath]
-    public void EndPass(in PlannedPass pass) => marks?.Leave(GpuMarkQueue.Frame, commands, slot);
+    public void EndPass(in PlannedPass pass)
+    {
+        marks?.Leave(GpuMarkQueue.Frame, commands, slot);
+        commands = swapchain?.NextPart(slot) ?? commands;
+    }
 }

@@ -60,6 +60,19 @@ VK_LOADER_DRIVERS_SELECT="*amd*" dotnet test -c Release --project tests/Caelitha
 
 About 3 min on an AMD integrated GPU (RDNA 2).
 
+## After a lost GPU
+
+**The first loss ends the test process, and no GPU test starts on that machine until a person allows it.** On 2026-12-31 a test hung an AMD integrated GPU (RDNA 2) with a new shader, the tests went on, and half a minute later the whole computer restarted. The likeliest reason, not proven, is a second hang of a GPU still recovering from the first.
+
+- **What counts:** a lost device, or a wait for the GPU that runs out ([limits](device-and-swapchain.md#when-the-gpu-hangs)), in any test that starts a renderer.
+- **What happens:** the process ends at once with **exit code 91**, without its exit handlers, as a hung driver may never let them return. With `--crashdump` or `--hangdump`, as in CI, `dotnet test` itself returns 7 and names the 91. It leaves the mark `artifacts/gpu-lost.txt` with the time, the test and what the engine knows of the loss. No Crash Report is written.
+- **Where the mark lies:** in the repository's own checkout, also for a test in a worktree, so all worktrees of a machine share it. CI's machines start clean each time.
+- **While it is there,** every `Gpu` and `LocalGpu` test of every project fails before it starts and says why. Headless tests run as ever.
+- **A person deletes it** once the cause is known and the computer was restarted. A script or an agent never does.
+- **Automated runs of the game** take part when their script names the file in `CAELITHAS_GPU_LOST_MARK`: a run that loses the GPU writes the mark and ends as ever, with its Crash Report and exit code 3, and no run starts while the file is there (`Build()` fails and says why). The tests then use that file too. A player's game has no such variable and never sees any of it. The Preview and Bench use no GPU.
+- **What it doesn't cover:** a computer that goes down at the first hang, before the wait runs out, leaves no mark.
+- **How:** the engine calls what it finds under `CaelithasEngine.GpuLost` in `AppContext`'s data; `GpuTestLockAttribute` puts `GpuLoss` there before a process's first GPU test. A test that fakes a loss puts its own action there meanwhile (`PresentTests`).
+
 ## Sources
 
 [ci-pipeline.md](ci-pipeline.md) · [testing-and-ci.md](testing-and-ci.md) · [running-tests.md](running-tests.md) · [reference-image-ci.md](../research/reference-image-ci.md) · [ci-tiers.md](../research/ci-tiers.md)
@@ -73,6 +86,6 @@ VK_LOADER_DRIVERS_SELECT="*amd*" dotnet test -c Release --project tests/Caelitha
 ```
 
 - **What it covers:** every form of the terrain's and the water's pipelines, what the Views draw meshes with, the Effects', and what a renderer makes at its start. Another pass is covered once the test makes it (`ShaderCode` sees every pipeline of the device).
-- **What it finds:** the two address faults in [gpu-workarounds.md](gpu-workarounds.md) that lost the device or drew nonsense, and registers spilled to scratch memory. `AmdMachineCode` says what they look like. Nothing found is no proof: the first draw is still one process and one scene.
+- **What it finds:** the two address faults in [gpu-workarounds.md](gpu-workarounds.md) that lost the device or drew nonsense, and registers spilled to scratch memory. `AmdMachineCode` says what they look like. Nothing found is no proof: the first draw is still one process and one scene, with [careful submits](device-and-swapchain.md#when-the-gpu-hangs): `--careful-submits` for a Scripted Run, `CAELITHAS_CAREFUL_GPU=1` for tests. Prefer the Scripted Run: its Run Log has the pass on the disk even if the computer goes down, and tests keep no Run Log.
 - **`SHADER_CODE=<folder>`** keeps the machine code, one file a stage.
 - **When it finds something:** the line is the driver's fault, not the shader's. Change how the shader comes to that address until the machine code is right, and note it in gpu-workarounds.md.

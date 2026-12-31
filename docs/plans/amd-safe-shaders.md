@@ -43,7 +43,7 @@ Each step is one pull request. S is up to a day of a session's work, M two or th
 | # | Step | Files | Size | Risk |
 | --- | --- | --- | --- | --- |
 | 1 | **One entry point per module.** Cut the compiled module down for each use, as `SpirvFloats` and `SpirvInvariance` edit it today. Bodies keep every bit; the cache and Slang's work stay as they are | New `Shaders/SpirvEntryPoint.cs`; one helper that makes modules, for the 28 places that do it now | M | Low. Goldens must not change |
-| 2 | **A hang stays small** (below) | `GpuTestLock.cs`, `Swapchain.cs`, `GpuDevice.cs`, `RenderingFeature.cs` | M | Low |
+| 2 | **A hang stays small** (below): built, see [device-and-swapchain.md](../design/device-and-swapchain.md#when-the-gpu-hangs) and [gpu-tests.md](../design/gpu-tests.md#after-a-lost-gpu) | `GpuTestLock.cs`, `Swapchain.cs`, `GpuDevice.cs`, `RenderingFeature.cs` | M | Low |
 | 3 | **No null addresses** | `GrassDraw.cs`, `InteractionField.cs`, `GpuScatter.cs`, `ViewPass.Cull.cs` (a cascade's View), their shaders' tests for null | S | Low |
 | 4 | **Forms test** with its shrinking list | `tests/CaelithasEngine.Rendering.Tests/Shaders/` | S | None |
 | 5 | **Machine code for all pipelines, without the chip** | `ShaderCode.cs`, `ShaderCodeTests`, `AmdMachineCode`, each pass's pipelines reachable from the test | M | The test's run starts AMD's compiler, on a named start signal only |
