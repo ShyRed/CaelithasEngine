@@ -56,12 +56,14 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
     private readonly ILogger _logger = game.Logging.CreateLogger("CaelithasKingdoms.Figure");
     private Handle<ClipFile> _walk;
     private Handle<ClipFile> _run;
+    private Handle<ClipFile> _leap;
+    private Handle<ClipFile> _fall;
+    private Handle<ClipFile> _land;
     private Human? _human;
 
     // How they go, while another thread fits the clips to their body; null before and after.
-    private Task<GaitDriver>? _fitting;
-    private GaitDriver? _driver;
-    private RaisedGround? _ground;
+    private Task<TravellerMoves>? _fitting;
+    private TravellerMoves? _moves;
     private CloakBundle? _cloak;
     private SwingingChains? _hangs;
     private Mesh? _cloakMesh;
@@ -91,7 +93,7 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
     public bool WearsCloak { get; set; } = true;
 
     // Whether they can be seen.
-    public bool IsMade => _driver is not null && _cloak is not null && (_mesh is not null || (_made is not null && !_isDrawn));
+    public bool IsMade => _moves is not null && _cloak is not null && (_mesh is not null || (_made is not null && !_isDrawn));
 
     // Whether they carry a torch: the arm goes up for it, and comes down again.
     public bool HoldsTorch
@@ -117,14 +119,14 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
     }
 
     // Where the torch in their hand burns and which way it points, about the middle of the world as their pose is; null while nobody sees them.
-    public (double3 Flame, double3 Way)? Torch => _shown is null || _driver is null ? null : _hand!.Hold(_driver.Pose);
+    public (double3 Flame, double3 Way)? Torch => _shown is null || _moves is null ? null : _hand!.Hold(_moves.Pose);
 
-    // walker: where the player is. ground: exact, for the feet. feet: where their body stands, on the ground or on something else. velocity: how they move, in m/s, with a leap or a fall in it.
+    // walker: where the player is. ground: exact, for the feet. feet: where their body stands or flies, and on what. velocity: how they move, in m/s, with a leap or a fall in it. isInAir: whether nothing carries them.
     [HotPath]
-    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, FrameId frame, double seconds)
+    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds)
     {
         Make();
-        if (_driver is not { } driver)
+        if (_moves is not { } moves)
         {
             return;
         }
@@ -144,19 +146,15 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
-        _ground = _ground is { } known && ReferenceEquals(known.Surface, ground) ? known : Over(ground);
-        driver.Advance(_ground.Under(feet, seconds), new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), seconds);
-        _layers!.Apply(driver.Pose, seconds);
+        moves.Frame(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), feet, double3.Dot(velocity, up), isInAir, seconds);
+        _layers!.Apply(moves.Pose, seconds);
         if (WearsCloak)
         {
-            _hangs!.Apply(driver.Pose, up * -Gravity, game.Rendering.WindAt(new UniversePosition(frame, driver.Pose.Origin)) * Sheltered, seconds);
+            _hangs!.Apply(moves.Pose, up * -Gravity, game.Rendering.WindAt(new UniversePosition(frame, moves.Pose.Origin)) * Sheltered, seconds);
         }
 
-        Show(driver, frame);
+        Show(moves, frame);
     }
-
-    // Only once for each world.
-    private static RaisedGround Over(ISurface ground) => new(ground);
 
     // Asks for the body with the first call. Before it is seen too, so that it is there once the camera has come behind.
     public void Make()
@@ -166,6 +164,7 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
             _scheduler = new GenerationScheduler(
                 new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
             (_walk, _run) = (game.Assets.Load<ClipFile>("people/walk.easy.clip"), game.Assets.Load<ClipFile>("people/run.easy.clip"));
+            (_leap, _fall, _land) = (game.Assets.Load<ClipFile>("people/jump.leap.clip"), game.Assets.Load<ClipFile>("people/jump.fall.clip"), game.Assets.Load<ClipFile>("people/jump.land.clip"));
             var sink = new Sink(this);
             var dressed = new HumanMeshRecipe(Traveller, HumanLook.InHood);
             _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
@@ -179,7 +178,7 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
             _scheduler.Integrate();
         }
 
-        if (_driver is null && _human is { } human && _cloak is { } hung)
+        if (_moves is null && _human is { } human && _cloak is { } hung)
         {
             Fit(human, hung);
         }
@@ -246,7 +245,7 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
         _scheduler?.Dispose();
     }
 
-    private void Show(GaitDriver driver, FrameId frame)
+    private void Show(TravellerMoves moves, FrameId frame)
     {
         if (_mesh is null || !_isDrawn)
         {
@@ -254,22 +253,22 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
             return;
         }
 
-        var place = new UniversePosition(frame, driver.Pose.Origin);
+        var place = new UniversePosition(frame, moves.Pose.Origin);
         _shown ??= game.Rendering.AddMesh(_mesh, place);
-        (_shown.Position, _shown.Rotation) = (place, driver.Pose.Axes);
-        _shown.SetPose(driver.Pose.Bones[.._bones]);
+        (_shown.Position, _shown.Rotation) = (place, moves.Pose.Axes);
+        _shown.SetPose(moves.Pose.Bones[.._bones]);
         if (WearsCloak)
         {
             _cloakShown ??= game.Rendering.AddMesh(_cloakMesh!, place);
-            (_cloakShown.Position, _cloakShown.Rotation) = (place, driver.Pose.Axes);
-            _cloakShown.SetPose(driver.Pose.Bones);
+            (_cloakShown.Position, _cloakShown.Rotation) = (place, moves.Pose.Axes);
+            _cloakShown.SetPose(moves.Pose.Bones);
         }
         else
         {
             TakeOff();
         }
 
-        foreach (ref readonly var foot in driver.Feet)
+        foreach (ref readonly var foot in moves.Feet)
         {
             if (foot.IsDown)
             {
@@ -298,10 +297,10 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
     {
         if (_fitting is null)
         {
-            if ((_walk.IsReady || _walk.HasFailed) && (_run.IsReady || _run.HasFailed))
+            if (IsDone(_walk) && IsDone(_run) && IsDone(_leap) && IsDone(_fall) && IsDone(_land))
             {
-                var (walk, run) = (_walk.IsReady ? _walk.Value : null, _run.IsReady ? _run.Value : null);
-                _fitting = Task.Run(() => DriverOf(human, cloak, walk, run));
+                var (walk, run, leap, fall, land) = (Read(_walk), Read(_run), Read(_leap), Read(_fall), Read(_land));
+                _fitting = Task.Run(() => new TravellerMoves(cloak.Skeleton, cloak.Names, DriverOf(human, cloak, walk, run), leap, fall, land));
             }
         }
         else if (_fitting.IsCompleted)
@@ -310,6 +309,10 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
             _fitting = null;
         }
     }
+
+    private static bool IsDone(Handle<ClipFile> clip) => clip.IsReady || clip.HasFailed;
+
+    private static ClipFile? Read(Handle<ClipFile> clip) => clip.IsReady ? clip.Value : null;
 
     // By recorded strides, which leave the cloak's bones alone, or by their own calculated walk where those can't be had.
     private GaitDriver DriverOf(Human human, CloakBundle cloak, ClipFile? walk, ClipFile? run)
@@ -333,10 +336,10 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
     private static partial void LogUnfit(ILogger logger, Exception exception);
 
     // How they blink, the arm for a torch and what hangs on them, over how they go.
-    private void Take(Human human, CloakBundle cloak, GaitDriver driver)
+    private void Take(Human human, CloakBundle cloak, TravellerMoves moves)
     {
         _bones = human.Skeleton.Bones.Length;
-        _driver = driver;
+        _moves = moves;
         _layers = new PoseLayers(cloak.Skeleton, cloak.Names);
         _hangs = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak), Traveller.Seed);
         _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);

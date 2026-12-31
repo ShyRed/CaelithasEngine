@@ -311,6 +311,7 @@ public sealed partial class GaitDriver
         _phase = Wrap(_phase + (rate * seconds));
         GoOver(Math.Abs(WholeWay(motion).Speed), rate * seconds);
         _walked = rate == 0 ? 0 : _walked + (rate * seconds);
+        _stays = rate == 0 ? _stays - seconds : 0;
         for (var i = 0; i < _feet.Length; i++)
         {
             Step(i, ground, motion, body, rate, seconds);
@@ -381,7 +382,7 @@ public sealed partial class GaitDriver
     {
         var rate = Way(motion) / Stride(motion);
         var least = RestlessRate * _gait.Speed / _gait.Stride;
-        return rate < least && !StandsWell(body) ? least : rate;
+        return rate < least && _stays <= 0 && !StandsWell(body) ? least : rate;
     }
 
     // How fast the body and, in a turn, the feet go.
@@ -421,6 +422,11 @@ public sealed partial class GaitDriver
         var swing = 1 - _gait.Duty;
         if (foot.IsDown)
         {
+            if (_stays > 0 && rate == 0)
+            {
+                return;
+            }
+
             // Its time to step, or late in it; or left so far behind that it can't wait for its time.
             var window = (share - _gait.Duty) / swing;
             var astray = Astray(leg, Aim(leg, motion, body, rate, 0), body);
