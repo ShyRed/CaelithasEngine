@@ -9,7 +9,7 @@ using CaelithasEngine.Universe.Surfaces;
 namespace CaelithasEngine.Animation.Tests;
 
 /// <summary>Bodies that go by recorded strides (Assets/strides, see its README): as they were recorded, on ground and at speeds they weren't recorded on.</summary>
-public sealed class StrideClipsTests
+public sealed partial class StrideClipsTests
 {
     private const double Radius = 6_371_000;
     private const double Frame = 1.0 / 120;
@@ -238,13 +238,17 @@ public sealed class StrideClipsTests
 
     private sealed record Moment(BoneTransform[] Bones, bool[] Down, double3 Origin, doubleQuat Axes, float Over);
 
-    private static List<Moment> Walk(GaitDriver driver, Slope ground, double speed, double seconds, double walk = 1.4, double run = 3, double turns = 0)
+    private static List<Moment> Walk(GaitDriver driver, Slope ground, double speed, double seconds, double walk = 1.4, double run = 3, double turns = 0, Func<double, double>? goes = null)
     {
         var (moments, way, now) = (new List<Moment>(), 0.0, 0.0);
         var (up, ahead) = (new double3(0, 1, 0), new double3(0, 0, 1));
         for (var frame = 0; frame < seconds / Frame; frame++)
         {
-            if (speed == 0)
+            if (goes is not null)
+            {
+                now = goes(frame * Frame);
+            }
+            else if (speed == 0)
             {
                 // Stands, walks, runs, walks and stands again, and goes over from one to the next by 12 m/s in a second as a game's body does.
                 var wish = (frame * Frame) switch { < 1 => 0, < 4 => walk, < 8 => run, < 11 => walk, _ => 0.0 };
