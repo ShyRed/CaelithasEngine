@@ -14,7 +14,7 @@ Status: **proposed** on 2026-12-31, nothing built · Slice B9 of [M4](m4-bodies-
 | 4 | Who steers? | The rider says where to and how fast; the horse goes round trees and stops before what it can't cross. How much will of its own it has is a number |
 | 5 | Which rules in the sample? | Getting on and off, no more: no falling, tiring or taming |
 | 6 | 16 days instead of 7? | Yes, in halves with a look at each: the horse (8), then Seat and riding (8). The 7 had no clips for four legs, no long body, no saddle |
-| 7 | May photographs, films and data be fetched? | Yes: 15 photographs, 3 films, 3 sets of data, about 345 MB |
+| 7 | May photographs, films and data be fetched? | **Decided on 2026-12-31: yes.** Photographs, films and one set of data are there; two small sets are missing, and the trial can begin without them |
 
 ## The systems, and unlike uses
 

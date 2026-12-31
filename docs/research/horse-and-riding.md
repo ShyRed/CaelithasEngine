@@ -2,7 +2,7 @@
 
 Date: 2026-12-31. Question: what does M4's slice B9 need to know to make a horse, a Seat and riding? The plan is [m4-horse.md](../plans/m4-horse.md). Deer and horses in general: [creature-generators.md](creature-generators.md).
 
-Tags: [V] read at the source; [S] from a search summary; [C] calculated; [A] our judgement. Nothing was downloaded; pictures and four stills of each film were looked at on their pages. Licence lines are no legal advice.
+Tags: [V] read at the source; [S] from a search summary; [C] calculated; [A] our judgement. The pictures and films were looked at one by one. Licence lines are no legal advice.
 
 ## Answer in short
 
@@ -98,7 +98,7 @@ a [Ten horses, 2023](https://knowledge.lancashire.ac.uk/id/eprint/47003/1/Animal
 
 ## Reference Set
 
-To be fetched into `animals/horse/` once the maintainer agrees. Seen on their pages on 2026-12-31. * A person's face is in it, small: cut it away before it is kept.
+Fetched on 2026-12-31 into `animals/horse/` with the maintainer's yes. * A person's face was in it: in the plates the riders' heads are covered by a disc, which keeps their place; of film F1 three stretches without anybody's face are kept, 34 s in all.
 
 | # | Title and address | Shows | Author | Licence | MB |
 | --- | --- | --- | --- | --- | --- |
@@ -112,7 +112,7 @@ To be fetched into `animals/horse/` once the maintainer agrees. Seen on their pa
 | 8 | [Marbach Schwarzwälder Schritt](https://commons.wikimedia.org/wiki/File:Marbach_Schwarzw%C3%A4lder_Schritt.jpg) | The same, walking | Xocolatl, 2012 | CC0 | 0.78 |
 | 9 | [Marbach Schwarzwälder Trab](https://commons.wikimedia.org/wiki/File:Marbach_Schwarzw%C3%A4lder_Trab.jpg) | The same, fast, all feet in the air | Xocolatl, 2012 | CC0 | 0.42 |
 | 10 | [Marbach Schwarzwälder Trab von vorn](https://commons.wikimedia.org/wiki/File:Marbach_Schwarzw%C3%A4lder_Trab_von_vorn.jpg) | The same from half in front | Xocolatl, 2012 | CC0 | 0.97 |
-| 11 | [Marbach Schwarzwälder Galopp](https://commons.wikimedia.org/wiki/File:Marbach_Schwarzw%C3%A4lder_Galopp.jpg) | The same in a gallop, mane and tail flying; people far off, to be cut away | Xocolatl, 2012 | CC0 | 0.6 |
+| 11 | [Marbach Schwarzwälder Galopp](https://commons.wikimedia.org/wiki/File:Marbach_Schwarzw%C3%A4lder_Galopp.jpg) | The same in a gallop, mane and tail flying; people far off are covered | Xocolatl, 2012 | CC0 | 0.6 |
 | 12 | [Marbach Schwarzwälder Profil](https://commons.wikimedia.org/wiki/File:Marbach_Schwarzw%C3%A4lder_Profil.jpg) | Head, neck and long mane from near by | Xocolatl, 2010 | Public domain | 1.6 |
 | 13 | [Haflinger horse on pasture in the Netherlands](https://commons.wikimedia.org/wiki/File:Haflinger_horse_on_pasture_in_the_Netherlands.jpg) | A horse that grazes, side view | P. Jantunen (Niora), 2006 | Public domain | 1.45 |
 | 14 | [Oim My Aching Hooves (4687169255)](https://commons.wikimedia.org/wiki/File:Oim_My_Aching_Hooves_%284687169255%29.jpg) | Two hooves with hair at the fetlocks | A. Levine | CC0 | 0.55 |
@@ -122,11 +122,11 @@ To be fetched into `animals/horse/` once the maintainer agrees. Seen on their pa
 | --- | --- | --- | --- | --- | --- |
 | F1 | [20120616Domaene Mechtildshausen04](https://commons.wikimedia.org/wiki/File:20120616Domaene_Mechtildshausen04.ogv) | A horse led in a hall: walks, turns, stands. 109 s, 640 × 480 * | AnRo0002, 2012 | CC0 | 81.1 |
 | F2 | [2022-07-14 IZLIV SOČE PERISSODACTYLA kamarški konji 2](https://commons.wikimedia.org/wiki/File:2022-07-14_IZLIV_SO%C4%8CE_PERISSODACTYLA_kamar%C5%A1ki_konji_2.webm) | Camargue horses walk and stand close by. 27 s, 1280 × 720 | NaIzletuSi, 2022 | CC BY 3.0 | 36.4 |
-| F3 | [Horses running in a pasture](https://commons.wikimedia.org/wiki/File:Horses_running_in_a_pasture.webm) | Several run free, middle distance. 68 s, 1920 × 1080 | Field of Dreams | CC BY 3.0 | 113.9 |
+| F3 | [Horses running in a pasture](https://commons.wikimedia.org/wiki/File:Horses_running_in_a_pasture.webm) | Several run free, twice close by: trot and gallop. 68 s, 1920 × 1080 | Field of Dreams | CC BY 3.0 | 113.9 |
 
 Photographs 33 MB, films 231 MB. F2 and F3 need a credit where a sheet shows them.
 
-**Data for the trial:** EquiMoves (0.29 MB); one ridden Icelandic horse, `HorseF-BAS_RIDER.mat` with its timing file (81 MB); Quaternius' pack (size not given on its page).
+**Data for the trial:** one ridden Icelandic horse, `HorseF-BAS_RIDER.mat` with its timing file (81 MB), is there too. Still missing: EquiMoves (0.29 MB), whose site wants a check by hand, and Quaternius' horse (3.4 MB), whose download was over its daily quota.
 
 **Targets for the tests:** the bone shares of section 1 within 5%; 500 to 600 kg at 1.53 m; the strides and shares on the ground of section 2 within 10%; withers 7, 9 and 18 cm up and down within a third.
 
