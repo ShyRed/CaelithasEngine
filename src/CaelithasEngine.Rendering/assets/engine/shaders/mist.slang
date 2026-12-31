@@ -246,6 +246,7 @@ void mistSum(uint3 id : SV_DispatchThreadID)
     float3 gathered = float3(0.0);
     float3 glowing = float3(0.0);
     bool lamps = view->localLights.x > 0.0;
+    float heldFrom = view->localLook.x;
     float through = 1.0;
     float start = 0.0;
     for (int k = 0; k < grid.z; k++)
@@ -264,7 +265,7 @@ void mistSum(uint3 id : SV_DispatchThreadID)
 
         // The local lights' part keeps its colour by the rule of what they light (hold-color.slang), as a whole: else it would outshine
         // the ground beside the fire at night and turn white. The sun's part stays as it is.
-        sum[int3(id.xy, k)] = float4(lamps ? gathered + holdColor(glowing, view->localLook.x) : gathered, through);
+        sum[int3(id.xy, k)] = float4(lamps ? gathered + holdColor(glowing, heldFrom) : gathered, through);
     }
 }
 
