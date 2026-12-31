@@ -106,6 +106,7 @@ public sealed class ShaderCodeTests
         Assert.Contains(stages, stage => stage.Name.StartsWith("texturedFragment 0=1 1=1 2=1 3=1 4=1", StringComparison.Ordinal));
         Assert.Contains(stages, stage => stage.Name.StartsWith("placeParticles", StringComparison.Ordinal));
     }
+
     private static TestHost Start(TemporaryFolder folder, ShaderCode code) => TestHost.Start(builder => builder
         .UseClient()
         .UsePlatform()
