@@ -47,9 +47,9 @@ Each step is one pull request. S is up to a day of a session's work, M two or th
 | 3 | **No null addresses** | `GrassDraw.cs`, `InteractionField.cs`, `GpuScatter.cs`, `ViewPass.Cull.cs` (a cascade's View), their shaders' tests for null | S | Low |
 | 4 | **Forms test** with its shrinking list | `tests/CaelithasEngine.Rendering.Tests/Shaders/` | S | None |
 | 5 | **Machine code for all pipelines, without the chip** | `ShaderCode.cs`, `ShaderCodeTests`, `AmdMachineCode`, each pass's pipelines reachable from the test | M | The test's run starts AMD's compiler, on a named start signal only |
-| 6 | **Sky and canopy:** no whole `Sky`, no addresses in either record | `sky-objects.slang`, `canopy.slang`, their passes | S | Low |
+| 6 | **No whole load of a struct with addresses:** `Sky`, `GrassNode`, `CanopyNode` and `CoverNode` are read through their pointers, field by field. 12 entry points; the forms list then shows 0 for all | `sky-objects.slang`, `grass.slang`, `canopy.slang`, `ground-cover.slang` | S | Low: the same arithmetic |
 | 7 | **Water and ground:** the three river buffers, the terrain's row, the casts | `water.slang`, `terrain.slang`, `TerrainDraw*.cs` | M | Medium: the largest shaders |
-| 8 | **Grass:** `GrassNode` and `GrassView` hold numbers, the gusts come from bindings | `grass.slang`, `ground-cover.slang`, `GrassDraw.cs`, `GroundCover.cs` | M | Medium: hot code |
+| 8 | **Grass, sky and canopy:** their records hold numbers instead of addresses, the gusts come from bindings | `grass.slang`, `ground-cover.slang`, `sky-objects.slang`, `canopy.slang`, their passes | M | Medium: hot code |
 | 9 | **The View's ten addresses** become bindings | `instances.slang` and what includes it, `ViewPass*.cs` | L | Medium: every drawing pass |
 | 10 | **Robust access for descriptors:** measure, then on everywhere, on AMD only, or in tests | `GpuDevice.cs` | S | Cost unknown |
 
@@ -62,7 +62,7 @@ Each step is one pull request. S is up to a day of a session's work, M two or th
 
 They draw today, so main's form works by its present register assignment, not by a rule. Any change to them is a new shader.
 
-**The grass that bends by the gusts** waits for steps 1 to 5. Its mend still sits behind two entry points and still gets a null address when no air is set.
+**The grass that bends by the gusts** waits for steps 1 to 6. Its mend still sits behind two entry points and still gets a null address when no air is set.
 
 Costs are measured in steps 7 and 9, on the RTX 5090 and on the AMD integrated GPU, before and after. More than 2 % of a Frame on either goes back to the maintainer.
 
@@ -80,7 +80,7 @@ Today every pass of a Frame goes in one submit, two Frames may be on their way, 
 
 ## First run on the AMD chip
 
-Only once steps 1 to 5 are in main, and with the maintainer's yes for that day.
+Only once steps 1 to 6 are in main, and with the maintainer's yes for that day. Step 6 is among them since the forms test showed those loads in the grass: AMD itself reproduced a hang with a struct of addresses taken whole (AMD-Gfx-Drivers#131).
 
 1. Nobody else uses the computer, all files are saved, and no other GPU job runs or waits.
 2. The machine code check is clean for the very commit that will be drawn.
