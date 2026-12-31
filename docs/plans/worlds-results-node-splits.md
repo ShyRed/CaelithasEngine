@@ -62,3 +62,21 @@ Keeping what is known of rough ground apart from the cached spheres, for smaller
 | | 50 %, half | 1,765 | 0.21 | 0.70 | 5,068 | 0.11 | 0.36 |
 
 At 2160p the largest was 2.2 output pixels, on the dawn sample's half grid.
+
+## Three levels and not two
+
+A Node asks how rough the ground in it and around it is on the levels below. W2h asked two. CI then found a trench that counts as rough only three below, by chance ([#673](https://github.com/ShyRed/CaelithasEngine/issues/673)): a Node two steps away stayed whole and held back those over the trench. Random views at up to 30 km and 3 to 64 px, 120,000 for each row and CI's case the first of them, of a trench 20 m to 2 km deep near the camera (CPU, 2026-12-31). How much a Node shows is by the nearest of its ground, not by its bounds:
+
+| Levels asked | Views that hold a Node over it back | Worst, times the accepted error | Nodes over the accepted error | Nodes | Questions |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 1.0 % | 1.90, CI's case | 198 | | |
+| **3** | 0.3 % | 1.29 | 15 | +0.17 % | +45 % |
+| 4 | 0.1 % | 1.00 | 0 | +0.23 % | +90 % |
+| 3, and a Node reaches 1.25 sides farther instead of 1 | 1.5 % | 1.29 | 15 | +0.9 % | +51 % |
+| All, and 1.5 sides | 0.1 % | 1.00 | 0 | +3.7 % | 10 times |
+
+A Node that counts as rougher should show no more than the accepted error, and one that doesn't may show twice. So three do, and what is left gets less with each level: a Node splits within its own side in any case, and that doubles.
+
+**A share of its reach says nothing about what a Node shows.** The reach holds a side that only the Nodes around it need. A test that allowed no Node to be held back under 0.6 of it failed once more in 20,000 views, at 0.54, where the ground was as fine as asked for.
+
+**On a planet with a steep volcano,** near it, a selection takes 0.3 to 0.8 % more Nodes, at Low as at High. From nothing it takes 0.13 to 0.22 ms longer, of 0.5 to 0.9 ms; walking, or flying 20 m a Frame, 0.1 to 0.4 µs longer in the mean, of 80 to 100, and up to 1.5 in the median (both kinds by turns in one process, desktop processor). One with rivers alone has no rough Nodes, so nothing changes there.

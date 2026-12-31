@@ -273,6 +273,11 @@ internal sealed class RiverField
             river = river with { Lake = double.IsFinite(place.Lakes.Stands) ? place.Lakes.Stands : null, LakeFrozen = place.Lakes.FrozenShare, IsInLake = place.Lakes.Weight >= LakeField.Shore, LakeBed = place.Lakes.BedAt(height * _size, RaggedBed * (place.Noise[0] + place.Noise[1])) };
         }
 
+        if (place.Lakes.Sea is { } sea)
+        {
+            river = river with { Sea = sea };
+        }
+
         return height * _size;
     }
 
@@ -922,10 +927,13 @@ internal readonly record struct RiverWater(double Level, float Across, float Wid
     /// <summary>As <see cref="LiquidSample.LakeBed"/>.</summary>
     public float? LakeBed { get; init; }
 
+    /// <summary>What counts in place of the sea's level where the land keeps the sea from low ground (<see cref="LakeField.Near.Sea"/>); null elsewhere.</summary>
+    public double? Sea { get; init; }
+
     /// <summary>The level of all liquid there: the lake's where there is one, also one that lies below the sea's level, else the higher of the river's and
     /// the sea's.</summary>
     /// <param name="sea">The sea's.</param>
-    public double Highest(double sea) => Lake ?? Math.Max(Level, sea);
+    public double Highest(double sea) => Lake ?? Math.Max(Level, Sea ?? sea);
 
     /// <summary>No river is near.</summary>
     public static RiverWater None => new(RiverField.Dry, 0, 0);

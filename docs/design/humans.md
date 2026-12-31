@@ -38,7 +38,7 @@ Human guard = new HumanGenerator().Generate(recipe, context);
 MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.Traveller), context);
 ```
 
-- **Two, as for animals:** `HumanGenerator` makes bones, names and gait in milliseconds. They are Gameplay Output, exact, with golden hashes. `HumanMeshGenerator` makes the Posed Mesh in four Detail Levels, look only, so an Authority never waits for it.
+- **Two, as for animals:** `HumanGenerator` makes bones, names and gait in milliseconds. They are Gameplay Output, exact, with golden hashes. A person has two gaits, a walk and from about 2.1 m/s on a run ([gaits.md](gaits.md#a-body-that-goes-over-its-standing-leg)). `HumanMeshGenerator` makes the Posed Mesh in four Detail Levels, look only, so an Authority never waits for it.
 - **What a game sets:** height, female to male, muscle, weight, length of legs and arms, width of shoulders and hips, size of the head, gravity, and how much people with the same numbers differ. No number does nothing: there is no age, as everybody is about 25.
 - **46 bones** with VRM's names, plus two lids for each eye. Middle, ring and little finger share three. More are added at the end.
 - **At rest the arms hang down.** MakeHuman's stand out; they are turned down about its own 163 bones, and so are fingers and legs.

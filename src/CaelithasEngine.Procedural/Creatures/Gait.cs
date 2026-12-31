@@ -34,8 +34,27 @@ public sealed record Gait
     /// <remarks>Longer strides than the legs reach pull the body down: a hind's walk by 17 cm at 1.35, the default.</remarks>
     public double Longest { get; init; } = 1.35;
 
+    /// <summary>How far the body goes up over the leg that carries it, as a share of the way there: 0, the default, for one that stays as low all the time as its longest step
+    /// needs, with bent knees; 1 for a person, who goes over a nearly straight leg and is lowest while both feet are down.</summary>
+    public float Upright { get; init; }
+
+    /// <summary>How much farther behind its hip than ahead of it a foot stands, as a share of its time on the ground: 0, the default, for as far behind as ahead; 0.15 for a person who runs, whose foot
+    /// lands nearly under the body and pushes off far behind it.</summary>
+    public float Trail { get; init; }
+
+    /// <summary>How much <see cref="Trail"/> grows for each metre that the ground falls on a metre ahead, and shrinks where it rises: 0, the default, for not at all, 1 for a person.</summary>
+    /// <remarks>Downhill the leg that lands has farther to go, and pulled the body of a person who walks down by 17 cm at 8 degrees. With 1 it goes down as far on any slope as on level ground.</remarks>
+    public float Leans { get; init; }
+
     /// <summary>How high a foot is lifted at most, in metres.</summary>
     public required float Lift { get; init; }
+
+    /// <summary>How much higher than <see cref="Lift"/> a foot comes up behind the body, soon after it has left the ground, in metres: 0, the default, for a walk or a trot,
+    /// about a quarter of the leg for a person who runs, whose lower leg is level then. The sole turns up behind with it.</summary>
+    public float Kick { get; init; }
+
+    /// <summary>How much later than evenly a foot goes ahead while it is in the air: 0, the default, for evenly; 0.4 for a person who runs, whose foot stays behind while it comes up.</summary>
+    public float Late { get; init; }
 
     /// <summary>How far the body goes up and down, in metres.</summary>
     /// <remarks>In a walk it is lowest as a foot takes its weight. With a <see cref="Duty"/> below a half there are moments with no foot on the ground, as in a run or a trot: then it is lowest
@@ -67,5 +86,7 @@ public sealed record Gait
 /// <param name="Bone">The bone.</param>
 /// <param name="Phase">When it is furthest ahead, as a share of the stride.</param>
 /// <param name="Angle">How far it swings to either side, in radians, at the gait's speed.</param>
+/// <param name="Held">What it swings about, in radians from how it is at rest: an elbow that stays bent in a run. Above 0 is ahead for a bone that hangs, such as an arm, and back for one that stands
+/// up, such as a spine, which leans ahead with less than 0.</param>
 [GameplayOutput]
-public readonly record struct Swing(int Bone, float Phase, float Angle);
+public readonly record struct Swing(int Bone, float Phase, float Angle, float Held = 0);
