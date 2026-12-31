@@ -34,6 +34,8 @@ public sealed class MaterialGeneratorTests
     [InlineData(MaterialTemplate.Fur)]
     [InlineData(MaterialTemplate.Clay)]
     [InlineData(MaterialTemplate.GreyWood)]
+    [InlineData(MaterialTemplate.Wool)]
+    [InlineData(MaterialTemplate.Leather)]
     [InlineData(MaterialTemplate.Ash)]
     [InlineData(MaterialTemplate.AshenCoal)]
     [InlineData(MaterialTemplate.Embers)]

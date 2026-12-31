@@ -32,6 +32,7 @@ An `AnimalPlan` is one kind of animal as numbers alone: parts with their cross-s
 - **The mesh** is one closed surface, a Loft a part, blended where they meet ([shapes.md](shapes.md)). Legs grow out of the trunk without a seam, which tubes pushed into one another don't.
 - **Bone Weights are worked out, not painted:** which part made a place and how far along it that is say which bones it hangs on. Where a part grows out of another, the one below gives way, or the trunk would hold half of a thigh back. A part of a pair has no say beyond the middle of the body, or the trunk between two legs would join each to the other's bones.
 - **A coat is data too** (`AnimalCoat`): one colour and zones on the plan's parts, each from where to where along and around it. It is look only, so it isn't in the `AnimalRecipe` but beside it, in the `AnimalMeshRecipe`. It becomes vertex colours, a few centimetres fine on a deer. What is finer comes from the material: `MaterialTemplate.Fur` is a grey to multiply it by. A small thing with a colour of its own, such as an eye, is a part of the plan without a joint.
+- **One differs from the next** by the Seed: height by up to 6% either way (`AnimalRecipe.Variety`), girth by 14% (`GirthVariety`), and the coat in brightness and between the coat's own colours and another end (`AnimalCoat.Other`), redder to greyer for a hind. That spreads their weights by 12 to 14% about the mean, as measured herds' ([Mesola, 76 kg, SD 10.5](https://www.tandfonline.com/doi/pdf/10.1080/11250003.2014.895432)) [S]; a test holds it.
 - **Hair lies along each part:** the mesh's texture coordinates run from a part's first Station to its last and around it (`MeshBundle.WithUvsAlong`), so the fur's texture goes down the legs and along neck and back. At least nine tenths of the skin show it at half to twice its size, at the two finer Detail Levels. Where two parts meet it breaks off and turns within one triangle: not seen from 3 m, and there to be found from nearer. `AnimalCoat.MetresPerTile` sets the size, 0 leaves the coordinates out.
 - **The weight is checked:** without 2 cm of coat a plan's body holds as many litres as it has kilograms, 15% less to 10% more. A side view alone doesn't show it: the first hind fitted three photographs and held 167 litres.
 
@@ -67,7 +68,7 @@ In the sample `WalkerSystem` moves them in the Tick, with exact arithmetic ([ADR
 
 - **Each leaves the other room to stop.** A hind walks more than twice as fast as stone, so who looks for room counts how far the other still comes.
 
-Started without any flag the sample has three stone walkers and a herd of eight red deer hinds that graze; `--walkers` and `--hinds` pick how many, 10 of stone and 12 hinds at most. `--walkers 5:together` has the stone walkers keep each other company, as a herd too. `--hinds 8:165:24:12` has the hinds belong 24 m from the start at 165° and stay within 12 m of there. Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
+Started without any flag the sample has three stone walkers and a herd of eight red deer hinds that graze; `--walkers` and `--hinds` pick how many, 10 of stone and 12 hinds at most. `--walkers 5:together` has the stone walkers keep each other company, as a herd too. `--hinds 8:165:24:12` has the hinds belong 24 m from the start at 165° and stay within 12 m of there. The hinds shy from the player ([herds.md](herds.md#herds)). Any other command line has none, so runs that measure, capture or test stay as they were, and a game without walkers hosts no Authority.
 
 ## From Tick to picture
 
@@ -83,12 +84,20 @@ Until M5's Transport exists ([ADR 0004](../adr/0004-single-player-is-an-in-proce
 
 ## What they cost
 
-A herd of eight red deer hinds that graze ([herds.md](herds.md)), on an AMD integrated GPU at Low, 1280 × 720, shown and hidden by turns in one launch, three rounds of 5 s each: the median of the rounds' differences and their spread, in ms [M] (2026-12-30). A Tick of the herd isn't in the difference, as it goes on unseen; it takes 1.6 µs.
+A herd of eight red deer hinds that graze ([herds.md](herds.md)), on an AMD integrated GPU at Low, 1280 × 720, shown and hidden by turns in one launch, three rounds of 5 s each: the median of the rounds' differences and their spread, in ms [M] (2026-12-30). A Tick of the herd isn't in the difference, as it goes on unseen; it takes 1.9 µs, and 3.2 while they flee.
 
 | Seen from | GPU without them, median | With them | At the 95th percentile | Main thread |
 | --- | --- | --- | --- | --- |
 | About 12 m | 22.79 | +0.11 (0.07 to 0.16) | +0.17 (−0.04 to 0.25) | +0.10 (0 to 0.10) |
 | About 40 m | 22.95 | +0.15 (0.13 to 0.16) | +0.25 (0.09 to 0.27) | +0.08 (0.08 to 0.11) |
+
+Fleeing at a trot costs no more than grazing, as far as this tells them apart. The same setting, two launches each of one round of 4 s, the hinds first in one and last in the other: what comes first in a launch is dearer by up to 0.1 ms, so only the mean of both counts [M] (2026-12-31). In the second launch the measured seconds were the end of their flight.
+
+| Eight hinds | GPU, median: mean (each launch) | Main thread |
+| --- | --- | --- |
+| Graze | +0.11 (0.19, 0.03) | +0.10 (0.09, 0.10) |
+| Graze, ears and tails moving by themselves | +0.11 (0.22, −0.01) | +0.12 (0.13, 0.10) |
+| Flee | +0.11 (0.12, 0.10) | +0.11 (0.13, 0.09) |
 
 GPU ms a Frame that stone walkers add, with against without in one launch, the player standing, each round of 10 s by itself (2026-12-29). The walkers roam on between rounds, so they differ [M]:
 

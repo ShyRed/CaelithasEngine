@@ -70,6 +70,19 @@ public enum MaterialTemplate
     /// </summary>
     GreyWood,
 
+    /// <summary>
+    /// Woven and fulled wool, such as a tunic's or a cloak's: a twill of threads 2.5 mm wide with dark gaps between them, some thicker and some thinner, and worn
+    /// and felted patches a few centimetres wide, which show from farther off. A grey of about 0.45 on average that the cloth's own colour, such as a mesh's vertex
+    /// colours, is multiplied by. One repeat is half a metre.
+    /// </summary>
+    Wool,
+
+    /// <summary>
+    /// Tanned leather, such as a boot's or a belt's: a grain of 3 mm, fine creases, and worn places that are paler and rougher. A grey of about 0.6 on average that
+    /// the leather's own colour is multiplied by. One repeat is half a metre.
+    /// </summary>
+    Leather,
+
     /// <summary>Wood ash: pale grey flakes and crumbs with dark gaps between them, and bits of coal. One repeat is about 30 cm.</summary>
     Ash,
 
