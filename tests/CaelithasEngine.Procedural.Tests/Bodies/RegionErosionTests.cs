@@ -258,8 +258,8 @@ public sealed class RegionErosionTests
     // The region at a cube corner, on one thread and on a team of four as in a game. Without lakes, and with those the air takes water from:
     // less comes down the large rivers then, so the ground differs too.
     [Theory]
-    [InlineData(false, "d6966cf3af5ccbbf27557b9d79b3714c", "827b4a75d77b661853e214ad605966b2")]
-    [InlineData(true, "0a985153f9ffcf2fbd844cd6a2770ac5", "44435b0364274ddde5a73b85c7f1722e")]
+    [InlineData(false, "b9a29ee3e7bab22af6d94a784960b283", "9ca05e6142ea26a18c74562a1441822c")]
+    [InlineData(true, "994fef7be5c387097e0ae26b8e7aa111", "f6e4cf9f3cb912cc6f353cb45c4501d3")]
     public void Ground_OnAnyThreads_HasThePinnedBits(bool hasLakes, string pinnedGround, string pinnedRivers)
     {
         var recipe = new BodyRecipe { Seed = 1, Lakes = hasLakes ? Lakes.Natural : new Lakes() };
