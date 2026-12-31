@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using Brutal.VulkanApi;
 
@@ -24,10 +25,12 @@ internal sealed unsafe class ShaderCode
 
     private readonly Lock _lock = new();
     private readonly List<StageCode> _stages = [];
+    private readonly List<(int EntryPoints, string Hash)> _modules = [];
     private VkDevice _device;
     private delegate* unmanaged[Cdecl]<VkDevice, VkPipeline, VkShaderStageFlags, int, nuint*, void*, VkResult> _query;
     private delegate* unmanaged[Cdecl]<VkDevice, VkPipelineCache, int, VkGraphicsPipelineCreateInfo*, VkAllocationCallbacks*, VkPipeline*, VkResult> _createGraphics;
     private delegate* unmanaged[Cdecl]<VkDevice, VkPipelineCache, int, VkComputePipelineCreateInfo*, VkAllocationCallbacks*, VkPipeline*, VkResult> _createCompute;
+    private delegate* unmanaged[Cdecl]<VkDevice, VkShaderModuleCreateInfo*, VkAllocationCallbacks*, VkShaderModule*, VkResult> _createModule;
 
     // Whether the GPU does no work at all: pipelines are made, and every submit fails. For shaders that may lose the device.
     public bool CompilesOnly { get; init; }
@@ -49,11 +52,25 @@ internal sealed unsafe class ShaderCode
         }
     }
 
+    // Each shader module that Vulkan was given, on any device: how many entry points it held, and the SHA-256 of its SPIR-V.
+    public (int EntryPoints, string Hash)[] Modules
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _modules];
+            }
+        }
+    }
+
     // Once the device is there, before it makes its first pipeline.
     public void Attach(Device device, bool hasExtension)
     {
         ref var table = ref device.PInvoke;
         (_device, _current) = (device.Handle, this);
+        _createModule = table.vkCreateShaderModule.Invoke;
+        table.vkCreateShaderModule = new VkCreateShaderModule(&CreateModule);
         if (hasExtension)
         {
             _query = (delegate* unmanaged[Cdecl]<VkDevice, VkPipeline, VkShaderStageFlags, int, nuint*, void*, VkResult>)Function(device, "vkGetShaderInfoAMD\0"u8);
@@ -67,6 +84,25 @@ internal sealed unsafe class ShaderCode
         {
             table.vkQueueSubmit2 = new VkQueueSubmit2(&Refuse);
         }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static VkResult CreateModule(VkDevice device, VkShaderModuleCreateInfo* info, VkAllocationCallbacks* allocator, VkShaderModule* module)
+    {
+        // OpEntryPoint (15) after SPIR-V's five words of header.
+        var words = new ReadOnlySpan<uint>(info->Code, (int)(info->CodeSize.Value / sizeof(uint)));
+        var entryPoints = 0;
+        for (var at = 5; at < words.Length; at += Math.Max(1, (int)(words[at] >> 16)))
+        {
+            entryPoints += (words[at] & 0xFFFF) == 15 ? 1 : 0;
+        }
+
+        lock (_current!._lock)
+        {
+            _current._modules.Add((entryPoints, Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(words)))));
+        }
+
+        return _current._createModule(device, info, allocator, module);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]

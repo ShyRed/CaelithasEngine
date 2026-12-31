@@ -32,7 +32,7 @@ internal sealed unsafe class ExposurePass : IDisposable
     private readonly TimeProvider _time;
     private readonly GraphResource _scene;
     private readonly GraphResource _depth;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
@@ -76,13 +76,7 @@ internal sealed unsafe class ExposurePass : IDisposable
         {
             ref var table = ref _device.PInvoke;
             var handle = _device.Handle;
-            fixed (byte* code = shader.Spirv.Span)
-            {
-                var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-                VkShaderModule module;
-                GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                _module = module;
-            }
+            _module = new PipelineShader(_device, shader);
 
             var samplerInfo = new VkSamplerCreateInfo
             {
@@ -130,11 +124,10 @@ internal sealed unsafe class ExposurePass : IDisposable
             {
                 var info = new VkComputePipelineCreateInfo
                 {
-                    Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = entry },
+                    Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = entry },
                     Layout = _layout,
                 };
-                VkPipeline pipeline;
-                GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+                var pipeline = _module.CreateCompute(cache, info);
                 _pipeline = pipeline;
             }
 
@@ -274,7 +267,6 @@ internal sealed unsafe class ExposurePass : IDisposable
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
         table.vkDestroySampler.Invoke(handle, _sampler, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
     [HotPath]
@@ -303,9 +295,10 @@ internal sealed unsafe class ExposurePass : IDisposable
         var atmosphere = OpenLight;
         var push = new Push
         {
-            Size = size, Open = atmosphere?.AmbientAddress(slot, 0) ?? 0, HasOpen = atmosphere is null ? 0u : 1u,
+            Size = size, Open = atmosphere?.AmbientAddress(slot, 0) ?? _gpu.Zeros, HasOpen = atmosphere is null ? 0u : 1u,
             SkyWeight = _hasDepth ? (uint)Math.Round(Settings.SkyWeight * ExposureMeter.Weight) : ExposureMeter.Weight,
         };
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         table.vkCmdDispatch.Invoke(commands, (size.X + GroupPixels - 1) / GroupPixels, (size.Y + GroupPixels - 1) / GroupPixels, 1);
 
@@ -334,11 +327,14 @@ internal sealed unsafe class ExposurePass : IDisposable
 
     // exposure.slang's push constants.
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public int2 Size;
         public ulong Open;
         public uint HasOpen;
         public uint SkyWeight;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Open) ? nameof(Open) : null;
     }
 }

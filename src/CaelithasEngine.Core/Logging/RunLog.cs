@@ -127,6 +127,28 @@ public sealed unsafe partial class RunLog
         _writer!.Wake();
     }
 
+    /// <summary>Waits until the log file is on the disk with every line so far, for a second at most.</summary>
+    /// <remarks>
+    /// Lines outlive the process without this, but not the computer going down: the operating system still holds the newest.
+    /// For work that may take the computer down, such as a shader's first draw. It takes milliseconds, so not in a Hot Path.
+    /// </remarks>
+    public void FlushToDisk()
+    {
+        if (_record is null || !TryHold())
+        {
+            return;
+        }
+
+        try
+        {
+            _writer!.FlushToDisk();
+        }
+        finally
+        {
+            Release();
+        }
+    }
+
     /// <summary>Starts this run's log. A folder that can't be used means no files and one warning, never a failed start.</summary>
     internal static RunLog Open(RunLogOptions? options, string program, IReadOnlyList<string> args, TimeProvider time, out Notice notice)
     {

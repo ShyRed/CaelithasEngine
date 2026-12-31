@@ -1,0 +1,108 @@
+# Plan: shaders that AMD's compiler can't break
+
+Status: **accepted** by the maintainer, 2026-12-31. No job runs on any GPU until they say so again. Evidence: [amd-shader-compiler.md](../research/amd-shader-compiler.md) and [our SPIR-V](../research/amd-shader-compiler-spirv.md).
+
+**Goal:** no shader of ours hangs an RDNA 1 or 2 GPU, and a bad one is found before it is drawn. One way of working for every shader instead of one workaround per crash.
+
+## The design
+
+1. **One entry point per SPIR-V module,** for every GPU. It removes the one trigger that is reported, repeated by others and present in most of our modules.
+2. **No null address.** What isn't there gets the address of a small buffer of zeros, and a flag says so.
+3. **No pointer inside a buffer.** A record holds a number, and the shader uses it as an index into a buffer that is bound: by a descriptor, or by an address in a push constant.
+4. **Checks that need no luck:** the SPIR-V's forms on every pull request, and AMD's own machine code for every pipeline before a first draw.
+
+The first two are small and can be tested without a chip. The third is the larger work, and pays off even if AMD mends its compiler.
+
+## Rules for shader code
+
+1. An address comes from a push constant or a binding, never out of a buffer.
+2. No null address, not even behind a branch.
+3. Read fields through the pointer. Never load a whole struct that holds an address.
+4. An index into an address is built from unsigned terms.
+5. No cast between pointer types, and no 8- or 16-bit loads through an address.
+6. What several branches need of a row is read once, before them.
+
+Rules 1, 3 and 5 are checked by a test. 2, 4 and 6 are for the review.
+
+## The checks and where they run
+
+| Check | Where | Needs |
+| --- | --- | --- |
+| **Forms:** one entry point per module; no address loaded from a buffer and followed; no load of a struct with addresses; no pointer cast; no narrow load | Every pull request, an ordinary test over every shader request | Nothing: Slang runs on the processor |
+| **Machine code:** every pipeline the engine can make, compiled by AMD's driver for null devices of RDNA 1 and 2, read by `AmdMachineCode` | By hand on a development machine before a first draw; on CI only if the licence allows it | AMD's `amdvlk64.dll`, no chip |
+| **First draw** | One scene in one process on the real chip | The procedure below |
+
+The forms test (`ShaderFormTests`) starts with a list of today's places, which may only get shorter. `AmdMachineCode` knows two faults by their look. It gets the general question: does every address in a load or store come from both halves of one 64-bit address? What it can't follow counts as a finding.
+
+## Steps
+
+**Before them:** [the proof](amd-safe-shaders-proof.md), one short compile-only job. If it refutes step 1, steps 6 to 9 move ahead of any draw.
+
+Each step is one pull request. S is up to a day of a session's work, M two or three, L more.
+
+| # | Step | Files | Size | Risk |
+| --- | --- | --- | --- | --- |
+| 1 | **One entry point per module.** Cut the compiled module down for each use, as `SpirvFloats` and `SpirvInvariance` edit it today. Bodies keep every bit; the cache and Slang's work stay as they are | New `Shaders/SpirvEntryPoint.cs`; one helper that makes modules, for the 28 places that do it now | M | Low. Goldens must not change |
+| 2 | **A hang stays small** (below): built, see [device-and-swapchain.md](../design/device-and-swapchain.md#when-the-gpu-hangs) and [gpu-tests.md](../design/gpu-tests.md#after-a-lost-gpu) | `GpuTestLock.cs`, `Swapchain.cs`, `GpuDevice.cs`, `RenderingFeature.cs` | M | Low |
+| 3 | **No null addresses** | `GrassDraw.cs`, `InteractionField.cs`, `GpuScatter.cs`, `ViewPass.Cull.cs` (a cascade's View), their shaders' tests for null | S | Low |
+| 4 | **Forms test** with its shrinking list | `tests/CaelithasEngine.Rendering.Tests/Shaders/` | S | None |
+| 5 | **Machine code for all pipelines, without the chip** | `ShaderCode.cs`, `ShaderCodeTests`, `AmdMachineCode`, each pass's pipelines reachable from the test | M | The test's run starts AMD's compiler, on a named start signal only |
+| 6 | **No whole load of a struct with addresses:** `Sky`, `GrassNode`, `CanopyNode` and `CoverNode` are read through their pointers, field by field. 12 entry points; the forms list then shows 0 for all | `sky-objects.slang`, `grass.slang`, `canopy.slang`, `ground-cover.slang` | S | Low: the same arithmetic |
+| 7 | **Water and ground:** the three river buffers, the terrain's row, the casts | `water.slang`, `terrain.slang`, `TerrainDraw*.cs` | M | Medium: the largest shaders |
+| 8 | **Grass, sky and canopy:** their records hold numbers instead of addresses, the gusts come from bindings | `grass.slang`, `ground-cover.slang`, `sky-objects.slang`, `canopy.slang`, their passes | M | Medium: hot code |
+| 9 | **The View's ten addresses** become bindings | `instances.slang` and what includes it, `ViewPass*.cs` | L | Medium: every drawing pass |
+| 10 | **Robust access for descriptors:** measure, then on everywhere, on AMD only, or in tests | `GpuDevice.cs` | S | Cost unknown |
+
+**Most at risk in main today** ([counts](../research/amd-shader-compiler-spirv.md#main-today)):
+
+1. `starVertex` and `skyObjectsFragment`: a load of a whole struct with addresses, and lost before.
+2. The water: `waterPrepassVertex` takes 17 addresses out of buffers, `waterFragment` 13 and follows them 172 times.
+3. The ground: `prepassVertex` 11, `texturedFragment` 9, with several casts, and lost or wrong twice before.
+4. The grass: its large shaders take one to three addresses out of buffers each. It loads no struct with addresses whole any more, and gets no null address.
+
+They draw today, so main's form works by its present register assignment, not by a rule. Any change to them is a new shader.
+
+**The grass that bends by the gusts** waits for steps 1 to 6. Its mend still sits behind two entry points and still gets a null address when no air is set.
+
+Costs are measured in steps 7 and 9, on the RTX 5090 and on the AMD integrated GPU, before and after. More than 2 % of a Frame on either goes back to the maintainer.
+
+## Step 2: a hang stays small
+
+Today every pass of a Frame goes in one submit, two Frames may be on their way, and the wait for a Frame has no limit. After a loss the next test makes a new renderer on the same chip.
+
+| Change | What it does | Where |
+| --- | --- | --- |
+| **The first loss ends the process,** with an exit code of its own, and leaves a mark. No `Gpu` test starts while the mark is there; a person removes it | No second hang on a chip that is recovering, the likeliest reason for the restart | Tests, always |
+| **The wait for a Frame gets a limit** of 10 s, then the device counts as lost | A hang ends the program instead of standing still | Engine, always; 60 s on a software renderer |
+| **Careful mode:** one Frame on its way, one submit per pass, and a wait after each | The next work isn't sent once something hangs, and the log names the pass | An option, for first draws on AMD only, as it is slow |
+
+**What it can't do:** shorter submits don't stop a shader that reads a wrong address: that one read is enough. They only keep more work from piling up behind it. So careful mode is for checks, and splitting a player's Frame gains too little for its cost.
+
+## First run on the AMD chip
+
+Only once steps 1 to 6 are in main, and with the maintainer's yes for that day. **That includes the whole of step 5:** the stricter reading of AMD's machine code, not only that all pipelines are made. That reading is built after the proof, by what the proof shows. Step 6 is among them since the forms test showed those loads in the grass: AMD itself reproduced a hang with a struct of addresses taken whole (AMD-Gfx-Drivers#131).
+
+1. Nobody else uses the computer, all files are saved, and no other GPU job runs or waits.
+2. The machine code check is clean for the very commit that will be drawn.
+3. **main first,** in careful mode: one process, the smallest scene, 64 x 48 pixels, 10 Frames. Then a wait of 2 minutes, and a look for new event 0x141 reports.
+4. One pass more each time: terrain, sky, water, trees, grass. Each in its own process, started by hand after the one before ended well.
+5. New shaders only after all of main has passed.
+6. **At the first loss, hang or report, everything stops.** No second try, not even of another scene. The computer is restarted before that chip draws again.
+
+## Decided by the maintainer, 2026-12-31
+
+1. The order stands, with step 1 for every GPU. If the proof refutes step 1, the order changes, and step 1 is still built.
+2. AMD's compiler may run on a development machine for the proof, compile only, with a null device: files saved, nobody playing. Its later runs for step 5 are asked for again.
+3. CI doesn't fetch AMD's driver. The [licence](../research/amd-shader-compiler-spirv.md#the-licence) covers a machine with an AMD processor and leaves GitHub's machines unclear.
+
+## What would prove the approach wrong
+
+- A shader that keeps all rules and shows clean machine code still hangs the chip.
+- The proof shows the fault with one entry point per module too.
+- The bound buffers cost so much that Low misses its 33.3 ms on the AMD integrated GPU.
+
+## Left out on purpose
+
+- Radeon GPU Analyzer's offline mode, LLPC and RADV as judges: they are other compilers and don't have these faults.
+- A workaround only for AMD: two paths double what must be tested, and step 1 costs others nothing in a Frame.
+- New drivers, clocks or Windows timeouts: no driver found names a fix.

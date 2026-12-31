@@ -17,7 +17,7 @@ internal sealed unsafe class ViewEdges : IDisposable
     public static readonly ShaderRequest Shader = new("engine/shaders/edges.slang", "edgesVertex", "edgesFragment");
 
     private readonly Device _device;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkSampler _nearest;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
@@ -46,13 +46,7 @@ internal sealed unsafe class ViewEdges : IDisposable
         {
             ref var table = ref _device.PInvoke;
             var handle = _device.Handle;
-            fixed (byte* code = shader.Spirv.Span)
-            {
-                var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-                VkShaderModule module;
-                GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                _module = module;
-            }
+            _module = new PipelineShader(_device, shader);
 
             var samplerInfo = new VkSamplerCreateInfo
             {
@@ -138,7 +132,6 @@ internal sealed unsafe class ViewEdges : IDisposable
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
         table.vkDestroySampler.Invoke(handle, _nearest, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
     // Between a View's last rendering scope and the next View's first: its depth and stencil to read-only, which lets
@@ -228,8 +221,8 @@ internal sealed unsafe class ViewEdges : IDisposable
         fixed (byte* fragment = "edgesFragment\0"u8)
         {
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _module, Name = fragment };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -279,9 +272,7 @@ internal sealed unsafe class ViewEdges : IDisposable
                 DynamicState = &dynamic,
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return _module.CreateGraphics(cache, info);
         }
     }
 

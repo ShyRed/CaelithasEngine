@@ -174,8 +174,8 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     private readonly ILogger _logger;
     private readonly ImpostorWorkers _workers;
     private readonly List<Mesh> _pending = [];
-    private readonly VkShaderModule _bakeModule;
-    private readonly VkShaderModule _resolveModule;
+    private readonly PipelineShader _bakeModule;
+    private readonly PipelineShader _resolveModule;
     private readonly VkPipelineLayout _bakeLayout;
     private readonly VkPipeline[] _bakePipelines = new VkPipeline[2];
     private readonly VkDescriptorSetLayout _resolveSetLayout;
@@ -214,8 +214,8 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         var handle = _device.Handle;
         try
         {
-            _bakeModule = CreateModule(bake);
-            _resolveModule = CreateModule(resolve);
+            _bakeModule = new PipelineShader(_device, bake);
+            _resolveModule = new PipelineShader(_device, resolve);
             var range = new VkPushConstantRange { StageFlags = GraphicsStages, Size = (Brutal.ByteSize32)sizeof(BakePush) };
             var setLayout = materials.SetLayout;
             var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
@@ -241,11 +241,10 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             {
                 var info = new VkComputePipelineCreateInfo
                 {
-                    Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _resolveModule, Name = name },
+                    Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                     Layout = computeLayout,
                 };
-                VkPipeline pipeline;
-                GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+                var pipeline = _resolveModule.CreateCompute(cache, info);
                 _resolvePipeline = pipeline;
             }
 
@@ -595,8 +594,6 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         table.vkDestroyPipelineLayout.Invoke(handle, _resolveLayout, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _bakeLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _resolveSetLayout, null);
-        table.vkDestroyShaderModule.Invoke(handle, _resolveModule, null);
-        table.vkDestroyShaderModule.Invoke(handle, _bakeModule, null);
     }
 
     private static bool AnyCoarse(Mesh mesh)
@@ -893,6 +890,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                     Right = new float4(right.X, right.Y, right.Z, 0),
                     Up = new float4(up.X, up.Y, up.Z, 0),
                 };
+                _gpu.CheckAddresses(push);
                 table.vkCmdPushConstants.Invoke(commands, _bakeLayout, GraphicsStages, 0, sizeof(BakePush), &push);
                 table.vkCmdSetCullMode.Invoke(commands, material.DoubleSided ? VkCullModeFlags.None : VkCullModeFlags.BackBit);
                 table.vkCmdDrawIndexed.Invoke(commands, count, 1, (int)(firstIndex + first), (int)placement.Start, 0);
@@ -920,6 +918,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             FirstRow = (uint)(row * cell),
             Side = (uint)side,
         };
+        _gpu.CheckAddresses(resolve);
         table.vkCmdPushConstants.Invoke(commands, _resolveLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(ResolvePush), &resolve);
         table.vkCmdDispatch.Invoke(commands, (int)((resolve.Width + 7) / 8), (cell + 7) / 8, 1);
     }
@@ -1067,8 +1066,8 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
             var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &kindValue };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _bakeModule, Name = vertex, SpecializationInfo = &specialization };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _bakeModule, Name = fragment, SpecializationInfo = &specialization };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment, SpecializationInfo = &specialization };
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)PackedVertex.Bytes, InputRate = VkVertexInputRate.Vertex };
             var attributes = stackalloc VkVertexInputAttributeDescription[5];
             attributes[0] = new VkVertexInputAttributeDescription { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)0 };
@@ -1125,20 +1124,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                 DynamicState = &dynamic,
                 Layout = _bakeLayout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
-        }
-    }
-
-    private VkShaderModule CreateModule(CompiledShader shader)
-    {
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(_device.PInvoke.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
-            return module;
+            return _bakeModule.CreateGraphics(cache, info);
         }
     }
 
@@ -1166,7 +1152,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
 
     // impostor-bake.slang's push constants, cbuffer Bake.
     [StructLayout(LayoutKind.Sequential)]
-    private struct BakePush
+    private struct BakePush : IAddressRecord
     {
         public ulong Materials;
         public uint Material;
@@ -1175,11 +1161,14 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         public float4 Direction;
         public float4 Right;
         public float4 Up;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Materials) ? nameof(Materials) : null;
     }
 
     // impostor-resolve.slang's push constants, cbuffer Resolve.
     [StructLayout(LayoutKind.Sequential)]
-    private struct ResolvePush
+    private struct ResolvePush : IAddressRecord
     {
         public ulong Albedo;
         public ulong NormalDepth;
@@ -1187,6 +1176,10 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         public uint Rows;
         public uint FirstRow;
         public uint Side;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Albedo) || Albedo == zeros ? nameof(Albedo) :
+            GpuDevice.IsNull(NormalDepth) || NormalDepth == zeros ? nameof(NormalDepth) : null;
     }
 
     private struct Strip

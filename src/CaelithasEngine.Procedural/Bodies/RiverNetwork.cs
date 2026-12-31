@@ -228,7 +228,7 @@ internal sealed class RiverNetwork
     /// <returns>How many rivers still end on land or in shallower water.</returns>
     public int MeetSea(Func<double3, double> landAt, Func<int, bool> isSea)
     {
-        const int Ways = 24, Steps = 32;
+        const int Ways = 24, Steps = 32, Stride = 4;
         var (size, onLand) = (_grid.Size, 0);
         var step = OnToTheSea / Steps * (Math.PI / 2 / size);
         foreach (var (mouth, node) in _mouths)
@@ -249,20 +249,47 @@ internal sealed class RiverNetwork
             ahead -= end * double3.Dot(ahead, end);
             ahead *= 1 / ahead.Length();
             var side = double3.Cross(end, ahead);
-            var (best, least) = (default(double3), double.PositiveInfinity);
-            for (var way = 0; way < Ways; way++)
+            double3 PlaceAt(int k, int far)
             {
-                // Straight back counts as four times as far as ahead.
-                var angle = way * 2 * Math.PI / Ways;
-                var (cosine, sine) = (DetMath.Cos(angle), DetMath.Sin(angle));
-                var dear = 1 + (1.5 * (1 - cosine));
-                for (var far = 1; far <= Steps && far * dear < least; far++)
+                var place = end + (((ahead * DetMath.Cos(AngleOf(k))) + (side * DetMath.Sin(AngleOf(k)))) * (far * step));
+                return place * (1 / place.Length());
+            }
+
+            // Long steps along every way first, those most nearly ahead before the others, and then the short ones before the nearest two finds. A narrow
+            // water that all long steps leap over is only looked for where they find nothing at all.
+            Span<(int Way, int Far, double Cost)> nearest = [(-1, 0, double.PositiveInfinity), (-1, 0, double.PositiveInfinity)];
+            for (var k = 0; k < Ways; k++)
+            {
+                for (var far = Stride; far <= Steps && far * DearOf(k) < nearest[1].Cost; far += Stride)
                 {
-                    var place = end + (((ahead * cosine) + (side * sine)) * (far * step));
-                    place *= 1 / place.Length();
-                    if (landAt(place) < InTheSea)
+                    if (landAt(PlaceAt(k, far)) < InTheSea)
                     {
-                        (best, least) = (place, far * dear);
+                        var found = (k, far, far * DearOf(k));
+                        (nearest[0], nearest[1]) = found.Item3 < nearest[0].Cost ? (found, nearest[0]) : (nearest[0], found);
+                        break;
+                    }
+                }
+            }
+
+            var (best, least) = (default(double3), double.PositiveInfinity);
+            foreach (var (k, last, _) in nearest)
+            {
+                for (var far = last - Stride + 1; k >= 0 && far <= last && far * DearOf(k) < least; far++)
+                {
+                    if (far == last || landAt(PlaceAt(k, far)) < InTheSea)
+                    {
+                        (best, least) = (PlaceAt(k, far), far * DearOf(k));
+                    }
+                }
+            }
+
+            for (var k = 0; k < Ways && nearest[0].Way < 0; k++)
+            {
+                for (var far = 1; far <= Steps && far * DearOf(k) < least; far++)
+                {
+                    if (far % Stride != 0 && landAt(PlaceAt(k, far)) < InTheSea)
+                    {
+                        (best, least) = (PlaceAt(k, far), far * DearOf(k));
                     }
                 }
             }
@@ -288,6 +315,11 @@ internal sealed class RiverNetwork
         }
 
         return onLand;
+
+        // From straight ahead to both sides in turn, up to straight back, which counts as four times as far.
+        static double AngleOf(int k) => ((k & 1) == 0 ? k / 2 : -(k + 1) / 2) * 2 * Math.PI / Ways;
+
+        static double DearOf(int k) => 1 + (1.5 * (1 - DetMath.Cos(AngleOf(k))));
 
         double3 EndOf(int last)
         {
