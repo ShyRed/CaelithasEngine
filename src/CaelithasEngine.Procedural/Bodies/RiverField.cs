@@ -232,11 +232,13 @@ internal sealed class RiverField
     {
         var water = Dry;
         river = RiverWater.None;
+        var byRiver = 0.0;
         if (!place.Lakes.IsNone)
         {
             // Before the hills are made: what they stand on goes under the lake's level or over it, and near a shore they are low.
             var (own, strong) = (smooth, strength);
-            (smooth, strength) = place.Lakes.Ground(smooth - rise, strength, place.IsNear ? Ease((LandKeeps - place.Least) / (LandKeeps - 300)) : 0);
+            byRiver = place.IsNear ? Ease((LandKeeps - place.Least) / (LandKeeps - 300)) : 0;
+            (smooth, strength) = place.Lakes.Ground(smooth - rise, strength, byRiver);
             smooth += rise;
             noise = smooth + (strong > 0 ? (noise - own) * (strength / strong) : 0);
         }
@@ -268,7 +270,7 @@ internal sealed class RiverField
         {
             // Level to a foot or so, whatever hills and valleys would be.
             var ripples = Math.Clamp(Ripples * (place.Noise[0] + place.Noise[1]), -MostRipples, MostRipples) * _size;
-            height = (place.Lakes.Filled((height * _size) - rise, ripples, out inBed) + rise) / _size;
+            height = (place.Lakes.Filled((height * _size) - rise, byRiver, ripples, out inBed) + rise) / _size;
         }
 
         if (place.IsNear)

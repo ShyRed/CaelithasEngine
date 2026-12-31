@@ -518,10 +518,7 @@ internal sealed class LakeField
         {
             var rise = _size * Bank * (Shore - weight) / Shore;
 
-            // Beside a river the land keeps its height up to the shore, or a river that passes would run on a dam.
-            var own = Ease((Shore - weight) / (Shore - Free));
-            own += (1 - own) * byRiver * Ease((Shore - weight) / (Shore - Holds));
-            var stands = rise + (Math.Max(0, smooth - level - rise) * own);
+            var stands = rise + (Math.Max(0, smooth - level - rise) * OwnAt(weight, byRiver));
             return (level + stands, Math.Min(strength, Math.Max(_size * AtShore, (stands - _size) / HillsReach)));
         }
 
@@ -532,13 +529,13 @@ internal sealed class LakeField
     }
 
     // A bed's ground: how high it is, and how far inside the place lies. inLake: the weight of the water that stands in it today, 0 for none.
-    private (double Height, double Inside) FilledOf(int bed, double weight, double height, double inLake, double ripples)
+    private (double Height, double Inside) FilledOf(int bed, double weight, double height, double byRiver, double inLake, double ripples)
     {
         // Where wetter times had water up to its brim, that much lower water stands today. So the ground within comes down by as much.
         var level = _levels[bed];
         var over = EdgeAt(weight, height - (Brims is { } brims ? brims[bed] : level));
         var inside = -over / (_size * (over > 0 ? Bank : Floor));
-        var stands = over + (Math.Max(0, height - level - over) * Ease((Shore - weight) / (Shore - Free)));
+        var stands = over + (Math.Max(0, height - level - over) * OwnAt(weight, byRiver));
         var water = inLake > 0 ? EdgeAt(inLake, height - level) : double.PositiveInfinity;
 
         // No water where the bed's level doesn't hold any more.
@@ -554,6 +551,13 @@ internal sealed class LakeField
     {
         var own = _size * Own * (1 - Ease((weight - Shore) / (OwnTo - Shore)));
         return Math.Clamp(over, -own, own) + OverAt(weight);
+    }
+
+    // How much of its own height the ground has outside. Beside a river it keeps that up to the shore, or a river that passes would run on a dam.
+    private static double OwnAt(double weight, double byRiver)
+    {
+        var own = Ease((Shore - weight) / (Shore - Free));
+        return own + ((1 - own) * byRiver * Ease((Shore - weight) / (Shore - Holds)));
     }
 
     // How far a lake's bank stands over its water, or its floor under it, by the cells alone.
@@ -674,10 +678,11 @@ internal sealed class LakeField
         /// <summary>The ground in and beside a dry bed. What water left there has filled all that lies lower than its floor, so bed and lake end where the ground
         /// crosses that, with its own bays and islands (<see cref="FilledOf"/>).</summary>
         /// <param name="height">The ground as it is without them, in metres.</param>
+        /// <param name="byRiver">How near a river is, 1 beside it.</param>
         /// <param name="ripples">How uneven the floor is, in metres.</param>
         /// <param name="inside">How far inside the bed the place lies, as <see cref="LiquidSample.LakeBed"/>.</param>
-        public readonly double Filled(double height, double ripples, out double inside) =>
-            Beds.Filled(height, IsLakeOfBed ? Lakes.Weight : 0, ripples, out inside);
+        public readonly double Filled(double height, double byRiver, double ripples, out double inside) =>
+            Beds.Filled(height, byRiver, IsLakeOfBed ? Lakes.Weight : 0, ripples, out inside);
     }
 
     /// <summary>The lakes near a place, or the beds, three at most; <c>default</c> for none. All count together, so nothing leaps where one takes over from
@@ -785,7 +790,7 @@ internal sealed class LakeField
         }
 
         /// <summary>As <see cref="Near.Filled"/>, of these beds.</summary>
-        internal readonly double Filled(double height, double inLake, double ripples, out double inside)
+        internal readonly double Filled(double height, double byRiver, double inLake, double ripples, out double inside)
         {
             Span<double> shares = stackalloc double[3];
             var free = Shares(shares);
@@ -793,7 +798,7 @@ internal sealed class LakeField
             inside = 0;
             for (var k = 0; k < _count; k++)
             {
-                var (own, within) = _of[k].FilledOf(_lakes[k], _weights[k], height, k == Main ? inLake : 0, ripples);
+                var (own, within) = _of[k].FilledOf(_lakes[k], _weights[k], height, byRiver, k == Main ? inLake : 0, ripples);
                 (filled, inside) = (filled + (shares[k] * own), inside + (shares[k] * within));
             }
 
