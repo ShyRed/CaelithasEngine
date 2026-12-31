@@ -78,6 +78,8 @@ MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, 
 
 One person seen from 3 m behind, walking through the meadow at Low on an AMD integrated GPU (RDNA 2), 1280 × 720, with against without in one launch (2026-12-30): +0.17, −0.17 and +0.16 ms of GPU a Frame on 26.2, shadow included [M]. That is no more than the rounds differ by themselves. At that distance Low most likely drew the level of 2,500 triangles, not that of 8,000. The shadow pass took +0.10, −0.02 and +0.05 ms, the shading of solid things 0.01 to 0.04 more and that of grass, which the person hides, 0.04 less. Making the first person's bones takes about 0.1 s, as the base body is unpacked, and 1.5 ms after that; the mesh takes 1.5 to 2.5 s of a worker. So ask for both on a worker. That was without loose clothes. Measured again with them, in the same place and way (2026-12-31, three rounds each): in the tunic −0.10, +0.05 and +0.07 ms, in wool and leather −0.05, 0.00 and +0.10, with hood and cape +0.14, +0.24 and +0.25 on 25.7 [M]. Clothes add no triangles, as the budget is for all together; the mesh with them takes 2.3 to 3.7 s.
 
+**The guard, who stands** (helm, collar of its own material, and the iron hat on the bench), on the same machine and at the same size, with against without in one launch, three rounds (2026-12-31): +0.08, +0.11 and +0.13 ms of GPU a Frame on 19.8 from 3 m, and +0.21, +0.29 and +0.25 ms on 18.6 from 1.5 m, shadow included [M]. The main thread's time doesn't differ by more than the rounds do.
+
 ## Known limits
 
 - **A skirt doesn't lag or swing,** and its folds stay where they are while it moves.
