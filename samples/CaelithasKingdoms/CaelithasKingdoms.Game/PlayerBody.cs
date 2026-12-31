@@ -76,6 +76,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // The camera behind the player; null while it stands at their eyes.
     public FollowCamera? Behind => _behind is { Reach: > 0 } ? _behind : null;
 
+    // Where the player's feet are to be seen and what carries them, in the body-fixed frame. Without a body nobody stands anywhere.
+    public FootPlace Feet => _character is { } body ? new FootPlace(body.ViewPosition.Offset, body.GroundNormal, body.Footing is Footing.Ground or Footing.Steep) : default;
+
     // How the player moves, in m/s, in the body-fixed frame.
     public double3 WayVelocity => _character?.Velocity ?? default;
 
