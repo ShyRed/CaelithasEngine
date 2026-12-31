@@ -8,6 +8,7 @@ using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Tests.Shaders;
+using CaelithasEngine.Rendering.Tests.Views;
 using CaelithasEngine.Rendering.Ui;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -318,7 +319,8 @@ public sealed class ShaderCodeTests
         shaders.SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader.Request.Module, Spirv: EngineShaders.Alone(shader, entry)))
             .Select(stage => (stage.Module, stage.Spirv, Convert.ToHexString(SHA256.HashData(stage.Spirv.Span))));
 
-    // Every pipeline of the engine; a renderer's start makes the rest. Returns the shaders of tests among them, which no list of the engine's names.
+    // Every pipeline of the engine, and a reader of the gust map, which whoever bends or blows will be; a renderer's start makes the rest.
+    // Returns the shaders of tests among them, which no list of the engine's names.
     private static IReadOnlyList<CompiledShader> MakePipelines(TestHost host)
     {
         var renderer = host.Game.Rendering;
@@ -332,7 +334,9 @@ public sealed class ShaderCodeTests
         renderer.PostEffects = renderer.PostEffects with { LocalExposureHighlights = 0.5f };
         renderer.Settings = renderer.Settings with { TemporalAa = true, LocalExposure = true, Mist = MistQuality.High };
         renderer.MakeEveryPipeline();
-        return [];
+        var gusts = GustMapGpuTests.Compile(host.Game.Assets.Cache);
+        GustMapGpuTests.Destroy(renderer.Gpu, GustMapGpuTests.MakePipeline(renderer.Gpu, gusts));
+        return [gusts];
     }
 
     private sealed class NoUi : IUiSource
