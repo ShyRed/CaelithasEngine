@@ -67,6 +67,9 @@ internal sealed class HeldWaters
     // The fine cells of a dry basin's bed that lie beside another lake's coarse cell, a bit each; null for a body without a dry basin.
     private readonly ushort[]? _beside;
 
+    // How high rivers end in a dry basin's bed, by coarse cell, and below what height its fine cells are of it; null for a body without one.
+    private readonly (float Ends, float Below)[]? _flat;
+
     // Where a dry basin's water ends: no sea, though nothing goes on from there.
     private readonly bool[] _isDryEnd;
     private readonly bool[] _isLarge;
@@ -154,6 +157,9 @@ internal sealed class HeldWaters
         }
 
         _beside = closed.Count > 0 ? new ushort[_coarse.Count] : null;
+        WetTimes = HasLakes && Loses is not null ? lakes!.Value.Lakes.WetTimes : 1;
+        _flat = closed.Count > 0 && WetTimes > 1 ? new (float, float)[_coarse.Count] : null;
+        _flat?.AsSpan().Fill((float.NaN, float.NaN));
         foreach (var basin in all)
         {
             if (!closed.TryGetValue(basin.Id, out var bed))
@@ -169,7 +175,17 @@ internal sealed class HeldWaters
             // Dry, or with water on some of its fine cells.
             var end = bed.Find(cell => _next[cell] < 0);
             _water[end] += (long)(runoff[end] * Erosion.UnitsPerMetre) * _coarse.Area(end);
-            var level = DryBasins.LevelOf(_coarse, bed, _water[end], water!, this, _ground);
+            var (heights, losses) = DryBasins.CellsOf(_coarse, bed, water!, this, _ground);
+            var level = (float)DryBasins.LevelOf(heights, losses, _water[end]);
+            if (_flat is not null && DryBasins.LevelOf(heights, losses, _water[end] * WetTimes) is var was && !double.IsNaN(was))
+            {
+                var ends = float.IsNaN(level) ? Math.Max(0, heights[0]) : level;
+                foreach (var cell in bed)
+                {
+                    _flat[cell] = (ends, (float)Math.Min(was, ends + (DryBasins.Filled * limits.Scale)));
+                }
+            }
+
             foreach (var cell in bed)
             {
                 (_isLake[cell], _surface[cell]) = float.IsNaN(level) ? (false, Math.Max(0, height[cell])) : (true, level);
@@ -256,6 +272,18 @@ internal sealed class HeldWaters
 
     /// <summary>The level of the lake in a coarse cell; NaN for one without a lake.</summary>
     public float LakeIn(int block) => _isLake[block] ? _surface[block] : float.NaN;
+
+    /// <summary>As <see cref="Lakes.WetTimes"/>: 1 where no basin has a bed.</summary>
+    public double WetTimes { get; }
+
+    /// <summary>How high rivers end in the bed of a coarse cell's dry basin: at the level of its water, or on its lowest ground. NaN for one without a
+    /// bed, as where <see cref="Lakes.WetTimes"/> asks for none.</summary>
+    public float BedIn(int block) => _flat is null ? float.NaN : _flat[block].Ends;
+
+    /// <summary>Whether a fine cell lies in such a bed: water covered it when there was more. What stands there today does too.</summary>
+    /// <param name="cell">The fine cell's number on the body.</param>
+    /// <param name="height">Coarse ground there.</param>
+    public bool IsInBed(int cell, float height) => _flat is not null && BlockOf(cell) is var block && height < _flat[block].Below && MayBeWet(cell, block);
 
     /// <summary>Whether a fine cell can have the water of its coarse cell's lake. One of a dry basin's bed beside another lake can't.</summary>
     /// <remarks>A bed may reach up to a full lake, or to another bed over the divide. The ground there goes down to that one, often below this one's
@@ -536,6 +564,17 @@ internal sealed class HeldWaters
         foreach (ref var bed in beds)
         {
             var ground = _ground.At(bed.Cell);
+            if (IsInBed(bed.Cell, ground))
+            {
+                // A dry basin's floor is flat, so a river has come down at its edge. One that only crosses it to a higher one doesn't.
+                bed.Level = BedIn(BlockOf(bed.Cell));
+                if (bed.Down >= 0 && At(bed.Down, _ground.At(bed.Down), out var next) != Water.None)
+                {
+                    bed.Level = Math.Max(bed.Level, next);
+                }
+
+                continue;
+            }
 
             // As deep as it needs where water makes the hills, as none of them dips below it. Where noise does, only as deep as that lets it. On
             // steep coasts the noise is far stronger than the land is high, and a river has to come down all the same.

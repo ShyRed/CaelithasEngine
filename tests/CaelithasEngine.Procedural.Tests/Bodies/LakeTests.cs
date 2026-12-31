@@ -401,7 +401,10 @@ public sealed class LakeTests
     [Fact]
     public void ExactGround_AtALake_HasItsWater_ItsClassAndItsIce()
     {
-        var recipe = new BodyRecipe { Seed = 1, Lakes = Lakes.Natural };
+        var recipe = new BodyRecipe
+        {
+            Seed = 1, Lakes = Lakes.Natural, SurfaceClasses = SurfaceClasses.Default.Before("lake", new SurfaceClass("clear shallows") { LakeBed = (0, 0.7), Liquid = SurfaceLiquid.Lake }),
+        };
         var map = SharedBodies.Bake(recipe);
         var (lake, level) = map.Layer<int>("lake") is var lakes && Lake.Of(map).Where(one => !one.IsClosed && one.Level > 5).MaxBy(one => one.Cells) is var largest
             ? (Enumerable.Range(0, map.Grid.Count).Where(cell => lakes[cell] == largest.Id).MinBy(cell => map.Layer<float>("height")[cell]), largest.Level)
@@ -429,7 +432,11 @@ public sealed class LakeTests
             if (at.IsLake && at.DepthAt(chunk.Heights[SurfaceChunk.IndexOf(i, j)]) > 1)
             {
                 Assert.Equal(level, at.Level, 1e-3);
-                Assert.Equal("lake", surface.SampleClass(direction)?.Name);
+
+                // A row may ask how far inside the bed it is, of a full lake too. The edges' noise moves that by a little.
+                var bed = at.LakeBed!.Value;
+                Assert.Equal(here.LakeBed, at.LakeBed);
+                Assert.True(surface.SampleClass(direction)?.Name is var name && (Math.Abs(bed - 0.7) < 0.03 ? name is "lake" or "clear shallows" : name == (bed < 0.7 ? "clear shallows" : "lake")), $"{name} at {bed}.");
                 Assert.InRange(at.FrozenShare, 0, 1);
                 wet++;
             }
@@ -437,6 +444,38 @@ public sealed class LakeTests
 
         Assert.InRange(wet, 20, int.MaxValue);
         Assert.True(plain.TryGround(node, out var dry) && !dry.SampleLiquid(place).IsLake);
+
+        // On a dry basin's floor lies salt, at each point of a Node and at a place alone, and no water.
+        var arid = new BodyRecipe { Seed = 1, OceanShare = 0.3, MeanTemperature = 298, Lakes = Lakes.Natural };
+        var flat = launch.Regions.Of(arid, SharedBodies.Bake(arid), 3);
+        launch.UntilExact(flat, new NodeId(0, 9, 0, 0));
+        var beds = flat.Wear!.BodyWaters.Lakes!;
+        var cells = BodyGrid.Whole(beds.Size);
+        var floor = cells.Direction(Enumerable.Range(0, cells.Count).First(cell => beds.At(cells.Direction(cell)) is { Weight: 0, Beds: { Weight: > 0.95, Nearest: > 50 } }));
+        var salt = CubeSphere.NodeAt(floor, 14);
+        launch.UntilExact(flat, salt);
+        Assert.True(flat.TryGround(salt, out var pan));
+        pan.Build(salt, chunk);
+        var classes = new ushort[SurfaceChunk.TileLength];
+        pan.BuildClasses(chunk, classes);
+        var salty = 0;
+        for (var k = 0; k < 65 * 65; k += 7)
+        {
+            var direction = CubeSphere.LatticeDirection(salt, k % 65, k / 65, SurfaceChunk.Quads);
+            if (pan.SampleLiquid(direction) is { RiverWidth: <= 0 } under)
+            {
+                Assert.True(under.DepthAt(pan.Sample(direction).Height) == 0 && pan.SampleClass(direction)?.Name == "salt flat", $"{pan.SampleClass(direction)?.Name} at {direction}.");
+                salty += pan.Classes[SurfaceChunk.UnpackClasses(classes[SurfaceChunk.IndexOf(k % 65, k / 65)]).First].Name == "salt flat" ? 1 : 0;
+            }
+        }
+
+        Assert.InRange(salty, 100, int.MaxValue);
+
+        // The map has it too, but not for a body whose ground has no beds.
+        Assert.Contains("salt flat", Names(arid));
+        Assert.DoesNotContain("salt flat", Names(arid with { Lakes = new Lakes { Evaporation = 1 } }));
+
+        static IEnumerable<string> Names(BodyRecipe of) => SharedBodies.Bake(of).Layer<byte>("class") is var rows ? Enumerable.Range(0, 6 * 64 * 64).Select(cell => of.SurfaceClasses[rows[cell]].Name).Distinct() : [];
 
         // A lake is frozen for as much of the year as its air is, all of it on a frozen world.
         var cold = BodyRecipe.Frozen with { Seed = 1, Lakes = Lakes.Natural };

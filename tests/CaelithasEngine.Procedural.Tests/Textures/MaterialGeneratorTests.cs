@@ -36,6 +36,9 @@ public sealed class MaterialGeneratorTests
     [InlineData(MaterialTemplate.GreyWood)]
     [InlineData(MaterialTemplate.Wool)]
     [InlineData(MaterialTemplate.Leather)]
+    [InlineData(MaterialTemplate.Ash)]
+    [InlineData(MaterialTemplate.AshenCoal)]
+    [InlineData(MaterialTemplate.Embers)]
     public void Template_FixedSeed_EveryMapIsPure(MaterialTemplate template)
     {
         GoldenTest.CheckPure(new MaterialGenerator(), MaterialRecipe.From(template, Seed.From(7), 128), (bundle, golden) =>
@@ -167,7 +170,7 @@ public sealed class MaterialGeneratorTests
 
     // What a kind of ground asks for is what its maps show, whatever its Seed: its colour, how large its stones are, how much lichen is on it, and how much
     // its brightness varies, which photographs have far more of than paint (docs/research/volcanic-ground.md). Broken lava, cinder and a river's gravel
-    // come from one Recipe.
+    // come from one Recipe, a dry lake's salt and mud from another.
     [Fact]
     public void Ground_AnySeed_ShowsWhatItsRecipeAsksFor()
     {
@@ -179,11 +182,13 @@ public sealed class MaterialGeneratorTests
             var broken = Seen(GroundMaterials.Of(RubbleGround.BrokenLava, seed, size));
             var cinder = Seen(GroundMaterials.Of(RubbleGround.Cinder, seed, size));
             var gravel = Seen(GroundMaterials.Of(RubbleGround.RiverGravel, seed, size));
-            foreach (var (name, seen, least, most) in (ReadOnlySpan<(string, Ground, double, double)>)
-                [("lava", lava, 0.010, 0.030), ("broken lava", broken, 0.025, 0.060), ("cinder", cinder, 0.030, 0.070), ("gravel", gravel, 0.12, 0.26)])
+            var salt = Seen(GroundMaterials.Of(CrustGround.Salt, seed, size));
+            var mud = Seen(GroundMaterials.Of(CrustGround.Mud, seed, size));
+            foreach (var (name, seen, least, most, calm, rough) in (ReadOnlySpan<(string, Ground, double, double, double, double)>)
+                [("lava", lava, 0.010, 0.030, 0.3, 1.1), ("broken lava", broken, 0.025, 0.060, 0.3, 1.1), ("cinder", cinder, 0.030, 0.070, 0.3, 1.1), ("gravel", gravel, 0.12, 0.26, 0.3, 1.1), ("salt", salt, 0.45, 0.62, 0.03, 0.3), ("mud", mud, 0.15, 0.26, 0.1, 0.5)])
             {
                 Assert.True(seen.Brightness >= least && seen.Brightness <= most, $"{name}, seed {number}: {seen.Brightness:0.000} bright");
-                Assert.True(seen.Varies is > 0.3 and < 1.1, $"{name}, seed {number}: varies by {seen.Varies:0.00}");
+                Assert.True(seen.Varies > calm && seen.Varies < rough, $"{name}, seed {number}: varies by {seen.Varies:0.00}");
             }
 
             // It is darker than old lava, which is grown over.
@@ -194,6 +199,11 @@ public sealed class MaterialGeneratorTests
 
             var bare = Seen(GroundMaterials.Of(RubbleGround.BrokenLava with { Lichen = 0 }, seed, size));
             Assert.True(broken.Brightness > bare.Brightness, $"seed {number}: lichen makes {bare.Brightness:0.000} to {broken.Brightness:0.000}");
+
+            // Ridges of salt along the cracks are brighter than what lies between.
+            var ridged = Seen(GroundMaterials.Of(CrustGround.SaltPlates, seed, size));
+            var flat = Seen(GroundMaterials.Of(CrustGround.SaltPlates with { Edge = 0 }, seed, size));
+            Assert.True(ridged.Brightness > flat.Brightness, $"seed {number}: ridges make {flat.Brightness:0.000} to {ridged.Brightness:0.000}");
 
             // The form for weak GPUs has all of the gaps' darkness in its colour.
             var plain = Seen(GroundMaterials.Of(RubbleGround.BrokenLava, seed, size, isPlain: true));

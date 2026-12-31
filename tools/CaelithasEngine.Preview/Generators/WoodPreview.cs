@@ -50,6 +50,9 @@ internal sealed class WoodPreview : PreviewGenerator<WoodFile>
         return new Recipe(file);
     }
 
+    internal static uint Paint((uint R, uint G, uint B) colour, uint by) =>
+        (colour.R * (by & 0xFF) / 255) | ((colour.G * ((by >> 8) & 0xFF) / 255) << 8) | ((colour.B * ((by >> 16) & 0xFF) / 255) << 16) | 0xFF00_0000u;
+
     private sealed class Recipe(WoodFile file) : PreviewRecipe
     {
         public static WoodRecipe For(WoodFile file, ulong seed) => new(Seed.From(seed))
@@ -64,9 +67,6 @@ internal sealed class WoodPreview : PreviewGenerator<WoodFile>
             var mesh = Generator.Generate(For(file, seed), new GenContext(scratch));
             return MeshPaint.Output(mesh, () => MeshPaint.Repaint(mesh, (slot, vertex) => Paint(Colours[slot], vertex.Color), _ => false));
         }
-
-        private static uint Paint((uint R, uint G, uint B) colour, uint by) =>
-            (colour.R * (by & 0xFF) / 255) | ((colour.G * ((by >> 8) & 0xFF) / 255) << 8) | ((colour.B * ((by >> 16) & 0xFF) / 255) << 16) | 0xFF00_0000u;
     }
 }
 

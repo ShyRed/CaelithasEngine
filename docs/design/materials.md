@@ -37,7 +37,7 @@ Filament's model: GGX D, height-correlated Smith V, Schlick F with f90 = 1, Lamb
 
 `Brdf` is the CPU mirror. Property tests on it check that D is normalised, that a white furnace gains no energy at any roughness and loses under 5% with compensation, that each lobe is reciprocal, and that specular anti-aliasing only widens a lobe within its threshold.
 
-Light units: `light.rgb` is a white Lambertian's response, so direct light is `(diffuse + π · specular) · light · n·l`. The flat ambient term lights `diffuse + E_spec`. Emission is in cd/m², scaled by the View's exposure (`ViewConstants.sky.w`). GGX at the roughness floor peaks at millions times the light's colour at grazing angles, so a fragment scales its light down to 32,768, keeping hue, and zeroes NaN, as every Scene Target writer does ([hdr-output.md](hdr-output.md)).
+Light units: `light.rgb` is a white Lambertian's response, so direct light is `(diffuse + π · specular) · light · n·l`. The flat ambient term lights `diffuse + E_spec`. Emission is in cd/m², scaled by the View's exposure (`ViewConstants.sky.w`), and keeps its colour in the dark as a flame does ([local-lights.md](local-lights.md)): past 1.5 stops over middle grey it hardly grows brighter. `Material.Emissive` is the one value of a material that may change while it is drawn: its row is compared each Frame anyway. GGX at the roughness floor peaks at millions times the light's colour at grazing angles, so a fragment scales its light down to 32,768, keeping hue, and zeroes NaN, as every Scene Target writer does ([hdr-output.md](hdr-output.md)).
 
 ## Vertices and pipelines
 

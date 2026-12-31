@@ -44,7 +44,7 @@ They are the base that ready-made clips are to ride on (maintainer, 2026-12-30),
 
 ## A knee that folds more than the elbow
 
-A leg of three segments folds at both joints together (`ThreeBoneIk`). A hind leg does so evenly; a deer's foreleg folds more at the knee as it swings. `Leg.Fold` says how much more, 1 by default. It rises until 0.4 of the swing and is gone by 0.7: a leg that stands bends evenly, and one share for all of the swing opened the knee faster than an animal's. Held against Muybridge's elk (plate 692):
+A leg of three segments folds at both joints together (`ThreeBoneIk`). A hind leg does so evenly; a deer's foreleg folds more at the knee as it swings. `Leg.Fold` says how much more, 1 by default. Folded unevenly some limbs get longer again on their way: the joints stop there, and a share by which a leg would get longer as soon as it folds from rest is held short of that (the hind's forelegs would be at 2.9). It rises until 0.4 of the swing and is gone by 0.7: a leg that stands bends evenly, and one share for all of the swing opened the knee faster than an animal's. Held against Muybridge's elk (plate 692):
 
 | Foreleg as it swings, in a trot | Elk | Even | The hind's, 2.25 |
 | --- | --- | --- | --- |

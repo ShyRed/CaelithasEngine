@@ -99,7 +99,7 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
                 new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Figure"), pool: game.Generation);
             var sink = new Sink(this);
             _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
-            _scheduler.Add(new HumanMeshGenerator(), sink).Request(new HumanMeshRecipe(Traveller, HumanLook.InTunic), 0, out _);
+            _scheduler.Add(new HumanMeshGenerator(), sink).Request(new HumanMeshRecipe(Traveller, HumanLook.InHood), 0, out _);
             _cloths = _scheduler.Add(new MaterialTextureGenerator(), sink, MaterialTextures.Codec);
         }
 
