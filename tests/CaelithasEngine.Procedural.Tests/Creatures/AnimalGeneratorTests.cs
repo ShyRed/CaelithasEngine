@@ -12,6 +12,8 @@ public sealed class AnimalGeneratorTests
     [Theory]
     [InlineData("hind", 1.05f, "1a5a0f27f916e7bab7db8fd25c8760d2")]
     [InlineData("barrel", 0.7f, "ec34bab8539f0f392785113fbd39fbde")]
+    [InlineData("horse", 1.5f, "9323f5dfae5d26af06ebccfacb0e6e80")]
+    [InlineData("donkey", 1.1f, "a35acadd9a1ad1e35eb644cfd222dbb9")]
     public void Bones_and_gait_are_pinned(string kind, float height, string hash) =>
         GoldenTest.Check(new AnimalGenerator(), AnimalRecipe.From(Plan(kind), height, Seed.From(7)), version: 4, hash, static (animal, golden) =>
         {
@@ -23,6 +25,10 @@ public sealed class AnimalGeneratorTests
             foreach (var leg in animal.Skeleton.Legs)
             {
                 golden.Add(leg.Upper).Add(leg.Lower).Add(leg.Cannon).Add(leg.Foot).Add<Vector3>([leg.Sole, leg.Pole]).Add<float>([leg.Toe, leg.Blade, leg.Heel, leg.Fold]);
+                if (leg.Hoof >= 0)
+                {
+                    golden.Add(leg.Hoof).Add<float>([leg.Gives, leg.Tucks]);
+                }
             }
 
             golden.Add(animal.Skeleton.Head).Add<float>([animal.Physics.Mass, animal.Height]).Add(animal.Faster.Length);
@@ -38,7 +44,7 @@ public sealed class AnimalGeneratorTests
             }
         });
 
-    // Two animals from numbers alone, one lean on long legs and one a barrel on short ones. The skin is one closed body in every Detail
+    // Animals from numbers alone: one lean on long legs, one a barrel on short ones, a horse and a donkey, whose hooves are bones of their own and whose manes lie along their necks. The skin is one closed body in every Detail
     // Level, as high and as heavy as the plan says: a side view that fits can still hold twice the flesh. And each place on it moves with
     // the bones that lie there: a hoof with its own foot alone, nothing on the left with a bone on the right, and no edge of it is torn
     // between two bones. Its coat's zones lie where they say: here a white belly, and legs that are red inside and blue outside.
@@ -46,13 +52,18 @@ public sealed class AnimalGeneratorTests
     [Trait("Category", "Slow")]
     [InlineData("hind", 1.05f)]
     [InlineData("barrel", 0.7f)]
+    [InlineData("horse", 1.5f)]
+    [InlineData("donkey", 1.1f)]
     public void An_animal_is_one_closed_body_that_moves_with_its_own_bones(string kind, float height)
     {
         var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
         var context = new GenContext(new GenScratch(16 << 20));
         var animal = new AnimalGenerator().Generate(recipe, context);
-        var skin = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, kind == "hind" ? Coat with { Zones = Coat.Zones.Add(new("eye", new(0.01f))) } : Coat), context);
-        var (names, feet) = (animal.Names.All, animal.Skeleton.Legs.Select(static leg => leg.Foot).ToArray());
+
+        // One stands beside a horse, so its mesh is finer, as the sample's is.
+        var fineness = kind == "horse" ? 1.6f : 1;
+        var skin = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe, kind == "hind" ? Coat with { Zones = Coat.Zones.Add(new("eye", new(0.01f))) } : Coat) { Fineness = fineness }, context);
+        var (names, feet) = (animal.Names.All, animal.Skeleton.Legs.Select(static leg => leg.Hoof < 0 ? leg.Foot : leg.Hoof).ToArray());
         Assert.Equal(animal.Skeleton.Joints, skin.Joints);
         for (var level = 0; level < MeshBundle.LevelCount; level++)
         {
@@ -60,7 +71,7 @@ public sealed class AnimalGeneratorTests
 
             // At the coarsest, both faces of a thin ear may meet in an edge.
             ClosedMesh.Check(mesh, $"{kind}, level {level}", mayTouch: level == MeshBundle.LevelCount - 1);
-            Assert.InRange(mesh.Triangles, 1, AnimalMeshGenerator.Budgets.Of(level));
+            Assert.InRange(mesh.Triangles, 1, AnimalMeshGenerator.BudgetsAt(fineness).Of(level));
 
             // Her eyes are a few dark places on a smooth head: they stay down to the level that Low draws from 15 m.
             Assert.True(kind != "hind" || level > 2 || new[] { 1, -1 }.All(side => mesh.Vertices.ToArray().Any(vertex => (vertex.Color & 255) < 20 && vertex.Position.X * side > 0)), $"{kind}, level {level}: an eye is gone");
@@ -68,6 +79,7 @@ public sealed class AnimalGeneratorTests
 
         var fine = skin.Levels[0];
         var hock = recipe.Plan.Parts.Single(static part => part.Name == "hind leg").Joints[^1].Side;
+        var fur = kind is "horse" or "donkey" ? 0.005 : 0.02;
         var (volume, area) = (0.0, 0.0);
         for (var i = 0; i < fine.Indices.Length; i += 3)
         {
@@ -76,8 +88,8 @@ public sealed class AnimalGeneratorTests
             area += Vector3.Cross(b - a, c - a).Length() / 2;
         }
 
-        // Flesh and bone are as heavy as water; the coat, 2 cm of air, weighs nothing.
-        var flesh = (volume - (area * 0.02)) * 1000;
+        // Flesh and bone are as heavy as water; the coat, 2 cm of air on a deer and half of one on a horse, weighs nothing.
+        var flesh = (volume - (area * fur)) * 1000;
         Assert.InRange(flesh, animal.Physics.Mass * 0.85, animal.Physics.Mass * 1.1);
         Assert.InRange(fine.BoundsMin.Y, -0.01f * height, 0.01f * height);
         var jump = (Share: 0, At: Vector3.Zero);
@@ -118,6 +130,8 @@ public sealed class AnimalGeneratorTests
     [Trait("Category", "Slow")]
     [InlineData("hind", 1.05f)]
     [InlineData("barrel", 0.7f)]
+    [InlineData("horse", 1.5f)]
+    [InlineData("donkey", 1.1f)]
     public void Hair_lies_along_every_part(string kind, float height)
     {
         var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
@@ -168,7 +182,7 @@ public sealed class AnimalGeneratorTests
         }
     }
 
-    // 300 hinds weigh as unlike as measured ones do, 12 to 14% about their mean (docs/design/creatures.md), and the coats of a few lie between a redder and a greyer one.
+    // 300 hinds weigh as unlike as measured ones do, 12 to 14% about their mean (docs/design/animals.md), and the coats of a few lie between a redder and a greyer one.
     [Fact]
     public void Hinds_of_a_herd_differ_as_real_ones_do()
     {
@@ -208,7 +222,35 @@ public sealed class AnimalGeneratorTests
         ],
     };
 
-    private static AnimalPlan Plan(string kind) => kind == "hind" ? AnimalPlan.RedDeerHind : TestAnimals.Barrel;
+    // A horse's legs have the lengths measured on real ones, from joint to joint as a share of the height at the withers (docs/research/horse-and-riding.md), and her feet land as published: in the walk a
+    // quarter of the stride apart, in the canter one hind foot, then the other with the fore one across from it, then the leading one.
+    [Fact]
+    public void A_horse_has_a_horses_bones_and_footfalls()
+    {
+        var horse = new AnimalGenerator().Generate(AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.53f, Seed.From(1)) with { Variety = 0, GirthVariety = 0 }, new GenContext(new GenScratch(0)));
+        Assert.InRange(horse.Physics.Mass, 500, 600);
+        var bones = horse.Skeleton.Bones;
+        for (var i = 0; i < 4; i++)
+        {
+            var leg = horse.Skeleton.Legs[i];
+            float[] measured = i < 2 ? [0.245f, 0.3f, 0.262f] : [0.216f, 0.243f, 0.193f];
+            int[] chain = [leg.Upper, leg.Lower, leg.Cannon, leg.Foot];
+            for (var k = 0; k < 3; k++)
+            {
+                var share = Vector3.Distance(bones[chain[k]].Position, bones[chain[k + 1]].Position) / horse.Height;
+                Assert.True(Math.Abs((share / measured[k]) - 1) < 0.05f, $"Bone {k} of leg {i} is {share:F3} of the height, measured is {measured[k]}.");
+            }
+        }
+
+        // Hind left and right, fore left and right.
+        Assert.Equal([0, 0.5f, 0.25f, 0.75f], horse.Gait.Phases);
+        Assert.Equal([0, 0.5f, 0.5f, 0], horse.Faster[0].Phases);
+        Assert.Equal([0, 0.25f, 0.25f, 0.5f], horse.Faster[1].Phases);
+        Assert.InRange(horse.Gait.Speed, 1.48f * 0.9f, 1.48f * 1.1f);
+        Assert.InRange(horse.Gait.Stride, 1.8f * 0.9f, 1.8f * 1.1f);
+    }
+
+    private static AnimalPlan Plan(string kind) => kind switch { "hind" => AnimalPlan.RedDeerHind, "horse" => AnimalPlan.BlackForestHorse, "donkey" => TestAnimals.Donkey, _ => TestAnimals.Barrel };
 
     // How much of two places the same bones hold.
     private static int Shared(BoneWeights a, BoneWeights b)

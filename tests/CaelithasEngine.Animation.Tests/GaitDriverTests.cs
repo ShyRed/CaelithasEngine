@@ -15,7 +15,7 @@ public sealed class GaitDriverTests
 
     // Straight on, in a bend, turning on the spot and stopping, over hills of up to some 20 degrees and at uneven Frame times: a
     // foot that is down is where it was to the bit, and the leg drawn reaches it, each of its bones as long as at rest. So nothing
-    // slides, however long the leg. One leg hops along, as a game's own body may have. An animal's hind legs have three bones, with
+    // slides, however long the leg. One leg hops along, as a game's own body may have. A horse's hoof stands by itself, whatever the pastern on it does. An animal's hind legs have three bones, with
     // the hock behind the knee, and an insect's six do too, with the knees up in the air. A hind's feet roll over their toes, and so can those of two legs: there the
     // toe is what keeps its place, and the heel under one that lands on it.
     [Theory]
@@ -28,6 +28,8 @@ public sealed class GaitDriverTests
     [InlineData(6, 6_371_000, "insect")]
     [InlineData(4, 6_371_000, "hind")]
     [InlineData(4, 6_371_000, "barrel")]
+    [InlineData(4, 6_371_000, "horse")]
+    [InlineData(4, 6_371_000, "donkey")]
     [InlineData(2, 6_371_000, "stones that roll")]
     [InlineData(2, 6_371_000, "stones that land on their heels")]
     public void A_foot_that_is_down_never_slides(int legs, double radius, string body = "stones")
@@ -36,7 +38,7 @@ public sealed class GaitDriverTests
         for (var seed = 0UL; seed < (body == "stones" ? 12UL : 1); seed++)
         {
             var walker = Walker(Math.Max(2, legs), seed);
-            var (skeleton, gait) = body switch { "animal" => Animal(), "hind" => Hind(), "barrel" => Planned(TestAnimals.Barrel, 0.7f), "insect" => Insect(), _ => (walker.Skeleton, walker.Gait) };
+            var (skeleton, gait) = body switch { "animal" => Animal(), "hind" => Hind(), "barrel" => Planned(TestAnimals.Barrel, 0.7f), "horse" => Horse(), "donkey" => Planned(TestAnimals.Donkey, 1.1f), "insect" => Insect(), _ => (walker.Skeleton, walker.Gait) };
             if (body == "stones that roll")
             {
                 (skeleton, gait) = (new Skeleton(skeleton.Bones, [.. skeleton.Legs.Select(static leg => leg with { Toe = 0.25f })], skeleton.Head), gait with { Roll = 0.5f });
@@ -82,7 +84,7 @@ public sealed class GaitDriverTests
                     Assert.True(!stood || last[i].Position == foot.Position, $"{where}: moved while down");
                     tips[i] = (toe, heel);
 
-                    double3 Tip(float ahead) => driver.Pose.Place(leg.Foot, leg.Sole + new Vector3(0, 0, ahead) - skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position;
+                    double3 Tip(float ahead) => driver.Pose.Place(Bears(leg), leg.Sole + new Vector3(0, 0, ahead) - skeleton.Bones[Bears(leg)].Position, Quaternion.Identity).Position;
                 }
 
                 driver.Feet.CopyTo(last);
@@ -96,7 +98,8 @@ public sealed class GaitDriverTests
     private static void KeepsItsBones(Skeleton skeleton, Pose pose, int leg, string where)
     {
         var (upper, lower, foot, _, _, cannon, _, _, _, _) = skeleton.Legs[leg];
-        ReadOnlySpan<int> chain = cannon < 0 ? [upper, lower, foot] : [upper, lower, cannon, foot];
+        var hoof = skeleton.Legs[leg].Hoof;
+        ReadOnlySpan<int> chain = cannon < 0 ? [upper, lower, foot] : hoof < 0 ? [upper, lower, cannon, foot] : [upper, lower, cannon, foot, hoof];
         for (var k = 1; k < chain.Length; k++)
         {
             var (from, to) = (pose.Bones[chain[k - 1]], pose.Bones[chain[k]].Position);
@@ -118,11 +121,12 @@ public sealed class GaitDriverTests
     [InlineData(6)]
     [InlineData(4, "animal")]
     [InlineData(4, "hind")]
+    [InlineData(4, "horse")]
     public void One_that_stops_squares_up_its_feet_and_stands_still(int legs, string body = "stones")
     {
         var ground = new HillySurface(6_371_000, height: 0, length: 20);
         var walker = Walker(legs, 3);
-        var (skeleton, gait) = body switch { "animal" => Animal(), "hind" => Hind(), _ => (walker.Skeleton, walker.Gait) };
+        var (skeleton, gait) = body switch { "animal" => Animal(), "hind" => Hind(), "horse" => Horse(), _ => (walker.Skeleton, walker.Gait) };
         var driver = new GaitDriver(skeleton, gait);
         var walk = new Walk(ground.Radius, gait.Speed);
         for (var frame = 0; frame < 330; frame++)
@@ -160,6 +164,7 @@ public sealed class GaitDriverTests
     // the air it is highest there. Some seconds after it stopped all its feet are down. In a trot the feet across from each other land together, and back in the walk they land in the walk's own order again.
     [Theory]
     [InlineData("hind")]
+    [InlineData("horse")]
     [InlineData("two legs")]
     [InlineData("six legs")]
     public void One_goes_over_from_gait_to_gait_without_a_jerk(string body)
@@ -271,6 +276,9 @@ public sealed class GaitDriverTests
             case "hind":
                 var hind = new AnimalGenerator().Generate(AnimalRecipe.From(AnimalPlan.RedDeerHind, 1.05f, Seed.From(5)), new GenContext(new GenScratch(0)));
                 return (hind.Skeleton, hind.Gait, hind.Faster[0], 4);
+            case "horse":
+                var horse = new AnimalGenerator().Generate(AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(5)), new GenContext(new GenScratch(0)));
+                return (horse.Skeleton, horse.Gait, horse.Faster[0], 4);
             case "two legs":
                 // A person's numbers (docs/research/human-movement-and-dress.md) on a body of stone.
                 var two = Walker(2, 3);
@@ -398,11 +406,13 @@ public sealed class GaitDriverTests
     [InlineData(4, "animal")]
     [InlineData(4, "hind")]
     [InlineData(4, "barrel")]
+    [InlineData(4, "horse")]
+    [InlineData(4, "canter")]
     public void Feet_lift_once_a_stride_and_stand_as_long_as_the_gait_says(int legs, string body = "stones")
     {
         var ground = new HillySurface(6_371_000, height: 0, length: 20);
         var walker = Walker(legs, 1);
-        var (skeleton, gait) = body switch { "animal" => Animal(), "hind" => Hind(), "barrel" => Planned(TestAnimals.Barrel, 0.7f), _ => (walker.Skeleton, walker.Gait) };
+        var (skeleton, gait) = body switch { "animal" => Animal(), "hind" => Hind(), "barrel" => Planned(TestAnimals.Barrel, 0.7f), "horse" => Horse(), "canter" => Horse(canters: true), _ => (walker.Skeleton, walker.Gait) };
         var most = Enumerable.Range(0, 100).Max(at => gait.Phases.Count(phase => ((at / 100.0) + 1 - phase) % 1 > gait.Duty));
         var stride = gait.Stride / (gait.Speed * Frame);
         for (var stop = 0; stop < 16; stop++)
@@ -432,7 +442,10 @@ public sealed class GaitDriverTests
             }
 
             Assert.All(lifts, foot => Assert.InRange((foot[^1] - foot[0]) / (foot.Count - 1) / stride, 0.97, 1.03));
-            Assert.InRange(stands / (600.0 * legs), gait.Duty - 0.03, gait.Duty + 0.03);
+
+            // A canter's stride is some 30 Frames, and a foot lifts and lands with one.
+            var near = Math.Max(0.03, 1.5 / stride);
+            Assert.InRange(stands / (600.0 * legs), gait.Duty - near, gait.Duty + near);
             Assert.True(body != "stones" || skeleton.Bones[0].Position.Y - lowest < 0.05f * skeleton.Bones[0].Position.Y, $"stop {stop}: its trunk falls by {(skeleton.Bones[0].Position.Y - lowest) * 100:F1} cm as it sets off");
         }
     }
@@ -605,6 +618,70 @@ public sealed class GaitDriverTests
     {
         var animal = new AnimalGenerator().Generate(AnimalRecipe.From(plan, height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 }, new GenContext(new GenScratch(0)));
         return (animal.Skeleton, animal.Gait);
+    }
+
+    // The bone that bears a leg's sole.
+    private static int Bears(Leg leg) => leg.Hoof < 0 ? leg.Foot : leg.Hoof;
+
+    private static (Skeleton Skeleton, Gait Gait) Horse(bool canters = false)
+    {
+        var horse = new AnimalGenerator().Generate(AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(1)) with { Variety = 0, GirthVariety = 0 }, new GenContext(new GenScratch(0)));
+        return (horse.Skeleton, canters ? horse.Faster[1] : horse.Gait);
+    }
+
+    // A horse walks on the level: in the middle of its stand a hoof lies flat while the fetlock over it goes down, by more than half a centimetre and less than three, and in the air the hoof is tucked under the
+    // pastern. Up a slope of 12 degrees withers and croup stay as high over the ground as on the level, though the first of the trunk's three bones is the pelvis.
+    [Fact]
+    public void A_hoof_lies_flat_under_a_fetlock_that_gives()
+    {
+        var (skeleton, gait) = Horse();
+        var (level, slope) = (Walks(0), Walks(12));
+        TestContext.Current.TestOutputHelper?.WriteLine($"fetlocks sink by {level.Sinks * 100:F1} cm over a hoof that is {level.Flat:F1} degrees off flat, hooves tuck by {level.Tucks:F0} degrees; the body sinks by {level.Body * 100:F1} cm; chest over pelvis {level.Chest * 100:F1} cm on the level and {slope.Chest * 100:F1} on the slope");
+        Assert.InRange(level.Sinks, 0.005f, 0.03f);
+        Assert.InRange(level.Flat, 0, 1);
+        Assert.InRange(level.Tucks, 25, 60);
+        Assert.InRange(level.Body, 0, 0.06f);
+        Assert.InRange(slope.Chest - level.Chest, -0.03f, 0.03f);
+
+        // Chest: how much higher over the ground under it the chest's joint is than the pelvis' over its own, on average.
+        (float Sinks, float Flat, float Tucks, float Body, float Chest) Walks(double degrees)
+        {
+            var (ground, driver) = (new Slope(degrees), new GaitDriver(skeleton, gait));
+            var (sinks, flat, tucks, body, chest, count) = (0f, 0f, 0f, 0f, 0f, 0);
+            for (var frame = 0; frame < 600; frame++)
+            {
+                var angle = frame * Frame * gait.Speed / ground.Radius;
+                driver.Advance(ground, new CreatureMotion(new double3(0, Math.Cos(angle), Math.Sin(angle)), new double3(0, -Math.Sin(angle), Math.Cos(angle)), gait.Speed), Frame);
+                if (frame < 240)
+                {
+                    continue;
+                }
+
+                var bones = driver.Pose.Bones;
+                foreach (var leg in skeleton.Legs)
+                {
+                    var (foot, hoof) = (bones[leg.Foot], bones[leg.Hoof]);
+                    var (height, ahead) = (foot.Position.Y - hoof.Position.Y, hoof.Position.Z - skeleton.Bones[leg.Hoof].Position.Z);
+                    var turn = Vector3.Transform(Vector3.UnitZ, hoof.Rotation);
+                    if (driver.Feet[skeleton.Legs.IndexOf(leg)].IsDown && MathF.Abs(ahead) < 0.05f && degrees == 0)
+                    {
+                        sinks = MathF.Max(sinks, skeleton.Bones[leg.Foot].Position.Y - skeleton.Bones[leg.Hoof].Position.Y - height);
+                        flat = MathF.Max(flat, MathF.Abs(MathF.Asin(turn.Y)) * 180 / MathF.PI);
+                    }
+
+                    tucks = driver.Feet[skeleton.Legs.IndexOf(leg)].IsDown ? tucks : MathF.Max(tucks, Angle(foot.Rotation, hoof.Rotation) * 180 / MathF.PI);
+                }
+
+                var last = skeleton.Bones[skeleton.Bones[skeleton.Legs[2].Upper].Parent].Parent;
+                body = MathF.Max(body, skeleton.Bones[0].Position.Y - bones[0].Position.Y);
+                chest += Over(last) - Over(0);
+                count++;
+
+                float Over(int bone) => (float)(driver.Pose.Place(bone, Vector3.Zero, Quaternion.Identity).Position is var at ? at.Length() - ground.Radius - ground.Sample(at / at.Length()).Height : 0);
+            }
+
+            return (sinks, flat, tucks, body, chest / count);
+        }
     }
 
     private static (Skeleton Skeleton, Gait Gait) Hind() => Planned(AnimalPlan.RedDeerHind, 1.05f);

@@ -98,6 +98,9 @@ public sealed partial class GaitDriver
     private const double UprightRollFrom = 0.6;
     private const double FlatBy = 0.5;
 
+    // A hoof lies flat longer, as its pastern gives: from where it begins to roll over its toe.
+    private const double HoofRollFrom = 0.4;
+
     // When in its swing a leg folds the most at its second joint beyond what the first does (Leg.Fold), and when it is done with that: soon after the foot
     // has left the ground, and well before it lands, or the joint would open faster than an animal's does.
     private const double FoldsMostAt = 0.4;
@@ -438,6 +441,7 @@ public sealed partial class GaitDriver
             }
 
             foot.LiftedRoll = Roll(leg, body, 0);
+            foot.LiftedFlex = Flex(leg, body, 0);
             foot.IsDown = false;
             foot.Swung = 0;
             foot.Pace = _clips is not null ? FindsItsTurn(share, swing) : isLeftBehind || window < 0 ? 1 / swing : 1 / (swing * (1 - window));
@@ -501,13 +505,42 @@ public sealed partial class GaitDriver
         return RollAt(leg, foot.Place, foot.Heading, body, further);
     }
 
-    // How far a foot that stands at a place is rolled.
-    private float RollAt(int leg, double3 place, double3 heading, in BodyFrame body, double further)
+    // How far behind its rest place a foot stands, as a share of the way it goes to either side of it in a stance.
+    private double Behind(int leg, double3 place, double3 heading, in BodyFrame body, double further)
     {
         var behind = double3.Dot(body.Out(_skeleton.Legs[leg].Sole) - place, heading) + further;
         var share = behind / (_gait.Duty * _gait.Stride / 2);
-        share /= 1 + (2 * Math.Sign(share) * Trails());
-        var from = share > 0 ? RollFrom + ((UprightRollFrom - RollFrom) * _gait.Upright) : RollFrom;
+        return share / (1 + (2 * Math.Sign(share) * Trails()));
+    }
+
+    // How far a hoof is bent against the foot over it, once the body has gone on by so many metres: while it is down as far as the foot gives under the weight, most in the middle of its stand and
+    // not at all as it lands and lifts, and in the air as far as it is tucked under.
+    private float Flex(int leg, in BodyFrame body, double further)
+    {
+        ref readonly var foot = ref _feet[leg];
+        ref readonly var limb = ref _skeleton.Legs.ItemRef(leg);
+        if (limb.Hoof < 0)
+        {
+            return 0;
+        }
+
+        return foot.IsDown
+            ? FlexAt(leg, foot.Place, foot.Heading, body, further)
+            : (foot.LiftedFlex * (float)(1 - Smooth(Math.Min(1, foot.Swung / FlatBy)))) + (limb.Tucks * (float)InSwing(foot.Swung));
+    }
+
+    // The same for a foot that stands at a place.
+    private float FlexAt(int leg, double3 place, double3 heading, in BodyFrame body, double further)
+    {
+        ref readonly var limb = ref _skeleton.Legs.ItemRef(leg);
+        return limb.Hoof < 0 ? 0 : limb.Gives * (float)(Math.Min(1.3, _activity) * Smooth(1 - Math.Min(1, Math.Abs(Behind(leg, place, heading, body, further)))));
+    }
+
+    // How far a foot that stands at a place is rolled.
+    private float RollAt(int leg, double3 place, double3 heading, in BodyFrame body, double further)
+    {
+        var share = Behind(leg, place, heading, body, further);
+        var from = share <= 0 ? RollFrom : _skeleton.Legs[leg].Hoof >= 0 ? HoofRollFrom : RollFrom + ((UprightRollFrom - RollFrom) * _gait.Upright);
         var part = (float)Smooth(Math.Clamp((Math.Abs(share) - from) / (1 - from), 0, 1));
         return share > 0 ? _gait.Roll * part : -_gait.Strike * part;
     }
@@ -712,6 +745,14 @@ public sealed partial class GaitDriver
         var lean = _isUpright ? 0.3 * _across.Value / Math.Max(0.1, rest[0].Position.Y) : 0;
         var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, (float)-_pitch.Value) * Quaternion.CreateFromAxisAngle(Vector3.UnitZ, (float)(_roll.Value - lean));
         bones[0] = new BoneTransform(rest[0].Position + new Vector3((float)_across.Value, (float)(_bob.Value + rise), (float)_along.Value), tilt);
+
+        // On more than two legs it tilts about the point over its middle, not about its first bone. One whose first bone is its pelvis would else lift its chest far off its forelegs on a slope.
+        if (!_isUpright && rest[0].Position.Z != 0)
+        {
+            var off = new Vector3(0, 0, rest[0].Position.Z);
+            bones[0] = bones[0] with { Position = bones[0].Position + (Vector3.Transform(off, tilt) - off) };
+        }
+
         var share = ClipShare();
         if (share > 0)
         {
@@ -758,7 +799,13 @@ public sealed partial class GaitDriver
             }
 
             var pole = Vector3.Transform(_skeleton.Legs[i].Pole, bones[rest[_skeleton.Legs[i].Upper].Parent].Rotation);
-            _legs.Bend(i, bones, Ankle(i, _feet[i].Place, body, Roll(i, body, 0)), pole, (float)Folds(_feet[i], _skeleton.Legs[i].Fold));
+            var flex = Flex(i, body, 0);
+            _legs.Bend(i, bones, Ankle(i, _feet[i].Place, body, Roll(i, body, 0), flex), pole, (float)Folds(_feet[i], _skeleton.Legs[i].Fold));
+            if (_skeleton.Legs[i].Hoof is >= 0 and var hoof)
+            {
+                bones[hoof] = bones[hoof] with { Rotation = bones[_skeleton.Legs[i].Foot].Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, flex) };
+            }
+
             ref readonly var foot = ref _feet[i];
             _contacts[i] = new FootContact(foot.Place, foot.Normal, foot.IsDown, foot.HasLanded);
         }
@@ -901,12 +948,12 @@ public sealed partial class GaitDriver
                 var (way, turn) = ((float)(motion.Speed * ahead), (float)(motion.TurnRate * ahead));
                 var there = foot.IsDown ? Hip(i, bones, body, way) : hip;
                 var then = there + new Vector3(turn * there.Z, 0, way - (turn * there.X));
-                soon = MathF.Max(soon, LegIk.Missing(then - Ankle(i, foot.IsDown ? foot.Place : foot.To, body, foot.IsDown ? Roll(i, body, way) : RollAt(i, foot.To, body.Ahead, body, way)).Position, EasyStretch * length));
+                soon = MathF.Max(soon, LegIk.Missing(then - Ankle(i, foot.IsDown ? foot.Place : foot.To, body, foot.IsDown ? Roll(i, body, way) : RollAt(i, foot.To, body.Ahead, body, way), foot.IsDown ? Flex(i, body, way) : FlexAt(i, foot.To, body.Ahead, body, way)).Position, EasyStretch * length));
             }
 
             if (foot.IsDown)
             {
-                now = MathF.Max(now, LegIk.Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0)).Position, MaxStretch * length));
+                now = MathF.Max(now, LegIk.Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0), Flex(i, body, 0)).Position, MaxStretch * length));
             }
         }
 
@@ -951,7 +998,7 @@ public sealed partial class GaitDriver
             {
                 var since = rate > 0 ? Wrap(_phase - _phases[i]) : 1;
                 var stretch = LandingStretch + ((CarryingStretch - LandingStretch) * (float)Smooth(Math.Min(1, since / GivesFor)));
-                own = LegIk.Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0)).Position, stretch * length);
+                own = LegIk.Missing(hip - Ankle(i, foot.Place, body, Roll(i, body, 0), Flex(i, body, 0)).Position, stretch * length);
             }
             else
             {
@@ -963,7 +1010,7 @@ public sealed partial class GaitDriver
 
                 var (way, turn) = ((float)(motion.Speed * left / rate), (float)(motion.TurnRate * left / rate));
                 var then = hip + new Vector3(turn * hip.Z, 0, way - (turn * hip.X));
-                own = LegIk.Missing(then - Ankle(i, foot.To, body, RollAt(i, foot.To, body.Ahead, body, way)).Position, LandingStretch * length) * (float)Smooth(1 - (left / PullsBefore));
+                own = LegIk.Missing(then - Ankle(i, foot.To, body, RollAt(i, foot.To, body.Ahead, body, way), FlexAt(i, foot.To, body.Ahead, body, way)).Position, LandingStretch * length) * (float)Smooth(1 - (left / PullsBefore));
             }
 
             // The larger of the two, but round where they cross.
@@ -983,8 +1030,22 @@ public sealed partial class GaitDriver
         return MathF.Max(0, (float)_vault.Value);
     }
 
-    // The foot bone with the foot at a place: turned to its heading, with its sole on the ground's slope, and rolled over its toe or heel.
-    private BoneTransform Ankle(int leg, double3 place, in BodyFrame body, float roll)
+    // The foot bone with the foot at a place: turned to its heading, with its sole on the ground's slope, and rolled over its toe or heel. With a hoof all that is the hoof's, and the foot bone stands on it, bent back by flex.
+    private BoneTransform Ankle(int leg, double3 place, in BodyFrame body, float roll, float flex = 0)
+    {
+        var (foot, hoof) = (_skeleton.Legs[leg].Foot, _skeleton.Legs[leg].Hoof);
+        if (hoof < 0)
+        {
+            return OnSole(leg, foot, place, body, roll);
+        }
+
+        var under = OnSole(leg, hoof, place, body, roll);
+        var turn = under.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, -flex);
+        return new BoneTransform(under.Position + Vector3.Transform(_skeleton.Bones[foot].Position - _skeleton.Bones[hoof].Position, turn), turn);
+    }
+
+    // The bone that bears a leg's sole, with that at a place.
+    private BoneTransform OnSole(int leg, int bone, double3 place, in BodyFrame body, float roll)
     {
         ref readonly var foot = ref _feet[leg];
         var up = ToSingle(body.Along(foot.Normal));
@@ -993,8 +1054,8 @@ public sealed partial class GaitDriver
         ahead = Vector3.Cross(left, up);
         var turn = Quaternion.CreateFromRotationMatrix(Rows(left, up, ahead));
         var sole = ToSingle(body.In(place) - new double3(0, _height.Value, 0));
-        var (_, _, end, at, _, _, toe, _, heel, _) = _skeleton.Legs[leg];
-        var ankle = _skeleton.Bones[end].Position - at;
+        var (_, _, _, at, _, _, toe, _, heel, _) = _skeleton.Legs[leg];
+        var ankle = _skeleton.Bones[bone].Position - at;
         if (roll != 0)
         {
             var tip = new Vector3(0, 0, roll > 0 ? toe : -heel);
@@ -1024,9 +1085,12 @@ public sealed partial class GaitDriver
             return 1;
         }
 
-        var part = foot.Swung < FoldsMostAt ? Smooth(foot.Swung / FoldsMostAt) : 1 - Smooth((foot.Swung - FoldsMostAt) / (FoldsUntil - FoldsMostAt));
-        return 1 + ((fold - 1) * part);
+        return 1 + ((fold - 1) * InSwing(foot.Swung));
     }
+
+    // How far through its folding a leg is that has swung so far: up soon after it has left the ground, and down again well before it lands.
+    private static double InSwing(double swung) =>
+        swung >= FoldsUntil ? 0 : swung < FoldsMostAt ? Smooth(swung / FoldsMostAt) : 1 - Smooth((swung - FoldsMostAt) / (FoldsUntil - FoldsMostAt));
 
     private static double Smooth(double x) => x * x * (3 - (2 * x));
 
@@ -1115,6 +1179,7 @@ public sealed partial class GaitDriver
         public double Swung;
         public double Pace;
         public float LiftedRoll;
+        public float LiftedFlex;
         public double3 Place;
         public double3 Normal;
         public double3 Heading;

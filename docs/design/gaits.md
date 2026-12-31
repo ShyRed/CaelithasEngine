@@ -78,6 +78,16 @@ A leg of three segments folds at both joints together (`ThreeBoneIk`). A hind le
 
 The rest is in when: the elk's knee is most folded at a third of the swing, hers in its middle, where the leg is shortest.
 
+## A hoof under its pastern
+
+A horse stands on a hoof that turns against the bone above it (`Leg.Hoof`); a deer in the sample is drawn with both as one. With a hoof the sole is the hoof's, and the driver sets it as it sets any foot. The pastern then stands on it:
+
+- **Down under the weight** (`Leg.Gives`), most in the middle of the stand and not at all as the hoof lands and lifts. It goes by where the foot is under the body and by how much the body moves, so one that stands still stands as its Skeleton does.
+- **Tucked in the air** (`Leg.Tucks`), at its most when the leg is folded most (`Leg.Fold`).
+- **It rolls later:** a hoof lies flat until the body is 0.4 of the way behind it, not 0.3.
+
+**A body tilts about the point over its feet,** not about its first bone, if it has more than two legs. For the hind that is the same place. A horse's first bone is its pelvis: on a slope of 12 degrees its chest would be lifted 8 cm too far off its forelegs [calc].
+
 ## A stride longer than the legs reach
 
 A walk needs more than two straight legs, too: a deer's body would sink by a third of a metre at every step if its feet stayed flat and its trunk stiff. What real ones do keeps it up, together:
