@@ -80,7 +80,7 @@ Today every pass of a Frame goes in one submit, two Frames may be on their way, 
 
 ## First run on the AMD chip
 
-Only once steps 1 to 6 are in main, and with the maintainer's yes for that day. Step 6 is among them since the forms test showed those loads in the grass: AMD itself reproduced a hang with a struct of addresses taken whole (AMD-Gfx-Drivers#131).
+Only once steps 1 to 6 are in main, and with the maintainer's yes for that day. **That includes the whole of step 5:** the stricter reading of AMD's machine code, not only that all pipelines are made. That reading is built after the proof, by what the proof shows. Step 6 is among them since the forms test showed those loads in the grass: AMD itself reproduced a hang with a struct of addresses taken whole (AMD-Gfx-Drivers#131).
 
 1. Nobody else uses the computer, all files are saved, and no other GPU job runs or waits.
 2. The machine code check is clean for the very commit that will be drawn.

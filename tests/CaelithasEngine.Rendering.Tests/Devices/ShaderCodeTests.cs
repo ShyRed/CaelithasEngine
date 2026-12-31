@@ -76,13 +76,16 @@ public sealed class ShaderCodeTests
 
         Assert.All(code.Modules, module => Assert.Equal(1, module.EntryPoints));
 
-        // So the test below reads the machine code of all of them on an AMD GPU. What is missing here: let Renderer.MakeEveryPipeline make it.
+        // So the test below reads the machine code of all of them on an AMD GPU. What is missing here: let Renderer.MakeEveryPipeline make it. A shader
+        // linked with each Shading Preset counts once: what doesn't depend on the preset is made from the first one's alone.
         var made = code.Modules.Select(module => module.Hash).ToHashSet();
         var missing = EngineShaders.Compile(folder.Combine("cache"))
             .SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader, entry))
-            .Where(s => !made.Contains(Convert.ToHexString(SHA256.HashData(EngineShaders.Alone(s.shader, s.entry).Span))))
-            .Select(s => $"{s.shader.Request.Module} {s.entry.Name}");
-        Assert.Empty(missing.Distinct());
+            .GroupBy(s => $"{s.shader.Request.Module} {s.entry.Name} {string.Join(' ', s.shader.Request.Defines)}".TrimEnd())
+            .Where(entry => !entry.Any(s => made.Contains(Convert.ToHexString(SHA256.HashData(EngineShaders.Alone(s.shader, s.entry).Span)))))
+            .Select(entry => entry.Key)
+            .ToList();
+        Assert.True(missing.Count == 0, $"No pipeline used:\n{string.Join('\n', missing)}");
     }
 
     // Run it on an AMD GPU before a new or changed shader draws there for the first time: the GPU does no work here, so nothing can lose the device.
