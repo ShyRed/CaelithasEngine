@@ -39,4 +39,4 @@ All of it is data, off by default: the hind's and the barrel's bones, poses and 
 
 **The foreleg decides whether it can walk.** It is nearly straight at rest, so a blade that turned about its top, as the hind's does, lifted the shoulder as the leg reached ahead, and the body sank by 8 cm at every step. A blade turns about a point in its upper third. With that, and the elbow further back, it is under 3 cm.
 
-**Two coats,** as the breed has both: `AnimalCoat.ChestnutDarkLegs` and `AnimalCoat.ChestnutPaleLegs`. The mane's and the tail's shapes are plain ones until they get hair.
+**Two coats,** as the breed has both: `AnimalCoat.ChestnutPaleLegs`, which the maintainer chose for the sample (2026-12-31), and `AnimalCoat.ChestnutDarkLegs`. The mane's and the tail's shapes are plain ones until they get hair.

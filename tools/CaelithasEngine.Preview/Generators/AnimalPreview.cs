@@ -23,8 +23,8 @@ internal sealed class AnimalPreview : PreviewGenerator<AnimalFile>
     public static IReadOnlyDictionary<string, (AnimalPlan Plan, AnimalCoat Coat, float Height)> Kinds { get; } = new Dictionary<string, (AnimalPlan, AnimalCoat, float)>(StringComparer.Ordinal)
     {
         ["hind"] = (AnimalPlan.RedDeerHind, AnimalCoat.RedDeerSummer, 1.05f),
-        ["horse"] = (AnimalPlan.BlackForestHorse, AnimalCoat.ChestnutDarkLegs, 1.5f),
-        ["horse, pale legs"] = (AnimalPlan.BlackForestHorse, AnimalCoat.ChestnutPaleLegs, 1.5f),
+        ["horse"] = (AnimalPlan.BlackForestHorse, AnimalCoat.ChestnutPaleLegs, 1.5f),
+        ["horse, dark legs"] = (AnimalPlan.BlackForestHorse, AnimalCoat.ChestnutDarkLegs, 1.5f),
     };
 
     public override string Id => Generator.Id;
@@ -33,7 +33,7 @@ internal sealed class AnimalPreview : PreviewGenerator<AnimalFile>
 
     public override int LookRevision => Generator.LookRevision;
 
-    public override string Summary => """an animal in its coat: {"kind": "horse", "height": 1.5, "girth": 1, "varies": true, "fineness": 1}; kinds are hind, horse, "horse, pale legs" """;
+    public override string Summary => """an animal in its coat: {"kind": "horse", "height": 1.5, "girth": 1, "varies": true, "fineness": 1}; kinds are hind, horse, "horse, dark legs" """;
 
     protected override JsonTypeInfo<AnimalFile> FileType => File;
 
