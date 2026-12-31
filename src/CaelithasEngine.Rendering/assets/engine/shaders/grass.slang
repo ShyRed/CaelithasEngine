@@ -159,10 +159,6 @@ struct GrassView
     int4 layLiveBefore;  // the last field's, on its own map
     uint2* layNow;       // this Frame's Interaction Field (grass-interaction.slang), or null while no grass is pressed
     uint2* layBefore;    // the last Frame's, or null
-    GustHeader* gusts;   // the gusts round the camera (gust-map.slang), or null while the game hands in no air
-    GustHeader* gustsBefore; // the last Frame's
-    uint2* gustTexels;
-    uint2 unused;
 };
 
 // One View's grass (GrassDraw.Push): compute and draws read the same block.
@@ -189,6 +185,10 @@ struct GrassView
     uint stemmedFirst;
     uint quadCapacity;
     uint quadFirst;
+    // The gusts round the camera this Frame and the last (gust-map.slang), or null while the game hands in no air. Here and not in GrassView: AMD's
+    // compiler gets an address wrong that a shader takes from a row (#597).
+    GustHeader* gusts;
+    uint2* gustTexels;
 };
 
 // The View's Hi-Z pyramid, which the tile pass tests against (cull.slang's).
@@ -389,32 +389,29 @@ float gustAt(float3 r, bool before)
 
 // The small waves at a camera-relative point, about 0. They lie still in the frames that the two patterns of gusts drift in, so
 // they never jump, however the wind turns.
-float wavesAt(GustHeader* gusts, float3 r)
+float wavesOf(float4 axisX, float4 axisY, float4 place, float3 r)
 {
-    float sum = 0.0;
-    for (uint which = 0; which < 2; which++)
-    {
-        GustRow row = which == 0 ? gusts->old : gusts->next;
-        if (row.axisX.w > 0.0)
-        {
-            float2 cells = (row.place.xy + (float2(dot(r, row.axisX.xyz), dot(r, row.axisY.xyz)) / GustCell)) * (float(WaveCells) / float(GustSide));
-            sum += row.axisX.w * ((2.0 * gustNoise(cells, WaveCells)) - 1.0);
-        }
-    }
+    float2 cells = (place.xy + (float2(dot(r, axisX.xyz), dot(r, axisY.xyz)) / GustCell)) * (float(WaveCells) / float(GustSide));
+    return axisX.w * ((2.0 * gustNoise(cells, WaveCells)) - 1.0);
+}
 
-    return sum;
+// Of this Frame's header (0) or the last's, which follows it (1).
+float wavesAt(uint which, float3 r)
+{
+    return wavesOf(gusts[which].old.axisX, gusts[which].old.axisY, gusts[which].old.place, r)
+        + wavesOf(gusts[which].next.axisX, gusts[which].next.axisY, gusts[which].next.place, r);
 }
 
 // How far the wind bends grass whose root is at a camera-relative point, in frame axes, this Frame and the last: by the gust map where
 // the game hands in its air, else by the one wind of the Views with a noise that travels along it.
 void pushAt(float3 r, float3 rBefore, out float3 now, out float3 last)
 {
-    if (settings->gusts != nullptr)
+    if (uint64_t(gusts) != 0)
     {
         // The map's own gusts change too slowly to matter to a Frame's motion.
-        float3 push = PushPerSpeed * (settings->gusts->mean.xyz + gustAt(settings->gusts, settings->gustTexels, r));
-        now = push * (1.0 + (Waves * wavesAt(settings->gusts, r)));
-        last = push * (1.0 + (Waves * wavesAt(settings->gustsBefore, rBefore)));
+        float3 push = PushPerSpeed * (gusts->mean.xyz + gustAt(gusts, gustTexels, r));
+        now = push * (1.0 + (Waves * wavesAt(0u, r)));
+        last = push * (1.0 + (Waves * wavesAt(1u, rBefore)));
     }
     else
     {
@@ -423,24 +420,22 @@ void pushAt(float3 r, float3 rBefore, out float3 now, out float3 last)
     }
 }
 
-// Both as a Blade keeps them, in the Node's axes, with the light at the root.
-void packPush(inout Blade blade, GrassNode n, GroupView g, float3 now, float3 last, float light)
+// Both as a Blade keeps them, push and shade, along the Node's east and north in frame axes, with the light at the root.
+uint2 packPush(float3 east, float3 north, float3 now, float3 last, float light)
 {
-    float3 north = cross(n.up.xyz, n.east.xyz);
-    float3 a = float3(dot(g.row0.xyz, now), dot(g.row1.xyz, now), dot(g.row2.xyz, now));
-    float3 b = float3(dot(g.row0.xyz, last), dot(g.row1.xyz, last), dot(g.row2.xyz, last));
-    float2 push = float2(dot(a, n.east.xyz), dot(a, north));
-    float2 less = push - float2(dot(b, n.east.xyz), dot(b, north));
+    float2 push = float2(dot(now, east), dot(now, north));
+    float2 less = push - float2(dot(last, east), dot(last, north));
     int2 p = int2(round(clamp(push / PushRange, -1.0, 1.0) * 32767.0));
     int2 l = int2(round(clamp(less / PushStep, -1.0, 1.0) * 127.0));
-    blade.push = (uint(p.x) & 0xFFFFu) | (uint(p.y) << 16u);
-    blade.shade = uint((saturate(light) * 65535.0) + 0.5) | ((uint(l.x) & 0xFFu) << 16u) | ((uint(l.y) & 0xFFu) << 24u);
+    return uint2(
+        (uint(p.x) & 0xFFFFu) | (uint(p.y) << 16u),
+        uint((saturate(light) * 65535.0) + 0.5) | ((uint(l.x) & 0xFFu) << 16u) | ((uint(l.y) & 0xFFu) << 24u));
 }
 
-float2 pushOf(Blade blade, bool before)
+float2 pushOf(uint pushed, uint shade, bool before)
 {
-    float2 push = float2(int2(int(blade.push << 16u) >> 16, int(blade.push) >> 16)) * (PushRange / 32767.0);
-    float2 less = float2(int2(int(blade.shade << 8u) >> 24, int(blade.shade) >> 24)) * (PushStep / 127.0);
+    float2 push = float2(int2(int(pushed << 16u) >> 16, int(pushed) >> 16)) * (PushRange / 32767.0);
+    float2 less = float2(int2(int(shade << 8u) >> 24, int(shade) >> 24)) * (PushStep / 127.0);
     return before ? push - less : push;
 }
 
@@ -691,7 +686,9 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             float3 push;
             float3 lastPush;
             pushAt(r, relativeOf(before, root), push, lastPush);
-            packPush(blade, n, g, push, lastPush, rootLight(density, distance, settings->distances));
+            uint2 pushed = packPush(turn(g, n.east.xyz), turn(g, cross(up, n.east.xyz)), push, lastPush, rootLight(density, distance, settings->distances));
+            blade.push = pushed.x;
+            blade.shade = pushed.y;
             blade.shape = shape;
             blade.color = uint(saturate(color.r * 4.0) * 255.0) | (uint(saturate(color.g * 4.0) * 255.0) << 8u)
                 | (uint(saturate(color.b * 4.0) * 255.0) << 16u) | ((phase & 0xFFu) << 24u);
@@ -790,7 +787,9 @@ void grassCards(uint3 id : SV_DispatchThreadID)
         float3 push;
         float3 lastPush;
         pushAt(relativeOf(g, at), relativeOf(before, at), push, lastPush);
-        packPush(card, n, g, push, lastPush, 1.0);
+        uint2 pushed = packPush(turn(g, n.east.xyz), turn(g, cross(up, n.east.xyz)), push, lastPush, 1.0);
+        card.push = pushed.x;
+        card.shade = pushed.y;
         card.shape = bladeHash(ch, 5u);
         // Heads vary ±15 %, fallen leaves ±20 %, as fallen leaves do on a floor.
         float spread = cardKind >= 4u ? 0.4 : 0.3;
@@ -971,7 +970,7 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
     float width = max(size.y * widen, 1.2 * pixel);
 
     // The wind: the gust at its root bends the tip and the middle points downwind, a sway on the blade's phase rides on it.
-    float2 blown = pushOf(blade, before);
+    float2 blown = pushOf(blade.push, blade.shade, before);
     float bent = length(blown);
     float3 downwind = bent > 1e-4 ? ((east * blown.x) + (north * blown.y)) / bent : forward;
     // 48 cycles a wind period, 0.75 Hz: a whole number, so the clock wraps without a jump.
@@ -1203,7 +1202,7 @@ PlacedCard placedCard(Blade card, uint vertex, bool before)
     float across = max(size.y * opened * min(keep, 12.0), 1.5 * pixel) * grow;
 
     // The wind as the blades take it, two thirds of it.
-    float2 blown = pushOf(card, before);
+    float2 blown = pushOf(card.push, card.shade, before);
     float bent = length(blown);
     float3 downwind = bent > 1e-4 ? ((east * blown.x) + (north * blown.y)) / bent : east;
     float stem = size.x * grow;

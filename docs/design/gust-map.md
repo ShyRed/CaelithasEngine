@@ -11,7 +11,7 @@ Grass, trees and particles bend by thousands, and none of them can ask the [air]
 | Who works it out | The processor, from `GustPattern` | One noise in one place. A twin in a shader would need 64-bit products and 80 hashes a texel |
 | What is stored | The two patterns, each where it lay before it drifted | It lies still there, so a texel is worked out once and the map only scrolls |
 | Size | 64 × 64 texels at 8 m and at 32 m for each pattern, wrapped round | Gusts to 200 m finely and to 830 m coarsely; the smallest eddies are 16 m |
-| Where it lies | A mapped buffer for each View, read by its address | No layouts and no copies; one set of texels for all Frames in flight |
+| Where it lies | A mapped buffer for each View, read by its address. The address comes from a push constant or a binding, never out of another buffer's row | No layouts and no copies; one set of texels for all Frames in flight. AMD's compiler gets addresses out of rows wrong ([gpu-workarounds.md](gpu-workarounds.md)) |
 | The mean wind | One for a View, in the header | Ranges and forests far off come when somebody sees the lack |
 
 ## How it goes

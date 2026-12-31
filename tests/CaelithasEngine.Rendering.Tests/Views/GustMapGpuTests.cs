@@ -32,7 +32,7 @@ public sealed unsafe class GustMapGpuTests
         [[vk::push_constant]] cbuffer Push { GustHeader* header; uint2* texels; float4* places; float4* gusts; }
 
         [shader("compute")] [numthreads(1, 1, 1)]
-        void main(uint3 id : SV_DispatchThreadID) { gusts[id.x] = float4(gustAt(header, texels, places[id.x].xyz), 1.0); }
+        void gustProbe(uint3 id : SV_DispatchThreadID) { gusts[id.x] = float4(gustAt(header, texels, places[id.x].xyz), 1.0); }
         """;
 
     [Fact]
@@ -72,9 +72,7 @@ public sealed unsafe class GustMapGpuTests
         Assert.True(maps.Count == 2 && maps.MapOf(0).IsWhole && maps.MapOf(1).IsWhole);
         var gpu = renderer.Gpu;
         GpuDevice.Check(gpu.Device.PInvoke.vkQueueWaitIdle.Invoke(gpu.Queue.Handle), "vkQueueWaitIdle");
-        var source = new MemorySource { ["engine/shaders/gust-probe.slang"] = Source };
-        var shader = new ShaderCompiler([source, new EmbeddedAssetSource(typeof(Renderer).Assembly)], host.Game.Assets.Cache, NullLogger.Instance).Compile(new ShaderRequest("engine/shaders/gust-probe.slang", "main"));
-        Assert.True(shader.Succeeded, shader.Diagnostics);
+        var shader = Compile(host.Game.Assets.Cache);
         var random = new Random(1);
         for (var view = 0; view < 2; view++)
         {
@@ -100,6 +98,45 @@ public sealed unsafe class GustMapGpuTests
         Assert.True(gpu.ValidationErrorCount == 0, string.Join('\n', log.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message)));
     }
 
+    internal static CompiledShader Compile(AssetCache cache)
+    {
+        var source = new MemorySource { ["engine/shaders/gust-probe.slang"] = Source };
+        var shader = new ShaderCompiler([source, new EmbeddedAssetSource(typeof(Renderer).Assembly)], cache, NullLogger.Instance).Compile(new ShaderRequest("engine/shaders/gust-probe.slang", "gustProbe"));
+        Assert.True(shader.Succeeded, shader.Diagnostics);
+        return shader;
+    }
+
+    // The probe's pipeline, which ShaderCodeTests reads too. The caller destroys all three.
+    internal static (VkShaderModule Module, VkPipelineLayout Layout, VkPipeline Pipeline) MakePipeline(GpuDevice gpu, CompiledShader shader)
+    {
+        var device = gpu.Device;
+        ref var table = ref device.PInvoke;
+        VkShaderModule module;
+        VkPipelineLayout layout;
+        VkPipeline pipeline;
+        fixed (byte* code = shader.Spirv.Span)
+        fixed (byte* name = "gustProbe\0"u8)
+        {
+            var moduleInfo = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
+            GpuDevice.Check(table.vkCreateShaderModule.Invoke(device.Handle, &moduleInfo, null, &module), "vkCreateShaderModule");
+            var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(Push) };
+            var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
+            GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(device.Handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
+            var info = new VkComputePipelineCreateInfo { Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = name }, Layout = layout };
+            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(device.Handle, default, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+        }
+
+        return (module, layout, pipeline);
+    }
+
+    internal static void Destroy(GpuDevice gpu, (VkShaderModule Module, VkPipelineLayout Layout, VkPipeline Pipeline) made)
+    {
+        ref var table = ref gpu.Device.PInvoke;
+        table.vkDestroyPipeline.Invoke(gpu.Device.Handle, made.Pipeline, null);
+        table.vkDestroyPipelineLayout.Invoke(gpu.Device.Handle, made.Layout, null);
+        table.vkDestroyShaderModule.Invoke(gpu.Device.Handle, made.Module, null);
+    }
+
     private static double3[] Run(GpuDevice gpu, CompiledShader shader, (ulong Header, ulong Texels) map, double3[] places)
     {
         var device = gpu.Device;
@@ -116,21 +153,8 @@ public sealed unsafe class GustMapGpuTests
         }
 
         GpuDevice.Check(gpu.Allocator.FlushAllocation(memory, default, (Brutal.ByteSize)(nuint)bytes), "vmaFlushAllocation");
-        VkShaderModule module;
-        VkPipelineLayout layout;
-        VkPipeline pipeline;
-        fixed (byte* code = shader.Spirv.Span)
-        fixed (byte* name = "main\0"u8)
-        {
-            var moduleInfo = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(device.Handle, &moduleInfo, null, &module), "vkCreateShaderModule");
-            var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(Push) };
-            var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
-            GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(device.Handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
-            var info = new VkComputePipelineCreateInfo { Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = name }, Layout = layout };
-            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(device.Handle, default, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-        }
-
+        var made = MakePipeline(gpu, shader);
+        var (_, layout, pipeline) = made;
         var pool = device.CreateCommandPool(new VkCommandPoolCreateInfo { QueueFamilyIndex = gpu.QueueFamily }, null);
         try
         {
@@ -155,9 +179,7 @@ public sealed unsafe class GustMapGpuTests
         finally
         {
             device.DestroyCommandPool(pool, null);
-            table.vkDestroyPipeline.Invoke(device.Handle, pipeline, null);
-            table.vkDestroyPipelineLayout.Invoke(device.Handle, layout, null);
-            table.vkDestroyShaderModule.Invoke(device.Handle, module, null);
+            Destroy(gpu, made);
             gpu.Allocator.DestroyBuffer(buffer, memory);
         }
     }

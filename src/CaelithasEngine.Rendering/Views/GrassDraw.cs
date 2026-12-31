@@ -596,7 +596,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     public void Record(VkCommandBuffer commands, int slot, int view, in GrassInputs inputs, VkDescriptorSet pyramid, VkDescriptorSet shadows)
     {
         var frame = PrepareFrame(slot, view, inputs);
-        var push = PushFor(frame, view, inputs);
+        var push = PushFor(frame, slot, view, inputs);
         ref var table = ref _device.PInvoke;
         if (_barrierFrame != _frame)
         {
@@ -658,7 +658,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     public void Draw(VkCommandBuffer commands, int slot, int view, in GrassInputs inputs, VkDescriptorSet shadows, ShadingPreset preset, bool prepass)
     {
         var frame = _frames[slot];
-        var push = PushFor(frame, view, inputs);
+        var push = PushFor(frame, slot, view, inputs);
         ref var table = ref _device.PInvoke;
         var drawSets = stackalloc VkDescriptorSet[2];
         drawSets[0] = _materials.Set(slot);
@@ -820,7 +820,6 @@ internal sealed unsafe class GrassDraw : IDisposable
         var last = _lastCameraPlaces[view] = _cameraPlaces[view] == default || inputs.AxesChosen ? place : _cameraPlaces[view];
         _cameraPlaces[view] = place;
         var settings = (ViewRecord*)frame.Settings.Mapped + view;
-        var (gusts, texels) = _content.Air is null ? default : _content.GustMaps?.AddressOf(view, slot) ?? default;
         var d = Distances;
         var c = Cards;
         var lay = _content.Interaction?.Current ?? default;
@@ -841,9 +840,6 @@ internal sealed unsafe class GrassDraw : IDisposable
             WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
             WindAxisY = new float4(axisY, (float)place.X),
             WindCamera = new float4((float)place.Y, 0, (float)last.X, (float)last.Y),
-            Gusts = gusts,
-            GustsBefore = inputs.Follows && gusts != 0 ? gusts + (ulong)sizeof(GustHeader) : gusts,
-            GustTexels = texels,
         };
 
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Nodes.Memory, default, (Brutal.ByteSize)(nuint)frame.Nodes.Bytes), "vmaFlushAllocation");
@@ -858,8 +854,9 @@ internal sealed unsafe class GrassDraw : IDisposable
     }
 
     // The shared lists for this Frame's Quality, the slot's counts, settings and node table.
-    private Push PushFor(Frame frame, int view, in GrassInputs inputs)
+    private Push PushFor(Frame frame, int slot, int view, in GrassInputs inputs)
     {
+        var (gusts, texels) = _content.Air is null ? default : _content.GustMaps?.AddressOf(view, slot) ?? default;
         var sizes = _lists.Sizes;
         return new Push
         {
@@ -881,6 +878,8 @@ internal sealed unsafe class GrassDraw : IDisposable
             StemmedFirst = (uint)(sizes.Near + sizes.Far),
             QuadCapacity = (uint)sizes.Quads,
             QuadFirst = (uint)(sizes.Near + sizes.Far + sizes.Stemmed),
+            Gusts = gusts,
+            GustTexels = texels,
         };
     }
 
@@ -1206,7 +1205,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         public float4 East;
     }
 
-    // grass.slang's GrassView, 256 bytes.
+    // grass.slang's GrassView, 224 bytes.
     [StructLayout(LayoutKind.Sequential)]
     private struct ViewRecord
     {
@@ -1225,10 +1224,6 @@ internal sealed unsafe class GrassDraw : IDisposable
         public int4 LayLiveBefore;
         public ulong LayNow;
         public ulong LayBefore;
-        public ulong Gusts;
-        public ulong GustsBefore;
-        public ulong GustTexels;
-        public ulong Unused;
     }
 
     // grass.slang's push constants.
@@ -1253,6 +1248,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         public uint StemmedFirst;
         public uint QuadCapacity;
         public uint QuadFirst;
+        public ulong Gusts;
+        public ulong GustTexels;
     }
 }
 

@@ -1,8 +1,13 @@
 // The gusts round a View's camera (GustMap.cs), for any shader that bends or blows something: two patterns that drift with the wind, of which one
 // fades as the other grows, each in two windows of 64 x 64 texels wrapped round. The processor writes them, out of what Gameplay asks.
+//
+// AMD's compiler gets device addresses wrong in some forms (docs/design/gpu-workarounds.md, #402, #494, #597), so whoever reads the map:
+// - takes both addresses from a push constant or a binding of its own, never out of a row of some other buffer;
+// - reads fields through the header's pointer and hands them on, and copies no GustRow or GustHeader by value;
+// - builds the index of a texel from unsigned terms alone.
 
-static const int GustSide = 64;
-static const int GustTexels = 2 * GustSide * GustSide; // of one pattern
+static const uint GustSide = 64u;
+static const uint GustTexels = 2u * GustSide * GustSide; // of one pattern
 static const float GustCoarser = 4.0;
 static const float GustCell = 8.0;
 
@@ -33,52 +38,48 @@ float2 gustHalves(uint packed)
     };
 }
 
-float3 gustTexel(uint2* texels, int first, int2 at)
+// The texel of a window at a cell that has been wrapped into it.
+float3 gustTexel(uint2* texels, uint first, uint2 cell)
 {
-    at &= GustSide - 1;
-    uint2 bits = texels[first + (at.y * GustSide) + at.x];
+    uint2 bits = texels[first + (cell.y * GustSide) + cell.x];
     return float3(gustHalves(bits.x), gustHalves(bits.y).x);
 }
 
 // A window's numbers at a place in its texels, whose middles hold them.
-float3 gustWindow(uint2* texels, int first, float2 at)
+float3 gustWindow(uint2* texels, uint first, float2 at)
 {
     at -= 0.5;
-    int2 cell = int2(floor(at));
-    float2 f = at - float2(cell);
+    float2 low = floor(at);
+    float2 f = at - low;
     f = f * f * (3.0 - (2.0 * f));
-    float3 low = lerp(gustTexel(texels, first, cell), gustTexel(texels, first, cell + int2(1, 0)), f.x);
-    float3 high = lerp(gustTexel(texels, first, cell + int2(0, 1)), gustTexel(texels, first, cell + int2(1, 1)), f.x);
-    return lerp(low, high, f.y);
+    uint2 a = uint2(int2(low)) & (GustSide - 1u);
+    uint2 b = (a + 1u) & (GustSide - 1u);
+    float3 near = lerp(gustTexel(texels, first, a), gustTexel(texels, first, uint2(b.x, a.y)), f.x);
+    float3 far = lerp(gustTexel(texels, first, uint2(a.x, b.y)), gustTexel(texels, first, b), f.x);
+    return lerp(near, far, f.y);
 }
 
-float3 gustPattern(GustRow row, uint2* texels, float3 fromCamera)
+// One pattern, from the fields of its row (GustRow).
+float3 gustPattern(float4 axisX, float4 axisY, float4 place, float4 reach, uint2* texels, float3 fromCamera)
 {
-    float2 metres = float2(dot(fromCamera, row.axisX.xyz), dot(fromCamera, row.axisY.xyz));
-    int first = int(row.axisY.w) * GustTexels;
+    float2 metres = float2(dot(fromCamera, axisX.xyz), dot(fromCamera, axisY.xyz));
+    uint first = uint(axisY.w) * GustTexels;
     float2 fine = metres / GustCell;
     float2 coarse = fine / GustCoarser;
 
-    // Fine near by, coarse beyond, and nothing past what is filled.
-    float isFine = 1.0 - smoothstep(row.reach.x - 6.0, row.reach.x, length(fine));
-    float isCoarse = 1.0 - smoothstep(row.reach.y - 6.0, row.reach.y, length(coarse));
-    float3 sum = 0.0;
-    if (isFine > 0.0)
-    {
-        sum += isFine * gustWindow(texels, first, row.place.xy + fine);
-    }
-
-    if (isFine < 1.0 && isCoarse > 0.0)
-    {
-        sum += (1.0 - isFine) * isCoarse * gustWindow(texels, first + (GustSide * GustSide), row.place.zw + coarse);
-    }
-
-    return sum * row.axisX.w;
+    // Fine near by, coarse beyond, and nothing past what is filled. Both windows are read everywhere: a branch would save little and is one more
+    // place into which a compiler may move the read of an address.
+    float isFine = 1.0 - smoothstep(reach.x - 6.0, reach.x, length(fine));
+    float isCoarse = (1.0 - isFine) * (1.0 - smoothstep(reach.y - 6.0, reach.y, length(coarse)));
+    float3 sum = isFine * gustWindow(texels, first, place.xy + fine);
+    sum += isCoarse * gustWindow(texels, first + (GustSide * GustSide), place.zw + coarse);
+    return sum * axisX.w;
 }
 
 // The gust in m/s at a place given from the camera, both in the camera frame's axes.
 float3 gustAt(GustHeader* header, uint2* texels, float3 fromCamera)
 {
-    float3 sum = gustPattern(header->old, texels, fromCamera) + gustPattern(header->next, texels, fromCamera);
+    float3 sum = gustPattern(header->old.axisX, header->old.axisY, header->old.place, header->old.reach, texels, fromCamera)
+        + gustPattern(header->next.axisX, header->next.axisY, header->next.place, header->next.reach, texels, fromCamera);
     return (header->along.xyz * sum.x) + (header->across.xyz * sum.y) + (header->up.xyz * sum.z);
 }

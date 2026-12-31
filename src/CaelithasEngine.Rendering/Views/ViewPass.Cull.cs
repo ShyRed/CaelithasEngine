@@ -775,7 +775,7 @@ internal sealed unsafe partial class ViewPass
             _cullViews[v] = new CullView(camera, _content.DetailScale);
         }
 
-        _content.GustMaps?.Write(slot);
+        _content.GustMaps?.Write(slot, Follows);
         for (var k = 0; k < PreparedCasters; k++)
         {
             var constants = k < _preparedCascades ? CascadeConstants(_cascadeOf[k]) : FaceConstants(k - _preparedCascades);

@@ -101,16 +101,17 @@ internal sealed unsafe class GustMaps(GpuDevice gpu) : IDisposable
         }
     }
 
-    // While recording, once the Frame's slot is free again.
+    // While recording, once the Frame's slot is free again. follows: whether each View goes on from its last Frame; else it moves by none.
     [HotPath]
-    public void Write(int slot)
+    public void Write(int slot, ReadOnlySpan<bool> follows)
     {
-        foreach (var view in _views)
+        for (var v = 0; v < _views.Count; v++)
         {
+            var view = _views[v];
             // The last Frame's lies beside it: in its own slot the next Frame could write over it while this one is drawn.
             var headers = (GustHeader*)view.Mapped + (2 * slot);
             headers[0] = view.Header;
-            headers[1] = view.HasLast ? view.Last : view.Header;
+            headers[1] = v < follows.Length && follows[v] && view.HasLast ? view.Last : view.Header;
             (view.Last, view.HasLast) = (view.Header, true);
             Flush(view, 2 * slot * sizeof(GustHeader), 2 * sizeof(GustHeader));
         }
