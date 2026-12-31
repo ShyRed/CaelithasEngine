@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Rendering.Pipelines;
+using CaelithasEngine.Rendering.Shaders;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaelithasEngine.Rendering.Tests.Pipelines;
@@ -113,19 +114,35 @@ public sealed class PipelineCacheBlobTests
         Assert.True(data.IsEmpty);
     }
 
+    // A build whose shaders changed starts anew, or the pipelines of every shader version would pile up. The build before
+    // keeps its own, for whoever goes back to it.
     [Fact]
-    public void TryLoad_InTheAssetCache_ReturnsTheDataOnlyToTheGpuThatSavedIt()
+    public void TryLoad_InTheAssetCache_ReturnsTheDataOnlyToTheGpuAndTheShadersThatSavedIt()
     {
         using var folder = new TemporaryFolder();
         var cache = new AssetCache(new AssetCacheOptions { Directory = folder.Path }, NullLogger.Instance, TimeProvider.System);
         var driverData = DriverData(Gpu);
 
-        PipelineCacheBlob.Save(cache, Gpu, driverData);
+        CompiledShader[] shaders = [Shader(1, 2, 3, 4), Shader(5, 6, 7, 8)];
+        CompiledShader[] changed = [Shader(1, 2, 3, 4), Shader(5, 6, 7, 9)];
+        var newer = DriverData(Gpu);
+        newer[^1] ^= 1;
 
-        Assert.True(PipelineCacheBlob.TryLoad(cache, Gpu, out var loaded));
+        PipelineCacheBlob.Save(cache, Gpu, shaders, driverData);
+
+        Assert.False(PipelineCacheBlob.TryLoad(cache, Gpu, changed, out _));
+        Assert.False(PipelineCacheBlob.TryLoad(cache, Gpu with { DriverVersion = 0x0250C001 }, shaders, out _));
+        PipelineCacheBlob.Save(cache, Gpu, changed, newer);
+
+        // Compiled again to the same code, as at every start.
+        Assert.True(PipelineCacheBlob.TryLoad(cache, Gpu, [Shader(1, 2, 3, 4), Shader(5, 6, 7, 8)], out var loaded));
         Assert.Equal(driverData, loaded);
-        Assert.False(PipelineCacheBlob.TryLoad(cache, Gpu with { DriverVersion = 0x0250C001 }, out _));
+        Assert.True(PipelineCacheBlob.TryLoad(cache, Gpu, changed, out loaded));
+        Assert.Equal(newer, loaded);
     }
+
+    private static CompiledShader Shader(params byte[] spirv) =>
+        new(new ShaderRequest("shaders/test.slang", "main"), spirv, ShaderLayout.Empty, "", fromCache: true);
 
     // What vkGetPipelineCacheData returns: VkPipelineCacheHeaderVersionOne (32 bytes, little-endian), then the driver's own data.
     private static byte[] DriverData(GpuIdentity gpu)
