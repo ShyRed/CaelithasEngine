@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.ExceptionServices;
 using Brutal.VulkanApi;
+using CaelithasEngine.Rendering.Shaders;
 
 namespace CaelithasEngine.Rendering.Terrain;
 

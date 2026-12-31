@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Brutal.VulkanApi;
-using Brutal.VulkanApi.Abstractions;
 using CaelithasEngine.Rendering.Devices;
 
 namespace CaelithasEngine.Rendering.Shaders;

@@ -108,6 +108,8 @@ internal sealed unsafe partial class ViewPass
         ref var table = ref _device.PInvoke;
         DestroyImpostorPipelines();
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _impostorLayout, null);
+    }
+
     // The cards' pipelines for the Views' samples per pixel.
     private void CreateImpostorPipelines()
     {

@@ -797,6 +797,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         DestroyDrawPipelines();
         DestroyMultisampled();
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
+    }
+
     [HotPath]
     private void RecordInto(in PassContext pass)
     {

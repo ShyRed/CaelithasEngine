@@ -807,6 +807,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _shadowSetLayout, null);
+    }
+
     // One View's selection of one terrain, as records in double relative to its camera, each with its culling sphere
     // in the View's axes and its visibility bit, from firstBit plus its Tile Pool slot.
     [HotPath]

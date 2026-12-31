@@ -3,7 +3,6 @@ using System.Runtime.CompilerServices;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
-using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Shaders;
 
 namespace CaelithasEngine.Rendering.Terrain;
