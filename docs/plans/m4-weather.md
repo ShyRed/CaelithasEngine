@@ -49,7 +49,7 @@ Today `Renderer.Wind` is one direction, speed and gust share for the whole pictu
 
 | Order | Reader | Its stand-in today | How it moves |
 | --- | --- | --- | --- |
-| 1 | `Renderer.Wind`, set by `DawnScene` | A constant from the sample's Recipe | Asks `IAtmosphere.Wind` at the player once a Tick, blended over seconds. An override by hand still wins |
+| 1 | `Renderer.Wind`, set by `DawnScene` | A constant from the sample's Recipe | The weather's wind at the player, blended over seconds (`Wind.Towards`). An override by hand still wins. The sample's first morning keeps its breeze, then the weather takes over |
 | 2 | Banner, cloak, tails (`Renderer.WindAt`) | The mean wind times the gust of the grass at that place | The same call answers from B10c's gusts at the chain's own height |
 | 3 | Flame, embers, smoke, foot dust (`EffectWorld`) | The mean wind times a gust that has no place | Each Effect asks at its own place. Its [two sums of the wind](../design/effects.md) stay, so nothing jumps |
 | 4 | Grass (`GrassWind`) | Gusts from a noise that travels with the mean wind | Reads the wind map; a noise fills in below the map's cell. Went first, with 1 and 2, as its field would jump in a wind that turns; still fed with a constant |
@@ -65,6 +65,7 @@ Reduced motion stays a switch before all of them.
 | --- | --- | --- |
 | 1 | How large and how fast is weather? Earth's lows are 2,000 km wide and take two days to pass, so one evening of play sees one kind of weather | The maintainer, 2026-12-31, on the recommendation: "Yes to both". Earth's size is the engine's default; the sample takes a quarter of it (`WeatherRecipe.Size = 0.25`), so a front passes about once a day. Systems get smaller and shorter-lived by the same share; the wind gets no stronger. It stays one value, to be looked at again once the weather is seen in the game |
 | 2 | Which reader moves first? | The order above (orchestrator, 2026-12-31): each move by itself, first with the same picture |
+| 3 | What becomes of the approved meadow? | Its first morning keeps the approved breeze and then goes over into the weather, as a value of the sample's Recipe. The home's weather blows over a small map of its own, as the home has no Body Map (orchestrator, 2026-12-31) |
 
 ## Risks
 

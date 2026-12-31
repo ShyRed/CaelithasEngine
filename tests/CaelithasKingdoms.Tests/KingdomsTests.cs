@@ -8,10 +8,12 @@ using CaelithasEngine.Procedural.Rocks;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
 using CaelithasEngine.Procedural.Trees;
+using CaelithasEngine.Procedural.Weather;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
 using CaelithasKingdoms.Game;
@@ -340,7 +342,49 @@ public sealed class KingdomsTests
         Assert.False(written.RootElement.TryGetProperty("gpuSensors"u8, out _));
     }
 
-    // The morning blows a breeze along the ground until weather exists (ADR 0030): towards the recipe's azimuth at the
+    // The first morning keeps the approved breeze to the bit that matters, then the weather takes over within the Recipe's two hours: slowly enough for the trees, whose
+    // one wind for the whole picture may not jerk.
+    [Fact]
+    public void The_first_morning_keeps_its_breeze_and_then_goes_over_into_the_weather()
+    {
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var (recipe, up, body) = (world.Recipe, world.Point / world.Point.Length(), default(FrameId));
+        var weather = world.MakeWeather()!;
+        var free = weather.With();
+        var morning = DawnScene.MorningWind(recipe, world.Point, body, null);
+        var steady = new SteadyWind(world.Atmosphere) { Mean = world.MorningWind, Seed = BodyWeather.GustSeedOf(recipe.WeatherSeed) };
+        var holds = world.Plan.Sunrise + recipe.FirstMorningHolds;
+        for (var time = world.Start; time <= holds; time += 600_000_000)
+        {
+            var wind = DawnScene.WeatherWind(recipe, weather, up, body, time);
+            Assert.True(Math.Abs(wind.Speed - 7) < 1e-4 && Math.Abs(wind.Gusts - 0.35) < 1e-6 && (wind.Direction - (morning.Direction * 7)).Length() < 1e-6, $"{wind} in place of {morning}.");
+
+            // And the grass has the very gusts that it had before the weather was made, until the gusts of a minute that ends in the change.
+            var now = new WindTime(time, new(time.Microseconds / 20), 20);
+            Assert.True(holds - time < 1_200_000_000 || (weather.Air(up, 5, now).Wind - steady.Wind(up, 5, now)).Length() < 1e-6, $"Other gusts {(holds - time) / 3.6e9:F2} h before the end.");
+        }
+
+        var ends = holds + recipe.FirstMorningFades;
+        Assert.True((weather.At(up, 0, holds + (recipe.FirstMorningFades / 2)).Wind - world.MorningWind).Length() > 0.1);
+        Assert.Equal(free.At(up, 0, ends).Wind, weather.At(up, 0, ends).Wind);
+
+        // Two days, second by second for who plays: the trees' wind follows, and its speed never changes by more than a gust does.
+        var (last, most, gap) = (morning, 0.0, 0.0);
+        for (var time = holds; time < holds + (48 * 3_600_000_000L); time += 20_000_000)
+        {
+            var goal = DawnScene.WeatherWind(recipe, weather, up, body, time);
+            var next = last.Towards(goal, seconds: 1);
+            most = Math.Max(most, Math.Abs(next.Speed - last.Speed));
+            gap = Math.Max(gap, Math.Abs(goal.Speed - next.Speed));
+            last = next;
+        }
+
+        Assert.True(most < 0.5 && gap < 2, $"The trees' wind changes by {most:F2} m/s in a second and stays {gap:F2} m/s behind the grass's.");
+
+        Assert.Null(DawnWorld.Generate(recipe with { Weather = null }).MakeWeather());
+    }
+
+    // Without weather, and before it is made, the morning blows a breeze along the ground: towards the recipe's azimuth at the
     // start point, fixed to the body, with its gusts; --wind replaces its speed and 0 is still air.
     [Theory]
     [InlineData(null, 7.0)]

@@ -210,7 +210,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
 
             _quiet = scene.IsStreamedIn ? _quiet + 1 : 0;
             var now = game.Time.GetTimestamp();
-            if (_quiet < 3 || !scene.HasStars)
+            if (_quiet < 3 || !scene.HasStars || !scene.IsWeatherMade)
             {
                 _exposure.Reset();
                 _last = now;
