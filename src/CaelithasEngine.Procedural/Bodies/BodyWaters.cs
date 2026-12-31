@@ -1,5 +1,6 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Noise;
 using CaelithasEngine.Procedural.Terrain;
 
@@ -31,6 +32,10 @@ internal sealed class BodyWaters
         Foot = new HillsFoot(shape, _grid, share);
         var (valley, water) = recipe.Narrowest;
         Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, Foot, valley);
+        var hasSea = BodyNature.Of(recipe).OceanShare is not 0;
+        var land = new MapGround(shape, new RiverField(recipe.Seed, recipe.Radius, _grid.Size, null, share, lakes, hasSea));
+        LandAt = place => land.Height(place, 0, null, null, isSparse: true, grid: 0, out var water) is var height && water is { Lake: null, Sea: null } ? height : double.PositiveInfinity;
+        OnLand = hasSea && share > 0 ? Rivers.MeetSea(LandAt, IsSea) : 0;
         if (lakes is not null)
         {
             // Those that come to a lake and those that leave one first: at its shore they aren't strangers.
@@ -53,6 +58,16 @@ internal sealed class BodyWaters
             }
         }
     }
+
+    /// <summary>The ground without any river, in metres above the sea: what is sea stays sea where a river comes to it. Infinity where a lake has a say or
+    /// the land keeps the sea out.</summary>
+    public Func<double3, double> LandAt { get; }
+
+    /// <summary>How many large rivers end on land, too far from the sea that they were to run into.</summary>
+    public int OnLand { get; }
+
+    /// <summary>Whether a fine cell is the sea's.</summary>
+    public bool IsSea(int cell) => Held.At(cell, FineGround.At(_shape, _grid.Direction(cell), _noise.Broad, _noise.Fine), out _) == Water.Sea;
 
     /// <summary>The lakes with water in the ground that every region holds; null for none.</summary>
     public LakeField? Lakes { get; }
