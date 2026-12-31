@@ -16,4 +16,9 @@
     <!-- The UI benchmark runs Dear ImGui headless on the fake platform: no GPU or window either. -->
     <ProjectReference Include="../../src/CaelithasEngine.UI/CaelithasEngine.UI.csproj" />
   </ItemGroup>
+
+  <!-- A person's recorded walk and run, cooked, for what somebody who goes by them costs. -->
+  <ItemGroup>
+    <None Include="../../tests/CaelithasEngine.Animation.Tests/Assets/strides/*.clip" Link="Assets/strides/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

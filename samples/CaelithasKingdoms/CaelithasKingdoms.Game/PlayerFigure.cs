@@ -9,6 +9,7 @@ using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -34,7 +35,18 @@ internal sealed class PlayerFigure(GameContext game, PersonClothes clothes) : ID
     // Closed for a moment every few seconds. Upper lids do nearly all of it.
     private static readonly Clip Blink = Lids(new ClipDraft("blink", seconds: 4.3, isLoop: true), "left", "right");
 
+    private const double Gravity = 9.81;
+
+    // Half of the wind, as the tower's banner takes it: at a brisk 7 m/s real wool would stand out level.
+    private const double Sheltered = 0.5;
+
     private GaitDriver? _driver;
+    private CloakBundle? _cloak;
+    private SwingingChains? _hangs;
+    private Mesh? _cloakMesh;
+    private Material[]? _cloakMaterials;
+    private MeshInstance? _cloakShown;
+    private int _bones;
     private PoseLayer? _arm;
     private TorchHand? _hand;
     private bool _holdsTorch;
@@ -49,8 +61,11 @@ internal sealed class PlayerFigure(GameContext game, PersonClothes clothes) : ID
     private double3 _heading;
     private double _turning;
 
+    // Whether they wear their cloak: without it nothing of it is moved or drawn.
+    public bool WearsCloak { get; set; } = true;
+
     // Whether they can be seen.
-    public bool IsMade => _driver is not null && (_mesh is not null || (_made is not null && !_isDrawn));
+    public bool IsMade => _driver is not null && _cloak is not null && (_mesh is not null || (_made is not null && !_isDrawn));
 
     // Whether they carry a torch: the arm goes up for it, and comes down again.
     public bool HoldsTorch
@@ -105,6 +120,11 @@ internal sealed class PlayerFigure(GameContext game, PersonClothes clothes) : ID
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
         driver.Advance(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), seconds);
         _layers!.Apply(driver.Pose, seconds);
+        if (WearsCloak)
+        {
+            _hangs!.Apply(driver.Pose, up * -Gravity, game.Rendering.WindAt(new UniversePosition(frame, driver.Pose.Origin)) * Sheltered, seconds);
+        }
+
         Show(driver, frame);
     }
 
@@ -116,8 +136,10 @@ internal sealed class PlayerFigure(GameContext game, PersonClothes clothes) : ID
             _scheduler = new GenerationScheduler(
                 new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Figure"), pool: game.Generation);
             var sink = new Sink(this);
+            var dressed = new HumanMeshRecipe(Traveller, HumanLook.InHood);
             _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
-            _scheduler.Add(new HumanMeshGenerator(), sink).Request(new HumanMeshRecipe(Traveller, HumanLook.InHood), 0, out _);
+            _scheduler.Add(new HumanMeshGenerator(), sink).Request(dressed, 0, out _);
+            _scheduler.Add(new CloakGenerator(), sink).Request(new CloakRecipe(dressed, Cloak.Traveller), 0, out _);
         }
 
         if (_made is null || _driver is null)
@@ -128,13 +150,16 @@ internal sealed class PlayerFigure(GameContext game, PersonClothes clothes) : ID
         _scene ??= game.Services.TryGet<DawnScene>(out var scene) ? scene : null;
         var level = _scene is null ? 0 : QualityLevel.Of(_scene.DrawnGraphics).PersonLevel;
         _isDrawn = level < MeshBundle.LevelCount;
-        if (_isDrawn && (_mesh is null || level != _level) && clothes.Wool is { } wool && clothes.Leather is { } leather && _made is { } bundle)
+        if (_isDrawn && (_mesh is null || level != _level) && clothes.Wool is { } wool && clothes.Leather is { } leather && _made is { } bundle && _cloak is { } cloak)
         {
             Hide();
             _mesh?.Dispose();
+            _cloakMesh?.Dispose();
 
             // By HumanMeshGenerator's slots: cloth, eyes, leather.
             (_mesh, _level) = (game.Rendering.CreateMesh(bundle, [wool, clothes.Eyes, leather], finestLevel: level), level);
+            _cloakMaterials ??= [new Material { Roughness = 0.92f, DoubleSided = true }, new Material { Roughness = 0.35f, Metallic = 1, DoubleSided = true }];
+            _cloakMesh = game.Rendering.CreateMesh(cloak.Mesh, _cloakMaterials, finestLevel: level);
         }
     }
 
@@ -145,6 +170,17 @@ internal sealed class PlayerFigure(GameContext game, PersonClothes clothes) : ID
         {
             game.Rendering.RemoveMesh(shown);
             _shown = null;
+        }
+
+        TakeOff();
+    }
+
+    private void TakeOff()
+    {
+        if (_cloakShown is { } cloak)
+        {
+            game.Rendering.RemoveMesh(cloak);
+            _cloakShown = null;
         }
     }
 
@@ -165,7 +201,18 @@ internal sealed class PlayerFigure(GameContext game, PersonClothes clothes) : ID
         var place = new UniversePosition(frame, driver.Pose.Origin);
         _shown ??= game.Rendering.AddMesh(_mesh, place);
         (_shown.Position, _shown.Rotation) = (place, driver.Pose.Axes);
-        _shown.SetPose(driver.Pose.Bones);
+        _shown.SetPose(driver.Pose.Bones[.._bones]);
+        if (WearsCloak)
+        {
+            _cloakShown ??= game.Rendering.AddMesh(_cloakMesh!, place);
+            (_cloakShown.Position, _cloakShown.Rotation) = (place, driver.Pose.Axes);
+            _cloakShown.SetPose(driver.Pose.Bones);
+        }
+        else
+        {
+            TakeOff();
+        }
+
         foreach (ref readonly var foot in driver.Feet)
         {
             if (foot.IsDown)
@@ -190,10 +237,12 @@ internal sealed class PlayerFigure(GameContext game, PersonClothes clothes) : ID
     }
 
     // Their bones, once they are there: how they walk and blink, and the arm for a torch. They only walk faster when they run, until recorded strides bring a run (docs/plans/m4-people-clips.md).
-    private void Take(Human human)
+    private void Take(Human human, CloakBundle cloak)
     {
-        _driver = new GaitDriver(human.Skeleton, human.Gait);
-        _layers = new PoseLayers(human.Skeleton, human.Names);
+        _bones = human.Skeleton.Bones.Length;
+        _driver = new GaitDriver(cloak.Skeleton, human.Gait);
+        _layers = new PoseLayers(cloak.Skeleton, cloak.Names);
+        _hangs = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak), Traveller.Seed);
         _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
         _arm = _layers.Add(HumanoidBones.RightUpperArm);
         _hand = new TorchHand(human);
@@ -204,10 +253,30 @@ internal sealed class PlayerFigure(GameContext game, PersonClothes clothes) : ID
     }
 
     // Both are made by workers: the first Human of a run unpacks the base body, which no Frame should wait for.
-    private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>
+    private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>, IGenerationSink<CloakRecipe, CloakBundle>
     {
-        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => figure.Take(output);
+        private Human? _human;
+
+        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output)
+        {
+            _human = output;
+            Dress();
+        }
 
         public void Integrate(UInt128 key, in HumanMeshRecipe recipe, MeshBundle output) => figure._made = output;
+
+        public void Integrate(UInt128 key, in CloakRecipe recipe, CloakBundle output)
+        {
+            figure._cloak = output;
+            Dress();
+        }
+
+        private void Dress()
+        {
+            if (_human is { } human && figure._cloak is { } cloak)
+            {
+                figure.Take(human, cloak);
+            }
+        }
     }
 }

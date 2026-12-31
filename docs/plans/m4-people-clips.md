@@ -11,7 +11,7 @@ Status: **accepted** on 2026-12-30, begun · Part of slice B8 of [M4](m4-bodies-
 | 1 | **Clips through Cook** | Movements from .glb and .bvh, taken over from rest pose to rest pose. A bone map is data: Unreal's, VRM's and Mixamo's names and the two BVH sets built in, a game's own beside them. Provenance is asked for | A game's own .glb in the tests, with other bone names and arms held out | 3 |
 | 2 | **Feet under a given pose** (`FeetOnGround`) | Any pose in, feet on the real ground out | A hind and a six-legged stone on hills, in a pose that knows nothing of them | 2 |
 | 3 | **Blend by speed** | A list of clips, each at its speed | A Stone Walker on two legs by a person's walk | 2 |
-| 4 | **States** | On the ground, in the air, landing, seated, a whole-body clip | A crane or door: two states, no legs | 1.5 |
+| 4 | **States** ([body-states.md](../design/body-states.md)) | On the ground, in the air, landing, seated, a whole-body clip | A crane or door: two states, no legs | 1.5 |
 | 5 | **The traveller by clips** in the sample; the torch arm stays a layer over the right arm, with its own fist | | | 1 |
 
 9.5 days. Later, each by itself: starts, stops and turns with a small search at changes; back and sideways.
@@ -20,8 +20,8 @@ Status: **accepted** on 2026-12-30, begun · Part of slice B8 of [M4](m4-bodies-
 
 ```csharp
 var walks = new StrideClips(human.Skeleton, human.Names)
-    .At(1.4f, clips["walk"])
-    .At(3.0f, clips["run"]);
+    .Add(1.4f, clips["walk"])
+    .Add(3.0f, clips["run"]);
 var driver = new GaitDriver(human.Skeleton, walks);        // stride and time on the ground come from the clips
 driver.Advance(ground, motion, seconds);
 ```
@@ -36,7 +36,7 @@ driver.Advance(ground, motion, seconds);
 - **The clip's hips lead.** A leg that doesn't quite reach lifts its heel first, by up to 2 cm. Only slopes and uneven ground move the hips beyond the clip, by a spring over about a stride.
 - **The stride is what this body's feet go back while they stand,** not a ratio of heights: people differ in legs, feet and hips.
 - **Choose recordings from people built like the body.** One whose legs differ much runs crouched on it, however good the recording [M].
-- **Walk and run are crossed quickly.** Nobody stays half way.
+- **A body between two listed speeds stays a mix.** Planned was that nobody stays half way; the mix of way and time in the air keeps feet and hips good there, so nothing has to be crossed quickly.
 - **Outside the listed speeds:** slower than the slowest clip mixes towards standing. Faster than the fastest keeps its clip, and stride and rate grow within the limits; from there on the gait takes the rest. Never a stutter.
 - **Changes of state** are inertialized, under 0.4 s, and enter a clip where the feet are the same.
 - **Provenance:** Cook refuses a clip without source and licence. A game gets a ready credit line for each clip it ships that asks for one, so nobody forgets it.
