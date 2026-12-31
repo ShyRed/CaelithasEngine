@@ -72,7 +72,7 @@ public static class EffectRecipes
             // Narrow flames close about the head that lean in and meet over it, as one flame.
             OnHead(Body(0.12, 8, 1_600), 0.055, -0.4f),
             OnHead(Tongues(0.12, 12, 0.8f), [(0, 0.05), (1, 0.03)], -0.5f),
-            Embers(0.12, 3),
+            Flying(0.12, 3),
         ],
         // The second is what comes round the head from the flame's sides, so that the stick in the head's shade isn't black.
         Lights =
@@ -90,7 +90,7 @@ public static class EffectRecipes
         [
             Body(width, 6, 2_000),
             Tongues(width, 22, 1),
-            Embers(width, 9),
+            Flying(width, 9),
         ],
         Lights =
         [
@@ -101,6 +101,38 @@ public static class EffectRecipes
             },
         ],
     };
+
+    /// <summary>What a bed of coals gives without a flame, by the width it glows over in metres, 0.1 to 3: a weak red light and now and then a spark.</summary>
+    /// <remarks>
+    /// <para>
+    /// It goes by the bed's own glow and area: a seventh of the width's circle glows, at 56 cd/m² on the mean, which is 6.6 cd for a metre
+    /// squared, all of it upwards, out of the gaps. A wall 0.75 m off then has a four-hundredth of the coals' brightness. No picture shows
+    /// both: at night the coals are held (docs/design/local-lights.md), and at that strength the wall would outshine them. So the light is
+    /// held with them, to a twelfth, and the coals stay the brightest thing.
+    /// </para>
+    /// <para>As they cool, turn down its <c>Effect.Strength</c> with the glow of the bed itself (<see cref="Wood.EmberBedMaterials.GlowOf"/>).</para>
+    /// </remarks>
+    public static EffectRecipe Embers(double width = 0.6) => new()
+    {
+        Parts = [Flying(width, 0.7)],
+        Lights =
+        [
+            new(Candela: (float)(CoalCandela * CoalsHeld * width * width), Reach: (float)(10 * Math.Sqrt(width)))
+            {
+                Kelvin = 1_450, Height = (float)(0.3 * width), SourceRadius = (float)(0.5 * width), Cone = 1.5f, CastsShadows = false, Flicker = new Flicker(0.4f, 0.08f, 0),
+            },
+
+            // What comes to the sides from what sticks out.
+            new(Candela: (float)(0.25 * CoalCandela * CoalsHeld * width * width), Reach: (float)(5 * Math.Sqrt(width)))
+            {
+                Kelvin = 1_450, Height = (float)(0.1 * width), SourceRadius = (float)(0.5 * width), CastsShadows = false, Flicker = new Flicker(0.4f, 0.08f, 0),
+            },
+        ],
+    };
+
+    // What a bed of fresh coals a metre wide sends straight up, and how much of its light a night's picture shows.
+    private const double CoalCandela = 6.6;
+    private const double CoalsHeld = 1.0 / 12;
 
     // How high a wood fire of a width burns, in metres: Heskestad's flame height, 0.235 Q^0.4 - 1.02 D, at 250 kW a square metre. That is
     // twice the width of a torch's head and 1.2 times a campfire's.
@@ -134,7 +166,7 @@ public static class EffectRecipes
     };
 
     // Sparks of a campfire climb about 5 m, four times the height of one who sits by it (docs/design/effects.md).
-    private static EffectPart Embers(double width, double rate) => new("sparks")
+    private static EffectPart Flying(double width, double rate) => new("sparks")
     {
         Births = Births.PerSecond(rate), From = BirthPlace.Disc(0.3 * width), Life = (0.8, 3.2), Image = EffectImage.Dot,
         Width = 0.003, Height = [(0, 0.025), (1, 0.01)],
