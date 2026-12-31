@@ -81,8 +81,8 @@ internal sealed class HeldWaters
     // The fine cells of a dry basin's bed that lie beside another lake's coarse cell, a bit each; null for a body without a dry basin.
     private readonly ushort[]? _beside;
 
-    // How high rivers end in a dry basin's bed, by coarse cell, and below what height its fine cells are of it; null for a body without one.
-    private readonly (float Ends, float Below)[]? _flat;
+    // Whether some dry basin has a bed.
+    private readonly bool _hasBeds;
 
     // Where a dry basin's water ends: no sea, though nothing goes on from there.
     private readonly bool[] _isDryEnd;
@@ -185,8 +185,7 @@ internal sealed class HeldWaters
         var loss = water is null ? null : DryBasins.LossOf(map, water, all);
         _beside = closed.Count > 0 ? new ushort[_coarse.Count] : null;
         WetTimes = HasLakes && Loses is not null ? lakes!.Value.Lakes.WetTimes : 1;
-        _flat = closed.Count > 0 && WetTimes > 1 ? new (float, float)[_coarse.Count] : null;
-        _flat?.AsSpan().Fill((float.NaN, float.NaN));
+        _hasBeds = closed.Count > 0 && WetTimes > 1;
         foreach (var basin in all)
         {
             foreach (var cell in closed.GetValueOrDefault(basin.Id) ?? [])
@@ -302,7 +301,6 @@ internal sealed class HeldWaters
     {
         var (all, closed, height, isSill, water) = (settling.All, settling.Closed, settling.Height, settling.IsSill, settling.Water);
         var (reach, largest) = (_reach!, new Dictionary<int, int>());
-        _flat?.AsSpan().Fill((float.NaN, float.NaN));
         for (var block = 0; block < _next.Length; block++)
         {
             (_isLake[block], _surface[block], _waterIn![block]) = (false, IsTaken(block) ? 0 : Math.Max(0, height[block]), -1);
@@ -357,22 +355,11 @@ internal sealed class HeldWaters
             {
                 isSill[lake.Spill] |= !reach.RunsOver(lake.Id);
             }
-            else if (_flat is not null && !reach.RunsOver(lake.Id))
-            {
-                var bed = closed[lake.Id];
-                var (heights, losses) = DryBasins.CellsOf(_coarse, bed, water!, this, _ground);
-                var was = DryBasins.LevelOf(heights, losses, _water[bed.Find(cell => _next[cell] < 0)] * WetTimes);
-                if (double.IsNaN(was))
-                {
-                    continue;
-                }
+        }
 
-                var ends = largest.TryGetValue(lake.Id, out var number) ? reach.Waters[number].Level : Math.Max(0, heights[0]);
-                foreach (var cell in bed)
-                {
-                    _flat[cell] = (ends, (float)Math.Max(ends, Math.Min(was, ends + (DryBasins.Filled * _limits.Scale))));
-                }
-            }
+        if (_hasBeds)
+        {
+            reach.LayBeds(WetTimes, DryBasins.Filled * _limits.Scale);
         }
     }
 
@@ -424,7 +411,7 @@ internal sealed class HeldWaters
         var basins = new List<int>();
         for (var block = 0; block < _isLake.Length; block++)
         {
-            if ((_isLake[block] && _surface[block] < 0) || (_flat is not null && _flat[block].Ends < 0))
+            if (_isLake[block] && _surface[block] < 0)
             {
                 var first = FirstCellOf(block);
                 for (var k = 0; k < BlockCells; k++)
@@ -436,6 +423,12 @@ internal sealed class HeldWaters
                     }
                 }
             }
+        }
+
+        var known = basins.ToHashSet();
+        foreach (var bed in _reach!.Beds)
+        {
+            basins.AddRange(bed.Cells.Where(cell => bed.Ends < 0 && KindOf(cell) == LowKind.Basin && known.Add(cell)));
         }
 
         if (basins.Count == 0)
@@ -463,17 +456,13 @@ internal sealed class HeldWaters
                 _taken.Add(block);
                 _next[block] = HasLow(block) ? Drainage.Outlet : _next[block];
                 (_isLake[block], _surface[block], _isDryEnd[block], _waterIn![block]) = (false, 0, false, -1);
-                if (_flat is not null)
-                {
-                    _flat[block] = (float.NaN, float.NaN);
-                }
             }
         }
 
         _reach!.Take(ids);
         return true;
 
-        int LakeOf(int cell) => _reach!.WaterOf.TryGetValue(cell, out var number) ? _reach.Waters[number].Lake : inLake[BlockOf(cell)];
+        int LakeOf(int cell) => _reach!.WaterOf.TryGetValue(cell, out var number) ? _reach.Waters[number].Lake : _reach.BedOf(cell)?.Lake ?? inLake[BlockOf(cell)];
 
         LowKind KindOf(int cell)
         {
@@ -483,7 +472,7 @@ internal sealed class HeldWaters
                 return LevelIn(cell, block) < 0 ? LowKind.Basin : LowKind.Land;
             }
 
-            return IsInBed(cell, ground) ? _flat![block].Ends < 0 ? LowKind.Basin : LowKind.Land
+            return _reach!.BedOf(cell) is { } bed ? bed.Ends < 0 ? LowKind.Basin : LowKind.Land
                 : ground >= 0 ? LowKind.Land
                 : (height[block] < 0 && inLake[block] < 0) || _sea?.Reaches(cell) == true || _reach!.Bay.Contains(cell) ? LowKind.Sea : LowKind.Low;
         }
@@ -592,14 +581,15 @@ internal sealed class HeldWaters
     /// <summary>As <see cref="Lakes.WetTimes"/>: 1 where no basin has a bed.</summary>
     public double WetTimes { get; }
 
-    /// <summary>How high rivers end in the bed of a coarse cell's dry basin: at the level of its water, or on its lowest ground. NaN for one without a
-    /// bed, as where <see cref="Lakes.WetTimes"/> asks for none.</summary>
-    public float BedIn(int block) => _flat is null ? float.NaN : _flat[block].Ends;
+    /// <summary>The beds of dry basins; none where <see cref="Lakes.WetTimes"/> asks for none.</summary>
+    public IReadOnlyList<LakeBed> Beds => _reach?.Beds ?? [];
+
+    /// <summary>How high rivers end in the bed a fine cell lies in: at the level of its water, or on its lowest ground. NaN for one in none.</summary>
+    public float BedIn(int cell) => _reach?.BedOf(cell)?.Ends ?? float.NaN;
 
     /// <summary>Whether a fine cell lies in such a bed: water covered it when there was more. What stands there today does too.</summary>
     /// <param name="cell">The fine cell's number on the body.</param>
-    /// <param name="height">Coarse ground there.</param>
-    public bool IsInBed(int cell, float height) => _flat is not null && BlockOf(cell) is var block && height < _flat[block].Below && MayBeWet(cell, block) && !IsByOther(cell, block);
+    public bool IsInBed(int cell) => _reach?.BedOf(cell) is not null;
 
     /// <summary>Whether a fine cell can have the water of its coarse cell's lake. One of a dry basin's bed beside another lake can't.</summary>
     /// <remarks>A bed may reach up to a full lake, or to another bed over the divide. The ground there goes down to that one, often below this one's
@@ -623,25 +613,6 @@ internal sealed class HeldWaters
 
     // Two coarse cells of one lake, between which no river runs.
     private bool IsOneLake(int block, int other) => _isLake[block] && _isLake[other] && (_waterIn is null || _waterIn[block] == _waterIn[other]);
-
-    // Whether a cell of a basin's bed has another lake's water, or lies beside it.
-    private bool IsByOther(int cell, int block)
-    {
-        if (_reach is null)
-        {
-            return false;
-        }
-
-        for (var slot = -1; slot < BodyGrid.Slots; slot++)
-        {
-            if ((slot < 0 ? cell : _fine.Neighbour(cell, slot)) is >= 0 and var other && _reach.WaterOf.TryGetValue(other, out var number) && !_reach.IsOf(block, _reach.Waters[number].Lake))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     private ushort BesideOthers(int block, BodyLayer<int> inLake)
     {
@@ -923,10 +894,10 @@ internal sealed class HeldWaters
         foreach (ref var bed in beds)
         {
             var ground = _ground.At(bed.Cell);
-            if (IsInBed(bed.Cell, ground))
+            if (IsInBed(bed.Cell))
             {
                 // A dry basin's floor is flat, so a river has come down at its edge. One that only crosses it to a higher one doesn't.
-                bed.Level = BedIn(BlockOf(bed.Cell));
+                bed.Level = BedIn(bed.Cell);
                 if (bed.Down >= 0 && At(bed.Down, _ground.At(bed.Down), out var next) != Water.None)
                 {
                     bed.Level = Math.Max(bed.Level, next);

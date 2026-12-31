@@ -137,7 +137,7 @@ internal sealed class CoarseWear
         if (waters.HasLakes)
         {
             var size = RiverField.SizeOf(_recipe.Radius, _fine.Size);
-            var beds = LakeField.BedsOf(map, waters, ground, size);
+            var beds = LakeField.BedsOf(waters, _fine, size);
             yield return null;
 
             lakes = LakeField.Of(map, waters, beds, size, _lapse);
