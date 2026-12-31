@@ -39,6 +39,9 @@ struct Candidate
     uint slot;           // which of the nine Nodes holds it
 };
 
+// Whether the pipeline writes the probe, for tests.
+[[vk::constant_id(0)]] const uint Probes = 0;
+
 [[vk::push_constant]] cbuffer Place
 {
     uint* words;           // ScatterGpuInput.Words
@@ -47,7 +50,7 @@ struct Candidate
     Candidate* candidates; // one per window cell
     Instance* instances;   // the instance pool from the group's first slot
     uint* counts;          // [0]: instances appended; [1 + v]: of variant v
-    uint4* probe;          // per appended instance its key and priority, or null
+    uint4* probe;          // per appended instance its key and priority, written only by a pipeline that Probes
     uint* rows;            // per variant, its mesh's row
     float4 base;           // the quaternion from a mesh's axes into the body's: x east, y up, z east x up
 };
@@ -440,7 +443,7 @@ void scatterPlace(uint3 id : SV_DispatchThreadID)
     record.mesh = (rows[variant] & IndexMask) | FlagScatter;
     record.albedo = 0x3FFFFFFFu;
     instances[slotIndex] = record;
-    if (probe != nullptr)
+    if (Probes != 0u)
     {
         probe[slotIndex] = uint4(self.keyLow, self.keyHigh, uint(self.priority), variant);
     }

@@ -1,5 +1,4 @@
 using Brutal.Numerics;
-using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
@@ -385,7 +384,7 @@ public sealed class GpuScatterTests : IDisposable
                 host.Client.RunFrame();
             }
 
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var (sward, ground) = cover.ReadProbe();
             if (band)
             {

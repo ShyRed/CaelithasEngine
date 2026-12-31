@@ -20,7 +20,7 @@ internal sealed unsafe partial class ViewPass
 {
     private readonly VkDescriptorSet[] _hizSets = new VkDescriptorSet[HiZ.MaxLevels];
     private readonly VkImageView[] _pyramidLevels = new VkImageView[HiZ.MaxLevels];
-    private VkShaderModule _hizModule;
+    private PipelineShader _hizModule = null!;
     private VkDescriptorSetLayout _hizSetLayout;
     private VkPipelineLayout _hizLayout;
     private VkPipeline _hizPipeline;
@@ -241,7 +241,7 @@ internal sealed unsafe partial class ViewPass
         VkDescriptorSetLayout setLayout;
         GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
         _hizSetLayout = setLayout;
-        _hizModule = CreateModule(shader);
+        _hizModule = new PipelineShader(_device, shader);
         _hizLayout = CreateComputeLayout(&setLayout, 1, sizeof(ReducePush));
         _hizPipeline = CreateComputePipeline(cache, _hizModule, _hizLayout, "reduce\0"u8, null);
         _hizSamplesPipeline = CreateComputePipeline(cache, _hizModule, _hizLayout, "reduceSamples\0"u8, null);
@@ -349,7 +349,6 @@ internal sealed unsafe partial class ViewPass
         table.vkDestroyDescriptorPool.Invoke(handle, _descriptorPool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _hizLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _hizSetLayout, null);
-        table.vkDestroyShaderModule.Invoke(handle, _hizModule, null);
     }
 
     // hiz.slang's push constants, cbuffer Reduce.

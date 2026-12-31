@@ -251,6 +251,30 @@ public sealed record RenderingOptions
     /// </summary>
     public bool TraceDeviceLoss { get; init; } = true;
 
+    /// <summary>
+    /// How long the renderer waits for the GPU, such as for a Frame, before the device counts as lost and the run ends with a
+    /// Crash Report; null (the default) for <see cref="GpuOptions.DefaultWaitLimit"/>: 10 s, or 60 s on a software renderer.
+    /// </summary>
+    public TimeSpan? WaitLimit { get; init; }
+
+    /// <summary>
+    /// Whether each Frame goes to the GPU one pass at a time, for the first draws of new shaders: one Frame on its way, a submit
+    /// for each pass, a wait after each, and each pass's name in the log, and on the disk, before it is sent. False by default;
+    /// <c>--careful-submits</c> on the command line turns it on.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Once a pass hangs, nothing more is sent to a GPU that may be recovering, and the Crash Report names the pass. It can't
+    /// stop the hang: a shader that reads a wrong address does so in a submit of its own too.
+    /// </para>
+    /// <para>
+    /// It is slow, as the CPU and the GPU wait for each other and for the disk at every pass, and <see cref="Renderer.Timings"/>
+    /// then counts those waits, so never measure with it. A project turns it on by default with a
+    /// <c>RuntimeHostConfigurationOption</c> named <c>CaelithasEngine.CarefulSubmits</c>.
+    /// </para>
+    /// </remarks>
+    public bool CarefulSubmits { get; init; } = AppContext.TryGetSwitch("CaelithasEngine.CarefulSubmits", out var on) && on;
+
     // GpuOptions.ShaderCode, for tests.
     internal ShaderCode? ShaderCode { get; init; }
 }
@@ -276,7 +300,8 @@ public abstract class BrutalSplashFeature : Feature;
 /// it is resident on the GPU; fails if it fails to stream). Game code reaches the
 /// <see cref="Renderer"/> as <c>game.Rendering</c>. Fails at start, naming each device's gap, on a machine with no
 /// acceptable GPU, or with no acceptable GPU that <c>--device name</c> names (<see cref="RenderingOptions.RequiredDevice"/>). <c>--output-size 1920x1080</c>
-/// sets <see cref="RenderingOptions.OutputSize"/>.
+/// sets <see cref="RenderingOptions.OutputSize"/>, and <c>--careful-submits</c> sends each Frame one pass at a time, for a new
+/// shader's first draws (<see cref="RenderingOptions.CarefulSubmits"/>).
 /// <para>
 /// A Scripted Run renders in SDR whatever <see cref="RenderingSettings.Hdr"/> says, so its captures are 8-bit sRGB PNGs
 /// (<c>cICP</c> 1/13/0/1) on an HDR display too, unless code sets <see cref="Renderer.Hdr"/> itself. <c>--hdr sdr|hdr|auto</c>
@@ -301,6 +326,12 @@ public sealed partial class RenderingFeature(RenderingOptions? options) : Featur
         check.Require<PlatformFeature>("UsePlatform()");
         check.Require<AssetsFeature>("UseAssets()");
 
+        // The device asks again. Here it is before the window opens and the shaders compile.
+        if (GpuLostMark.Refusal() is { } refusal)
+        {
+            check.Report(refusal);
+        }
+
         // Not Require: the splash Feature draws with the renderer, so it starts after it.
         if (!check.Has<BrutalSplashFeature>() && string.IsNullOrWhiteSpace(options?.NoBrutalSplash))
         {
@@ -324,6 +355,11 @@ public sealed partial class RenderingFeature(RenderingOptions? options) : Featur
         if (game.Args.Contains("--no-loss-trace"))
         {
             chosen = chosen with { TraceDeviceLoss = false };
+        }
+
+        if (game.Args.Contains("--careful-submits"))
+        {
+            chosen = chosen with { CarefulSubmits = true };
         }
 
         var device = -1;

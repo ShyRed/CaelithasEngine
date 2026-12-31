@@ -1020,6 +1020,10 @@ _Avoid_: log (alone, when the file is meant), session log (a Session is multipla
 The text file beside a Run Log that says where a run went down: what happened, the last steps, the facts and the last log lines. The run writes it itself, or the next start does when the run died without a word.
 _Avoid_: crash dump, minidump (a snapshot of memory is something else)
 
+**Careful Submits**:
+A way to send a Frame to the GPU for the first draws of new shaders: one pass at a time, with a wait after each and its name in the Run Log before it. Slow, and off by default. It keeps a hang small and names it, but doesn't prevent it.
+_Avoid_: safe mode (it isn't), debug mode
+
 **Bench**:
 The benchmark tool (`tools/CaelithasEngine.Bench`). It measures time and allocations with fixed seeds in Release builds and compares a commit with a baseline by alternating runs.
 _Avoid_: perf test (performance is never asserted in a test)
