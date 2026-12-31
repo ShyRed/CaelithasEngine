@@ -10,7 +10,7 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// <summary>A body's lakes hold what its Climate leaves them: as much water leaves each as comes, over its sill or into the air.</summary>
 public sealed class LakeTests
 {
-    public static TheoryData<string> Worlds => ["like Earth", "a quarter of the rain", "hot, little sea", "no sea", "wet", "frozen"];
+    public static TheoryData<string> Worlds => ["like Earth", "a quarter of the rain", "hot, little sea", "no sea", "wet", "frozen", "basins that fill up"];
 
     // Worked out again from the layers alone, cell by cell, and not from what the stage added up.
     [Theory]
@@ -72,10 +72,35 @@ public sealed class LakeTests
             lost += water[end];
         }
 
+        // None stands over the lowest way out of it: there it runs over. A basin whose rivers brought more than it loses once filled up to its highest summit.
+        foreach (var one in lakes.Values)
+        {
+            var floor = Enumerable.Range(0, grid.Count).Where(cell => lake[cell] == one.Id).MinBy(cell => height[cell]);
+            Assert.True(one.Level <= WayOutOf(floor) + 0.01, $"A lake stands at {one.Level} m, and the lowest way out of it lies at {WayOutOf(floor)} m.");
+        }
+
         // Nothing is lost on the way: what runs off all land comes to the sea or goes into the air.
         var dry = order.Where(cell => next[cell] < 0 && lake[cell] < 0 && height[cell] >= 0).Sum(cell => water[cell]);
         Assert.InRange((reaches + lost + dry) / runs, 1 - 1e-9, 1 + 1e-9);
         Assert.InRange(dry / runs, 0, 1e-9);
+
+        // From a lake's floor always on over the lowest ground reached, until that is lower than the floor or the sea.
+        double WayOutOf(int floor)
+        {
+            var (waiting, seen, way) = (new PriorityQueue<int, float>([(floor, height[floor])]), new HashSet<int> { floor }, double.NegativeInfinity);
+            while (waiting.TryDequeue(out var cell, out var tall))
+            {
+                if (tall < height[floor] || (height[cell] < 0 && lake[cell] < 0 && next[cell] < 0))
+                {
+                    return way;
+                }
+
+                way = Math.Max(way, tall);
+                waiting.EnqueueRange(Enumerable.Range(0, BodyGrid.Slots).Select(slot => grid.Neighbour(cell, slot)).Where(other => other >= 0 && seen.Add(other)).Select(other => (other, height[other])));
+            }
+
+            return double.PositiveInfinity;
+        }
     }
 
     // Seen from what a developer sets: more evaporation or less rain never gives more water, and without rain there is none.
@@ -169,7 +194,7 @@ public sealed class LakeTests
 
         var end = Assert.Single(balance.Ends);
         var water = new List<int>();
-        var (_, part) = balance.Spread(end, 1, water);
+        var part = balance.Spread(end, 1, water).Part;
 
         // By what cells really cover: at a cube's edge that is 0.6 of the mean.
         Assert.InRange((water.Sum(cell => grid.Area(cell)) + (part * grid.Area(end))) * Earth / (4 * Math.PI * (1L << 40)), 365_000, 400_000);
@@ -659,8 +684,9 @@ public sealed class LakeTests
         "no sea" => new BodyRecipe { OceanShare = 0, Rainfall = 0.3 },
         "wet" => new BodyRecipe { Rainfall = 3 },
         "frozen" => BodyRecipe.Frozen,
+        "basins that fill up" => new BodyRecipe { OceanShare = 0.3, MeanTemperature = 298 },
         _ => new BodyRecipe(),
-    } with { Seed = 47 };
+    } with { Seed = Seed.From(world == "basins that fill up" ? 7UL : 47UL) };
 
     private static BodyMap WithLakes(BodyRecipe recipe, Lakes lakes)
     {

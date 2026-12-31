@@ -919,14 +919,15 @@ internal sealed class RegionRivers
                 (float Level, List<int> Cells) Spread(int end, double times)
                 {
                     var cells = new List<int>();
-                    var (level, _) = LakeBalance.Spread(
+                    var level = LakeBalance.Spread(
                         Grid,
                         end,
                         (long)Math.Min(FlowOf(end) * times, 9.2e18),
                         cell => IsInHollow(cell) ? LevelOf((WayOf(cell) >> 4) - 1) : HeightAt(cell),
                         cell => IsInHollow(cell) ? 0 : water.UnitsIn(held.BlockOf(Grid.BodyCell(cell))) * Grid.Area(cell),
                         cell => endOf[cell],
-                        cells);
+                        cells,
+                        isBed: times > 1).Level;
                     return ((float)level, cells);
                 }
             }

@@ -142,3 +142,20 @@ From inside a basin below the sea's level one saw the sea hang in the air (#671)
 - **A river ends at the first sea of a taken basin.** At first it was laid on from one of the basin's map cells to the next, and pieces of river lay on the land between two arms of the sea.
 - **Large rivers ended short of any sea,** by 2.25 km in the middle, also on this planet without lakes ([mended since](worlds-results-rivers-sea.md#a-river-ends-in-the-sea)). That wasn't from this.
 - **The map still has salt in nine of the 13 basins,** in 17 of its cells. Only the search for a landing reads that; what is drawn, from orbit too, goes by the ground.
+
+## Lakes that stood over their way out
+
+With lakes on, One Continent had an inland ocean of 5,050,000 km² at 5,697 m, as high as the highest summit of the land its rivers come from. A basin that is judged closed may still get more water when the ground is routed again, and nothing stopped it at the lowest way out. On 12 of 36 small bodies some lake stood too high, by up to 197 m. Now such a basin runs over.
+
+| With lakes on | Lakes and beds that differ | Water, km² | River cells of 10 km |
+| --- | --- | --- | --- |
+| Salt Lakes | 22 of 621 | 4,872,000 → 4,829,000 | 70,656 → 70,892 |
+| River Country | 21 of 389 | 4,015,000 → 3,855,000 | 85,512 → 85,585 |
+| Thousand Islands | 2 of 152 | 997,000 → 989,000 | 14,391, the same |
+| One Continent | 32 of 502 | 6,711,000 → 3,702,000 | 30,011 → 31,394 |
+
+- **The ocean** has 2,108,000 km² at 277 m now. Finer ground has a lower way out still, which the map doesn't know.
+- **No water is lost:** 0.3% of what runs off One Continent was sent into a basin that couldn't lose it. Now all of it reaches the sea or goes into the air.
+- **River Country lost its fourth largest lake,** 154,000 km² at 86 m over a floor under -3,300 m. It is open to the sea and is a bay now.
+- **The ground isn't routed again** once a basin runs over. A river that falls into an empty hollow passes by a full one, which then dries up: judged again and again, the two took turns. The ways are turned round from the lake's floor to its way out, and a river on the way itself passes by.
+- **A dry basin's bed** still reaches as far as before. Ended at the way out as well, it had too few cells of 10 km, and water stood up to 143 m higher on those.
