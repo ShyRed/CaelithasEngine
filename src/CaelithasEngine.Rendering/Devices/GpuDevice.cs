@@ -192,10 +192,10 @@ public sealed unsafe partial class GpuDevice : IDisposable
     /// <remarks>
     /// Nothing signals on a lost device, and some drivers never return from an unbounded wait on one, so every later
     /// wait is skipped: the next Frame throws, and disposing destroys the objects without waiting for the GPU.
-    /// At the loss the engine calls the <c>Action&lt;string&gt;</c> in <see cref="AppContext"/>'s data under
-    /// <c>CaelithasEngine.GpuLost</c>, if there is one, with what is known of it, on the thread that saw it. Without one it
-    /// writes that into the file the environment variable <c>CAELITHAS_GPU_LOST_MARK</c> names, if it is set, and no run starts
-    /// with that variable while the file is there.
+    /// If the environment variable <c>CAELITHAS_GPU_LOST_MARK</c> names a file, the loss is written there at once, and
+    /// <see cref="Create"/> fails with that variable while the file is there. Then the engine calls the
+    /// <c>Action&lt;string&gt;</c> in <see cref="AppContext"/>'s data under <c>CaelithasEngine.GpuLost</c>, if there is one, with
+    /// what is known of the loss, on the thread that saw it.
     /// </remarks>
     public bool IsLost => _lost;
 
@@ -245,13 +245,17 @@ public sealed unsafe partial class GpuDevice : IDisposable
     /// <param name="options">Validation and the preferred device.</param>
     /// <param name="logger">Receives the device choice and validation messages.</param>
     /// <exception cref="NotSupportedException">No device is acceptable; the message names each one's gap.</exception>
-    /// <exception cref="InvalidOperationException">Vulkan or the platform failed; the message says how.</exception>
+    /// <exception cref="InvalidOperationException">Vulkan or the platform failed, or an earlier run left the mark of a lost GPU (<see cref="IsLost"/>); the message says how.</exception>
     public static GpuDevice Create(IPlatform platform, IWindow window, GpuOptions options, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(platform);
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
+        if (GpuLostMark.Refusal() is { } refusal)
+        {
+            throw new InvalidOperationException(refusal);
+        }
 
         var available = InstanceExtensions(default);
         var extensions = new HashSet<string>(platform.VulkanInstanceExtensions, StringComparer.Ordinal);
@@ -523,29 +527,31 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
 
         _lost = true;
+
+        // First, before anything that may hang on such a GPU: whatever comes next must find it.
+        var known = $"The GPU device {Info.Name} was lost, seen by {call}.";
+        GpuLostMark.Leave(known);
         _runLog?.SetFact("GPU device lost", $"seen by {call}");
         LogLost(_logger, Info.Name, call);
-        var known = $"The GPU device {Info.Name} was lost, seen by {call}.";
+        var more = "";
         if (Marks is { } marks)
         {
-            known += Tell("GPU at the loss, by its own marks", marks.Describe());
+            more += Tell("GPU at the loss, by its own marks", marks.Describe());
         }
 
         if (!hung && (EnabledFeatures & DeviceFeatures.DeviceFault) != 0)
         {
             Step("vkGetDeviceFaultInfoEXT");
-            known += Tell("GPU fault, by its driver", GpuFault.Read(Device));
+            more += Tell("GPU fault, by its driver", GpuFault.Read(Device));
+        }
+
+        if (more.Length > 0)
+        {
+            GpuLostMark.Leave(more.TrimStart());
         }
 
         // Last, as it may end the process.
-        if (AppContext.GetData(LostHook) is Action<string> hook)
-        {
-            hook(known);
-        }
-        else
-        {
-            GpuLostMark.Leave(known);
-        }
+        (AppContext.GetData(LostHook) as Action<string>)?.Invoke(known + more);
     }
 
     // SetFact also logs, but only into the Run Log. Returns it as a sentence more, empty for no value.

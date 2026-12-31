@@ -325,6 +325,8 @@ public sealed partial class RenderingFeature(RenderingOptions? options) : Featur
     {
         check.Require<PlatformFeature>("UsePlatform()");
         check.Require<AssetsFeature>("UseAssets()");
+
+        // The device asks again. Here it is before the window opens and the shaders compile.
         if (GpuLostMark.Refusal() is { } refusal)
         {
             check.Report(refusal);

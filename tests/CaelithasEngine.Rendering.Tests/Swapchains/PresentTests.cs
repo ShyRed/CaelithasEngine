@@ -140,12 +140,11 @@ public sealed class PresentTests
         var (lost, hangs, careful) = (gpu != "out of memory", gpu.StartsWith("hangs", StringComparison.Ordinal), gpu == "hangs, careful");
         var limit = TimeSpan.FromSeconds(2.5);
 
-        // This loss is a fake, so it tells this test and does not end the process. Or it leaves the mark a script asked for.
+        // This loss is a fake, so it tells this test and does not end the process, and leaves its mark in this test's folder.
         var told = new List<string>();
         var mark = cache.Combine("marks", "gpu-lost.txt");
-        var markBefore = Environment.GetEnvironmentVariable(GpuLostMark.Variable);
         Environment.SetEnvironmentVariable(GpuLostMark.Variable, mark);
-        AppContext.SetData(GpuLoss.Hook, hangs ? (Action<string>)told.Add : null);
+        AppContext.SetData(GpuLoss.Hook, (Action<string>)told.Add);
 
         // The whole host lives on one thread, which SDL's windows need, and the test bounds it: before the fix the
         // dispose never returned.
@@ -214,9 +213,13 @@ public sealed class PresentTests
                 Assert.Equal(careful, log.Contains("sending pass scene copy of Frame 0", StringComparison.Ordinal));
                 Assert.Equal(careful, log.Contains("sending pass scene clear of Frame 1", StringComparison.Ordinal));
                 Assert.DoesNotContain("sending pass scene copy of Frame 1", log, StringComparison.Ordinal);
-                Assert.Equal((hangs ? 1 : 0, lost && !hangs), (told.Count, File.Exists(mark)));
-                Assert.All(told, loss => Assert.Contains(hung, loss, StringComparison.Ordinal));
-                Assert.Contains(lost && !hangs ? "seen by vkQueueSubmit2" : "", File.Exists(mark) ? File.ReadAllText(mark) : "", StringComparison.Ordinal);
+                Assert.Equal((lost ? 1 : 0, lost), (told.Count, File.Exists(mark)));
+                if (lost)
+                {
+                    var seen = "seen by " + (hangs ? hung : "vkQueueSubmit2");
+                    Assert.Contains(seen, told[0], StringComparison.Ordinal);
+                    Assert.Contains(seen, File.ReadLines(mark).First(), StringComparison.Ordinal);
+                }
 
                 // And, where the GPU has the extensions, how far it got and what its driver says.
                 var features = renderer.Gpu.EnabledFeatures;
@@ -237,7 +240,6 @@ public sealed class PresentTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable(GpuLostMark.Variable, markBefore);
             GpuLoss.Process.Watch();
         }
     }

@@ -28,7 +28,6 @@ public sealed class GpuLossTests
 
         var mark = Path.Combine(checkout, "artifacts", "gpu-lost.txt");
         Assert.Equal([GpuLoss.ExitCode], codes);
-        Assert.Contains("seen by vkQueueSubmit2", File.ReadAllText(mark), StringComparison.Ordinal);
         Assert.Contains(nameof(Report_FromAnyWorktree_EndsTheProcessAndLeavesTheMarkThatRefusesTheTestsOfAll), File.ReadAllText(mark), StringComparison.Ordinal);
         Assert.Contains(mark, other.Refusal, StringComparison.Ordinal);
 

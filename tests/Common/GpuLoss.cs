@@ -24,7 +24,7 @@ public sealed partial class GpuLoss(string markFile, Action<int> end)
     // Set to 1, every renderer of the tests sends one pass at a time (RenderingOptions.CarefulSubmits), for the first draws of new shaders.
     private const string CarefulVariable = "CAELITHAS_CAREFUL_GPU";
 
-    /// <summary>Names the mark's file for a script's automated runs of the game, and then for the tests too.</summary>
+    /// <summary>Names the mark's file to the engine, which writes a loss there before all else (<c>GpuLostMark</c>). A script sets it for its runs of the game and the tests alike.</summary>
     public const string MarkVariable = "CAELITHAS_GPU_LOST_MARK";
 
     /// <summary>This process's own, with the mark every worktree of the repository shares, unless <see cref="MarkVariable"/> names another.</summary>
@@ -33,13 +33,14 @@ public sealed partial class GpuLoss(string markFile, Action<int> end)
 
     /// <summary>Why no GPU test may start, or <see langword="null"/> without a mark.</summary>
     public string? Refusal => File.Exists(markFile)
-        ? $"No GPU test starts on this machine: an earlier one lost the GPU and left the mark {markFile}. It says what happened. "
+        ? $"No work for the GPU starts here: an earlier run lost it and left the mark {markFile}. It says what happened. "
             + "A person deletes it once the cause is known; a script or an agent never does (docs/design/gpu-tests.md)."
         : null;
 
     /// <summary>From now on a loss the engine sees ends this process. A test that fakes one puts its own action in the hook's place meanwhile.</summary>
     public void Watch()
     {
+        Environment.SetEnvironmentVariable(MarkVariable, markFile);
         AppContext.SetData(Hook, (Action<string>)Report);
         if (Environment.GetEnvironmentVariable(CarefulVariable) == "1")
         {
@@ -47,19 +48,16 @@ public sealed partial class GpuLoss(string markFile, Action<int> end)
         }
     }
 
-    /// <summary>Leaves the mark and ends the process.</summary>
-    /// <param name="loss">What the engine knows of it.</param>
+    /// <summary>Adds the running test to the mark and ends the process.</summary>
+    /// <param name="loss">What the engine knows of the loss; it has written that to the mark itself.</param>
     public void Report(string loss)
     {
         var test = TestContext.Current.Test?.TestDisplayName ?? "a test";
-        var text = $"{TimeProvider.System.GetLocalNow():yyyy-MM-dd HH:mm:ss}, {test} (process {Environment.ProcessId}): {loss}{Environment.NewLine}";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(markFile)!);
-
-            // Onto the disk at once: the computer may go down next.
             using var file = new FileStream(markFile, FileMode.Append, FileAccess.Write, FileShare.Read);
-            file.Write(System.Text.Encoding.UTF8.GetBytes(text));
+            file.Write(System.Text.Encoding.UTF8.GetBytes($"It was lost in {test} (process {Environment.ProcessId}).{Environment.NewLine}"));
             file.Flush(flushToDisk: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -68,7 +66,7 @@ public sealed partial class GpuLoss(string markFile, Action<int> end)
             Console.Error.WriteLine($"The mark {markFile} could not be written: {exception.Message}");
         }
 
-        Console.Error.WriteLine($"The GPU was lost, so this test process ends with exit code {ExitCode}, and no GPU test starts on this machine while {markFile} is there. {text}");
+        Console.Error.WriteLine($"The GPU was lost, so this test process ends with exit code {ExitCode}, and no GPU test starts on this machine while {markFile} is there. {test}: {loss}");
         Console.Error.Flush();
         end(ExitCode);
     }

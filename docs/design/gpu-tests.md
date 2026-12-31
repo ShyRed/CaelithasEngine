@@ -65,13 +65,14 @@ About 3 min on an AMD integrated GPU (RDNA 2).
 **The first loss ends the test process, and no GPU test starts on that machine until a person allows it.** On 2026-12-31 a test hung an AMD integrated GPU (RDNA 2) with a new shader, the tests went on, and half a minute later the whole computer restarted. The likeliest reason, not proven, is a second hang of a GPU still recovering from the first.
 
 - **What counts:** a lost device, or a wait for the GPU that runs out ([limits](device-and-swapchain.md#when-the-gpu-hangs)), in any test that starts a renderer.
-- **What happens:** the process ends at once with **exit code 91**, without its exit handlers, as a hung driver may never let them return. With `--crashdump` or `--hangdump`, as in CI, `dotnet test` itself returns 7 and names the 91. It leaves the mark `artifacts/gpu-lost.txt` with the time, the test and what the engine knows of the loss. No Crash Report is written.
+- **What happens:** the process ends at once with **exit code 91**, without its exit handlers, as a hung driver may never let them return. With `--crashdump` or `--hangdump`, as in CI, `dotnet test` itself returns 7 and names the 91. It leaves the mark `artifacts/gpu-lost.txt` with the time, what the engine knows of the loss and the test. No Crash Report is written.
+- **The mark comes first:** the engine puts the loss on the disk before it asks the driver about it, as that question may hang too. What the driver says and the test follow as lines of their own.
 - **Where the mark lies:** in the repository's own checkout, also for a test in a worktree, so all worktrees of a machine share it. CI's machines start clean each time.
 - **While it is there,** every `Gpu` and `LocalGpu` test of every project fails before it starts and says why. Headless tests run as ever.
 - **A person deletes it** once the cause is known and the computer was restarted. A script or an agent never does.
-- **Automated runs of the game** take part when their script names the file in `CAELITHAS_GPU_LOST_MARK`: a run that loses the GPU writes the mark and ends as ever, with its Crash Report and exit code 3, and no run starts while the file is there (`Build()` fails and says why). The tests then use that file too. A player's game has no such variable and never sees any of it. The Preview and Bench use no GPU.
+- **Automated runs of the game** take part when their script names the file in `CAELITHAS_GPU_LOST_MARK`: a run that loses the GPU writes the mark and ends as ever, with its Crash Report and exit code 3, and none starts while the file is there: `Build()` fails and says why, and so does `GpuDevice.Create`. The tests then use that file too. A player's game has no such variable and never sees any of it. The Preview and Bench use no GPU.
 - **What it doesn't cover:** a computer that goes down at the first hang, before the wait runs out, leaves no mark.
-- **How:** the engine calls what it finds under `CaelithasEngine.GpuLost` in `AppContext`'s data; `GpuTestLockAttribute` puts `GpuLoss` there before a process's first GPU test. A test that fakes a loss puts its own action there meanwhile (`PresentTests`).
+- **How:** `GpuLostMark` writes and refuses, in the engine, wherever that variable is set; `GpuTestLockAttribute` sets it for the tests. The engine then calls what it finds under `CaelithasEngine.GpuLost` in `AppContext`'s data, which in a GPU test's process is `GpuLoss` and ends it. A test that fakes a loss sets both to its own meanwhile (`PresentTests`).
 
 ## Sources
 

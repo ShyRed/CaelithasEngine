@@ -2,6 +2,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Devices;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaelithasEngine.Rendering.Tests.Devices;
 
@@ -11,7 +12,7 @@ public sealed class GpuLostMarkTests
 {
     // Each Build() here fails before it opens a window or looks for a GPU, as the app lacks the splash.
     [Fact]
-    public void Build_WhileALostGpusMarkIsThere_FailsNamingIt()
+    public void AppAndDevice_WhileALostGpusMarkIsThere_FailToStartNamingIt()
     {
         using var folder = new TemporaryFolder();
         var mark = folder.Combine("runs", "gpu-lost.txt");
@@ -25,6 +26,13 @@ public sealed class GpuLostMarkTests
 
             Assert.Contains("seen by vkQueueSubmit2", File.ReadAllText(mark), StringComparison.Ordinal);
             Assert.Contains(mark, Problems(), StringComparison.Ordinal);
+            using (var platform = new FakePlatform())
+            {
+                // Before it asks Vulkan for anything, so this needs no GPU either.
+                var window = platform.CreateWindow(new WindowOptions { Title = nameof(GpuLostMarkTests) });
+                var refused = Assert.Throws<InvalidOperationException>(() => GpuDevice.Create(platform, window, new GpuOptions(), NullLogger.Instance));
+                Assert.Contains(mark, refused.Message, StringComparison.Ordinal);
+            }
 
             // A player's game has no such variable: the file means nothing to it.
             Environment.SetEnvironmentVariable(GpuLostMark.Variable, null);

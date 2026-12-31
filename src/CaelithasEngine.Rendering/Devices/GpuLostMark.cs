@@ -2,18 +2,19 @@ namespace CaelithasEngine.Rendering.Devices;
 
 // A file that a run leaves when it loses the GPU, and that keeps the next run from starting: a GPU that is still recovering must
 // not get new work, as a second hang can take the computer down (docs/design/gpu-tests.md, "After a lost GPU").
-// For automated runs, whose script names the file in an environment variable. Without it, as on a player's computer, there is no
-// file and nothing is refused.
+// For automated runs, whose script names the file in an environment variable, and for the engine's own GPU tests, which name it
+// themselves. Without it, as on a player's computer, there is no file and nothing is refused.
 internal static class GpuLostMark
 {
     public const string Variable = "CAELITHAS_GPU_LOST_MARK";
 
-    // Why this run may not start; null when it may.
+    // Why nothing may start on the GPU; null when it may. In the words of the tests' own refusal (tests/Common/GpuLoss.cs).
     public static string? Refusal() => Name() is { } file && File.Exists(file)
-        ? $"This run doesn't start: an earlier one lost the GPU and left the mark {file}, which {Variable} names. It says what happened. "
-            + "A person deletes it once the cause is known."
+        ? $"No work for the GPU starts here: an earlier run lost it and left the mark {file}. It says what happened. "
+            + "A person deletes it once the cause is known; a script or an agent never does (docs/design/gpu-tests.md)."
         : null;
 
+    // Adds a line. Called again for what is learned later.
     public static void Leave(string loss)
     {
         if (Name() is not { } file)
