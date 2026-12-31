@@ -46,7 +46,7 @@ internal static class WindGusts
     [HotPath]
     public static (UniverseTime Old, UniverseTime New) CarriedFrom(WindTime time)
     {
-        BeatOf(time.Gusts, out var into);
+        BeatOf(time.Gusts, Beat, out var into);
         return (new UniverseTime(time.Time.Microseconds - (long)Math.Round(into * time.Rate)), new UniverseTime(time.Time.Microseconds + (long)Math.Round((Beat - into) * time.Rate)));
     }
 
@@ -65,7 +65,7 @@ internal static class WindGusts
     [HotPath]
     public static GustPatterns At(Seed seed, double altitude, UniverseTime time, double3 old, double3 next, double3 mean, double3 spread)
     {
-        var beat = BeatOf(time, out var into);
+        var beat = BeatOf(time, Beat, out var into);
         var grown = Rise(into / (double)Beat);
         var strength = 1 / Math.Sqrt((grown * grown) + ((1 - grown) * (1 - grown)));
         var seconds = into / (double)UniverseTime.MicrosecondsPerSecond;
@@ -79,12 +79,14 @@ internal static class WindGusts
             Upward * Math.Sqrt(double3.Dot(spread, spread)) * altitude / (altitude + Rises));
     }
 
-    private static long BeatOf(UniverseTime time, out long into)
+    /// <summary>Which beat of a length a time lies in, and how many microseconds of it have passed.</summary>
+    [HotPath]
+    public static long BeatOf(UniverseTime time, long length, out long into)
     {
-        var beat = Math.DivRem(time.Microseconds, Beat, out into);
+        var beat = Math.DivRem(time.Microseconds, length, out into);
         if (into < 0)
         {
-            (beat, into) = (beat - 1, into + Beat);
+            (beat, into) = (beat - 1, into + length);
         }
 
         return beat;
@@ -117,16 +119,28 @@ internal static class WindGusts
         return Between(low, high, z);
     }
 
+    /// <summary>63 even bits for a cell of a lattice.</summary>
+    [HotPath]
+    public static ulong HashOf(ulong seed, ulong x, ulong y, ulong z)
+    {
+        (x, y, z) = (x * 0xD6E8_FEB8_6659_FD93, y * 0xA076_1D64_78BD_642F, z * 0xE703_7ED1_A0B4_28DB);
+        return Mixed(seed ^ (x + (y ^ (z >> 29)) + z));
+    }
+
+    private static ulong Mixed(ulong h)
+    {
+        h = (h ^ (h >> 30)) * 0xBF58_476D_1CE4_E5B9;
+        h = (h ^ (h >> 27)) * 0x94D0_49BB_1331_11EB;
+        return h ^ (h >> 31);
+    }
+
     private static double3 Between(double3 a, double3 b, double share) => a + ((b - a) * share);
 
     // Three even numbers from -1 to 1 for a corner, from one hash: SplitMix64's finaliser.
     private static double3 Value(ulong seed, ulong x, ulong y, ulong z)
     {
         const double Unit = 1.0 / (1 << 20);
-        var h = seed ^ (x + (y ^ (z >> 29)) + z);
-        h = (h ^ (h >> 30)) * 0xBF58_476D_1CE4_E5B9;
-        h = (h ^ (h >> 27)) * 0x94D0_49BB_1331_11EB;
-        h ^= h >> 31;
+        var h = Mixed(seed ^ (x + (y ^ (z >> 29)) + z));
         return new double3(((h & 0x1F_FFFF) * Unit) - 1, (((h >> 21) & 0x1F_FFFF) * Unit) - 1, ((h >> 43) * Unit) - 1);
     }
 }

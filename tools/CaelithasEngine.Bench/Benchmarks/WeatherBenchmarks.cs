@@ -10,7 +10,7 @@ namespace CaelithasEngine.Bench.Benchmarks;
 
 /// <summary>One read of a body's weather, at places all over a body like Earth and minutes apart: <c>Weather.At</c> on the first day,
 /// <c>Weather.AtDay9000</c> long after and <c>Weather.AtQuarter</c> with systems a quarter as large, which both must cost the same, and
-/// <c>Weather.Air</c> for the air at a spot with its gust, <c>Weather.MeanWind</c> without. <c>Weather.Strikes</c> lists the lightning within 20 km for one Tick. The aim is 2 µs a read of
+/// <c>Weather.Air</c> for the air at a spot with its gust, <c>Weather.AirAloft</c> at 500 m, where there are thermals, <c>Weather.MeanWind</c> without. <c>Weather.Strikes</c> lists the lightning within 20 km for one Tick. The aim is 2 µs a read of
 /// the weather and 5 µs one with gusts.</summary>
 internal sealed class WeatherRead(string kind) : Benchmark
 {
@@ -31,7 +31,7 @@ internal sealed class WeatherRead(string kind) : Benchmark
 
     public double Sum { get; private set; }
 
-    public static Benchmark[] All() => [new WeatherRead("At"), new WeatherRead("AtDay9000"), new WeatherRead("AtQuarter"), new WeatherRead("Air"), new WeatherRead("MeanWind"), new WeatherRead("Strikes")];
+    public static Benchmark[] All() => [new WeatherRead("At"), new WeatherRead("AtDay9000"), new WeatherRead("AtQuarter"), new WeatherRead("Air"), new WeatherRead("AirAloft"), new WeatherRead("MeanWind"), new WeatherRead("Strikes")];
 
     public override void Setup(BenchContext context)
     {
@@ -56,6 +56,7 @@ internal sealed class WeatherRead(string kind) : Benchmark
             var time = new UniverseTime(from + (k * 60_000_000L));
             sum += kind switch
             {
+                "AirAloft" => weather.Air(_places[k], 500, WindTime.AtRealPace(time)).Wind.X,
                 "Air" => weather.Air(_places[k], 10, WindTime.AtRealPace(time)).Wind.X,
                 "MeanWind" => weather.MeanWind(_places[k], 10, WindTime.AtRealPace(time)).X,
                 "Strikes" => weather.Strikes(new LightningSearch { Direction = _places[k], From = time, To = time + 50_000 }, _strikes, out _),

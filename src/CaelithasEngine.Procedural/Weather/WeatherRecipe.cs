@@ -30,8 +30,7 @@ public sealed record WeatherRecipe
     /// <remarks>A read costs the same at any size. The smallest takes about a fifth more time to make, as it has thousands of rings.</remarks>
     public double Size { get; init; } = 1;
 
-    /// <summary>Times how much the wind gusts, 0 to 3: 0 for none, which also makes <see cref="BodyWeather.Air(Brutal.Numerics.double3, double, CaelithasEngine.Universe.Atmospheres.WindTime)"/> three
-    /// times as cheap.</summary>
+    /// <summary>Times how much the wind gusts, 0 to 3: 0 for none, which also takes a third off the price of <see cref="BodyWeather.Air(Brutal.Numerics.double3, double, CaelithasEngine.Universe.Atmospheres.WindTime)"/>.</summary>
     public double Gustiness { get; init; } = 1;
 
     /// <summary>How rough each Surface Class is to the wind, in metres, by its name (<see cref="WindGround.Roughness"/>); <c>open</c> for those that
@@ -48,6 +47,29 @@ public sealed record WeatherRecipe
         ["scree"] = 0.03, ["wet scree"] = 0.03, ["ochre scree"] = 0.03, ["dry scree"] = 0.03, ["cold scree"] = 0.03, ["volcano scree"] = 0.03, ["lava scree"] = 0.03,
         ["rock"] = 0.1, ["wet rock"] = 0.1, ["ochre rock"] = 0.1, ["dry rock"] = 0.1, ["cold rock"] = 0.1, ["volcano rock"] = 0.1, ["lava rock"] = 0.1,
     }.AsReadOnly();
+
+    /// <summary>How well each Surface Class warms the air in the sun, by its name (<see cref="WindGround.Heats"/>); <c>open</c> for those that aren't named.</summary>
+    public IReadOnlyDictionary<string, double> Heating { get; init; } = DefaultHeating;
+
+    /// <summary>How well the default Surface Classes do: what the sun's heat leaves for the air after it has dried the ground.</summary>
+    public static IReadOnlyDictionary<string, double> DefaultHeating { get; } = new Dictionary<string, double>
+    {
+        ["open"] = 0.7, ["sea"] = 0, ["shallows"] = 0, ["lake"] = 0, ["ice"] = 0.05, ["snow"] = 0.05, ["salt flat"] = 0.5, ["mud flat"] = 0.3,
+        ["beach"] = 0.8, ["hot desert"] = 1, ["polar desert"] = 0.7, ["cold desert"] = 0.9, ["tundra"] = 0.45, ["steppe"] = 0.8, ["savanna"] = 0.8, ["woodland"] = 0.6,
+        ["boreal forest"] = 0.55, ["temperate forest"] = 0.5, ["temperate rain forest"] = 0.4, ["tropical seasonal forest"] = 0.5, ["tropical rain forest"] = 0.4,
+        ["sand"] = 1, ["ash"] = 1, ["regolith"] = 1, ["dry shore"] = 0.9, ["river bed"] = 0.2, ["river bank"] = 0.5, ["old lava"] = 1, ["lava"] = 1,
+        ["scree"] = 0.95, ["wet scree"] = 0.8, ["ochre scree"] = 1, ["dry scree"] = 1, ["cold scree"] = 0.9, ["volcano scree"] = 1, ["lava scree"] = 1,
+        ["rock"] = 0.95, ["wet rock"] = 0.8, ["ochre rock"] = 1, ["dry rock"] = 1, ["cold rock"] = 0.9, ["volcano rock"] = 1, ["lava rock"] = 1,
+    }.AsReadOnly();
+
+    /// <summary>Times the breeze that blows off the sea by day and off the land by night, 0 to 3.</summary>
+    public double Breezes { get; init; } = 1;
+
+    /// <summary>Times the wind that blows up slopes by day and down by night, 0 to 3.</summary>
+    public double SlopeWinds { get; init; } = 1;
+
+    /// <summary>Times how fast thermals rise, 0 to 3. They cost some 1.5 µs a read, over sunlit land alone.</summary>
+    public double Thermals { get; init; } = 1;
 
     /// <summary>The single showers in areas of rain; null for even rain in all of them, which costs less.</summary>
     public Showers? Showers { get; init; } = new();

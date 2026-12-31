@@ -39,10 +39,15 @@ internal sealed class WeatherSun
     private const double MostOfMean = 0.3;
 
     // The cosine and sine of an eighth of a turn.
-    private const double Late = 0.707_106_781_186_547_5;
+    private const double Eighth = 0.707_106_781_186_547_5;
+
+    // The sun that thermals and the ground's warmth follow is that of an hour and a half ago, a sixteenth of a day.
+    private const double Lag = Math.PI / 8;
 
     private readonly Orbit _orbit;
     private readonly Spin _spin;
+    private readonly double _cosLag;
+    private readonly double _sinLag;
 
     /// <summary>The star of a body.</summary>
     /// <param name="nature">The body's day, year and tilt, for what the others leave open.</param>
@@ -57,6 +62,7 @@ internal sealed class WeatherSun
         var turns = (_orbit.PeriodMicroseconds / (double)_spin.PeriodMicroseconds) - (double3.Dot(pole, _orbit.Normal) < 0 ? -1 : 1);
         var days = _orbit.PeriodMicroseconds / 86_400e6 / Math.Max(1e-9, Math.Abs(turns));
         HasDays = 1 - Rise((days - (NoDay / 2)) / (NoDay / 2));
+        (_cosLag, _sinLag) = (DetMath.Cos(Lag * HasDays), DetMath.Sin(Lag * HasDays));
         Strength = nature.Orbit.Light / new BodyOrbit().Light * Math.Sqrt(Math.Min(days, NoDay)) * HasDays
             * (1 + (WithoutAir / (1 + (nature.Pressure / HalfOfAir)))) / (1 + (WithoutAir / (1 + (1 / HalfOfAir))));
     }
@@ -79,6 +85,28 @@ internal sealed class WeatherSun
         var towards = away * (-1 / Math.Sqrt(double3.Dot(away, away)));
         var turn = _spin.RotationAt(time);
         return Turned(new doubleQuat(-turn.X, -turn.Y, -turn.Z, turn.W), towards);
+    }
+
+    /// <summary>The unit direction towards the star of a sixteenth of a day ago, whose light the ground has taken up by now.</summary>
+    /// <param name="sun">From <see cref="At"/>.</param>
+    [HotPath]
+    public double3 Late(double3 sun) => new((sun.X * _cosLag) - (sun.Y * _sinLag), (sun.X * _sinLag) + (sun.Y * _cosLag), sun.Z);
+
+    /// <summary>The day's wave for the winds between warm and cool ground: some 1.25 in the afternoon and -0.75 for most of the night where the sun stands
+    /// high at noon, less elsewhere, 0 over the day.</summary>
+    /// <param name="place">The unit direction.</param>
+    /// <param name="sun">From <see cref="At"/>.</param>
+    [HotPath]
+    public double Breathes(double3 place, double3 sun)
+    {
+        var a = place.Z * sun.Z;
+        var b = Math.Sqrt(((place.X * place.X) + (place.Y * place.Y)) * ((sun.X * sun.X) + (sun.Y * sun.Y)));
+        var left = Rise(0.5 + (0.5 * a / (b + 1e-9)));
+        var wave = left * (((place.X * sun.X) + (place.Y * sun.Y) + (sun.X * place.Y) - (sun.Y * place.X)) * Eighth);
+
+        // And one twice a day, which makes the day's half shorter and stronger.
+        var most = b * left;
+        return Math.Min(2, Strength) * 2 * (wave + (0.25 * ((2 * wave * wave / (most + 1e-9)) - most)));
     }
 
     /// <summary>What a place swings by under Earth's light, air and day, in kelvin per unit of the light's wave.</summary>
@@ -118,7 +146,7 @@ internal sealed class WeatherSun
 
         // b cos h and b sin h, and from them the same an eighth of a day later.
         var (cos, sin) = ((place.X * sun.X) + (place.Y * sun.Y), (sun.X * place.Y) - (sun.Y * place.X));
-        return Math.Min(swing, MostOfMean * mean) * left * ((cos * Late) + (sin * Late));
+        return Math.Min(swing, MostOfMean * mean) * left * ((cos * Eighth) + (sin * Eighth));
     }
 
     private static double3 Turned(doubleQuat by, double3 v)

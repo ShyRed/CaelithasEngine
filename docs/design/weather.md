@@ -10,7 +10,7 @@ Built in `CaelithasEngine.Procedural.Weather` (B10a); formulas and constants are
 
 | Part | What it does |
 | --- | --- |
-| `BodyWeather` | The reader: `At(direction, height, time)` gives a `WeatherSample`, `Air` the [wind at a spot](wind.md), `MeanAt` what the Climate says without systems |
+| `BodyWeather` | The reader: `At(direction, height, time)` gives a `WeatherSample`, `Air` the [wind at a spot](wind.md), with thermals and breezes, `MeanAt` what the Climate says without systems |
 | `WeatherRecipe` | The Kinds, Storminess, wind and size. Apart from the `BodyRecipe`, so one baked body may have any weather or none |
 | `WeatherKind` | The seam: how large and lasting, how many, where they come, and what one does at a point of itself. Built in: `Lows` with fronts, `Highs`, `RainAreas` |
 | `WeatherRings` | Places the systems of a Kind, moves them, fades them, and holds their mean |
@@ -63,7 +63,7 @@ Built (B10b, part 1). The star's place over the body comes from the Rails (`Weat
 
 Across a ring's border the wind changes no more than beside it: 0.101 against 0.103 m/s in 10 km from south to north, in the mean of 12,000 and 24,000 places and times. Over a pole it is as smooth.
 
-**Cost** [M], in a shared lane, so right to some 10%: 2.5 µs a read, on day 1, on day 9000 and at a quarter of the size alike, nothing allocated. Making a body's weather takes about 0.3 s on one thread, two thirds of it the Climate's winds. A read goes straight to the rings within reach, so it costs the same at every `Size` down to 0.01, where there are some 2,000 rings.
+**Cost** [M], in a shared lane, so right to some 10%: 2.5 µs a read, on day 1, on day 9000 and at a quarter of the size alike, nothing allocated. Making a body's weather takes about 0.5 s on one thread, two fifths of it the Climate's winds. A read goes straight to the rings within reach, so it costs the same at every `Size` down to 0.01, where there are some 2,000 rings.
 
 **Limits.** Lows don't deepen over warm sea or die over mountains, and drift to no side: on Earth they run towards the pole. Two lows never know of each other. Fronts keep their shape for life. By the poles the systems leave some tenths of a m/s in the mean wind.
 

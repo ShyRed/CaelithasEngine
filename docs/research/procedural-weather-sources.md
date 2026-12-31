@@ -48,6 +48,7 @@ Luhar et al. call the Price and Rind ocean form unrealistic: it gives a global o
 
 - **Showers by the hour** (2026-12-31): land has most rain at 15 to 18 h, from satellites, Kikuchi and Wang 2008 and Nesbitt and Zipser 2003 [S]; its swing is often over 50% of the mean, https://doi.org/10.1029/2005JD005763 [S]. The sea has most at 4 to 8 h, usually by less than 25% [S].
 - **Rain for each flash to the ground:** some 1e8 kg over the central United States, 4e8 over tropical continents, 1e10 over the western Pacific, Petersen and Rutledge 1998, https://doi.org/10.1029/97JD02064 [S]. Ours: 2e8 over land, 1e10 over sea [A].
+- **Air that the sun moves:** slope winds 1 to 5 m/s up by day, 1 to 4 m/s down by night, Zardi and Whiteman 2013, https://home.chpc.utah.edu/~whiteman/homepage/articles/ZardiWhiteman_2012.pdf [S]. Sea breeze about 7 m/s at its height in the tropics, 690 m deep, land breeze 180 m, Wexler 1946, https://journals.ametsoc.org/view/journals/bams/27/6/1520-0477-27_6_272.pdf [S]. Thermals: velocity scale 2.56 m/s for 1,401 m, after Allen 2006, https://ntrs.nasa.gov/citations/20060024599 [S].
 
 ## 5. Accumulated state options [A]
 
