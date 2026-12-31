@@ -6,14 +6,19 @@ namespace CaelithasEngine.Rendering.Tests.Devices;
 
 /// <summary>Finds wrong device addresses in AMD's machine code (RDNA 1 and 2), which its shader compiler is known to make (docs/design/gpu-workarounds.md).</summary>
 /// <remarks>
-/// It asks one question of every load, store and atomic through an address, and of every sum that makes one: do both halves come from the same 64-bit
+/// It asks one question of every load, store and atomic through an address, scalar loads included, and of every sum that makes one: do both halves come from the same 64-bit
 /// address, on every path that leads there? What it can't follow counts as a finding too.
 /// <para>
 /// It follows <b>one thread</b> through the code. AMD's GPUs run 32 or 64 threads in step and switch some off by a mask (<c>exec</c>), so both sides of an
 /// <c>if</c> run one after the other, and a write reaches only the threads that are on. The state is therefore this thread's bit in <c>exec</c> and in every
 /// saved mask, which are kept apart, and for each register where its value may come from, which is joined where paths meet.
 /// </para>
-/// Nothing found is no proof that a shader is right: it doesn't look at indices, offsets or descriptors.
+/// <para>
+/// One form is right without a whole address: the driver hands in only the low half of where its own tables lie, the push constants and the descriptor
+/// sets, as they share their upper 32 bits with the code, and the shader takes those from the program counter.
+/// </para>
+/// Nothing found is no proof that a shader is right: it doesn't look at indices, offsets or descriptors, and so not at what goes through one either
+/// (<c>s_buffer_load</c>, <c>buffer_</c>, <c>image_</c>), whose range the GPU checks. A way to memory that it doesn't know is a finding.
 /// </remarks>
 internal static partial class AmdMachineCode
 {
@@ -41,6 +46,7 @@ internal static partial class AmdMachineCode
     private enum Reason
     {
         NeverReached,
+        UnknownWay,
         Unknown,
         Half,
         SometimesZero,
@@ -95,6 +101,9 @@ internal static partial class AmdMachineCode
         private readonly Dictionary<int, int> _firstLane = [];
         private readonly HashSet<int> _programCounters = [];
         private readonly HashSet<int> _reached = [];
+
+        // The scalar loads that read the driver's own tables.
+        private readonly HashSet<int> _tables = [];
         private readonly SortedDictionary<int, Reason> _found = [];
         private bool _reports;
         private bool _gaveUp;
@@ -147,9 +156,9 @@ internal static partial class AmdMachineCode
 
             // Which words are addresses is known only now, so what depends on it is said in rounds of their own.
             _reports = true;
-            for (var known = -1; known != _addresses.Count && !_gaveUp;)
+            for (var known = -1; known != _addresses.Count + _tables.Count && !_gaveUp;)
             {
-                known = _addresses.Count;
+                known = _addresses.Count + _tables.Count;
                 _found.Clear();
                 for (var b = 0; b < _states.Length; b++)
                 {
@@ -165,7 +174,7 @@ internal static partial class AmdMachineCode
             // What the reader never came to, it can't speak for.
             for (var i = 0; i < _lines.Length; i++)
             {
-                if (_lines[i] is { } line && line.Name.StartsWith("global_", StringComparison.Ordinal) && !_reached.Contains(i))
+                if (_lines[i] is { } line && TakesAddress(line.Name) && !_reached.Contains(i))
                 {
                     _found[i] = Reason.NeverReached;
                 }
@@ -186,6 +195,7 @@ internal static partial class AmdMachineCode
             Reason.SometimesZero => "reads near address 0 on one path, as the pointer was left out there",
             Reason.Half => "reads or writes through half of another pointer",
             Reason.HalfAdded => "adds half of another pointer",
+            Reason.UnknownWay => "can't be followed: the reader doesn't know this way to memory",
             Reason.NeverReached => "can't be followed: no thread seems to come here",
             _ => "can't be followed: its address isn't one that was read or handed in",
         };
@@ -316,11 +326,24 @@ internal static partial class AmdMachineCode
             }
             else if (name.StartsWith("s_load_", StringComparison.Ordinal) || name.StartsWith("s_buffer_load_", StringComparison.Ordinal) || name.StartsWith("buffer_load_", StringComparison.Ordinal))
             {
+                if (name.StartsWith("s_load_", StringComparison.Ordinal))
+                {
+                    // Whether this thread is on or off: a scalar load runs for all of them at once.
+                    _reached.Add(i);
+                    CheckScalar(i, state.Values[o[1].First], state.Values[o[1].First + 1]);
+                }
+
                 WriteWords(i, o[0], state, on);
                 if (name == "s_load_dwordx2")
                 {
                     _addresses.Add(Word(i, 0));
                 }
+            }
+            else if (TakesAddress(name))
+            {
+                _reached.Add(i);
+                Report(i, Reason.UnknownWay);
+                Copy(state, o, on, _ => Set(Number));
             }
             else if (name == "s_getpc_b64")
             {
@@ -435,6 +458,21 @@ internal static partial class AmdMachineCode
             {
                 WriteWords(i, o[0], state, on);
             }
+        }
+
+        // The driver's own tables: a high half from the program counter, and a low one that was handed in or read from such a table, but is no pointer's.
+        private void CheckScalar(int i, int lowSet, int highSet)
+        {
+            var (low, high) = (Sources(lowSet), Sources(highSet));
+            if (low.Length > 0 && high.Length > 0
+                && high.All(source => source >= FirstWord && _programCounters.Contains(LineOf(source)))
+                && low.All(source => source >= FirstWord && !_addresses.Contains(source) && (LineOf(source) < 0 || _tables.Contains(LineOf(source)))))
+            {
+                _tables.Add(i);
+                return;
+            }
+
+            Check(i, lowSet, highSet);
         }
 
         private void Check(int i, int lowSet, int highSet)
@@ -779,6 +817,9 @@ internal static partial class AmdMachineCode
     private static bool EndsBlock(Instruction line) =>
         WritesExec(line) || line.Name is "s_endpgm" or "s_branch" || line.Name.StartsWith("s_cbranch", StringComparison.Ordinal);
 
+    // What reads or writes memory, but not through a descriptor.
+    private static bool TakesAddress(string name) => Memory().IsMatch(name) && !Described().IsMatch(name);
+
     // Instructions whose first operand is read, or none at all.
     private static bool WritesNothing(string name) => Silent().IsMatch(name);
 
@@ -823,6 +864,12 @@ internal static partial class AmdMachineCode
     // Not those inside brackets: an image's coordinates are one operand.
     [GeneratedRegex(@",\s*(?![^\[]*\])")]
     private static partial Regex Commas();
+
+    [GeneratedRegex(@"^(?:global|flat|scratch|s_scratch)_|_load|_store|_atomic")]
+    private static partial Regex Memory();
+
+    [GeneratedRegex(@"^(?:s_buffer_load|buffer|tbuffer|image)_")]
+    private static partial Regex Described();
 
     [GeneratedRegex(@"_[bi](?:32|64)$")]
     private static partial Regex Width();

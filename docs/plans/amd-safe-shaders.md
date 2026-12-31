@@ -90,7 +90,7 @@ The proof showed that a null device compiles as the chip's driver does, and that
 
 **Rules for a and c:**
 
-- **The reader was tried on the proof first:** A, C and E of P, H and S and H's D had to have findings, and every B, every F, S's D and all of N none. It is so. Then 509 accesses of the clean texts were broken one at a time, by a 0, by another pointer's half and, where each thread has an address of its own, by a 0 for some threads only: it found every one.
+- **The reader was tried on the proof first:** A, C and E of P, H and S and H's D had to have findings, and every B, every F, S's D and all of N none. It is so. Then each of the 656 accesses of the clean texts was broken in turn, by a 0 and by another pointer's half, and the 89 where each thread has an address of its own also by a 0 for some threads only: it found every one. Scalar loads are checked too; only the driver's own tables may take their high half from the program counter.
 - **A 0 isn't always a fault:** the compiler may fill a register for threads that never use it. The reader follows a single thread and its masks, and so tells most of these apart. A finding means a person reads that place, and a false one goes on a list with its reason. The list is bound to the machine code's hash, so a changed shader is read again.
 - **Every form a Graphics Quality uses is recorded:** the mist's and the clouds' levels, the scatter with and without its probe, each Shading Preset, one and four samples. A constant that only ever has one value fails the test. It found the scatter's probing form, which nothing had checked before.
 - **Two null devices:** `RAPHAEL:gfx1036` for RDNA 2, whose code was that of `NAVI21:gfx1030` in all 20 texts, and `NAVI10:gfx1010` for RDNA 1, not tried yet.
