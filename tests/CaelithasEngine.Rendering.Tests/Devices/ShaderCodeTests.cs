@@ -6,6 +6,7 @@ using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Shaders;
 using CaelithasEngine.Rendering.Tests.Shaders;
 using CaelithasEngine.Rendering.Ui;
 using CaelithasEngine.Rendering.Views;
@@ -156,7 +157,7 @@ public sealed class ShaderCodeTests
         var code = new ShaderCode { CompilesOnly = true, Attached = recording.Attach };
         using var folder = new TemporaryFolder();
         using var host = Start(folder, code);
-        MakePipelines(host);
+        var extras = MakePipelines(host);
 
         Assert.All(code.Modules, module => Assert.Equal(1, module.EntryPoints));
 
@@ -173,7 +174,8 @@ public sealed class ShaderCodeTests
         Assert.True(missing.Count == 0, $"No pipeline used:\n{string.Join('\n', missing)}");
 
         // Written down for a machine with AMD's driver (NullDeviceTests), and whole: this device makes all of them again from the recording alone.
-        var (written, count, forms) = (recording.ToArray(), recording.Count, new List<string>());
+        var extraHashes = Stages(extras).Select(stage => stage.Hash).Distinct().ToList();
+        var (written, count, forms) = (PipelineRecording.WithExtras(recording.ToArray(), extraHashes), recording.Count, new List<string>());
         var output = Path.Combine(ArtifactsFolder(), "pipelines", "pipelines.bin");
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         File.WriteAllBytes(output, written);
@@ -183,9 +185,9 @@ public sealed class ShaderCodeTests
         Assert.Equal(count, pipelines);
 
         // A pass makes another form of its shaders by a constant. One that only ever has one value here is a form that nobody made.
-        var files = shaders.Concat(EngineShaders.CompileNoiseProbe(folder.Combine("cache"))).SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader.Request.Module, Spirv: EngineShaders.Alone(shader, entry)))
-            .DistinctBy(stage => Convert.ToHexString(SHA256.HashData(stage.Spirv.Span)))
-            .ToDictionary(stage => Convert.ToHexString(SHA256.HashData(stage.Spirv.Span)));
+        var files = Stages(shaders.Concat(EngineShaders.CompileNoiseProbe(folder.Combine("cache"))).Concat(extras)).DistinctBy(stage => stage.Hash).ToDictionary(stage => stage.Hash);
+        var strangers = PipelineRecording.StagesOf(written).Count(stage => !files.ContainsKey(stage.Module));
+        Assert.True(strangers == 0, $"{strangers} stages have a shader that neither EngineShaders nor MakePipelines names.");
         var single = PipelineRecording.StagesOf(written)
             .SelectMany(stage => SpecializationConstants(files[stage.Module].Spirv.Span), (stage, constant) =>
                 (File: files[stage.Module].Module, constant.Id, Value: stage.Constants.GetValueOrDefault(constant.Id, constant.Default)))
@@ -275,8 +277,12 @@ public sealed class ShaderCodeTests
             ShaderCode = code,
         }));
 
-    // Every pipeline of the engine; a renderer's start makes the rest.
-    private static void MakePipelines(TestHost host)
+    private static IEnumerable<(AssetName Module, ReadOnlyMemory<byte> Spirv, string Hash)> Stages(IEnumerable<CompiledShader> shaders) =>
+        shaders.SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader.Request.Module, Spirv: EngineShaders.Alone(shader, entry)))
+            .Select(stage => (stage.Module, stage.Spirv, Convert.ToHexString(SHA256.HashData(stage.Spirv.Span))));
+
+    // Every pipeline of the engine; a renderer's start makes the rest. Returns the shaders of tests among them, which no list of the engine's names.
+    private static IReadOnlyList<CompiledShader> MakePipelines(TestHost host)
     {
         var renderer = host.Game.Rendering;
         var place = new UniversePosition(new ReferenceFrames().Root, default);
@@ -289,6 +295,7 @@ public sealed class ShaderCodeTests
         renderer.PostEffects = renderer.PostEffects with { LocalExposureHighlights = 0.5f };
         renderer.Settings = renderer.Settings with { TemporalAa = true, LocalExposure = true, Mist = MistQuality.High };
         renderer.MakeEveryPipeline();
+        return [];
     }
 
     private sealed class NoUi : IUiSource

@@ -21,6 +21,7 @@ internal sealed unsafe class PipelineRecording
     private const byte Module = 3;
     private const byte Compute = 4;
     private const byte Graphics = 5;
+    private const byte Extra = 6;
 
     private static PipelineRecording? _current;
 
@@ -83,18 +84,27 @@ internal sealed unsafe class PipelineRecording
         }
     }
 
-    /// <summary>The SHA-256 of each stage's SPIR-V in a recording.</summary>
+    /// <summary>The recording with a note of which modules, by SHA-256, belong to a test and not to the engine.</summary>
+    public static byte[] WithExtras(byte[] recording, IEnumerable<string> modules) =>
+        [.. recording, .. modules.SelectMany(module => (byte[])[Extra, .. BitConverter.GetBytes(SHA256.HashSizeInBytes), .. Convert.FromHexString(module)])];
+
+    /// <summary>The SHA-256 of each stage's SPIR-V in a recording, without those noted as a test's own.</summary>
     public static HashSet<string> ModulesOf(byte[] recording)
     {
-        var found = new HashSet<string>(StringComparer.Ordinal);
+        var (found, extras) = (new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
         foreach (var (kind, body) in Entries(recording))
         {
             if (kind == Module)
             {
                 found.Add(Convert.ToHexString(SHA256.HashData(body)));
             }
+            else if (kind == Extra)
+            {
+                extras.Add(Convert.ToHexString(body));
+            }
         }
 
+        found.ExceptWith(extras);
         return found;
     }
 
@@ -172,6 +182,8 @@ internal sealed unsafe class PipelineRecording
                     VkPipelineLayout layout;
                     GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(device.Handle, &info, null, &layout), "vkCreatePipelineLayout");
                     layouts.Add(layout);
+                    break;
+                case Extra:
                     break;
                 case Module:
                     modules.Add(Convert.ToHexString(SHA256.HashData(body)), body);
