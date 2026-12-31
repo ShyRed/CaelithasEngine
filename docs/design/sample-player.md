@@ -20,8 +20,9 @@ Ground, trunks, rocks, the wall and the tower stop the player. They jump, slide 
 
 The view goes behind the player by V, a press on the right stick, or Settings, Camera, and the wheel brings it nearer or farther. It is a [Follow Camera](follow-camera.md) on the body's Eye Camera, and what stops the player stops it too. The settings keep both.
 
-- **Off by default** until the player has a person's figure ([m4-person.md](../plans/m4-person.md)). Until then a small stone walker on two legs stands in for them (`PlayerFigure`), made when somebody first looks from behind. It turns to where the player walks, stays on its feet in a leap, and carries no torch.
-- **What asks where the player is** asks the Ground Camera, which stays at their eyes: forest, grass, torch and Camera Stops don't see the difference.
+- **Off by default** until the player's figure walks and runs as a person does. It is a hooded traveller ([humans.md](humans.md), `PlayerFigure`), made when somebody first looks from behind, who turns to where they walk.
+- **The torch is in the traveller's right hand** while one sees them (`TorchHand`): a pose of the arm over any movement, the fist closed by the hand's own joints, and stick, flame and light where the hand is in that Frame. At the player's own eyes nobody sees a hand, and the torch burns ahead of them on the right.
+- **What asks where the player is** asks the Ground Camera, which stays at their eyes: forest, grass and Camera Stops don't see the difference.
 - **While the player has no body,** on a new world or in a run without `--on-foot`, the view stays at their eyes.
 - **A Scripted Run** looks from behind with `--behind 3.5`, whatever the settings say, and goes back with `--behind off`.
 
