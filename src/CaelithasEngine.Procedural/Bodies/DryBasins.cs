@@ -31,14 +31,18 @@ internal static class DryBasins
         return loss;
     }
 
-    /// <summary>The level of a dry basin's water, in metres above the sea; NaN where hardly any comes.</summary>
+    /// <summary>So far over its water, or its lowest ground, a dry basin's flat bed reaches at most, in metres on ground of Earth's heights. Where wetter times
+    /// had far more water, in a deep basin, that left terraces up its slopes, and the floor is as wide as what it washed down has filled.</summary>
+    public const double Filled = 60;
+
+    /// <summary>The fine cells that may have a dry basin's water, the lowest first: how high each lies, in metres above the sea, and what it would
+    /// lose.</summary>
     /// <param name="coarse">The map's cells.</param>
     /// <param name="bed">Those of its bed.</param>
-    /// <param name="comes">The water that ends there.</param>
     /// <param name="water">What cells lose under it.</param>
     /// <param name="waters">Knows the fine cells of a coarse one.</param>
     /// <param name="ground">Coarse ground on fine cells.</param>
-    public static float LevelOf(BodyGrid coarse, List<int> bed, long comes, OpenWater water, HeldWaters waters, FineGround ground)
+    public static (float[] Heights, double[] Losses) CellsOf(BodyGrid coarse, List<int> bed, OpenWater water, HeldWaters waters, FineGround ground)
     {
         var fine = BodyGrid.Whole(coarse.Size * BakeRegions.Fineness);
         var cells = new List<(float Height, int Cell, double Loss)>();
@@ -56,7 +60,7 @@ internal static class DryBasins
         }
 
         cells.Sort();
-        return (float)LevelOf([.. cells.Select(cell => cell.Height)], [.. cells.Select(cell => cell.Loss)], comes);
+        return ([.. cells.Select(cell => cell.Height)], [.. cells.Select(cell => cell.Loss)]);
     }
 
     /// <summary>How high water stands on some ground when the air takes as much as comes. A cell is under water where it lies below.</summary>

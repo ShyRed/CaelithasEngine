@@ -109,7 +109,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // The other worlds of this morning, the one the player is on, and where they stood at home.
     private OtherWorlds? _worlds;
     private WorldPatterns? _patterns;
-    private VolcanicGrounds? _volcanic;
+    private MadeGrounds? _grounds;
     private OtherWorld? _away;
     private WalkMark _athome;
     private Trip? _trip;
@@ -384,7 +384,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _body = _home = frames.AddBodyFixed(inertial, world.Sky.Spin);
             _worlds = new OtherWorlds(_game, world, frames, _system, inertial);
             _patterns ??= new WorldPatterns(_game);
-            _volcanic ??= new VolcanicGrounds(_game);
+            _grounds ??= new MadeGrounds(_game);
         }
 
         frames.Update(world.Start);
@@ -610,7 +610,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // The planets of the menu get their landing places at once, so that they are ready when the player says go.
         _worlds?.FindLandings();
         var isRicher = _patterns?.Arrive() == true;
-        isRicher |= _volcanic?.Arrive() == true;
+        isRicher |= _grounds?.Arrive() == true;
         if (isRicher && _away is { } waiting && Terrain is { } onIt)
         {
             onIt.Material = MaterialOf(waiting, QualityLevel.Of(DrawnGraphics));
@@ -782,8 +782,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             far = far with { PatchesFrom = 40, PatchSize = 70, Dry = new float3(0.1514f, 0.1785f, 0.0504f), Wet = new float3(0.1141f, 0.1794f, 0.0437f), Brightness = 0.2f };
         }
 
-        _volcanic!.Want(world.Body.Recipe, fine: quality.HexTiling);
-        return _groundMaterial! with { Classes = _patterns!.On(_volcanic.On(WorldGrounds.Of(world.Kind, _groundMaterial!))), FarField = far, HexTiled = true };
+        _grounds!.Want(world.Body.Recipe, world.Kind, fine: quality.HexTiling);
+        return _groundMaterial! with { Classes = _patterns!.On(_grounds.On(WorldGrounds.Of(world.Kind, _groundMaterial!))), FarField = far, HexTiled = true };
     }
 
     // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
@@ -1279,7 +1279,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _structures?.Dispose();
         _wood?.Dispose();
         _patterns?.Dispose();
-        _volcanic?.Dispose();
+        _grounds?.Dispose();
         (_forest, _structures, _wood) = (null, null, null);
     }
 
@@ -1835,7 +1835,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
         }
 
-        if (!IsAtHome && (_patterns is { IsAwaited: true } || _volcanic is { IsAwaited: true }))
+        if (!IsAtHome && (_patterns is { IsAwaited: true } || _grounds is { IsAwaited: true }))
         {
             return false;
         }

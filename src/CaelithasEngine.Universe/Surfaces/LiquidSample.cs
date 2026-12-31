@@ -80,6 +80,10 @@ public readonly record struct LiquidSample
     /// <remarks>It says nothing of today: who draws or walks on ice asks the body's Climate for the season.</remarks>
     public float FrozenShare { get; init; }
 
+    /// <summary>How far inside a lake's bed the place lies: 0 at its edge, 1 from some 15 km inside on (less on a small body), below 0 outside. A dry
+    /// basin's bed reaches as far as water once did, also where none is today; another lake's is the ground under its water. Null where none is near.</summary>
+    public float? LakeBed { get; init; }
+
     /// <summary>Whether that river is on its last way into another one: a kind of its own, so where two join they always differ.</summary>
     public bool IsJoining { get; init; }
 

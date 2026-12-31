@@ -100,4 +100,23 @@ This came with the second part and nobody saw it, as no planet of the menu has l
 | Laying out a body's waters, once | 0.63 s | 1.16 s |
 
 - **That was too dear:** a region with lakes took 1.7 times as long as one without, solve and rivers together. The first form had taken 354 ms for a region's rivers and 1.54 s for the waters.
-- **Mended by a profile** (2026-12-30, beside other jobs, so shares and no times): four fifths of what lakes cost there went into which cells lakes give up to rivers, as a rough look let some percent of all rivers of the body pass as near to a lake, and each was walked in 128 steps. Now that look is exact, a river is tried at 8 places and walked only where it comes near, and one that ends in the sea looks for no shore. A region's rivers take about 1.26 times as long as without lakes, by their shares, and with the solve about 1.15. **The seconds are still to be measured.** On a body with lakes the ground differs a little for it: a river meets its lake up to some decimetres elsewhere, and on four regions lakes gave up 254 cells, not 249. So exact ground is version 8 (`BodyRegions.Version`).
+- **Mended by a profile** (2026-12-30, beside other jobs, so shares and no times): four fifths of what lakes cost there went into which cells lakes give up to rivers, as a rough look let some percent of all rivers of the body pass as near to a lake, and each was walked in 128 steps. Now that look is exact, a river is tried at 8 places and walked only where it comes near, and one that ends in the sea looks for no shore. A region's rivers take about 1.26 times as long as without lakes, by their shares, and with the solve about 1.15. Measured since (2026-12-31, the table of [dry beds](#dry-beds-and-their-salt)): 1.16 times on a body like Earth. On a body with lakes the ground differs a little for it: a river meets its lake up to some decimetres elsewhere, and on four regions lakes gave up 254 cells, not 249. So exact ground is version 8 (`BodyRegions.Version`).
+
+### Dry beds and their salt
+
+Built after [the design](../design/lakes.md#dry-beds), and seen on a trial planet of 65% land, a third of that hot desert, with 456 dry basins.
+
+- **What the first tries got wrong:** floors stood up to 6 m uneven, as a river's valley rises to its sides on level ground too. In deep basins three times today's water would have reached up to 610 m over its level, and all that ground would have been cut away: now 60 m at most. A large river on its way to one basin crossed the bed of another, dropped to its floor and rose again by up to 37 m.
+- **The shore in a bed** came out as a ruler's curve with teeth from 4 km up, with a floor level to 16 cm and a bank of half a metre in 30 m. With a floor level to 35 cm and a slope of half a metre over some hundred metres it runs in bays.
+- **Beside a photograph** of Lake Abert (USGS, towards the sun), at equal angles, High, two lakes: hills have 0.36 and 0.54 of the salt's brightness, and 0.19 there. The salt near by varies by 24 and 20% at 0.13°, and by 37% there.
+- **Not good yet:** a view full of salt is dark, as `AutoExposure.Landscape` darkens ground as bright as snow by day too. From 4 km up faint rows show in far salt. Where a lake's shore lies nearly level, a comb of short dashes runs along it, seen from 150 m up.
+
+**What it costs** (2026-12-31, nothing else running; Seed 1 at 256², a desktop with an RTX 5090, no GPU in use). A region's solve on one thread, mean of 30, with its rivers and lakes, mean of 4:
+
+| | without lakes | with lakes | with beds too |
+| --- | --- | --- | --- |
+| A body like Earth | 169 + 121 = 290 ms | 180 + 155 = 335 ms | 171 + 168 = 339 ms, 1.17 times |
+| A dry one | 238 + 44 = 282 ms | 271 + 61 = 333 ms | 276 + 73 = 348 ms, 1.24 times |
+
+- **Bodies without lakes pay nothing:** `BodyGround.Chunk` takes 4.46 ms, and 4.45 on main (five runs each in turn).
+- **To draw,** at Low and 1,280 × 720 on an AMD integrated GPU (RDNA 2), the middle of a Frame: from eye height desert 24.3 ms and salt 23.1; from 150 m up desert 28.3, salt 29.2 and salt with a lake 27.0. The goal is 33.3. What a view from 150 m costs more is the height's, as the desert pays it too; why isn't looked into. The 0.9 ms by which salt is dearer there are the water's passes, probably since a dry bed has a level of its own just under its floor.
