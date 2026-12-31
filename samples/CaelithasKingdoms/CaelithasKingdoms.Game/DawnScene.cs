@@ -1562,12 +1562,20 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         air.Mist = new MistLayer(MistOpen * low, MistDepth, _mistBase, MistUnderCrowns + ((MistUnderCrownsAtDawn - MistUnderCrowns) * low));
     }
 
-    // The torch in the player's right hand, while it burns: a real one's 10 cd (docs/design/local-lights.md).
+    // The torch in the player's right hand, while it burns: a real one's 10 cd (docs/design/local-lights.md). In the hand of the figure while one sees it, else where the
+    // hand would be before the player's eyes.
     private void CarryTorch()
     {
         if (_torch is { } torch)
         {
             var walker = _walker!;
+            if (_figure.Torch is { } held)
+            {
+                (torch.Up, torch.Position) = (held.Way, new UniversePosition(_body, held.Flame));
+                CutWood.Carry(held.Flame, held.Way, walker.Heading);
+                return;
+            }
+
             var right = Cross(walker.Heading, walker.Direction);
             var eye = walker.Direction * (walker.Surface.Radius + walker.StandHeight + walker.EyeHeight);
             torch.Up = SampleWood.TorchWay(walker.Direction, walker.Heading);
@@ -1585,6 +1593,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             return;
         }
 
+        _figure.HoldsTorch = burns;
         if (_torch is { } old)
         {
             old.Stop();
