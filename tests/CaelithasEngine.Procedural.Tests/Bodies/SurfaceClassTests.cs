@@ -177,9 +177,7 @@ public sealed class SurfaceClassTests
             {
                 own.Build(part, chunk);
                 chunk.BuildLiquid(own);
-                var bytes = GC.GetAllocatedBytesForCurrentThread();
-                chunk.BuildClasses(own);
-                allocated = n < 8 ? 0 : allocated + GC.GetAllocatedBytesForCurrentThread() - bytes;
+                allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(own));
                 for (var k = 0; k < 65 * 65; k += 7)
                 {
                     var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(k % 65, k / 65)]);
@@ -193,13 +191,8 @@ public sealed class SurfaceClassTests
         Assert.True(all > 5_000 && right > 0.97 * all && blended > 50 && allocated == 0, $"{right} of {all} points as asked, {blended} blended, {allocated} bytes.");
 
         // A game asks for every wheel and every step.
-        var (toMiddle, before) = (CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level)), GC.GetAllocatedBytesForCurrentThread());
-        for (var n = 0; n < 100; n++)
-        {
-            surface.SampleClass(toMiddle);
-        }
-
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        var toMiddle = CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level));
+        Assert.Equal(0, ParallelAllocations.EachTime(() => surface.SampleClass(toMiddle)));
         Assert.True(same > 3 * others && count["steep"] > 50 && count["low"] > 50, $"{same} of {same + others} as on the map; {string.Join(", ", count)}");
     }
 
@@ -256,9 +249,7 @@ public sealed class SurfaceClassTests
             var node = CubeSphere.NodeAt(steepest, level);
             ground.Build(node, chunk);
             chunk.BuildClasses(ground);
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            chunk.BuildClasses(ground);
-            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+            allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(ground));
             for (var k = 0; k < 65 * 65; k += 7)
             {
                 var (i, j) = (k % 65, k / 65);
@@ -287,6 +278,91 @@ public sealed class SurfaceClassTests
                     yield return (up, sample.Height, Math.Acos(Math.Min(1, double3.Dot(sample.Normal, up))) * 180 / Math.PI);
                 }
             }
+        }
+    }
+
+    // Hollows and ridges are where the ground lies lower or higher than all around, by a mean of our own over the same reach. A point has the same classes in
+    // every Node that shows it, large or small, on either side of an edge or a corner of the cube, so that sand neither comes nor goes for who walks up to it.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Hollow_LiesBelowTheGroundAround_AndIsTheSameFromNearAndFar()
+    {
+        const double Reach = 150;
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, Relief = 2 };
+        var map = SharedBodies.Bake(recipe);
+        var table = SurfaceClasses.Of([new SurfaceClass("hollow") { Hollow = new SurfaceHollow(0.8, Reach) }, new SurfaceClass("ridge") { Hollow = new SurfaceHollow(-0.8, Reach) }, new SurfaceClass("rest")]);
+        var ground = new CoarseSurface(recipe with { SurfaceClasses = table.With(ClassEdges.None) }, map);
+        var contact = CubeSphere.ContactLevel(recipe.Radius);
+        var (chunk, random, all, right, twice, allocated) = (new SurfaceChunk(), new Random(1), 0, 0, 0, 0L);
+        var (seen, counts) = (new Dictionary<(long, long, long), ushort>(), new int[3]);
+        var last = (1 << (contact + 1)) - 1;
+        NodeId[] places =
+        [
+            .. Enumerable.Range(0, 12).Select(k => new NodeId(k % 6, contact + 1, random.Next(last), random.Next(last))),
+            .. Enumerable.Range(0, 6).Select(face => new NodeId(face, contact + 1, last, last / 3)), .. Enumerable.Range(0, 6).Select(face => new NodeId(face, contact + 1, last / 3, 0)),
+            .. Enumerable.Range(0, 6).SelectMany(face => (NodeId[])[new(face, contact + 1, 0, 0), new(face, contact + 1, last, 0), new(face, contact + 1, 0, last), new(face, contact + 1, last, last)]),
+        ];
+        foreach (var place in places)
+        {
+            for (var level = contact - 3; level <= contact + 1; level++)
+            {
+                var up = place.Level - level;
+                ground.Build(new NodeId(place.Face, level, place.X >> up, place.Y >> up), chunk);
+                chunk.BuildClasses(ground);
+                allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(ground));
+                for (var k = 0; k < 65 * 65; k++)
+                {
+                    var at = SurfaceChunk.IndexOf(k % 65, k / 65);
+                    var way = SphereWays.Unit(chunk.Points[at]);
+                    var packed = chunk.Classes[at];
+                    var key = ((long)Math.Round(way.X * 1e9), (long)Math.Round(way.Y * 1e9), (long)Math.Round(way.Z * 1e9));
+                    if (seen.TryGetValue(key, out var other))
+                    {
+                        twice++;
+                        Assert.True(other == packed, $"{SurfaceChunk.UnpackClasses(packed)} at level {level} near {place}, {SurfaceChunk.UnpackClasses(other)} before.");
+                    }
+
+                    seen[key] = packed;
+                    if (k % 97 == 0)
+                    {
+                        Compare(way, packed);
+                    }
+                }
+            }
+        }
+
+        // Whose points lie too far apart to show any has the usual share of the hollows all over.
+        ground.Build(new NodeId(1, contact - 7, 9, 5), chunk);
+        chunk.BuildClasses(ground);
+        for (var k = 0; k < 65; k++)
+        {
+            var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(k, k)]);
+            Assert.True(first == 0 && second == 2 && Math.Abs(share - 0.8) < 0.04, $"Far off a point is of {first} and {share:P0} of {second}.");
+        }
+
+        Assert.True(twice > 20_000 && right > 0.95 * all && counts.All(count => count > all / 20) && allocated == 0,
+            $"{twice} points seen twice; {right} of {all} as worked out here, {string.Join(", ", counts)} of each; {allocated} bytes.");
+
+        void Compare(double3 up, ushort packed)
+        {
+            var east = SphereWays.Unit(double3.Cross(Math.Abs(up.Z) < 0.9 ? new double3(0, 0, 1) : new double3(1, 0, 0), up));
+            var north = double3.Cross(up, east);
+            var (sum, weights) = (0.0, 0.0);
+            for (var k = 0; k < 150; k++)
+            {
+                var (away, turn) = (Math.Sqrt((k + 0.5) / 150), k * 2.399963229728653);
+                var weight = (1 - (away * away)) * (1 - (away * away));
+                sum += weight * ground.Sample(SphereWays.Unit(up + (((east * Math.Cos(turn)) + (north * Math.Sin(turn))) * (away * Reach / recipe.Radius)))).Height;
+                weights += weight;
+            }
+
+            var under = (sum / weights) - ground.Sample(up).Height;
+            var name = ground.SampleClass(up)!.Name;
+            counts[name == "hollow" ? 0 : name == "ridge" ? 1 : 2]++;
+            var (first, second, share) = SurfaceChunk.UnpackClasses(packed);
+            var strongest = share > 0.5 ? second : first;
+            all++;
+            right += Math.Abs(Math.Abs(under) - 0.8) < 0.25 || (name == (under > 0.8 ? "hollow" : under < -0.8 ? "ridge" : "rest") && ground.SampleClass(up) == table[strongest]) ? 1 : 0;
         }
     }
 
@@ -554,6 +630,7 @@ public sealed class SurfaceClassTests
     [InlineData("nameless", "needs a name")]
     [InlineData("backwards", "fits no place: its Rain")]
     [InlineData("not a number", "fits no place: its Mean")]
+    [InlineData("shallower than nothing", "lies 0 m below")]
     [InlineData("before nothing", "No Surface Class is called 'mud'")]
     public void Table_ThatCantWork_SaysWhy(string table, string reason)
     {
@@ -563,6 +640,7 @@ public sealed class SurfaceClassTests
             "nameless" => SurfaceClasses.Of([new("")]),
             "backwards" => SurfaceClasses.Of([new("dry") { Rain = (2, 1) }]),
             "not a number" => SurfaceClasses.Of([new("odd") { Mean = (double.NaN, null) }]),
+            "shallower than nothing" => SurfaceClasses.Of([new("sand") { Hollow = new SurfaceHollow(0, 100) }]),
             _ => SurfaceClasses.Default.Before("mud", new("bog")),
         });
         Assert.Contains(reason, error.Message, StringComparison.Ordinal);
