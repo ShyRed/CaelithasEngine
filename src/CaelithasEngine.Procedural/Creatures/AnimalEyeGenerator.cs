@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
@@ -82,12 +83,12 @@ public sealed class AnimalEyeGenerator : Generator<AnimalEyeRecipe, MeshBundle>
 internal sealed class AnimalEye
 {
     private readonly AnimalEyes _eyes;
+    private readonly ImmutableArray<AnimalPart> _parts;
     private readonly AnimalLayout _layout;
     private readonly ShapeDraft _body;
     private readonly AnimalMeshGenerator.Paint? _paint;
     private readonly BoneWeights _held;
     private readonly float _radius;
-    private readonly int _side;
     private readonly Vector3 _from;
     private readonly Vector3 _centre;
     private readonly Vector3 _out;
@@ -96,7 +97,8 @@ internal sealed class AnimalEye
 
     public AnimalEye(in AnimalEyeRecipe recipe, Animal animal, AnimalLayout layout, ShapeDraft body, AnimalMeshGenerator.Paint? paint, int side)
     {
-        (_eyes, _layout, _body, _paint, _side, _radius) = (recipe.Eyes, layout, body, paint, side, recipe.Eyes.Radius * animal.Height);
+        (_eyes, _layout, _body, _paint, _radius) = (recipe.Eyes, layout, body, paint, recipe.Eyes.Radius * animal.Height);
+        _parts = recipe.Animal.Plan.Parts;
         _held = BoneWeights.On(animal.Skeleton.Head);
         _out = new Vector3(side * MathF.Cos(_eyes.Forward), 0, MathF.Sin(_eyes.Forward));
 
@@ -109,7 +111,7 @@ internal sealed class AnimalEye
         var middle = new Vector3(0, _eyes.Up * animal.Height, _eyes.Ahead * animal.Height);
         middle += Vector3.UnitX * (side * Skin(middle, Vector3.UnitX * side));
         _from = middle - (2 * _radius * _out);
-        _centre = _from + (_out * (Skin(0, 0) + (0.12f * _radius) - _radius));
+        _centre = _from + (_out * (Skin(0, 0) + (0.3f * _radius) - _radius));
     }
 
     public void LayBall(ref MeshDraft mesh, int rows, int columns)
@@ -124,14 +126,14 @@ internal sealed class AnimalEye
             var pupil = MathF.Sqrt((a * a / (_eyes.PupilLong * _eyes.PupilLong)) + (b * b / (_eyes.PupilHigh * _eyes.PupilHigh)));
             var iris = MathF.Sqrt((a * a) + (b * b));
             var colour = Vector3.Lerp(new Vector3(0.002f), _eyes.Iris * (0.7f + (0.6f * iris)), Smooth((pupil - 0.85f) / 0.3f));
-            return (_centre + (_radius * normal), normal, Vector3.Lerp(colour, new Vector3(0.012f, 0.008f, 0.007f), Smooth((iris - 0.72f) / 0.12f)));
+            return (_centre + (_radius * normal), normal, Vector3.Lerp(colour, new Vector3(0.012f, 0.008f, 0.007f), Smooth((iris - 0.8f) / 0.1f)));
         });
     }
 
     // The upper lid for 1, the lower one for -1: from the ball over its edge and out onto the skin.
     public void LayLid(ref MeshDraft mesh, int above, int rows, int columns)
     {
-        var (open, reach) = (above > 0 ? _eyes.Above : _eyes.Below, above > 0 ? 1.25f : 1.05f);
+        var (open, reach) = (above > 0 ? _eyes.Above : _eyes.Below, above > 0 ? 1.45f : 1.3f);
         Lay(ref mesh, rows + 1, columns, (down, round) =>
         {
             var turn = MathF.PI * (above > 0 ? 1 - round : round);
@@ -141,22 +143,34 @@ internal sealed class AnimalEye
             var spread = Smooth(out1);
 
             // Its edge is an almond on the ball, its other end a wider one on the skin.
-            var a = float.Lerp(_eyes.Opening * cos, 1.38f * cos, out1) * _radius;
+            var a = float.Lerp(_eyes.Opening * cos, 1.6f * cos, out1) * _radius;
             var b = float.Lerp(open * MathF.Pow(sin, 0.8f), reach * sin, out1) * above * _radius;
             var ball = MathF.Sqrt(Math.Max((_radius * _radius) - (a * a) - (b * b), 0));
-            var lid = MathF.Sqrt(Math.Max((1.3f * _radius * _radius) - (a * a) - (b * b), 0));
+            var lid = MathF.Sqrt(Math.Max((1.44f * _radius * _radius) - (a * a) - (b * b), 0));
             var skin = Skin(a, b) - Vector3.Distance(_centre, _from);
-            var height = row < 0.5f ? ball - (0.02f * _radius) : float.Lerp(Math.Max(lid, skin), skin - (0.03f * _radius), spread * spread);
+            var height = row < 0.5f ? ball - (0.02f * _radius) : float.Lerp(Math.Max(lid, skin + (0.03f * _radius)), skin - (0.04f * _radius), spread);
             var at = _centre + (_along * a) + (_up * b) + (_out * height);
             var coat = _paint is null ? Vector3.One : Coat(at);
-            return (at, default, Vector3.Lerp(_eyes.Edge, coat, Smooth((out1 - 0.05f) / 0.3f)));
+            return (at, default, Vector3.Lerp(_eyes.Edge, coat, Smooth((out1 - 0.02f) / 0.2f)));
         });
     }
 
     private Vector3 Coat(Vector3 at)
     {
         Span<PartShare> shares = stackalloc PartShare[ShapeDraft.MaxParts];
-        return _paint!.ColourAt(_layout, shares[.._body.At(at, shares)], at);
+        var count = _body.At(at, shares);
+
+        // The skin around the eye, not the dark of the part that stands for it.
+        var kept = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if (_parts[_layout.Limbs[shares[i].Part].Part].Name != _eyes.Part)
+            {
+                shares[kept++] = shares[i];
+            }
+        }
+
+        return kept == 0 ? _eyes.Edge : _paint!.ColourAt(_layout, shares[..kept], at);
     }
 
     // How far out the skin lies there, along the way the eye looks.
@@ -189,7 +203,8 @@ internal sealed class AnimalEye
                 {
                     var along = surface(Math.Min(down + Near, 1), round).At - surface(Math.Max(down - Near, 0), round).At;
                     var across = surface(down, Math.Min(round + Near, 1)).At - surface(down, Math.Max(round - Near, 0)).At;
-                    normal = Vector3.Cross(across, along) * _side;
+                    normal = Vector3.Cross(across, along);
+                    normal *= Vector3.Dot(normal, _out) < 0 ? -1 : 1;
                     normal = normal.LengthSquared() > 1e-18f ? Vector3.Normalize(normal) : _out;
                 }
 

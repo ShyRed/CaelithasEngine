@@ -31,7 +31,7 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     public float Forward { get; init; } = 0.3f;
 
     /// <summary>The iris, as a linear albedo.</summary>
-    public Vector3 Iris { get; init; } = new(0.045f, 0.02f, 0.008f);
+    public Vector3 Iris { get; init; } = new(0.03f, 0.013f, 0.006f);
 
     /// <summary>How wide the pupil is along the eye, as a share of the ball's radius.</summary>
     public float PupilLong { get; init; } = 0.42f;
@@ -43,7 +43,7 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     public Vector3 Edge { get; init; } = new(0.02f, 0.014f, 0.012f);
 
     /// <summary>A horse's: large, dark brown, with a pupil that lies, for <see cref="AnimalPlan.BlackForestHorse"/>.</summary>
-    public static AnimalEyes Horse { get; } = new(Ahead: 0.783f, Up: 0.985f, Radius: 0.0165f) { Tilt = 0.5f };
+    public static AnimalEyes Horse { get; } = new(Ahead: 0.783f, Up: 0.984f, Radius: 0.0155f) { Tilt = 0.5f };
 
     internal void Validate()
     {
