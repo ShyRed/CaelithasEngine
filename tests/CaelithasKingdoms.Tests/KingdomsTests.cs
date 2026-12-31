@@ -97,6 +97,9 @@ public sealed class KingdomsTests
         Assert.Equal((low ? TerrainGrid.Half : TerrainGrid.Full, low, low ? 1f : 0f), (settings.TerrainGrid, settings.PlainImpostors, settings.FarDetailBias));
         Assert.Equal(!low && graphics.Quality != CaelithasKingdoms.Game.GraphicsQuality.Lavapipe, settings.HexTiling);
         Assert.Equal(graphics.Quality is null or CaelithasKingdoms.Game.GraphicsQuality.High or CaelithasKingdoms.Game.GraphicsQuality.Ultra ? 4 : 1, settings.OrbitReach);
+
+        // The mist, and with it the glow of fires in it, at Ultra alone: no other Quality makes its passes or grids.
+        Assert.Equal(graphics.Quality == CaelithasKingdoms.Game.GraphicsQuality.Ultra ? MistQuality.High : MistQuality.Off, settings.Mist);
         Assert.Equal(
             (taa, scale, sharpness, shadows, grass, occlusion, clouds),
             (settings.TemporalAa, settings.RenderScale, settings.Sharpness, settings.Shadows, settings.Scatter, settings.AmbientOcclusion, settings.Clouds));

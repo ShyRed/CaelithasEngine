@@ -132,6 +132,9 @@ internal sealed unsafe class LocalLights : IDisposable
 
     public (VkBuffer Buffer, long Bytes) Cells => (_cells.Handle, _cells.Bytes);
 
+    // Whether View v has lights in its last Write.
+    public bool In(int v) => v < MaxViews && _views[v].Count > 0;
+
     // View v's lights into the slot's buffer, the ones that matter most where there are more than a cell has bits for; what
     // ViewConstants.localLights holds of them. Before Record.
     [HotPath]
