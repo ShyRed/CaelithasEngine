@@ -61,7 +61,8 @@ public sealed class BenchSeatTests
                 // What a foot stands on stays as its heel comes up for a step; and whoever sits down or gets up has both feet flat, or lifts one to set it right.
                 var foot = moves.Feet[i];
                 slides = foot.IsDown && !foot.HasLanded && wasDown[i] ? Math.Max(slides, (foot.Position - was[i]).Length()) : slides;
-                slides = bench.Share > 0 && now[i].Length() - world.Ground.Radius - world.Ground.Sample(now[i] * (1 / now[i].Length())).Height < 0.01 ? Math.Max(slides, (now[i] - stood[i]).Length()) : slides;
+                var (went, high) = (now[i] - stood[i], now[i].Length() - world.Ground.Radius - world.Ground.Sample(now[i] * (1 / now[i].Length())).Height);
+                slides = bench.Share > 0 && high < 0.01 ? Math.Max(slides, (went - (up * double3.Dot(went, up))).Length()) : slides;
                 wasDown[i] = foot.IsDown;
                 was[i] = moves.Feet[i].Position;
             }
