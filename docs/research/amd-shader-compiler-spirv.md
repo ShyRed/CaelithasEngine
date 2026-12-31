@@ -2,7 +2,7 @@
 
 Date: 2026-12-31. The measured part of [amd-shader-compiler.md](amd-shader-compiler.md), whose issue numbers and marks it uses. Everything here ran on the processor: `slangc`, `spirv-dis` and `spirv-val` of the Vulkan SDK 1.4.363.0. No driver was loaded.
 
-**Limit:** the SDK's Slang is 2026.17, the engine pins 2026.7 (package `Ahwoo.BRUTAL.Slang.Native` 2026.10.3). The engine's own SPIR-V may differ in detail. Settings are those of `SlangWorker`: profile `spirv_1_6`, precise floats where the request asks for them, the Photoreal preset linked, entry points in the request's order.
+**Limit:** the SDK's Slang is 2026.17, the engine pins 2026.7 (package `Ahwoo.BRUTAL.Slang.Native` 2026.10.3). **They differ in one form that matters:** the engine's Slang loads whole structs with addresses in 12 entry points of main, the SDK's in 2 ([below](#main-today)). So the column for whole structs holds for the SDK's Slang only. Settings are those of `SlangWorker`: profile `spirv_1_6`, precise floats where the request asks for them, the Photoreal preset linked, entry points in the request's order.
 
 ## The forms, case by case
 
@@ -24,7 +24,7 @@ Date: 2026-12-31. The measured part of [amd-shader-compiler.md](amd-shader-compi
 
 - **We break no rule that shows in the text.** `spirv-val` accepts all nine modules, and main's four. Every access through an address is marked as aligned to 4 or 8 bytes, never more than the data gives. There are no 8- or 16-bit loads, and `NonUniform` stands where textures are picked.
 - **Slang writes neither `AliasedPointer` nor `Volatile`.** The specification no longer asks for the first. We need the second nowhere, as no shader waits for another to write.
-- **A struct "copied" in our source is mostly no copy in the SPIR-V.** Slang loads `GrassNode` or a cascade field by field. The one exception is `Sky s = sky[view]` in `sky-objects.slang`: a single load of a struct with two addresses, the form that a comment in #115 reports as broken. It is in main today.
+- **A struct "copied" in our source is a whole load in the engine's SPIR-V.** The SDK's newer Slang loads `GrassNode` field by field, and only `Sky s = sky[view]` in `sky-objects.slang` whole. The engine's loads both whole, with two addresses each: the form that a comment in #115 reports as broken. It is in main today.
 - **The mends of #402 and #494 hardly changed the SPIR-V.** For #494, 35 of 1,686 operations of `starVertex` differ, and the struct load stayed. That fits the report that any change moves the fault, and it means those mends promise nothing for the next change [G].
 
 ## Main today
@@ -41,7 +41,7 @@ At 3ba38044, the shaders that take the most addresses out of buffers. "Followed"
 | `grassBlades`, `grassCards` | 2, 4 | 3, 2 | 14, 9 | 0 |
 | `starVertex`, `skyObjectsFragment` | 2, 1 | 0, and the whole `Sky` | | 0 |
 
-`mesh.slang`, `impostor.slang` and the compute shaders of the sky weren't counted.
+**With the engine's own Slang,** `ShaderFormTests` counts every shader. Its list has 44 entry points with at least one of the forms. New against the table: `outlinePrepassVertex` takes 11 addresses out of buffers and `prepassVertex` of `mesh.slang` 7. Twelve entry points load a whole struct with addresses: eight of the grass's (`grassTiles`, `grassBlades`, `grassCards`, `grassPress`, and the blades' and cards' vertex shaders, two of them twice), `canopySplat`, `groundCoverSplat`, `starVertex` and `skyObjectsFragment`. In return `grassBlades` takes only one single address there.
 
 ## The null address in the hung shader
 

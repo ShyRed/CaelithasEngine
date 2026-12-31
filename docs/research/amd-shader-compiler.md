@@ -21,11 +21,11 @@ AMD's Windows driver holds two compilers. RDNA 1 and 2, discrete and integrated,
 | Our case | What is known | Closest report |
 | --- | --- | --- |
 | #144, negative index | The 32-bit rest of an index is zero-extended: 4 GiB off [W] | None found |
-| #402, array of cascades by value, spills | Lost with the copy, fine without [W] | #131 by our source, but the copy doesn't show in the SPIR-V [W] |
+| #402, array of cascades by value, spills | Lost with the copy, fine without [W] | #131: a struct copied to a local, wrong and about 1,000 times slower [O]; how the engine's own Slang wrote that version wasn't looked at |
 | #494, star above the air | "Invalid read at 0, to 4096 bytes" [W] | #115: the same fault text [O] |
 | #533, row read in a branch | The wrong register is added to the address [W] | #115, third case in its comments: live registers reused [O] |
 | #597, address out of a row | High half of the address is 0, the base is missing [W] | #115 and AltRaw#1519: the same instructions [O] |
-| 2026-12-31, grass by the gusts (never in main) | Hung at the first draw, with a null address behind a branch. Its machine code was never read | #153: the same form, driver and chip family [G]; #115 |
+| 2026-12-31, grass by the gusts (never in main) | Hung at the first draw, with a null address behind a branch, and `GrassNode` loaded whole. Its machine code was never read | #153: the same form, driver and chip family [G]; #131; #115 |
 
 **The entry point fault (#115).** The compiler numbers its temporary registers by a count that depends on the entry points before the one it compiles, so an address can be overwritten with 0 before it is used (the reporter's reading of the driver's intermediate code). An empty entry point declared first is enough. In AltRaw, which uses Slang and Vulkan as we do, swapping only the two `OpEntryPoint` lines of one module made its machine code right. With shared modules 5 of 112 shaders were wrong for RDNA 1 and 2, with one entry point per module none [O, driver 26.11.2].
 
@@ -52,7 +52,7 @@ AMD's Windows driver holds two compilers. RDNA 1 and 2, discrete and integrated,
 | **One entry point per module** | #115's fault, on every GPU alike | None in a Frame; 198 modules instead of 47 while pipelines are made [W] | The shader compiler's output and 28 places that make a module. No shader text |
 | **No pointer inside a buffer:** a number into a bound buffer instead | Addresses that the compiler must fetch, move and add up | Unmeasured. AMD's guide counts 4 instead of 2 dwords for a dynamic buffer with robust access | 22 pointer members in 7 structs, about 55 uses |
 | **No null address** | #153: a read before the branch that guards it | None: one small buffer of zeros | Five places that hand out 0 |
-| **No load of a whole struct that holds pointers** | #131, #35 and a comment in #115: members came back as their low half twice | Likely none [G] | `Sky`, in two shaders. Slang loads the other structs field by field [W] |
+| **No load of a whole struct that holds pointers** | #131, #35 and a comment in #115: members came back as their low half twice | Likely none [G] | `GrassNode`, `Sky`, `CanopyNode` and `CoverNode`, in 12 entry points, by the engine's own Slang [W] |
 | **Descriptors with `robustBufferAccess2`** | A wrong index: it reads 0 instead of hanging | Unmeasured on our scenes. NVIDIA lists unchecked root views as faster than checked tables [R] | Binding model; no help for addresses |
 | `VK_EXT_pipeline_robustness` | The same, chosen per pipeline | As above | Useful to check only some passes |
 | One helper that clamps every index | Our own bad indices | A few instructions a read | It can't help where the compiler loses the base: a reporter says so [O] |
@@ -67,7 +67,7 @@ Descriptors aren't free of faults either (#108, #140), but a chip checks a descr
 | Check | #144 | #402 | #494 | #533 | #597 | 2026-12-31 | Needs |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | One entry point per module | no | unknown | likely | possible | likely | possible | nothing |
-| Our own check of the SPIR-V's forms | no | by its addresses only | yes, the whole `Sky` | yes | yes | yes | nothing, an ordinary CI test |
+| Our own check of the SPIR-V's forms | no | by its addresses | yes, the whole `Sky` | yes | yes | yes | nothing, an ordinary CI test |
 | AMD's real compiler, machine code read | with a new rule | yes, by its spills | unknown | yes | yes | unknown, never read | the driver's file, no chip |
 | Radeon GPU Analyzer's offline mode, LLPC | no | no | no | no | no | no | another compiler |
 | RADV's compiler on CI | no | no | no | no | no | no | another compiler |
