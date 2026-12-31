@@ -161,7 +161,7 @@ internal sealed unsafe partial class ViewPass
     }
 
     // A caster's shaders, a cascade's or a lamp face's, have no use for the tables that a camera's View has. They get the first View's, as a read
-    // that the driver moves before its branch may come with any index of theirs. What the cull counts down is none of theirs: it finds no room left.
+    // that the driver moves before its branch may come with any index of theirs. What the cull counts down is a scratch word: only a camera's foliage cull has that line, a caster's never comes to it.
     [HotPath]
     private void WriteUnusedAddresses(ref ViewConstants constants, in ViewConstants first)
     {

@@ -71,7 +71,7 @@ public sealed unsafe class GustMapGpuTests
 
         Assert.True(maps.Count == 2 && maps.MapOf(0).IsWhole && maps.MapOf(1).IsWhole);
         var gpu = renderer.Gpu;
-        GpuDevice.Check(gpu.Device.PInvoke.vkQueueWaitIdle.Invoke(gpu.Queue.Handle), "vkQueueWaitIdle");
+        gpu.WaitIdle();
         var shader = Compile(host.Game.Assets.Cache);
         var random = new Random(1);
         for (var view = 0; view < 2; view++)
@@ -161,8 +161,8 @@ public sealed unsafe class GustMapGpuTests
             GpuDevice.Check(table.vkEndCommandBuffer.Invoke(commands), "vkEndCommandBuffer");
             var info = new VkCommandBufferSubmitInfo { CommandBuffer = commands };
             var submit = new VkSubmitInfo2 { CommandBufferInfoCount = 1, CommandBufferInfos = &info };
-            GpuDevice.Check(table.vkQueueSubmit2.Invoke(gpu.Queue.Handle, 1, &submit, default), "vkQueueSubmit2");
-            GpuDevice.Check(table.vkQueueWaitIdle.Invoke(gpu.Queue.Handle), "vkQueueWaitIdle");
+            gpu.CheckDevice(table.vkQueueSubmit2.Invoke(gpu.Queue.Handle, 1, &submit, default), "vkQueueSubmit2");
+            gpu.WaitIdle();
             GpuDevice.Check(gpu.Allocator.InvalidateAllocation(memory, default, (Brutal.ByteSize)(nuint)bytes), "vmaInvalidateAllocation");
             return [.. Enumerable.Range(Places, Places).Select(k => new double3(mapped[k].X, mapped[k].Y, mapped[k].Z))];
         }

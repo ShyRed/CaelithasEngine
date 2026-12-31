@@ -532,6 +532,6 @@ internal sealed unsafe class EffectsPass : IDisposable
         public ulong Unused;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            View == 0 ? nameof(View) : null;
+            GpuDevice.IsNull(View) ? nameof(View) : null;
     }
 }

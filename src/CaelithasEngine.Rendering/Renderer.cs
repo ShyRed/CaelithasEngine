@@ -268,11 +268,12 @@ public sealed unsafe partial class Renderer : IDisposable
         try
         {
             Gpu = GpuDevice.Create(
-                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue, TraceDeviceLoss = options.TraceDeviceLoss, ShaderCode = options.ShaderCode }, logger);
+                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue, TraceDeviceLoss = options.TraceDeviceLoss, WaitLimit = options.WaitLimit, ShaderCode = options.ShaderCode }, logger);
             cleanup.Add(Gpu);
             Gpu.ReportTo(runLog);
             MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
             MainSwapchain.VSync = settings.VSync;
+            MainSwapchain.Careful = options.CarefulSubmits;
             cleanup.Add(MainSwapchain);
             _pipelineCache = new PipelineCache(Gpu, assets.Cache, logger);
             cleanup.Add(_pipelineCache);
@@ -699,6 +700,17 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>The size the main window's Frames render at: <see cref="OutputSize"/> when set, else the swapchain's.</summary>
     public int2 OutputExtent => OutputSize != default ? OutputSize : MainSwapchain.Extent;
+
+    /// <summary>
+    /// Whether each Frame goes to the GPU one pass at a time, with a wait after each and its name in the log before it
+    /// (<see cref="RenderingOptions.CarefulSubmits"/>). Takes effect with the next Frame, so a game may turn it on for the first
+    /// Frames of something new only.
+    /// </summary>
+    public bool CarefulSubmits
+    {
+        get => MainSwapchain.Careful;
+        set => MainSwapchain.Careful = value;
+    }
 
     /// <summary>Pass timings from GPU timestamps, read two Frames late without waiting.</summary>
     public GpuTimings Timings { get; } = null!;
@@ -2080,10 +2092,10 @@ public sealed unsafe partial class Renderer : IDisposable
             post.LocalExposureDetail);
         _output.Pattern = CalibrationPattern;
         CalibrationPattern = null;
-        var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot, _frameStep, Gpu.Marks);
+        var recorder = new VulkanRecorder(Gpu.Device, MainSwapchain.NextPart(frame.Slot), _images, Timings, frame.Slot, _frameStep, Gpu.Marks, MainSwapchain);
         _plan.Execute(ref recorder);
         var presentStart = TimeProvider.System.GetTimestamp();
-        MainSwapchain.EndFrame(frame, _ring.Timeline, uploaded);
+        MainSwapchain.EndFrame(frame, _ring.Timeline, uploaded, number);
         FrameWait += TimeProvider.System.GetElapsedTime(presentStart);
         if (FramesPresented++ == 0)
         {
@@ -2440,6 +2452,11 @@ public sealed unsafe partial class Renderer : IDisposable
         try
         {
             _noise = new GpuNoiseProbe(Gpu, compiler, _pipelineCache.Handle, Timings);
+            if (CarefulSubmits)
+            {
+                Gpu.Announce("the noise probe", 0);
+            }
+
             var report = _noise.Probe(NoiseProbe.StartupPoints, Gpu.Info.Kind == DeviceKind.Cpu ? NoiseProbeCpuTimeout : NoiseProbeTimeout);
             LogNoiseParity(_logger, Gpu.Info.Name, _noise.Floats, report);
             return report;

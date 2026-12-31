@@ -1624,10 +1624,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         public ulong View;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Pool == 0 ? nameof(Pool) :
-            PoolLow == 0 ? nameof(PoolLow) :
-            Nodes == 0 ? nameof(Nodes) :
-            View == 0 ? nameof(View) : null;
+            GpuDevice.IsNull(Pool) ? nameof(Pool) :
+            GpuDevice.IsNull(PoolLow) ? nameof(PoolLow) :
+            GpuDevice.IsNull(Nodes) ? nameof(Nodes) :
+            GpuDevice.IsNull(View) ? nameof(View) : null;
     }
 
     // One terrain's casters among _casterRecords, and how to bring the cascades into its body's axes: toBody from the

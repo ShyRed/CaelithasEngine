@@ -259,7 +259,7 @@ internal sealed unsafe class Canopy : IDisposable
             target[(2 * i) + 1] = new float4(DepthOf(c.Transmittance), c.Depth > MinCrownDepth ? c.Depth : MinCrownDepth, 0, 0);
         }
 
-        // A Node without trees keeps no buffer: a new entry has none to flush, and its record reads no crowns.
+        // A Node without trees keeps no buffer: a new entry has none to flush, and no record is made of it.
         if (crowns.Length > 0)
         {
             GpuDevice.Check(_gpu.Allocator.FlushAllocation(entry.Buffer.Memory, default, (Brutal.ByteSize)(crowns.Length * CrownBytes)), "vmaFlushAllocation");
@@ -367,7 +367,7 @@ internal sealed unsafe class Canopy : IDisposable
             return;
         }
 
-        // The Nodes whose crowns may reach the map: within its half-diagonal plus a Node's.
+        // The Nodes whose crowns may reach the map: within its half-diagonal plus a Node's. One placed without a crown has none, and maybe no buffer.
         var reach = (Side * Texel * 0.75) + 200;
         var count = 0;
         if (_inRange.Length < _nodes.Count)
@@ -377,7 +377,7 @@ internal sealed unsafe class Canopy : IDisposable
 
         foreach (var node in _nodes.Values)
         {
-            if (Length(node.Origin - _centre) <= reach)
+            if (node.Count > 0 && Length(node.Origin - _centre) <= reach)
             {
                 _inRange[count++] = node;
             }
@@ -608,7 +608,7 @@ internal sealed unsafe class Canopy : IDisposable
         public float4 Offset;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Crowns == 0 ? nameof(Crowns) : null;
+            GpuDevice.IsNull(Crowns) ? nameof(Crowns) : null;
     }
 
     // canopy.slang's push constants.
@@ -624,9 +624,9 @@ internal sealed unsafe class Canopy : IDisposable
         public float4 Up;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Nodes == 0 ? nameof(Nodes) :
-            Cover == 0 || Cover == zeros ? nameof(Cover) :
-            Tops == 0 || Tops == zeros ? nameof(Tops) :
-            Bases == 0 || Bases == zeros ? nameof(Bases) : null;
+            GpuDevice.IsNull(Nodes) ? nameof(Nodes) :
+            GpuDevice.IsNull(Cover) || Cover == zeros ? nameof(Cover) :
+            GpuDevice.IsNull(Tops) || Tops == zeros ? nameof(Tops) :
+            GpuDevice.IsNull(Bases) || Bases == zeros ? nameof(Bases) : null;
     }
 }

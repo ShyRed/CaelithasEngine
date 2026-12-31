@@ -198,7 +198,7 @@ internal sealed unsafe partial class ViewPass
         public uint Count;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Data == 0 || Data == zeros ? nameof(Data) :
-            Bones == 0 ? nameof(Bones) : null;
+            GpuDevice.IsNull(Data) || Data == zeros ? nameof(Data) :
+            GpuDevice.IsNull(Bones) ? nameof(Bones) : null;
     }
 }

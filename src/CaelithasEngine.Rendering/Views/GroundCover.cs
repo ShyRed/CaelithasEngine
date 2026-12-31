@@ -1095,8 +1095,8 @@ internal sealed unsafe class GroundCover : IDisposable
         public float4 Offset;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Field == 0 ? nameof(Field) :
-            Ground == 0 ? nameof(Ground) : null;
+            GpuDevice.IsNull(Field) ? nameof(Field) :
+            GpuDevice.IsNull(Ground) ? nameof(Ground) : null;
     }
 
     // ground-cover.slang's push constants.
@@ -1118,7 +1118,7 @@ internal sealed unsafe class GroundCover : IDisposable
         private readonly float _pad2;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Nodes == 0 ? nameof(Nodes) :
-            Sums == 0 || Sums == zeros ? nameof(Sums) : null;
+            GpuDevice.IsNull(Nodes) ? nameof(Nodes) :
+            GpuDevice.IsNull(Sums) || Sums == zeros ? nameof(Sums) : null;
     }
 }

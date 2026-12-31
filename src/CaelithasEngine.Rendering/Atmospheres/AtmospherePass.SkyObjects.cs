@@ -384,8 +384,8 @@ internal sealed unsafe partial class AtmospherePass
         public float4 MoonSplat;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Colours == 0 ? nameof(Colours) :
-            Stars == 0 ? nameof(Stars) : null;
+            GpuDevice.IsNull(Colours) ? nameof(Colours) :
+            GpuDevice.IsNull(Stars) ? nameof(Stars) : null;
     }
 
     private struct SkyBuffer
