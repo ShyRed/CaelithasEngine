@@ -965,11 +965,11 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
         public ulong Clouds;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Atmosphere == 0 ? nameof(Atmosphere) :
-            Views == 0 ? nameof(Views) :
-            Sky == 0 ? nameof(Sky) :
-            AmbientOut == 0 || AmbientOut == zeros ? nameof(AmbientOut) :
-            Clouds == 0 ? nameof(Clouds) : null;
+            GpuDevice.IsNull(Atmosphere) ? nameof(Atmosphere) :
+            GpuDevice.IsNull(Views) ? nameof(Views) :
+            GpuDevice.IsNull(Sky) ? nameof(Sky) :
+            GpuDevice.IsNull(AmbientOut) || AmbientOut == zeros ? nameof(AmbientOut) :
+            GpuDevice.IsNull(Clouds) ? nameof(Clouds) : null;
     }
 
     // One frame slot's AmbientLights, a View each, written and read on the GPU only.

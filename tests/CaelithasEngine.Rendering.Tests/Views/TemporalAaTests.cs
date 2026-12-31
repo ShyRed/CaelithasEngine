@@ -82,7 +82,7 @@ public sealed class TemporalAaTests : IDisposable
         {
             readback.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var halves = readback.Read<ushort>();
             var pixels = new float3[Size.X * Size.Y];
             for (var i = 0; i < pixels.Length; i++)
@@ -202,7 +202,7 @@ public sealed class TemporalAaTests : IDisposable
         {
             readback.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var halves = readback.Read<ushort>();
             var pixels = new float3[Size.X * Size.Y];
             for (var i = 0; i < pixels.Length; i++)
@@ -363,7 +363,7 @@ public sealed class TemporalAaTests : IDisposable
         {
             readback.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var halves = readback.Read<ushort>();
             var pixels = new float3[Size.X * Size.Y];
             for (var i = 0; i < pixels.Length; i++)
@@ -541,7 +541,7 @@ public sealed class TemporalAaTests : IDisposable
         {
             readback.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var halves = readback.Read<ushort>();
             var pixels = new float3[Size.X * Size.Y];
             for (var i = 0; i < pixels.Length; i++)
@@ -614,7 +614,7 @@ public sealed class TemporalAaTests : IDisposable
         {
             readback.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var halves = readback.Read<ushort>();
             var pixels = new float3[Size.X * Size.Y];
             for (var i = 0; i < pixels.Length; i++)

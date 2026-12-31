@@ -111,7 +111,7 @@ internal struct TerrainWater : IAddressRecord
     }
 
     public readonly string? WrongAddress(ulong zeros) =>
-        Depths == 0 ? nameof(Depths) :
-        Lines == 0 ? nameof(Lines) :
-        Thirds == 0 ? nameof(Thirds) : null;
+        GpuDevice.IsNull(Depths) ? nameof(Depths) :
+        GpuDevice.IsNull(Lines) ? nameof(Lines) :
+        GpuDevice.IsNull(Thirds) ? nameof(Thirds) : null;
 }

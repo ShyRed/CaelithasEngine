@@ -218,12 +218,12 @@ internal sealed unsafe partial class ViewPass
             ring = CreateRing(Math.Max(_ringLayout.Bytes, ring.Bytes * 2));
         }
 
-        // Every View's and cascade's part, then the Views' placements. Before the ring, whose View constants name them.
+        // Every View's and cascade's part, then the Views' placements. Before the ring, whose View constants name them, also where nothing is drawn from it.
         _placementsStart = cullViews * _workLayout.Stride;
         _placements = Math.Min(_foliage, PlacementLimit);
         var workBytes = _placementsStart + (views * PlacementsStride);
         ref var work = ref _works[pass.Slot];
-        if (commandCount > 0 && work.Bytes < workBytes)
+        if (work.Bytes < workBytes)
         {
             DestroyWork(work);
             work = CreateWork(Math.Max(workBytes, work.Bytes * 2));
@@ -1119,15 +1119,15 @@ internal sealed unsafe partial class ViewPass
         public uint FirstSlice;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Instances == 0 ? nameof(Instances) :
-            Meshes == 0 ? nameof(Meshes) :
-            Groups == 0 ? nameof(Groups) :
-            Slices == 0 ? nameof(Slices) :
-            Commands == 0 || Commands == zeros ? nameof(Commands) :
-            Visible == 0 || Visible == zeros ? nameof(Visible) :
-            View == 0 ? nameof(View) :
-            Visibility == 0 || Visibility == zeros ? nameof(Visibility) :
-            Faded == 0 || Faded == zeros ? nameof(Faded) : null;
+            GpuDevice.IsNull(Instances) ? nameof(Instances) :
+            GpuDevice.IsNull(Meshes) ? nameof(Meshes) :
+            GpuDevice.IsNull(Groups) ? nameof(Groups) :
+            GpuDevice.IsNull(Slices) ? nameof(Slices) :
+            GpuDevice.IsNull(Commands) || Commands == zeros ? nameof(Commands) :
+            GpuDevice.IsNull(Visible) || Visible == zeros ? nameof(Visible) :
+            GpuDevice.IsNull(View) ? nameof(View) :
+            GpuDevice.IsNull(Visibility) || Visibility == zeros ? nameof(Visibility) :
+            GpuDevice.IsNull(Faded) || Faded == zeros ? nameof(Faded) : null;
     }
 
     // compact.slang's push constants, cbuffer Compact.
@@ -1147,15 +1147,15 @@ internal sealed unsafe partial class ViewPass
         public uint Outlines;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Commands == 0 ? nameof(Commands) :
-            Base == 0 || Base == zeros ? nameof(Base) :
-            Faded == 0 ? nameof(Faded) :
-            Compact == 0 || Compact == zeros ? nameof(Compact) :
-            DrawCount == 0 || DrawCount == zeros ? nameof(DrawCount) :
-            Infos == 0 ? nameof(Infos) :
-            BucketStarts == 0 ? nameof(BucketStarts) :
-            DrawMaterials == 0 || DrawMaterials == zeros ? nameof(DrawMaterials) :
-            Stats == 0 || Stats == zeros ? nameof(Stats) : null;
+            GpuDevice.IsNull(Commands) ? nameof(Commands) :
+            GpuDevice.IsNull(Base) || Base == zeros ? nameof(Base) :
+            GpuDevice.IsNull(Faded) ? nameof(Faded) :
+            GpuDevice.IsNull(Compact) || Compact == zeros ? nameof(Compact) :
+            GpuDevice.IsNull(DrawCount) || DrawCount == zeros ? nameof(DrawCount) :
+            GpuDevice.IsNull(Infos) ? nameof(Infos) :
+            GpuDevice.IsNull(BucketStarts) ? nameof(BucketStarts) :
+            GpuDevice.IsNull(DrawMaterials) || DrawMaterials == zeros ? nameof(DrawMaterials) :
+            GpuDevice.IsNull(Stats) || Stats == zeros ? nameof(Stats) : null;
     }
 
     // The slot's host-visible tables, in this order, each from a 16-byte boundary: every View's and cascade's

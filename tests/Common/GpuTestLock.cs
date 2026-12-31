@@ -6,9 +6,10 @@ using Xunit.v3;
 namespace CaelithasEngine.Tests.Common;
 
 /// <summary>
-/// Lets one test process at a time on this machine use the GPU: before its first test with the <c>Gpu</c> trait, a test
-/// process takes a machine-wide lock and holds it until it exits. Tests outside the serial collection never wait for
-/// it.
+/// Lets one test process at a time on this machine use the GPU: before its first test with the <c>Gpu</c> or
+/// <c>LocalGpu</c> trait, a test process takes a machine-wide lock and holds it until it exits. Tests outside the serial
+/// collection never wait for it. While the mark of a lost GPU is there (<see cref="GpuLoss"/>), such a test fails instead of
+/// starting, and a loss in this process ends it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -51,7 +52,7 @@ public sealed class GpuTestLockAttribute : BeforeAfterTestAttribute
 
     public override void Before(MethodInfo methodUnderTest, IXunitTest test)
     {
-        if (!test.Traits.TryGetValue("Category", out var categories) || !categories.Contains("Gpu"))
+        if (!test.Traits.TryGetValue("Category", out var categories) || !(categories.Contains("Gpu") || categories.Contains("LocalGpu")))
         {
             return;
         }
@@ -60,6 +61,7 @@ public sealed class GpuTestLockAttribute : BeforeAfterTestAttribute
         {
             if (holder is null)
             {
+                GpuLoss.Process.Watch();
                 AppDomain.CurrentDomain.ProcessExit += (_, _) =>
                 {
                     Exiting.Set();
@@ -78,6 +80,12 @@ public sealed class GpuTestLockAttribute : BeforeAfterTestAttribute
         if (failure is not null)
         {
             throw new InvalidOperationException($"This process does not hold the GPU test lock '{Name}'.", failure);
+        }
+
+        // Once the lock is held: the process that held it before may have lost the GPU meanwhile.
+        if (GpuLoss.Process.Refusal is { } refusal)
+        {
+            throw new InvalidOperationException(refusal);
         }
     }
 

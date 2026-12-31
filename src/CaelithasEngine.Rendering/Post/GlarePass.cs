@@ -525,6 +525,6 @@ internal sealed unsafe class GlarePass : IDisposable
         public ulong SunThrough;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            SunThrough == 0 ? nameof(SunThrough) : null;
+            GpuDevice.IsNull(SunThrough) ? nameof(SunThrough) : null;
     }
 }

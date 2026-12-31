@@ -450,9 +450,9 @@ internal sealed unsafe class InteractionField : IDisposable
         public float4 Rise;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Last == 0 ? nameof(Last) :
-            Next == 0 || Next == zeros ? nameof(Next) :
-            Contacts == 0 ? nameof(Contacts) : null;
+            GpuDevice.IsNull(Last) ? nameof(Last) :
+            GpuDevice.IsNull(Next) || Next == zeros ? nameof(Next) :
+            GpuDevice.IsNull(Contacts) ? nameof(Contacts) : null;
     }
 
     private struct Trod

@@ -1163,7 +1163,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         public float4 Up;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Materials == 0 ? nameof(Materials) : null;
+            GpuDevice.IsNull(Materials) ? nameof(Materials) : null;
     }
 
     // impostor-resolve.slang's push constants, cbuffer Resolve.
@@ -1178,8 +1178,8 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         public uint Side;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Albedo == 0 || Albedo == zeros ? nameof(Albedo) :
-            NormalDepth == 0 || NormalDepth == zeros ? nameof(NormalDepth) : null;
+            GpuDevice.IsNull(Albedo) || Albedo == zeros ? nameof(Albedo) :
+            GpuDevice.IsNull(NormalDepth) || NormalDepth == zeros ? nameof(NormalDepth) : null;
     }
 
     private struct Strip

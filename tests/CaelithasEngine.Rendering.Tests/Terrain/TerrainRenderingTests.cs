@@ -1,5 +1,4 @@
 using Brutal.Numerics;
-using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
@@ -184,7 +183,7 @@ public sealed class TerrainRenderingTests : IDisposable
         using var readback = new Views.ViewTests.ShadowReadback(renderer.Gpu, renderer.ViewPass!.ShadowMaps);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, Views.ViewTests.ShadowReadback.Record, readback).KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var depth = readback.Read();
 
         var empty = depth.Count(d => d == 0);

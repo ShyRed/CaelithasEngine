@@ -110,7 +110,7 @@ struct ViewConstants
     float4* terrainLooks; // per terrain in this View, 91 rows (TerrainLook in terrain.slang); a caster has the first View's and reads none
     uint* meshData;      // the mesh buffer, for the radii its Foliage meshes keep in it (MeshRow.arrival.w); a caster has the first View's and reads none
     PlacedInstance* placements; // this View's Foliage instances the cull placed (placement.slang); a caster has the first View's and reads none
-    int* placementsLeft; // how many more placements holds, counted down by the cull, below 0 once it is full; a caster has a scratch word
+    int* placementsLeft; // how many more placements holds, counted down by the cull, below 0 once it is full; a caster's cull never comes to it
     float4 localLights;  // x: this View's local lights, 0 for none and in a cascade; y: its first cell; z: its first light
                          // (lights.slang)
     float4 localLook;    // x: the luminance, pre-exposed, from which what local lights light holds its colour (hold-color.slang);

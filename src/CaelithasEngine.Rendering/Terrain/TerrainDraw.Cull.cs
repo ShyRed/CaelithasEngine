@@ -504,11 +504,11 @@ internal sealed unsafe partial class TerrainDraw
         public uint LateBase;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Records == 0 ? nameof(Records) :
-            Culls == 0 ? nameof(Culls) :
-            Commands == 0 || Commands == zeros ? nameof(Commands) :
-            Visible == 0 || Visible == zeros ? nameof(Visible) :
-            Visibility == 0 || Visibility == zeros ? nameof(Visibility) : null;
+            GpuDevice.IsNull(Records) ? nameof(Records) :
+            GpuDevice.IsNull(Culls) ? nameof(Culls) :
+            GpuDevice.IsNull(Commands) || Commands == zeros ? nameof(Commands) :
+            GpuDevice.IsNull(Visible) || Visible == zeros ? nameof(Visible) :
+            GpuDevice.IsNull(Visibility) || Visibility == zeros ? nameof(Visibility) : null;
     }
 
     // The ring: every NodeRecord, every NodeCull, two empty commands per batch, then the shadow cascades' records,

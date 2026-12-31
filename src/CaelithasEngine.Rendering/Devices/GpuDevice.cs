@@ -38,6 +38,13 @@ public sealed record GpuOptions
     /// <summary>Whether the GPU notes which pass it is at and the driver is asked about a device loss, on a device that can (<see cref="DeviceFeatures.BufferMarkers"/>, <see cref="DeviceFeatures.DeviceFault"/>).</summary>
     public bool TraceDeviceLoss { get; init; } = true;
 
+    /// <summary>How long anything waits for the GPU before the device counts as lost; null for <see cref="DefaultWaitLimit"/>.</summary>
+    public TimeSpan? WaitLimit { get; init; }
+
+    /// <summary>The limit where none is set: 60 s on a software renderer (<see cref="DeviceKind.Cpu"/>), which may take that long, and 10 s on every other device.</summary>
+    /// <remarks>Windows resets a GPU that makes no progress for 2 s, so no Frame that will ever finish takes 10.</remarks>
+    public static TimeSpan DefaultWaitLimit(DeviceKind kind) => TimeSpan.FromSeconds(kind == DeviceKind.Cpu ? 60 : 10);
+
     // Collects what an AMD driver makes of every pipeline; null, as always but in a test, for nothing.
     internal ShaderCode? ShaderCode { get; init; }
 }
@@ -65,8 +72,13 @@ public sealed unsafe partial class GpuDevice : IDisposable
 {
     private const string ValidationLayer = "VK_LAYER_KHRONOS_validation";
 
-    // How long teardown waits for the GPU to finish: longer than Windows' 2 s TDR delay, which loses a hung device.
-    private const long TeardownWaitNanoseconds = 5_000_000_000;
+    // What the engine calls once a device of this process is lost, with what is known of it: an Action<string> in AppContext's data.
+    // The engine's own GPU tests end their process there. By name and not by type, so that it needs no reference to this package.
+    private const string LostHook = "CaelithasEngine.GpuLost";
+
+    // A wait is made in parts this long, and the limit counts the parts: while the computer sleeps or a debugger holds the process
+    // the driver's clock may run on, and that takes one part instead of the whole limit.
+    private const long WaitPartNanoseconds = 1_000_000_000;
 
     // The empty instances that keep the layers loaded, without and with the validation layer (KeepLayersLoaded).
     private static readonly Instance?[] Kept = new Instance?[2];
@@ -77,6 +89,10 @@ public sealed unsafe partial class GpuDevice : IDisposable
     private readonly int _deviceLocalHeaps;
     private (IWindow Window, VkSurfaceKHR Surface)? _firstSurface;
     private volatile bool _lost;
+    private readonly long _waitNanoseconds;
+
+    // One for each queue, for WaitIdle.
+    private readonly VkFence[] _idle = [];
     private RunLog? _runLog;
     private bool _disposed;
     private readonly VkBuffer _zeroBuffer;
@@ -94,6 +110,9 @@ public sealed unsafe partial class GpuDevice : IDisposable
         Info = info;
         QueueFamily = queueFamily;
         _firstSurface = (window, surface);
+        WaitLimit = options.WaitLimit ?? GpuOptions.DefaultWaitLimit(info.Kind);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(WaitLimit, TimeSpan.Zero, nameof(options));
+        _waitNanoseconds = Math.Min(WaitLimit.Ticks, long.MaxValue / 100) * 100;
 
         var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc | DeviceFeatures.ImageCubeArray | DeviceFeatures.FillModeNonSolid | DeviceFeatures.DepthClamp | DeviceFeatures.SeparateDepthStencilLayouts);
         if (options.TraceDeviceLoss)
@@ -125,6 +144,12 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 Marks = new GpuMarks(Device, physical.GetMemoryProperties(), queueFamily, TransferFamily, (optional & DeviceFeatures.DeviceCoherentMemory) != 0);
             }
 
+            _idle = new VkFence[TransferFamily >= 0 ? 2 : 1];
+            for (var i = 0; i < _idle.Length; i++)
+            {
+                _idle[i] = Device.CreateFence(new VkFenceCreateInfo(), null);
+            }
+
             Allocator = Device.CreateVmaAllocator(new VmaAllocatorCreateInfo
             {
                 Flags = VmaAllocatorCreateFlags.ExtMemoryBudgetBit | VmaAllocatorCreateFlags.BufferDeviceAddressBit,
@@ -133,16 +158,14 @@ public sealed unsafe partial class GpuDevice : IDisposable
                 Instance = instance.Handle,
                 VulkanApiVersion = (uint)VulkanHelpers.Api.VERSION_1_3,
             });
-            (_zeroBuffer, _zeroMemory, Zeros) = CreateZeros();
+            (_zeroBuffer, _zeroMemory) = CreateZeroBuffer(out var zeros);
+            Zeros = Clear(zeros);
         }
         catch
         {
-            // Create destroys the surface and the instance.
-            if (Allocator is { } allocator)
-            {
-                Device.DestroyVmaAllocator(allocator);
-            }
-
+            // Create destroys the surface and the instance. What was made last goes first; destroying what was never made is a no-op.
+            DestroyAllocator();
+            DestroyIdleFences();
             Marks?.Dispose();
             Device.Dispose();
             throw;
@@ -175,11 +198,16 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     internal const int ZeroBytes = 64 * 1024;
 
-    // The address of ScratchBytes that a shader may write when it has no use for what it counts or writes there. Nobody reads it for a result, and what it
-    // holds isn't known.
+    // The address of ScratchBytes for an address that a shader writes, where no code of that shader comes to the write. A write that comes all the same
+    // spoils nothing that anybody reads. What it holds isn't known, and nothing may rest on it.
     internal ulong Scratch => Zeros + ZeroBytes;
 
     internal const int ScratchBytes = 256;
+
+    // Whether an address is null: also one that an offset was added to, where no buffer is. No device has memory in the first 64 KB.
+    internal static bool IsNull(ulong address) => address < NullBytes;
+
+    private const ulong NullBytes = 64 * 1024;
 
     /// <summary>Whether the validation layer runs.</summary>
     public bool IsValidating => _validation is not null;
@@ -187,12 +215,19 @@ public sealed unsafe partial class GpuDevice : IDisposable
     /// <summary>How many errors the validation layer reported, synchronization hazards included.</summary>
     public int ValidationErrorCount => _validation?.Errors ?? 0;
 
-    /// <summary>Whether the device is lost: a submit, present, acquire or wait returned <c>VK_ERROR_DEVICE_LOST</c>, or the GPU never finished a Frame while it was disposed.</summary>
+    /// <summary>Whether the device is lost: a submit, present, acquire or wait returned <c>VK_ERROR_DEVICE_LOST</c>, or the GPU did not finish its work within <see cref="WaitLimit"/>.</summary>
     /// <remarks>
     /// Nothing signals on a lost device, and some drivers never return from an unbounded wait on one, so every later
     /// wait is skipped: the next Frame throws, and disposing destroys the objects without waiting for the GPU.
+    /// If the environment variable <c>CAELITHAS_GPU_LOST_MARK</c> names a file, the loss is written there at once, and
+    /// <see cref="Create"/> fails with that variable while the file is there. Then the engine calls the
+    /// <c>Action&lt;string&gt;</c> in <see cref="AppContext"/>'s data under <c>CaelithasEngine.GpuLost</c>, if there is one, with
+    /// what is known of the loss, on the thread that saw it.
     /// </remarks>
     public bool IsLost => _lost;
+
+    /// <summary>How long anything waits for the GPU before the device counts as lost (<see cref="GpuOptions.WaitLimit"/>).</summary>
+    public TimeSpan WaitLimit { get; }
 
     internal Instance Instance { get; }
 
@@ -237,13 +272,17 @@ public sealed unsafe partial class GpuDevice : IDisposable
     /// <param name="options">Validation and the preferred device.</param>
     /// <param name="logger">Receives the device choice and validation messages.</param>
     /// <exception cref="NotSupportedException">No device is acceptable; the message names each one's gap.</exception>
-    /// <exception cref="InvalidOperationException">Vulkan or the platform failed; the message says how.</exception>
+    /// <exception cref="InvalidOperationException">Vulkan or the platform failed, or an earlier run left the mark of a lost GPU (<see cref="IsLost"/>); the message says how.</exception>
     public static GpuDevice Create(IPlatform platform, IWindow window, GpuOptions options, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(platform);
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(logger);
+        if (GpuLostMark.Refusal() is { } refusal)
+        {
+            throw new InvalidOperationException(refusal);
+        }
 
         var available = InstanceExtensions(default);
         var extensions = new HashSet<string>(platform.VulkanInstanceExtensions, StringComparer.Ordinal);
@@ -453,9 +492,9 @@ public sealed unsafe partial class GpuDevice : IDisposable
             Instance.DestroySurfaceKHR(first.Surface, null);
         }
 
+        DestroyAllocator();
+        DestroyIdleFences();
         Marks?.Dispose();
-        Allocator.DestroyBuffer(_zeroBuffer, _zeroMemory);
-        Device.DestroyVmaAllocator(Allocator);
         Device.Dispose();
         DestroyInstance(Instance, _messenger, _validation);
         if (_validation is { Errors: > 0 } validation)
@@ -464,7 +503,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
     }
 
-    // Under validation, that a record handed to a shader has no address 0 and none of the zeros' that it writes. Costs a comparison without.
+    // Under validation, that a record handed to a shader has no null address and none of the zeros' that it writes. Costs a comparison without.
     [HotPath]
     internal void CheckAddresses<T>(in T record)
         where T : unmanaged, IAddressRecord
@@ -484,7 +523,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
     }
 
-    private unsafe (VkBuffer Buffer, VmaAllocation Memory, ulong Address) CreateZeros()
+    private (VkBuffer Buffer, VmaAllocation Memory) CreateZeroBuffer(out VmaAllocationInfo allocated)
     {
         var info = new VkBufferCreateInfo
         {
@@ -493,10 +532,31 @@ public sealed unsafe partial class GpuDevice : IDisposable
             SharingMode = VkSharingMode.Exclusive,
         };
         var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto, Flags = VmaAllocationCreateFlags.HostAccessSequentialWriteBit | VmaAllocationCreateFlags.MappedBit };
-        Check(Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
-        NativeMemory.Clear(allocated.PMappedData, ZeroBytes + ScratchBytes);
-        Check(Allocator.FlushAllocation(memory, default, (Brutal.ByteSize)(ZeroBytes + ScratchBytes)), "vmaFlushAllocation");
-        return (buffer, memory, Unsafe.BitCast<VkDeviceAddress, ulong>(Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer })));
+        Check(Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out allocated), "vmaCreateBuffer");
+        return (buffer, memory);
+    }
+
+    // Fills the zeros, once their buffer has its owner, and returns their address.
+    private ulong Clear(in VmaAllocationInfo zeros)
+    {
+        NativeMemory.Clear(zeros.PMappedData, ZeroBytes + ScratchBytes);
+        Check(Allocator.FlushAllocation(_zeroMemory, default, (Brutal.ByteSize)(ZeroBytes + ScratchBytes)), "vmaFlushAllocation");
+        return Unsafe.BitCast<VkDeviceAddress, ulong>(Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = _zeroBuffer }));
+    }
+
+    private void DestroyAllocator()
+    {
+        if (Allocator is not { } allocator)
+        {
+            return;
+        }
+
+        if (!_zeroBuffer.IsNull())
+        {
+            allocator.DestroyBuffer(_zeroBuffer, _zeroMemory);
+        }
+
+        Device.DestroyVmaAllocator(allocator);
     }
 
     internal static void Check(VkResult result, string call)
@@ -531,6 +591,14 @@ public sealed unsafe partial class GpuDevice : IDisposable
     [HotPath]
     internal void Step(string call) => _runLog?.Frame.Detail(call);
 
+    // Names work in the log before it is sent, and waits until the disk has the line: a GPU that takes the computer down with
+    // it leaves only what the disk had. Milliseconds each, so for careful submits only.
+    internal void Announce(string work, long number)
+    {
+        LogSending(_logger, work, number);
+        _runLog?.FlushToDisk();
+    }
+
     // Records the loss once, from whichever call saw it first. Then what the GPU left of its way there, and last the
     // driver's word on it: what is known so far is written by then, should the driver fail at the question. Vulkan allows
     // the question on a lost device only, not on one that has only stopped answering (hung).
@@ -542,28 +610,44 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
 
         _lost = true;
+
+        // First, before anything that may hang on such a GPU: whatever comes next must find it.
+        var known = $"The GPU device {Info.Name} was lost, seen by {call}.";
+        GpuLostMark.Leave(known);
         _runLog?.SetFact("GPU device lost", $"seen by {call}");
         LogLost(_logger, Info.Name, call);
+        var more = "";
         if (Marks is { } marks)
         {
-            Tell("GPU at the loss, by its own marks", marks.Describe());
+            more += Tell("GPU at the loss, by its own marks", marks.Describe());
         }
 
         if (!hung && (EnabledFeatures & DeviceFeatures.DeviceFault) != 0)
         {
             Step("vkGetDeviceFaultInfoEXT");
-            Tell("GPU fault, by its driver", GpuFault.Read(Device));
+            more += Tell("GPU fault, by its driver", GpuFault.Read(Device));
         }
+
+        if (more.Length > 0)
+        {
+            GpuLostMark.Leave(more.TrimStart());
+        }
+
+        // Last, as it may end the process.
+        (AppContext.GetData(LostHook) as Action<string>)?.Invoke(known + more);
     }
 
-    // SetFact also logs, but only into the Run Log.
-    private void Tell(string name, string value)
+    // SetFact also logs, but only into the Run Log. Returns it as a sentence more, empty for no value.
+    private string Tell(string name, string value)
     {
-        if (value.Length > 0)
+        if (value.Length == 0)
         {
-            _runLog?.SetFact(name, value);
-            LogLossDetail(_logger, name, value);
+            return "";
         }
+
+        _runLog?.SetFact(name, value);
+        LogLossDetail(_logger, name, value);
+        return $" {name}: {value}.";
     }
 
     // A lost device runs no Frame: the run ends with this instead of waiting for a GPU that never answers.
@@ -575,11 +659,12 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
     }
 
-    // vkDeviceWaitIdle, unless the device is lost: a lost device ends the wait instead of failing the caller, which is
-    // mostly a Dispose. The next submit or Frame then throws.
+    // Waits until every queue is idle, unless the device is lost: a lost device ends the wait instead of failing the caller,
+    // which is mostly a Dispose. The next submit or Frame then throws. vkDeviceWaitIdle takes no limit, so a fence behind
+    // everything each queue was given is waited for first; what is left for it then is the presents.
     internal void WaitIdle()
     {
-        if (_lost)
+        if (_lost || !WaitForQueues())
         {
             return;
         }
@@ -594,10 +679,68 @@ public sealed unsafe partial class GpuDevice : IDisposable
         Check(result, "vkDeviceWaitIdle");
     }
 
-    // Waits for every fence; false, without waiting, once the device is lost. A wait that returns DEVICE_LOST marks the
-    // device lost. A bounded wait, for teardown, gives up after TeardownWaitNanoseconds: a GPU that has not finished by
-    // then is hung, and is marked lost too, so the rest of the teardown destroys without waiting for it.
-    internal bool WaitForFences(ReadOnlySpan<VkFence> fences, bool bounded, string call)
+    // Whether everything both queues were given is done. An empty submit signals its fence behind all of it.
+    private bool WaitForQueues()
+    {
+        for (var i = 0; i < _idle.Length; i++)
+        {
+            var queue = i == 0 ? Queue : TransferQueue;
+            var result = Device.PInvoke.vkQueueSubmit2.Invoke(queue.Handle, 0, null, _idle[i]);
+            if (result == VkResult.ErrorDeviceLost)
+            {
+                MarkLost("vkQueueSubmit2");
+                return false;
+            }
+
+            if (result != VkResult.Success)
+            {
+                // Nothing to wait for by a fence, as on a device that refuses every submit (ShaderCode): vkDeviceWaitIdle alone then.
+                return true;
+            }
+
+            if (!WaitForFences(_idle.AsSpan(i, 1), "vkWaitForFences for an idle queue"))
+            {
+                return false;
+            }
+
+            var fence = _idle[i];
+            Check(Device.PInvoke.vkResetFences.Invoke(Device.Handle, 1, &fence), "vkResetFences");
+        }
+
+        return true;
+    }
+
+    private void DestroyIdleFences()
+    {
+        foreach (var fence in _idle)
+        {
+            Device.DestroyFence(fence, null);
+        }
+    }
+
+    // Waits for the GPU's work behind every fence; false, without waiting, once the device is lost. A wait that returns
+    // DEVICE_LOST marks the device lost. So does one that runs out of WaitLimit: a GPU that has not finished by then is hung, and
+    // what comes after, teardown included, no longer waits for it.
+    [HotPath]
+    internal bool WaitForFences(ReadOnlySpan<VkFence> fences, string call)
+    {
+        if (WaitWithinLimit(fences, call))
+        {
+            return true;
+        }
+
+        if (!_lost)
+        {
+            MarkHung(call);
+        }
+
+        return false;
+    }
+
+    // Waits for every fence within WaitLimit; false when it ran out, which marks nothing, or the device is lost. For what the
+    // window system signals, which may hold a hidden window's presents back while the GPU is well.
+    [HotPath]
+    internal bool WaitWithinLimit(ReadOnlySpan<VkFence> fences, string call)
     {
         if (_lost)
         {
@@ -609,10 +752,13 @@ public sealed unsafe partial class GpuDevice : IDisposable
             return true;
         }
 
-        VkResult result;
+        var result = VkResult.Timeout;
         fixed (VkFence* first = fences)
         {
-            result = Device.PInvoke.vkWaitForFences.Invoke(Device.Handle, fences.Length, first, true, bounded ? unchecked((nint)TeardownWaitNanoseconds) : -1);
+            for (var left = _waitNanoseconds; result == VkResult.Timeout && left > 0; left -= WaitPartNanoseconds)
+            {
+                result = Device.PInvoke.vkWaitForFences.Invoke(Device.Handle, fences.Length, first, true, (nint)Math.Min(left, WaitPartNanoseconds));
+            }
         }
 
         switch (result)
@@ -622,14 +768,42 @@ public sealed unsafe partial class GpuDevice : IDisposable
             case VkResult.ErrorDeviceLost:
                 MarkLost(call);
                 return false;
-            case VkResult.Timeout when bounded:
-                MarkLost($"{call}, which timed out after {TeardownWaitNanoseconds / 1_000_000_000} s", hung: true);
+            case VkResult.Timeout:
                 return false;
             default:
                 Check(result, call);
                 return true;
         }
     }
+
+    // Acquires an image within WaitLimit. Running out says nothing about the GPU by itself: a compositor may hold the images of a
+    // hidden window back, and then the result is Timeout, with the semaphore untouched. But if a Frame sent before isn't done
+    // either (fences), the GPU hangs, and the device is lost.
+    [HotPath]
+    internal VkResult Acquire(VkSwapchainKHR swapchain, VkSemaphore signal, ReadOnlySpan<VkFence> fences, out int index)
+    {
+        var result = VkResult.Timeout;
+        fixed (int* image = &index)
+        fixed (VkFence* first = fences)
+        {
+            for (var left = _waitNanoseconds; result == VkResult.Timeout && left > 0; left -= WaitPartNanoseconds)
+            {
+                result = Device.PInvoke.vkAcquireNextImageKHR.Invoke(
+                    Device.Handle, swapchain, (nint)Math.Min(left, WaitPartNanoseconds), signal, default, image);
+            }
+
+            if (result == VkResult.Timeout && Device.PInvoke.vkWaitForFences.Invoke(Device.Handle, fences.Length, first, true, 0) == VkResult.Timeout)
+            {
+                MarkHung("vkAcquireNextImageKHR");
+                ThrowIfLost();
+            }
+        }
+
+        return result;
+    }
+
+    private void MarkHung(string call) =>
+        MarkLost(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{call}, which ran out after {WaitLimit.TotalSeconds:0.###} s"), hung: true);
 
     // The swapchain_maintenance1 extension to enable: KHR or EXT, whichever the device offers with its surface extension
     // on the instance; null when there is no such pair.
@@ -854,6 +1028,9 @@ public sealed unsafe partial class GpuDevice : IDisposable
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "The GPU device {Device} was lost at {Call}; the run ends, and teardown no longer waits for the GPU")]
     private static partial void LogLost(ILogger logger, string device, string call);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Careful submits: sending {Work} of Frame {Number}")]
+    private static partial void LogSending(ILogger logger, string work, long number);
 
     [LoggerMessage(Level = LogLevel.Critical, Message = "{Name}: {Value}")]
     private static partial void LogLossDetail(ILogger logger, string name, string value);
