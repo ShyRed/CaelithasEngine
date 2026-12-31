@@ -892,8 +892,8 @@ static const float2 BushesFrom = float2(30.0, 130.0);
 // Metres of ground a pixel covers: from where to where the patterns' forms give way to their mean.
 static const float2 PatternsGone = float2(1.2, 5.0);
 
-// And from where to where how bright weathering makes the ground does, in tiles of a layer a pixel is long.
-static const float2 TileGone = float2(1.0 / 400.0, 1.0 / 80.0);
+// And from where to where how bright weathering makes the ground does: later, as streaks on a wall are seen from some km.
+static const float2 WeatherGone = float2(3.0, 15.0);
 
 // The ground patterns (Procedural.Textures.GroundPatterns) at a point: red growth, green brightness, blue cracks, alpha crowns. longer: how many times longer down
 // the ground than across they are, by taking most of its height out of the point, so they stand still for every eye. scale: a whole number of 64ths.
@@ -1062,10 +1062,9 @@ LivelyGround livelyGround(TerrainOut input, LivelyRow row, float3 viewNormal, fl
     lively.cover = covered * smoothstep(WoodsFrom.x, WoodsFrom.y, away);
     // Each crown is light on top and dark at its foot, and they stand in darker and lighter groups.
     lively.colour *= exp(((near.a - mean.a) * 3.6) + ((0.5 - near.g) * 1.5) + ((broad.g - 0.5) * 1.1) - 0.15);
-    // From high up all that is left of a layer is its tile, over and over as a grid of dots, up to where Nodes too large for it begin.
-    float tiles = pixel * origin.w;
-    float2 seen = 1.0 - smoothstep(TileGone.xx, TileGone.yy, tiles * float2(float((form >> 8) & 255u) * (1.0 / 64.0), 12.0 / 64.0));
-    lively.brightness = exp((strength * (((0.5 - down.g) * 2.3 * seen.x) + ((broad.g - 0.5) * 1.0 * seen.y)))) * (1.0 - (cracks * down.b * seen.x));
+    // From high up all that is left of the patterns is their tile, over and over as a grid of dots, up to where Nodes too large for them begin.
+    float weathered = 1.0 - smoothstep(WeatherGone.x, WeatherGone.y, pixel);
+    lively.brightness = exp((strength * weathered * (((0.5 - down.g) * 2.3) + ((broad.g - 0.5) * 1.0)))) * (1.0 - (cracks * weathered * down.b));
     return lively;
 }
 
