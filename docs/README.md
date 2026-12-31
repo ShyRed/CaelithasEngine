@@ -34,6 +34,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/structures.md](design/structures.md) | What somebody built: the dry stone wall, stone buildings, ruin and growth |
 | [design/wood.md](design/wood.md) | Cut wood: logs, posts and sticks, how they burn and are piled, and sawn boards |
 | [design/vessels.md](design/vessels.md) | Clay vessels: jugs, bowls and pots, their hollow, dents and worn clay |
+| [design/helms.md](design/helms.md) | Helms of beaten metal: closed, open, with a brim; how one sits on a head and what isn't built under it |
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/flora-surfaces.md](design/flora-surfaces.md) | Leaf, Twig and Bark Generators: leaf outlines and veins, twigs baked into the Leaf Cluster atlas, fracture bark |
 | [design/assets.md](design/assets.md) | Names, handles, sources, the Asset Cache, Provenance |
@@ -49,6 +50,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/humans.md](design/humans.md) | Humans: the base data, the Generators, Skeleton and Garments, stage by stage, and the content notice |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
 | [design/gaits.md](design/gaits.md) | How bodies on two to eight legs walk, trot and run without a clip, and go over from one gait to another |
+| [design/standing.md](design/standing.md) | Who stays where they are: breathing, shifting the weight, looking round and at who comes |
 | [design/swinging-chains.md](design/swinging-chains.md) | What hangs and swings: ropes, banners, tails; how a step works, the air at a place |
 | [design/posed-meshes.md](design/posed-meshes.md) | Meshes that bend on bones: the posing pass, their motion, shadows and Detail Levels |
 | [design/networking.md](design/networking.md) | Sessions, Transports, Replication, Interest, prediction, Voice Chat transport |

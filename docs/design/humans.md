@@ -1,6 +1,6 @@
 # Humans
 
-Status: body, Skeleton, tight and loose Garments and Detail Levels built, a traveller in tunic and hood seen from behind in the sample ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
+Status: body, Skeleton, tight and loose Garments and Detail Levels built, a traveller in tunic and hood seen from behind and a guard in a helm in the sample ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
 
 A **Human** is a person from the human **Generator**: a real body from sliders, on a Skeleton, dressed in Garments. How it moves is [animation.md](animation.md)'s, how it bends [posed-meshes.md](posed-meshes.md)'s, what stops it [characters.md](characters.md)'s.
 
@@ -59,7 +59,8 @@ MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, 
 - **Worn over others** (`LooseGarment.IsOuter`): a cape or a coat lies on the loose clothes before it, and what it hides of them isn't built. A scarf and a tunic aren't: they are pushed into each other at the neck.
 - **A hood** is a wrap with an opening in front (`Opening`) and a peak drawn back (`Peak`), over the same cape that can be worn alone (`Garment.Hood`, `Garment.Cape`). Close to limbs a cape gives way to them, so an arm that swings back takes its edge along.
 - **What moves out from under a Garment is built all the same** (`Bared`): the arms under a cape, and whatever lies under a part of it that they move.
-- **What a Garment is made of** (`Garment.Material`, or a piece's own) is a material slot: cloth, leather, or a game's own from 3 on. All of one material is one draw, so a traveller takes three: cloth, leather with the skin, eyes. The colour comes with the mesh, and the textures are grey (`MaterialTemplate.Wool`, `MaterialTemplate.Leather`), so any number of people in clothes of any colour share them.
+- **A helm** is no Garment but a stiff mesh of its own on the head's bone ([helms.md](helms.md)). `HumanLook.Helm` says which one, and nothing inside it is built.
+- **What a Garment is made of** (`Garment.Material`, or a piece's own) is a material slot: cloth, leather, or a game's own from 3 on. All of one material is one draw, so a traveller takes three: cloth, leather with the skin, eyes. The colour comes with the mesh, and the textures are grey (`MaterialTemplate.Wool`, `MaterialTemplate.Leather`), so any number of people in clothes of any colour share them. The sample's guard wears a quilted collar in slot 3 (`MaterialTemplate.Quilted`): tubes 3 cm wide belong in the material, as the coarse levels would lose them in the shape.
 - **The threads follow the cloth:** a loose Garment's texture runs round it and along it, a tight one's is laid from six sides, as a tight one has no way of its own.
 - **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A skirt that swings later would need its own bones, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
 - **A loose Garment asks only for points on a skin and what each hangs on** (`GarmentForm`), so one without a body works too: a scarecrow of two sticks wears the same tunic.

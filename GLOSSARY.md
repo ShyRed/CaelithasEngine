@@ -837,7 +837,7 @@ Shapes a Human's body can be moved towards, all over the same base mesh, with a 
 _Avoid_: morphs, blend shapes, morph pack
 
 **Garment**:
-One piece of clothing in the order it is worn: a tunic, a hood, a helm. It is made for the body under it, hides what it covers, and bends with it.
+One piece of clothing in the order it is worn: a tunic, a hood, a boot. It is made for the body under it, hides what it covers, and bends with it. A helm is none: it is stiff, a mesh of its own on the head's bone.
 _Avoid_: outfit (that is all of them), cloth (a material), skin, proxy
 
 **Stone Walker**:
