@@ -27,7 +27,7 @@ public sealed record RestPlan
     /// <summary>How it breathes; null, the default, for one that doesn't.</summary>
     public RestBreath? Breath { get; init; }
 
-    /// <summary>How it shifts its weight from leg to leg; null, the default, for one that stands on all of them alike. For legs of two bones.</summary>
+    /// <summary>How it shifts its weight from leg to leg; null, the default, for one that stands on all of them alike.</summary>
     public RestWeight? Weight { get; init; }
 }
 

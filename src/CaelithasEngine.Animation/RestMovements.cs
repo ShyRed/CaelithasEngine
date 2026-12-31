@@ -38,7 +38,7 @@ public sealed class RestMovements
     /// <param name="plan">What it does.</param>
     /// <param name="seed">What its times are drawn from: each body has its own.</param>
     /// <exception cref="ArgumentException">There isn't one name for each bone; or a movement moves the body or a leg, names no bone, has no clip, or a
-    /// time that isn't 0 or more; or its weight is to shift and it has no legs, or legs of three bones.</exception>
+    /// time that isn't 0 or more; or its weight is to shift and it has no legs.</exception>
     public RestMovements(Skeleton skeleton, BoneNames names, RestPlan plan, Seed seed)
     {
         ArgumentNullException.ThrowIfNull(plan);

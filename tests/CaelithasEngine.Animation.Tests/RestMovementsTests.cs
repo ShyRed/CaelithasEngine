@@ -82,7 +82,7 @@ public sealed class RestMovementsTests
         Assert.True(last.Bones.SequenceEqual(still.Bones), "It still moves after it was broken off.");
     }
 
-    // Unlike bodies that stand on a hill for five minutes, as their gait leaves them: a guard with the feet apart, a small person who fidgets, a Stone Walker on two legs and one on six. Every foot
+    // Unlike bodies that stand on a hill for five minutes, as their gait leaves them: a guard with the feet apart, a small person who fidgets, a Stone Walker on two legs and one on six, a hind on legs of three bones. Every foot
     // stays where it is, flat on the hill, and every leg reaches its own; the hips go over both sides, as often as planned and never with a jerk; the head stays over the feet and as level as the gait has it. Then somebody
     // comes: the weight is on all legs alike, and stays there.
     [Theory]
@@ -90,6 +90,7 @@ public sealed class RestMovementsTests
     [InlineData("restless")]
     [InlineData("stone")]
     [InlineData("six legs")]
+    [InlineData("hind")]
     public void A_body_shifts_its_weight_over_feet_that_stay(string body)
     {
         const double Radius = 6_371_000;
@@ -186,6 +187,12 @@ public sealed class RestMovementsTests
 
     private static (Skeleton, BoneNames, Gait) Standing(string body)
     {
+        if (body == "hind")
+        {
+            var hind = new AnimalGenerator().Generate(AnimalRecipe.From(AnimalPlan.RedDeerHind, 1.05f, Seed.From(1)), new GenContext(new GenScratch(0)));
+            return (hind.Skeleton, hind.Names, hind.Gait);
+        }
+
         if (body is "stone" or "six legs")
         {
             var walker = GaitDriverTests.Walker(body == "stone" ? 2 : 6, 3);

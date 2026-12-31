@@ -34,7 +34,10 @@ internal sealed class RestStance
     private readonly RestWeight? _weight;
     private readonly Seed _seed;
     private readonly float _size;
-    private readonly Limb[] _legs;
+    private readonly LegIk? _legs;
+
+    // How far each hip is from its ankle at rest, if the leg is no straighter than it may be; and at most.
+    private readonly (float AtRest, float Most)[] _reach;
 
     // What is turned for each bone, seen from the bone it hangs on, before the turn that the pose has it at; and whether it is.
     private readonly Quaternion[] _extra;
@@ -76,17 +79,24 @@ internal sealed class RestStance
             }
         }
 
-        if (plan.Weight is not null && (skeleton.Legs.IsEmpty || skeleton.Legs.Any(static leg => leg.Cannon >= 0)))
+        if (plan.Weight is not null && skeleton.Legs.IsEmpty)
         {
-            throw new ArgumentException($"A body shifts its {nameof(RestPlan.Weight)} on legs of two bones, a thigh and a shin. This one has none, or legs of three: leave it out of its plan.", nameof(plan));
+            throw new ArgumentException($"A body shifts its {nameof(RestPlan.Weight)} from leg to leg, and this one has none: leave it out of its plan.", nameof(plan));
         }
 
         var bones = skeleton.Bones;
         (_extra, _isTurned, _turns) = (new Quaternion[bones.Length], new bool[bones.Length], new Quaternion[bones.Length]);
-        _legs = plan.Weight is null ? [] : [.. skeleton.Legs.Select(leg => new Limb(skeleton, leg))];
-        _feet = new BoneTransform[_legs.Length];
+        _legs = plan.Weight is null ? null : new LegIk(skeleton);
+        _feet = new BoneTransform[_legs is null ? 0 : skeleton.Legs.Length];
+        _reach = new (float, float)[_feet.Length];
+        for (var i = 0; i < _reach.Length; i++)
+        {
+            var most = MostStretch * _legs!.Length(i);
+            _reach[i] = (MathF.Min((bones[skeleton.Legs[i].Upper].Position - bones[skeleton.Legs[i].Foot].Position).Length(), most), most);
+        }
+
         _size = skeleton.Legs.IsEmpty ? 1 : skeleton.Legs.Average(leg => bones[leg.Upper].Position.Y - leg.Sole.Y) / UsualHips;
-        var legs = skeleton.Legs.SelectMany(static leg => (int[])[leg.Upper, leg.Lower, leg.Foot]).ToHashSet();
+        var legs = skeleton.Legs.SelectMany(static leg => (int[])[leg.Upper, leg.Lower, leg.Foot, leg.Cannon]).ToHashSet();
         var on = new bool[bones.Length];
         for (var i = 1; i < on.Length; i++)
         {
@@ -182,9 +192,9 @@ internal sealed class RestStance
             _turns[i] = Quaternion.Conjugate(bones[rest[i].Parent].Rotation) * bones[i].Rotation;
         }
 
-        for (var i = 0; i < _legs.Length; i++)
+        for (var i = 0; i < _feet.Length; i++)
         {
-            _feet[i] = Foot(_legs[i], bones);
+            _feet[i] = Foot(_skeleton.Legs[i], bones);
         }
 
         var stands = Smooth((float)_stands);
@@ -203,7 +213,7 @@ internal sealed class RestStance
             Hang(bones, i, _isTurned[i] ? _extra[i] * _turns[i] : _turns[i]);
         }
 
-        if (_legs.Length == 0)
+        if (_legs is null)
         {
             return;
         }
@@ -211,11 +221,12 @@ internal sealed class RestStance
         // The leg that has the furthest to its foot is as straight as at rest: a gait stops with the knees bent, and nobody stands like that.
         // On the way from a walk and back they are somewhere between, but no foot is out of reach.
         var (missing, least) = (float.NegativeInfinity, 0f);
-        for (var i = 0; i < _legs.Length; i++)
+        for (var i = 0; i < _feet.Length; i++)
         {
-            var (own, atMost) = _legs[i].Missing(bones[_legs[i].Upper].Position, _feet[i].Position);
+            var way = bones[_skeleton.Legs[i].Upper].Position - _feet[i].Position;
+            var own = Down(way, _reach[i].AtRest);
             missing = i == 0 ? own : Most(missing, own, Rounding * _size);
-            least = MathF.Max(least, atMost);
+            least = MathF.Max(least, LegIk.Missing(way, _reach[i].Most));
         }
 
         missing = _stands < 1 ? MathF.Max(missing * stands, least) : missing;
@@ -224,9 +235,11 @@ internal sealed class RestStance
             bones[i] = bones[i] with { Position = bones[i].Position - new Vector3(0, missing, 0) };
         }
 
-        for (var i = 0; i < _legs.Length; i++)
+        for (var i = 0; i < _feet.Length; i++)
         {
-            _legs[i].Bend(bones, _feet[i]);
+            // A knee points where the toes do; a leg of three bones bends on as the gait has it.
+            var leg = _skeleton.Legs[i];
+            _legs.BendOn(i, bones, _feet[i], Vector3.Transform(leg.Pole, leg.Cannon < 0 ? _feet[i].Rotation : bones[leg.Upper].Rotation));
         }
 
         foreach (var i in _onLegs)
@@ -269,9 +282,10 @@ internal sealed class RestStance
     }
 
     // Where a foot stands: where the gait has it, or further out on the ground it lies on.
-    private BoneTransform Foot(in Limb leg, ReadOnlySpan<BoneTransform> bones)
+    private BoneTransform Foot(in Leg leg, ReadOnlySpan<BoneTransform> bones)
     {
         ref readonly var foot = ref bones[leg.Foot];
+        var under = leg.Sole - _skeleton.Bones[leg.Foot].Position;
         var (apart, ahead, outwards) = _weight!.Feet;
         if (apart == 0 && ahead == 0 && outwards == 0)
         {
@@ -279,9 +293,9 @@ internal sealed class RestStance
         }
 
         var side = leg.Sole.X >= 0 ? 1 : -1;
-        var sole = foot.Position + Vector3.Transform(leg.Sole + new Vector3(side * apart * _size, 0, side * ahead * _size / 2), foot.Rotation);
+        var sole = foot.Position + Vector3.Transform(under + new Vector3(side * apart * _size, 0, side * ahead * _size / 2), foot.Rotation);
         var turn = Quaternion.Normalize(foot.Rotation * About(Vector3.UnitY, side * outwards));
-        return new BoneTransform(sole - Vector3.Transform(leg.Sole, turn), turn);
+        return new BoneTransform(sole - Vector3.Transform(under, turn), turn);
     }
 
     private void Hang(Span<BoneTransform> bones, int bone, Quaternion turn)
@@ -296,6 +310,9 @@ internal sealed class RestStance
 
     private double Draw() => _seed.At(_draws++).ToUnitDouble();
 
+    // How far a hip has to come down for its foot to be so far off; below 0 how far up.
+    private static float Down(Vector3 way, float reach) => way.Y - MathF.Sqrt(MathF.Max(0, (reach * reach) - (way.X * way.X) - (way.Z * way.Z)));
+
     // The larger of two, and a little more where they are nearly equal, so that nothing jumps as one overtakes the other.
     private static float Most(float a, float b, float width)
     {
@@ -306,70 +323,4 @@ internal sealed class RestStance
     private static float Smooth(float x) => x * x * (3 - (2 * x));
 
     private static Quaternion About(Vector3 axis, float angle) => Quaternion.CreateFromAxisAngle(axis, angle);
-
-    // A leg of two bones, and how it is at rest. For now: GaitDriver bends its legs in the same way, and once that lies in a place of its own (LegIk, #677) this goes.
-    private readonly struct Limb
-    {
-        public readonly int Upper;
-        public readonly int Foot;
-
-        // From the ankle, at rest.
-        public readonly Vector3 Sole;
-        private readonly int _lower;
-        private readonly Vector3 _pole;
-        private readonly float _thigh;
-        private readonly float _shin;
-        private readonly float _reach;
-        private readonly Quaternion _thighAtRest;
-        private readonly Quaternion _shinAtRest;
-
-        public Limb(Skeleton skeleton, Leg leg)
-        {
-            var (hip, knee, ankle) = (skeleton.Bones[leg.Upper].Position, skeleton.Bones[leg.Lower].Position, skeleton.Bones[leg.Foot].Position);
-            (Upper, _lower, Foot, Sole, _pole) = (leg.Upper, leg.Lower, leg.Foot, leg.Sole - ankle, leg.Pole);
-            (_thigh, _shin) = ((knee - hip).Length(), (ankle - knee).Length());
-            _reach = MathF.Min((hip - ankle).Length(), MostStretch * (_thigh + _shin));
-            var across = Across(hip, ankle, _pole);
-            (_thighAtRest, _shinAtRest) = (Quaternion.Conjugate(Frame(hip - knee, across)), Quaternion.Conjugate(Frame(knee - ankle, across)));
-        }
-
-        // How far the hip has to come down for the leg to be as straight as at rest, below 0 how far up; and how far at least, for one that is as straight as it gets.
-        public (float AsAtRest, float AtLeast) Missing(Vector3 hip, Vector3 ankle)
-        {
-            var way = hip - ankle;
-            var flat = (way.X * way.X) + (way.Z * way.Z);
-            return (Down(_reach), Down(MostStretch * (_thigh + _shin)));
-
-            float Down(float reach) => way.Y - MathF.Sqrt(MathF.Max(0, (reach * reach) - flat));
-        }
-
-        public void Bend(Span<BoneTransform> bones, in BoneTransform ankle)
-        {
-            var hip = bones[Upper].Position;
-
-            // The knee points where the toes do.
-            var pole = Vector3.Transform(_pole, ankle.Rotation);
-            var (knee, foot) = TwoBoneIk.Solve(hip, ankle.Position, pole, _thigh, _shin);
-            var across = Across(hip, ankle.Position, pole);
-            bones[Upper] = new BoneTransform(hip, Quaternion.Normalize(Frame(hip - knee, across) * _thighAtRest));
-            bones[_lower] = new BoneTransform(knee, Quaternion.Normalize(Frame(knee - foot, across) * _shinAtRest));
-            bones[Foot] = new BoneTransform(foot, ankle.Rotation);
-        }
-
-        // The axis a leg bends about.
-        private static Vector3 Across(Vector3 hip, Vector3 ankle, Vector3 pole)
-        {
-            var (along, bend, _) = TwoBoneIk.Towards(hip, ankle, pole);
-            return Vector3.Cross(bend, along);
-        }
-
-        // The turn onto a bone's axes: Y along it, X as near as can be to an axis across it.
-        private static Quaternion Frame(Vector3 along, Vector3 across)
-        {
-            var y = Vector3.Normalize(along);
-            var x = Vector3.Normalize(across - (y * Vector3.Dot(across, y)));
-            var z = Vector3.Cross(x, y);
-            return Quaternion.CreateFromRotationMatrix(new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1));
-        }
-    }
 }

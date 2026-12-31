@@ -21,7 +21,7 @@ rest.Apply(gait.Pose, seconds, often);     // the glances
 | In code, not from a clip | Numbers and a Seed | It fits every body, never repeats, and two guards never move alike |
 | Feet | The gait's, on any ground | Nothing slides. `RestWeight.Feet` sets them further apart for a body that never walks |
 | The weight | The hips go to one side and tilt; the leg that carries is straight, the other bends; back and neck lean against it | That is what one sees of a standing person from afar |
-| Upright | The hips come up until the leg that carries is as straight as at rest | A gait stops with bent knees, by 35 degrees on a slope of 17% |
+| Upright | The hips come up until the leg that carries is as straight as at rest | A gait stops with bent knees, and nobody stands about like that |
 | A call of its own | `Stand` comes right after the gait, before a `Reach`; `Apply` with the movements after it | It moves hips and chest, and would pull a hand off what it holds |
 | Not a layer | `PoseLayers` refuses body and legs, and stays so | Whoever moves hips has to bend the legs again under feet that stay |
 | A breath | The chest turns back about its lowest joint by a few millimetres, the shoulders rise, neck and arms turn back again | The head doesn't nod |
@@ -41,10 +41,9 @@ Shifts come more often than on people: who passes a guard sees them for half a m
 
 ## Tests
 
-`RestMovementsTests`, on a guard, a small restless person and stone walkers on two and six legs on a hill: feet that never move, hips over both sides as often as planned, no jerk, a level head, both legs once somebody comes, the gait's hips for a walk; and the breath's rate and height.
+`RestMovementsTests`, on a guard, a small restless person, a hind and stone walkers on two and six legs on a hill: feet that never move, hips over both sides as often as planned, no jerk, a level head, both legs once somebody comes, the gait's hips for a walk; and the breath's rate and height.
 
 ## Limits
 
-- Weight on legs of two bones only, for now: a deer, whose legs have three, stands by its gait.
 - Eyes don't lead the head; nobody wears an open face yet.
 - The feet stay for good: nobody takes a small step to ease a leg.
