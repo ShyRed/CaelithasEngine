@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Humans;
 
 namespace CaelithasEngine.Animation;
 
@@ -31,6 +32,10 @@ public sealed record ChainPlan
     /// folds; 0.1 for a banner with a rod in its hem, which keeps its width.</summary>
     public float Slack { get; init; } = 0.5f;
 
+    /// <summary>How much farther than at rest two joints of linked chains side by side may go, as a share: cloth with folds has more width than it shows,
+    /// and they open when something pushes, such as an elbow under a cloak. 0 by default, for cloth that hangs flat, such as a banner.</summary>
+    public float Fullness { get; init; }
+
     /// <summary>What the chains bump against: capsules on bones of the same body, such as thighs under a cloak. None by default, and then none is
     /// looked for. One on a bone the body doesn't have is left out.</summary>
     public ImmutableArray<ChainShape> Shapes { get; init; } = [];
@@ -48,6 +53,25 @@ public sealed record ChainPlan
             Chains = [.. animal.Loose.Select(static part => new Chain(
                 part.Bones, part.Tip, [.. part.Bones.Select(_ => new ChainJoint { PullBack = part.How.PullBack, Drag = part.How.Drag, Weight = 0, Air = 0.1f })]))],
         };
+    }
+
+    /// <summary>A cloak of wool: its strips linked, held to their place at the shoulders and free below, off the body and the clothes beneath.</summary>
+    /// <param name="cloak">The cloak.</param>
+    public static ChainPlan Of(CloakBundle cloak)
+    {
+        ArgumentNullException.ThrowIfNull(cloak);
+        var wool = new ChainJoint { Air = 1.2f, Drag = 0.8f, Flutter = 0.15f, Radius = 0.035f };
+
+        // A braid along both front edges, and a little of a pull back: thrown behind an arm, an edge would stay there.
+        var braid = wool with { Mass = 1.6f, Air = wool.Air / 1.6f, PullBack = 0.6f };
+        return new ChainPlan
+        {
+            Chains = [.. cloak.Strips.Select((strip, at) => new Chain(strip.Bones, strip.Tip, Hangs(at == 0 || at == cloak.Strips.Length - 1 ? braid : wool, strip.Bones.Length)))],
+            IsLinked = true, Slack = 0.2f, Fullness = 0.15f, Joint = wool,
+            Shapes = [.. cloak.Body.Select(static part => new ChainShape(part.Bone, part.From, part.To, part.FromRadius, part.ToRadius))],
+        };
+
+        static ImmutableArray<ChainJoint> Hangs(ChainJoint cloth, int bones) => [cloth with { PullBack = 3, Drag = 3 }, .. Enumerable.Repeat(cloth, bones - 1)];
     }
 }
 

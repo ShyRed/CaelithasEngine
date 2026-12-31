@@ -65,6 +65,20 @@ public readonly record struct RubbleGround()
         Other = new float3(0.22f, 0.15f, 0.10f), OtherShare = 0.3,
     };
 
+    /// <summary>A hot desert's plain: dark, half worn stones of 3 to 17 centimetres, close together on pale dust.</summary>
+    public static RubbleGround StonyPlain { get; } = new()
+    {
+        Smallest = 0.028, Largest = 0.17, Coarse = 0.72, DepthMetres = 0.06, Roughness = 0.35, Rounded = 0.18, Stone = new float3(0.138f, 0.094f, 0.057f), Other = new float3(0.21f, 0.118f, 0.066f), OtherShare = 0.16,
+        FineShare = 0.35, Fine = new float3(0.54f, 0.375f, 0.220f),
+    };
+
+    /// <summary>A cold desert's plain: grey-brown, sharp-edged stones up to 26 centimetres on pale grit.</summary>
+    public static RubbleGround ColdPlain { get; } = new()
+    {
+        Smallest = 0.028, Largest = 0.26, Coarse = 0.70, DepthMetres = 0.06, Roughness = 0.35, Rounded = 0.05, Longer = 1.7, Stone = new float3(0.166f, 0.134f, 0.104f), Other = new float3(0.22f, 0.160f, 0.108f), OtherShare = 0.3,
+        FineShare = 0.3, Fine = new float3(0.40f, 0.300f, 0.200f),
+    };
+
     /// <summary>How much ground a tile covers, from 0.25 to 32: 4 by default, a terrain's.</summary>
     public double TileMetres { get; init; } = 4;
 
@@ -97,6 +111,64 @@ public readonly record struct RubbleGround()
 
     /// <summary>How much of their tops pale lichen covers, from 0 to 1.</summary>
     public double Lichen { get; init; }
+
+    /// <summary>How much of the ground no stone covers, so that dust or sand shows, up to 0.98: 0, the default, for a heap of stones on stones.</summary>
+    /// <remarks>From above 0 on they lie one beside the other, only here and there one on another, as on a plain. Then hardly less than 0.3 stays free, as no more of them find room.</remarks>
+    public double FineShare { get; init; }
+
+    /// <summary>How much longer than wide stones on such a plain are on average, from 1 to 3.</summary>
+    public double Longer { get; init; } = 1.35;
+
+    /// <summary>How deep the deepest of them sit in it, from 0, all on top, to 1, up to their tops: 0.3 by default. The more, the more unlike
+    /// their rims are, and the more dust shows.</summary>
+    public double Buried { get; init; } = 0.3;
+
+    /// <summary>The mean colour of that dust or sand.</summary>
+    public float3 Fine { get; init; } = new(0.36f, 0.25f, 0.15f);
+}
+
+/// <summary>Sand in ripples, as wind or water lays it: a dune, a beach, or snow that has drifted.</summary>
+/// <remarks>Lengths are in metres, colours linear, each part from 0 to 1. The ripples run across the tile, their short sides down it.
+/// <see cref="GroundMaterials.Of(in SandGround, Seed, int, bool)"/> makes its maps.</remarks>
+/// <example>
+/// <code>
+/// var black = SandGround.Dune with { Colour = new float3(0.05f, 0.048f, 0.046f) };
+/// </code>
+/// </example>
+public readonly record struct SandGround()
+{
+    /// <summary>Dry sand of a desert: ripples of 10 centimetres with a long side to the wind and a short one behind.</summary>
+    public static SandGround Dune { get; } = new();
+
+    /// <summary>A beach's pale sand: narrower, rounder ripples as waves leave them, alike on both sides, and level places between.</summary>
+    public static SandGround Beach { get; } = new()
+    {
+        Ripple = 0.07, DepthMetres = 0.012, Lee = 0, Wander = 0.7, Level = 0.45, Colour = new float3(0.40f, 0.33f, 0.235f), Trough = 0.8,
+    };
+
+    /// <summary>How much ground a tile covers, from 0.25 to 32: 4 by default, a terrain's.</summary>
+    public double TileMetres { get; init; } = 4;
+
+    /// <summary>From one crest to the next, at least a 100th of a tile and at most a quarter.</summary>
+    public double Ripple { get; init; } = 0.1;
+
+    /// <summary>From the deepest trough to the highest crest.</summary>
+    public double DepthMetres { get; init; } = 0.015;
+
+    /// <summary>How much shorter and steeper one side is, from 0, alike, as waves make them, to 1, as wind does.</summary>
+    public double Lee { get; init; } = 0.65;
+
+    /// <summary>How far the crests wander from a straight line, from 0 to 3.</summary>
+    public double Wander { get; init; } = 1.7;
+
+    /// <summary>How much flatter the ripples are where they are flattest, from 0, all alike, to 1, level there.</summary>
+    public double Level { get; init; } = 0.6;
+
+    /// <summary>Its mean colour.</summary>
+    public float3 Colour { get; init; } = new(0.470f, 0.326f, 0.182f);
+
+    /// <summary>How bright a trough is against a crest, from 0 to 1: coarse, dark grains gather there.</summary>
+    public double Trough { get; init; } = 0.65;
 }
 
 /// <summary>Ground that water left and the sun dried: a skin of salt or mud, broken by cracks, with what is beneath showing where it is gone.</summary>
@@ -228,9 +300,61 @@ public static class GroundMaterials
         Range(ground.Roughness, 0, 1, nameof(ground.Roughness));
         Range(ground.OtherShare, 0, 1, nameof(ground.OtherShare));
         Range(ground.Lichen, 0, 1, nameof(ground.Lichen));
+        Range(ground.FineShare, 0, 0.98, nameof(ground.FineShare));
+        Range(ground.Longer, 1, 3, nameof(ground.Longer));
+        Range(ground.Buried, 0, 1, nameof(ground.Buried));
         Colour(ground.Stone, nameof(ground.Stone));
         Colour(ground.Other, nameof(ground.Other));
-        return new MaterialRecipe(seed, Rubble(ground, isPlain), size);
+        Colour(ground.Fine, nameof(ground.Fine));
+        return new MaterialRecipe(seed, ground.FineShare > 0 ? Paved(ground, isPlain) : Rubble(ground, isPlain), size);
+    }
+
+    /// <summary>Sand in ripples, as a Recipe.</summary>
+    /// <param name="ground">What it is like.</param>
+    /// <param name="seed">Picks where everything lies.</param>
+    /// <param name="size">Texels along each side (<see cref="MaterialRecipe.Size"/>).</param>
+    /// <param name="isPlain">As for loose stones.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A value of <paramref name="ground"/> is out of its range.</exception>
+    public static MaterialRecipe Of(in SandGround ground, Seed seed, int size, bool isPlain = false)
+    {
+        Range(ground.TileMetres, 0.25, 32, nameof(ground.TileMetres));
+        Range(ground.Ripple, ground.TileMetres / 100, ground.TileMetres / 4, nameof(ground.Ripple));
+        Range(ground.DepthMetres, 0, ground.TileMetres / 4, nameof(ground.DepthMetres));
+        Range(ground.Lee, 0, 1, nameof(ground.Lee));
+        Range(ground.Wander, 0, 3, nameof(ground.Wander));
+        Range(ground.Level, 0, 1, nameof(ground.Level));
+        Range(ground.Trough, 0, 1, nameof(ground.Trough));
+        Colour(ground.Colour, nameof(ground.Colour));
+        return new MaterialRecipe(seed, Rippled(ground, isPlain), size);
+    }
+
+    private static TextureGraph Rippled(SandGround ground, bool isPlain)
+    {
+        var g = new TextureGraphBuilder();
+        var ripple = ground.Ripple;
+        int Cells(double ripples) => Math.Clamp((int)Math.Round(ground.TileMetres / (ripples * ripple)), 1, 512);
+        var down = (int)Math.Round(ground.TileMetres / ripple);
+        var bend = g.Blend(BlendMode.Multiply, Sum(g, (g.Noise(NoiseKind.Fbm, Cells(26), 2, 1), 1), (g.Noise(NoiseKind.Fbm, Cells(7.5), 2, 2), 0.47)), g.Constant(3.2 * ground.Wander));
+        var train = g.Ripples(bend, down, spread: 0.04, lean: ground.Lee, seed: 3);
+
+        // Flatter here, higher there.
+        var high = g.Levels(g.Noise(NoiseKind.Fbm, Cells(11), 3, 6), 0.28, 0.72, 0.9 * (1 - ground.Level), 0.9);
+        var ripples = Sum(g, (g.Constant(0.5), 1), (g.Blend(BlendMode.Multiply, train, high), 1), (high, -0.5));
+
+        // Less of the sky reaches the short side: it rises where the same ripples a little farther on are higher.
+        var lee = g.Levels(g.Blend(BlendMode.Multiply, g.Blend(BlendMode.Subtract, g.Ripples(g.Blend(BlendMode.Add, bend, g.Constant(0.08)), down, spread: 0.04, lean: ground.Lee, seed: 3), train), high), 0.08, 0.45);
+        var grain = g.Noise(NoiseKind.Fbm, Math.Clamp((int)Math.Round(ground.TileMetres / 0.016), 1, 512), 3, 7);
+        var height = g.Levels(Sum(g, (ripples, 0.88), (g.Noise(NoiseKind.Fbm, Cells(14), 3, 8), 0.10), (grain, 0.012)), 0, 1);
+
+        // The shades' own mean comes out near 1, so the sand is as bright as asked for.
+        var mean = 0.5 * (ground.Trough + 1.08);
+        var colour = g.Map(g.Levels(ripples, 0.15, 0.75), [Stop(0, ground.Colour * (float)(ground.Trough / mean)), Stop(1, ground.Colour * (float)(1.08 / mean))]);
+        colour = Shade(g, colour, lee, 1, 1 - (0.3 * ground.Lee));
+        colour = Shade(g, colour, g.Levels(grain, 0.2, 0.8), 0.84, 1.16);
+        colour = Shade(g, colour, g.Levels(g.Noise(NoiseKind.Fbm, Cells(1.5), 4, 9), 0.3, 0.7), 0.95, 1.05);
+
+        // Beside another ground its heights are nearly even: what is lower drowns in it and what is higher looks out, and no crest cuts through a stone.
+        return Built(g, colour, g.Levels(height, 0, 1, 0.32, 0.42), height, g.Constant(0.9), ground.DepthMetres / ground.TileMetres, 0.12 * ripple / ground.TileMetres, isPlain);
     }
 
     /// <summary>A dried crust, as a Recipe.</summary>
@@ -391,7 +515,7 @@ public static class GroundMaterials
         var lichen = Crusts(g, grain, ground.Lichen, tile, across + 2, held, 19, isPlain);
         colour = g.Blend(BlendMode.Lerp, colour, g.Map(grain, [Stop(0.3, CrustDark), Stop(0.7, CrustLight)]), lichen, opacity: 0.75);
         var roughness = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, g.Constant(0.88), g.Constant(0.8), glass), g.Constant(0.95), lichen);
-        return Built(g, colour, height, height, roughness, (isPlain ? 0.55 : 1) * ground.DepthMetres / tile, 0.125 * ground.LobeMetres / tile, isPlain, isPlain ? 1 : 0.35);
+        return Built(g, colour, height, height, roughness, (isPlain ? 0.55 : 1) * ground.DepthMetres / tile, 0.125 * ground.LobeMetres / tile, isPlain, even: isPlain ? 1 : 0.35);
     }
 
     private static TextureGraph Rubble(RubbleGround ground, bool isPlain)
@@ -445,12 +569,59 @@ public static class GroundMaterials
         return Built(g, colour, height, height, g.Blend(BlendMode.Lerp, g.Constant(0.78 + (0.14 * ground.Roughness)), g.Constant(0.95), lichen), ground.DepthMetres / tile, 0.25 * ground.Largest / tile, isPlain);
     }
 
+    // Stones one beside the other on dust or sand, which lies a little higher here and there.
+    private static TextureGraph Paved(RubbleGround ground, bool isPlain)
+    {
+        var g = new TextureGraphBuilder();
+        var tile = ground.TileMetres;
+        int Cells(double metres) => Math.Clamp((int)Math.Round(tile / metres), 1, 512);
+        var options = new PackOptions
+        {
+            Largest = ground.Largest / tile, Smallest = ground.Smallest / tile, Cover = Math.Min(0.75, 1 - ground.FineShare), Falloff = Math.Max(0.2, 2.5 * (1 - ground.Coarse)), Stretch = ground.Longer,
+            Rounded = ground.Rounded, HeightJitter = ground.Buried, Seed = 3,
+        };
+
+        // Bent a little, so that no side is as straight as if it were cut.
+        var broken = g.Noise(NoiseKind.Fbm, Cells(1.3 * ground.Smallest), 2, 16);
+        var bent = 0.33 * ground.Smallest / tile * ground.Smallest / tile;
+        var stones = g.Warp(g.Pack(options), broken, bent);
+        var numbers = g.Warp(g.Pack(options with { Output = SplatOutput.Number }), broken, bent);
+        var grain = g.Noise(NoiseKind.Fbm, Cells(0.7 * ground.Smallest), 4, 1);
+        var grit = g.Noise(NoiseKind.Fbm, Cells(0.4 * ground.Smallest), 2, 14);
+        var soil = g.Noise(NoiseKind.Fbm, Cells(2 * ground.Largest), 4, 15);
+        var high = g.Levels(g.Noise(NoiseKind.Fbm, Cells(5 * ground.Largest), 3, 13), 0.42, 0.72, 0, 0.1);
+        var bare = g.Levels(g.Blend(BlendMode.Subtract, stones, high), 0.02, 0.07);
+
+        // Rough faces: grains, and edges of what broke off.
+        var face = Sum(g, (g.Constant(-0.75), 0.45), (grain, 0.5), (g.Noise(NoiseKind.Ridged, Cells(2.5 * ground.Smallest), 3, 17), 0.35));
+        var height = g.Blend(BlendMode.Lerp, Sum(g, (g.Constant(0.11), 1), (soil, 0.08), (high, 0.3), (grit, 0.04)),
+            g.Levels(Sum(g, (stones, 0.83), (g.Constant(0.17), 1), (g.Blend(BlendMode.Multiply, face, g.Levels(stones, 0, 1, 0.2, 1)), ground.Roughness)), 0, 1), bare);
+
+        var other = g.Levels(Sum(g, (numbers, 1), (g.Noise(NoiseKind.Fbm, 4, 3, 9), 0.4)), 1.17 - ground.OtherShare, 1.23 - ground.OtherShare);
+        var colour = g.Blend(BlendMode.Lerp, Flat(g, ground.Stone), Flat(g, ground.Other), other);
+        colour = Shade(g, colour, g.Waves(numbers, 7), 0.4, 1.6);
+        colour = Shade(g, colour, g.Levels(grain, 0.25, 0.75), 0.72, 1.28);
+        var lichen = Lichen(g, grain, ground.Lichen, 3, Cells(1.7 * ground.Smallest), g.Levels(stones, 0.2, 0.5), 10, isPlain);
+        colour = Grown(g, colour, grain, lichen);
+        var dust = Shade(g, Shade(g, Flat(g, ground.Fine), g.Levels(grit, 0.2, 0.8), 0.68, 1.32), g.Levels(soil, 0.3, 0.7), 0.9, 1.1);
+        colour = g.Blend(BlendMode.Lerp, dust, colour, bare);
+        if (isPlain)
+        {
+            // Where no hexagons hide the repeat, a place with more dust or paler stones than others would come back in rows. So it is darkened, and one with less lifted.
+            var tone = g.Blur(g.Blend(BlendMode.Lerp, g.Constant(1), g.Levels(g.Waves(numbers, 7), 0, 1, 0.12, 0.44), bare), 0.07);
+            colour = Shade(g, colour, g.Levels(tone, 0.4, 0.7), 1.32, 0.78);
+        }
+
+        return Built(g, colour, height, height, g.Constant(0.85), ground.DepthMetres / tile, 0.2 * ground.Largest / tile, isPlain, deepest: 0.5, deepestPlain: 0.3);
+    }
+
     // smooth: the height that is lit. The gaps' darkness is in the colour too, as sunlight reaches into every gap where nothing casts a shadow: half of it
-    // beside the occlusion map, all of it without one. even: how far places that are dark over a tenth of the tile are lifted, and bright ones lowered.
-    private static TextureGraph Built(TextureGraphBuilder g, TextureNode colour, TextureNode height, TextureNode smooth, TextureNode roughness, double depth, double reach, bool isPlain, double even = 0)
+    // beside the occlusion map, all of it without one. deepest: how bright the deepest gap is of what it would be in the open. even: how far places that
+    // are dark over a tenth of the tile are lifted, and bright ones lowered.
+    private static TextureGraph Built(TextureGraphBuilder g, TextureNode colour, TextureNode height, TextureNode smooth, TextureNode roughness, double depth, double reach, bool isPlain, double deepest = 0.3, double deepestPlain = 0.1, double even = 0)
     {
         var open = g.HeightToAO(height, Math.Clamp(reach, 0.002, 0.25), depth);
-        var shaded = Shade(g, colour, g.Levels(open, 0.35, 0.9), isPlain ? 0.1 : 0.3, 1);
+        var shaded = Shade(g, colour, g.Levels(open, 0.35, 0.9), isPlain ? deepestPlain : deepest, 1);
         if (even > 0)
         {
             var tone = g.Blur(g.Blend(BlendMode.Multiply, g.Levels(height, 0.1, 0.75, 0.35, 1), g.Levels(open, 0.35, 0.9, 0.25, 1)), 0.07);

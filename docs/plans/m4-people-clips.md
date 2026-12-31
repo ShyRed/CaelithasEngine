@@ -11,7 +11,7 @@ Status: **accepted** on 2026-12-30, begun · Part of slice B8 of [M4](m4-bodies-
 | 1 | **Clips through Cook** | Movements from .glb and .bvh, taken over from rest pose to rest pose. A bone map is data: Unreal's, VRM's and Mixamo's names and the two BVH sets built in, a game's own beside them. Provenance is asked for | A game's own .glb in the tests, with other bone names and arms held out | 3 |
 | 2 | **Feet under a given pose** (`FeetOnGround`) | Any pose in, feet on the real ground out | A hind and a six-legged stone on hills, in a pose that knows nothing of them | 2 |
 | 3 | **Blend by speed** | A list of clips, each at its speed | A Stone Walker on two legs by a person's walk | 2 |
-| 4 | **States** | On the ground, in the air, landing, seated, a whole-body clip | A crane or door: two states, no legs | 1.5 |
+| 4 | **States** ([body-states.md](../design/body-states.md)) | On the ground, in the air, landing, seated, a whole-body clip | A crane or door: two states, no legs | 1.5 |
 | 5 | **The traveller by clips** in the sample; the torch arm stays a layer over the right arm, with its own fist | | | 1 |
 
 9.5 days. Later, each by itself: starts, stops and turns with a small search at changes; back and sideways.
@@ -20,8 +20,8 @@ Status: **accepted** on 2026-12-30, begun · Part of slice B8 of [M4](m4-bodies-
 
 ```csharp
 var walks = new StrideClips(human.Skeleton, human.Names)
-    .At(1.4f, clips["walk"])
-    .At(3.0f, clips["run"]);
+    .Add(1.4f, clips["walk"])
+    .Add(3.0f, clips["run"]);
 var driver = new GaitDriver(human.Skeleton, walks);        // stride and time on the ground come from the clips
 driver.Advance(ground, motion, seconds);
 ```
@@ -36,7 +36,7 @@ driver.Advance(ground, motion, seconds);
 - **The clip's hips lead.** A leg that doesn't quite reach lifts its heel first, by up to 2 cm. Only slopes and uneven ground move the hips beyond the clip, by a spring over about a stride.
 - **The stride is what this body's feet go back while they stand,** not a ratio of heights: people differ in legs, feet and hips.
 - **Choose recordings from people built like the body.** One whose legs differ much runs crouched on it, however good the recording [M].
-- **Walk and run are crossed quickly.** Nobody stays half way.
+- **A body between two listed speeds stays a mix.** Planned was that nobody stays half way; the mix of way and time in the air keeps feet and hips good there, so nothing has to be crossed quickly.
 - **Outside the listed speeds:** slower than the slowest clip mixes towards standing. Faster than the fastest keeps its clip, and stride and rate grow within the limits; from there on the gait takes the rest. Never a stutter.
 - **Changes of state** are inertialized, under 0.4 s, and enter a clip where the feet are the same.
 - **Provenance:** Cook refuses a clip without source and licence. A game gets a ready credit line for each clip it ships that asks for one, so nobody forgets it.
@@ -46,15 +46,15 @@ driver.Advance(ground, motion, seconds);
 
 Between trunk and legs in `Write`: blades, `Sink` without `Vault`, `Bend`, what hangs on the feet. Whoever gives the pose gives the tilt, so `Footing` becomes readable, as do the share of the stride and which gaits are mixed. One roll of the foot, about a point that stands still. A straight knee keeps its last good direction.
 
-## What of the calculated run goes again
+## What of the calculated run went again
 
-Once the traveller goes by clips (piece 5), nobody uses these parts of #670. Stone walkers and hinds have none of them, so they come out in piece 5's pull request, with their tests:
+Once the traveller goes by clips (piece 5), nobody uses the calculated run of #670. Stone walkers and hinds have nothing of it, so it came out in a pull request after piece 5's, with its tests: `Gait.Kick`, `Gait.Late` and what turned the sole up with a kick, `Swing.Held`, `Human.Faster` with the run's numbers and arms.
 
-- **`Gait.Upright`** with `GaitDriver.Vault` and its seven constants, and the later roll of the heel that goes with it.
-- **`Gait.Kick`, `Gait.Late`** and what turns the sole up with a kick, **`GaitSwing.Held`**, the way up and down of a gait with moments in the air (`Flies`), unless a faster gait of an animal needs it by then.
-- **`Human.Faster`**, the run's numbers and the arms' swings in `HumanGenerator`.
+What stays:
 
-What stays: several gaits and the way from one to the next, `Trail` and `Leans` (where feet stand on a slope, which clips use too), a leg that turns about its own axis. A person's plain walk stays as well, for a game that ships no clips: calculated, without the parts above.
+- **`Gait.Upright`** with `GaitDriver.Vault`. It was to go too. But a person's calculated walk stands on it: without it the knee that carries is bent by 39 to 55 degrees, as if they crouched, and that walk is what a game without clips gets and what the traveller falls back to (2026-12-31).
+- **The way up and down of a gait with moments in the air** (`Flies`): the hind's trot goes by it.
+- **Several gaits** and the way from one to the next, `Trail` and `Leans`, which clips use too, and a leg that turns about its own axis.
 
 ## What goes on top
 

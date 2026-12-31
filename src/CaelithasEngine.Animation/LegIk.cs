@@ -61,8 +61,6 @@ internal sealed class LegIk
     // How long a leg is, stretched straight.
     public float Length(int leg) => _limbs[leg].Upper + _limbs[leg].Lower + _limbs[leg].Cannon;
 
-    public float Lower(int leg) => _limbs[leg].Lower;
-
     // How far a hip has to come down to be within reach of its foot. way: from the foot's joint to the hip.
     [HotPath]
     public static float Missing(Vector3 way, float reach)
