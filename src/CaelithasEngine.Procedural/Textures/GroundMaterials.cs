@@ -99,6 +99,81 @@ public readonly record struct RubbleGround()
     public double Lichen { get; init; }
 }
 
+/// <summary>Ground that water left and the sun dried: a skin of salt or mud, broken by cracks, with what is beneath showing where it is gone.</summary>
+/// <remarks>Lengths are in metres, colours linear, each part from 0 to 1. <see cref="GroundMaterials.Of(in CrustGround, Seed, int, bool)"/> makes its maps.</remarks>
+/// <example>
+/// <code>
+/// var whiter = CrustGround.Salt with { Crust = new float3(0.75f, 0.74f, 0.72f), BeneathShare = 0 };
+/// </code>
+/// </example>
+public readonly record struct CrustGround()
+{
+    /// <summary>The pale grey salt of a dry lake: lumpy as cauliflower, with ragged cracks that its lumps close here and there.</summary>
+    public static CrustGround Salt { get; } = new()
+    {
+        Plate = 0.7, Crack = 0.024, Open = 0.55, Nested = 0.4, Ragged = 1, Edge = 0.2, Rise = 0.4, Lump = 0.05, Lumpy = 1, DepthMetres = 0.08, Crust = new float3(0.60f, 0.60f, 0.60f), Beneath = new float3(0.17f, 0.145f, 0.115f),
+    };
+
+    /// <summary>Salt that grew in the cracks of a wet floor: plates a step wide between narrow white ridges.</summary>
+    public static CrustGround SaltPlates { get; } = new()
+    {
+        Plate = 1, Crack = 0, Open = 0.9, Nested = 0.35, Lump = 0.045, Lumpy = 0.35, Edge = 0.1, Rise = 1, DepthMetres = 0.09, Crust = new float3(0.40f, 0.39f, 0.375f),
+        EdgeColour = new float3(0.68f, 0.66f, 0.62f), Beneath = new float3(0.22f, 0.19f, 0.155f),
+    };
+
+    /// <summary>A lake's mud, dried: flat plates with sharp, deep cracks, smaller ones within larger ones.</summary>
+    public static CrustGround Mud { get; } = new()
+    {
+        Plate = 0.34, Crack = 0.02, Open = 1, Nested = 0.75, Lump = 0.03, Lumpy = 0.2, DepthMetres = 0.035, Crust = new float3(0.27f, 0.225f, 0.17f), Beneath = new float3(0.08f, 0.062f, 0.045f),
+    };
+
+    /// <summary>How much ground a tile covers, from 0.25 to 32: 4 by default, a terrain's.</summary>
+    public double TileMetres { get; init; } = 4;
+
+    /// <summary>How far apart cracks lie, at least a 50th of a tile and at most a quarter.</summary>
+    public double Plate { get; init; } = 0.4;
+
+    /// <summary>How wide they are, up to a quarter of a plate.</summary>
+    public double Crack { get; init; } = 0.02;
+
+    /// <summary>How much of them is open, from 0, none, to 1: closed plates all over.</summary>
+    public double Open { get; init; } = 1;
+
+    /// <summary>How many of the plates smaller cracks divide, twice over, from 0 to 1.</summary>
+    public double Nested { get; init; }
+
+    /// <summary>How ragged they are, from 0, cut clean, to 1: the crust's lumps grow over their sides and here and there close them.</summary>
+    public double Ragged { get; init; }
+
+    /// <summary>The width of the lumps on the crust, at least a 200th of a tile.</summary>
+    public double Lump { get; init; } = 0.04;
+
+    /// <summary>How lumpy it is, from 0, smooth, to 1.</summary>
+    public double Lumpy { get; init; } = 0.4;
+
+    /// <summary>How wide a raised edge runs along the cracks, both sides together: 0 for none, up to half a plate.</summary>
+    public double Edge { get; init; }
+
+    /// <summary>How far that rises, from 0 to 1.</summary>
+    public double Rise { get; init; } = 0.6;
+
+    /// <summary>Its colour; null for the crust's.</summary>
+    public float3? EdgeColour { get; init; }
+
+    /// <summary>From the bottom of a crack to the highest edge.</summary>
+    public double DepthMetres { get; init; } = 0.03;
+
+    /// <summary>The crust's mean colour.</summary>
+    public float3 Crust { get; init; } = new(0.4f, 0.38f, 0.35f);
+
+    /// <summary>The colour of what is beneath: in cracks, and where the crust is gone.</summary>
+    public float3 Beneath { get; init; } = new(0.17f, 0.14f, 0.11f);
+
+    /// <summary>How much of the ground has no crust, from 0 to 1. A tile has room for a patch or two, by which one sees it come again on open ground: 0 there, and
+    /// another ground beside it for the patches.</summary>
+    public double BeneathShare { get; init; }
+}
+
 /// <summary>Kinds of bare ground as material Recipes, for a terrain's layers.</summary>
 /// <remarks>
 /// A material repeats once in the kind's own <c>TileMetres</c>, so on a terrain its texture scale is <c>TerrainMaterial.TileSize / TileMetres</c>, a whole
@@ -157,6 +232,94 @@ public static class GroundMaterials
         Colour(ground.Other, nameof(ground.Other));
         return new MaterialRecipe(seed, Rubble(ground, isPlain), size);
     }
+
+    /// <summary>A dried crust, as a Recipe.</summary>
+    /// <param name="ground">What it is like.</param>
+    /// <param name="seed">Picks where everything lies.</param>
+    /// <param name="size">Texels along each side (<see cref="MaterialRecipe.Size"/>).</param>
+    /// <param name="isPlain">As for loose stones.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A value of <paramref name="ground"/> is out of its range.</exception>
+    public static MaterialRecipe Of(in CrustGround ground, Seed seed, int size, bool isPlain = false)
+    {
+        Range(ground.TileMetres, 0.25, 32, nameof(ground.TileMetres));
+        Range(ground.Plate, ground.TileMetres / 50, ground.TileMetres / 4, nameof(ground.Plate));
+        Range(ground.Crack, 0, ground.Plate / 4, nameof(ground.Crack));
+        Range(ground.Open, 0, 1, nameof(ground.Open));
+        Range(ground.Ragged, 0, 1, nameof(ground.Ragged));
+        Range(ground.Lump, ground.TileMetres / 200, ground.TileMetres / 4, nameof(ground.Lump));
+        Range(ground.Lumpy, 0, 1, nameof(ground.Lumpy));
+        Range(ground.Nested, 0, 1, nameof(ground.Nested));
+        Range(ground.Edge, 0, ground.Plate / 2, nameof(ground.Edge));
+        Range(ground.Rise, 0, 1, nameof(ground.Rise));
+        Range(ground.DepthMetres, 0, ground.TileMetres / 4, nameof(ground.DepthMetres));
+        Range(ground.BeneathShare, 0, 1, nameof(ground.BeneathShare));
+        Colour(ground.Crust, nameof(ground.Crust));
+        Colour(ground.Beneath, nameof(ground.Beneath));
+        Colour(ground.EdgeColour ?? ground.Crust, nameof(ground.EdgeColour));
+        return new MaterialRecipe(seed, Crusted(ground, isPlain), size);
+    }
+
+    private static TextureGraph Crusted(CrustGround ground, bool isPlain)
+    {
+        var g = new TextureGraphBuilder();
+        var tile = ground.TileMetres;
+        int Cells(double metres) => Math.Clamp((int)Math.Round(tile / metres), 1, 512);
+
+        // Plates of three sizes, each in the larger ones, bent so that no crack runs straight. How far a border lies is in plates.
+        var bend = g.Noise(NoiseKind.Fbm, Cells(0.9 * ground.Plate), 3, 1);
+        var (crack, edge) = (g.Constant(0), g.Constant(0));
+        var grown = ground.Ragged > 0 ? g.Noise(NoiseKind.Fbm, Cells(1.2 * ground.Lump), 3, 13) : crack;
+        for (var size = 0; size < (ground.Nested > 0 ? 3 : 1); size++)
+        {
+            var plate = ground.Plate * Math.Pow(0.44, size);
+            var border = Border(g, Cells(plate), (uint)(2 + size), bend, 0.05 * ground.Plate / tile);
+            var share = size == 0 ? ground.Open : ground.Open * ground.Nested * (size == 1 ? 0.8 : 0.5);
+            var isOpen = share >= 1 ? g.Constant(1) : g.Levels(g.Noise(NoiseKind.Fbm, Cells(1.6 * plate), 3, (uint)(20 + size)), 0.70 - (0.42 * share), 0.76 - (0.42 * share));
+            var less = Math.Pow(0.55, size);
+            if (ground.Crack > 0)
+            {
+                var width = 0.5 * ground.Crack * less / plate;
+                var side = ground.Ragged > 0 ? Sum(g, (border, 1), (grown, 6 * ground.Ragged * width), (g.Constant(1), -2.6 * ground.Ragged * width)) : border;
+                crack = g.Blend(BlendMode.Max, crack, g.Blend(BlendMode.Multiply, g.Levels(side, 0.6 * width, 1.5 * width, 1 - (0.2 * size), 0), isOpen));
+            }
+
+            if (ground.Edge > 0)
+            {
+                var width = 0.5 * ground.Edge * less / plate;
+                edge = g.Blend(BlendMode.Max, edge, g.Blend(BlendMode.Multiply, g.Levels(border, 0.15 * width, 1.1 * width, less, 0, LevelsCurve.Smooth), isOpen));
+            }
+        }
+
+        // Round lumps, close together, on lumps twice and five times as wide, all pushed about so that they aren't of one size.
+        var grain = g.Noise(NoiseKind.Fbm, Cells(0.5 * ground.Lump), 3, 5);
+        var push = g.Noise(NoiseKind.Fbm, Cells(3 * ground.Lump), 3, 11);
+        TextureNode Lumps(double times, uint number) =>
+            g.Warp(g.Levels(g.Worley(WorleyKind.F1, Cells(times * ground.Lump), number), 0, 0.95, 1, 0), push, 0.6 * ground.Lump / tile * ground.Lump / tile);
+        var lumps = Sum(g, (Lumps(1, 6), 0.36), (Lumps(2.2, 7), 0.28), (Lumps(5, 12), 0.18), (grain, 0.18));
+        var gone = ground.BeneathShare <= 0
+            ? g.Constant(0)
+            : g.Levels(Sum(g, (g.Noise(NoiseKind.Fbm, Cells(1.4), 5, 8), 0.8), (lumps, -0.12), (g.Constant(1), 0.1)), 0.62 - (0.42 * ground.BeneathShare), 0.68 - (0.42 * ground.BeneathShare));
+        var height = Sum(g, (g.Constant(1), 0.42), (g.Noise(NoiseKind.Fbm, 3, 3, 9), 0.14), (lumps, 0.38 * ground.Lumpy), (grain, 0.10), (edge, 0.40 * ground.Rise), (g.Blend(BlendMode.Multiply, edge, lumps), 0.22 * ground.Rise));
+        height = g.Levels(Sum(g, (height, 1), (crack, -0.55), (gone, -0.16)), 0, 1);
+
+        // Darker between the lumps, and each patch of crust a shade of its own.
+        var colour = g.Blend(BlendMode.Lerp, g.Constant(1), g.Levels(lumps, 0.1, 0.7, 0.72, 1.12), g.Constant(ground.Lumpy));
+        colour = g.Blend(BlendMode.Multiply, g.Map(g.Constant(0), [Stop(0, ground.Crust), Stop(1, ground.Crust)]), colour);
+        colour = Shade(g, colour, g.Levels(g.Noise(NoiseKind.Fbm, Cells(0.9), 4, 10), 0.3, 0.7), 0.9, 1.1);
+        colour = Shade(g, colour, g.Levels(grain, 0.25, 0.75), 0.9, 1.1);
+        var beneath = g.Map(g.Levels(grain, 0.25, 0.75), [Stop(0, ground.Beneath * 0.75f), Stop(1, ground.Beneath * 1.25f)]);
+        colour = g.Blend(BlendMode.Lerp, colour, beneath, g.Blend(BlendMode.Max, gone, crack));
+        if (ground.Edge > 0 && ground.EdgeColour is { } pale)
+        {
+            colour = g.Blend(BlendMode.Lerp, colour, g.Map(lumps, [Stop(0.1, pale * 0.8f), Stop(0.7, pale * 1.1f)]), g.Levels(edge, 0.08, 0.45));
+        }
+
+        return Built(g, colour, height, height, g.Constant(0.92), ground.DepthMetres / tile, 0.5 * ground.Plate / tile, isPlain);
+    }
+
+    // strength: how far a border is pushed for a slope of the bend by a whole tile, in tiles.
+    private static TextureNode Border(TextureGraphBuilder g, int plates, uint seed, TextureNode bend, double strength) =>
+        g.Warp(g.Worley(WorleyKind.Border, plates, seed), bend, strength / plates);
 
     private static TextureGraph Lava(LavaGround ground, bool isPlain)
     {

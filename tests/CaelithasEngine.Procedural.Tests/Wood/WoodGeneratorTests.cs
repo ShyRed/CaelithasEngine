@@ -93,6 +93,52 @@ public sealed class WoodGeneratorTests
         }, iter: 60);
     }
 
+    // An ember bed of any size stays within its width and close to the ground, the same twice; it glows only where there are coals, and a
+    // bed with more ash has more grey coals and fewer black ones.
+    [Fact]
+    public void Any_ember_bed_stays_in_its_place_and_glows_only_among_coals()
+    {
+        var many = new EmberBedGenerator().Generate(new EmberBedRecipe(Seed.From(3)) { Coals = 90 }, new GenContext(new GenScratch(Scratch)));
+        TestContext.Current.TestOutputHelper?.WriteLine("a bed of 90 coals, glow and all, has triangles " + string.Join(", ", many.Levels.ToArray().Select(level => level.Triangles)));
+        Gen.Select(Gen.ULong, Gen.Double[0.1, 5], Gen.Double[0.05, 0.33], Gen.Double[0.03, 0.33], Gen.Int[0, 200], Gen.Double[0, 1], Gen.Double[0, 1]).Sample((seed, width, height, size, coals, ash, ragged) =>
+        {
+            var recipe = new EmberBedRecipe(Seed.From(seed)) { Width = width, Height = Math.Clamp(height * width, 0.005, 1), Coals = coals, CoalSize = Math.Clamp(size * width, 0.01, 0.5), Ash = ash, Ragged = ragged };
+            GoldenTest.CheckPure(new EmberBedGenerator(), recipe, (bundle, golden) =>
+            {
+                var most = (0.52 * width) + (1.6 * recipe.CoalSize);
+                Assert.True(Math.Max(Math.Max(bundle.BoundsMax.X, bundle.BoundsMax.Z), -Math.Min(bundle.BoundsMin.X, bundle.BoundsMin.Z)) < most, $"{recipe} reaches from {bundle.BoundsMin} to {bundle.BoundsMax}.");
+                Assert.InRange(bundle.BoundsMax.Y, 0.3 * recipe.Height, (2 * recipe.Height) + (4 * recipe.CoalSize));
+                foreach (var level in bundle.Levels)
+                {
+                    golden.Add(level.Vertices).Add(level.Indices);
+                    Assert.True(coals > 0 || level.Submeshes.Length == 1, "A bed without coals is all ash.");
+                }
+            }, 2 * Scratch);
+        }, iter: 60);
+
+        var shares = Enumerable.Range(0, 3).Select(n => Shares(new EmberBedRecipe(Seed.From(3)) { Ash = n / 2.0 })).ToArray();
+        TestContext.Current.TestOutputHelper?.WriteLine(string.Join("; ", shares.Select(s => $"ash {s[0]:P0}, black {s[1]:P0}, ashen {s[2]:P0}, glow {s[3]:P0}")));
+        Assert.True(shares[0][2] == 0 && shares[1][2] > 0 && shares[1][2] < shares[2][2] && shares[0][1] > shares[1][1] && shares[1][1] > 0 && shares[2][1] == 0);
+        Assert.InRange(shares[1][EmberBedMaterials.Glow], 0.05, 0.3);
+
+        // The share of each material in the area, seen from straight above and as if nothing hid anything.
+        double[] Shares(EmberBedRecipe recipe)
+        {
+            var level = new EmberBedGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch))).Levels[0];
+            var areas = new double[EmberBedMaterials.Count];
+            foreach (var part in level.Submeshes)
+            {
+                for (var i = (int)part.FirstIndex; i < part.FirstIndex + part.IndexCount; i += 3)
+                {
+                    var (a, b, c) = (level.Vertices[(int)level.Indices[i]].Position, level.Vertices[(int)level.Indices[i + 1]].Position, level.Vertices[(int)level.Indices[i + 2]].Position);
+                    areas[part.Material] += Math.Max(0, Vector3.Cross(b - a, c - a).Y / 2);
+                }
+            }
+
+            return [.. areas.Select(area => area / areas.Sum())];
+        }
+    }
+
     // Wood that burns down keeps its shape and turns to char from where the fire is: none of it, more and more, and then all.
     [Fact]
     public void More_burnt_is_more_char_from_the_fire_on()

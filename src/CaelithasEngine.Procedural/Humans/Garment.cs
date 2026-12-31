@@ -119,7 +119,45 @@ public abstract record Garment
                 Axis = [[HumanoidBones.Neck], [HumanoidBones.UpperChest], [HumanoidBones.Chest], [HumanoidBones.Hips], [HumanoidBones.LeftLowerLeg, HumanoidBones.RightLowerLeg]],
                 Over = [HumanoidBones.Chest, HumanoidBones.Spine, HumanoidBones.Hips, HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg], Colour = new(0.035f, 0.018f, 0.010f), Material = HumanMeshGenerator.Leather,
                 IsOnTop = true,
-                From = 2.42f, To = 2.72f, Stops = [new(2.42f, -0.004f), new(2.45f, 0.005f), new(2.69f, 0.005f), new(2.72f, -0.004f)], Grid = (4, 48),
+                From = 2.42f, To = 2.72f, Stops = [new(2.42f, 0.001f), new(2.44f, 0.005f), new(2.7f, 0.005f), new(2.72f, 0.001f)], Grid = (4, 48),
+            },
+        ],
+    };
+
+    /// <summary>A short cape over the shoulders, to the middle of the upper arms.</summary>
+    public static LooseGarment Cape { get; } = new()
+    {
+        Name = "cape", IsOuter = true, Colour = new(0.055f, 0.075f, 0.05f),
+        Wraps =
+        [
+            new()
+            {
+                Axis = [[HumanoidBones.Neck], [HumanoidBones.UpperChest], [HumanoidBones.Chest]],
+                Over =
+                [
+                    HumanoidBones.Neck, HumanoidBones.UpperChest, HumanoidBones.Chest, HumanoidBones.LeftShoulder, HumanoidBones.RightShoulder,
+                    HumanoidBones.LeftUpperArm, HumanoidBones.RightUpperArm,
+                ],
+                Bared = [HumanoidBones.LeftShoulder, HumanoidBones.RightShoulder, HumanoidBones.LeftUpperArm, HumanoidBones.RightUpperArm],
+                From = -0.12f, To = 1.08f, HangsFrom = 0.5f, FoldCount = 4, Uneven = 0.01f, LinedFrom = 0.65f, Grid = (14, 56),
+                Stops = [new(-0.12f, 0.004f), new(0.1f, 0.010f, 0, 0.004f), new(0.5f, 0.018f, 0.002f), new(0.75f, 0.022f, 0.008f), new(1.08f, 0.030f, 0.020f)],
+            },
+        ],
+    };
+
+    /// <summary>A hood with its cape: the peak behind the crown, open in front from the forehead to the chin.</summary>
+    public static LooseGarment Hood { get; } = Cape with
+    {
+        Name = "hood",
+        Wraps =
+        [
+            .. Cape.Wraps,
+            new()
+            {
+                Axis = [[HumanoidBones.Head], [HumanoidBones.Neck], [HumanoidBones.UpperChest]], Over = [HumanoidBones.Head, HumanoidBones.Neck],
+                Bared = [HumanoidBones.Neck],
+                From = -1.12f, To = 1.05f, Level = 0.75f, Spanning = 0.12f, Peak = 0.15f, Opening = (-0.55f, 0.8f, 1), Slack = (MathF.PI, 0.45f), LinedFrom = -0.7f, FoldCount = 3, Grid = (18, 36),
+                Stops = [new(-1.12f, 0.002f), new(-0.8f, 0.018f), new(-0.3f, 0.022f, 0.004f), new(0.3f, 0.024f, 0.006f, 0.008f), new(0.75f, 0.018f, 0.004f, 0.014f), new(1.05f, 0.002f)],
             },
         ],
     };

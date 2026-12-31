@@ -27,6 +27,12 @@ public sealed record HumanLook
     /// <summary>The same with a tunic over it.</summary>
     public static HumanLook InTunic { get; } = Traveller with { Wears = [.. Traveller.Wears, Garment.Tunic] };
 
+    /// <summary>The same with a cape over the tunic.</summary>
+    public static HumanLook InCape { get; } = Traveller with { Wears = [.. InTunic.Wears, Garment.Cape] };
+
+    /// <summary>The same with a hood and its cape over the tunic.</summary>
+    public static HumanLook InHood { get; } = Traveller with { Wears = [.. InTunic.Wears, Garment.Hood] };
+
     internal void Write(ref RecipeWriter writer)
     {
         writer.Write(Wears.Length);

@@ -17,6 +17,8 @@ internal sealed class RunLogWriter
     private readonly long _partBytes;
     private readonly AutoResetEvent _wake = new(initialState: false);
     private readonly Thread _thread;
+    private readonly Action _leave;
+    private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private FileStream? _file;
     private long _fileBytes;
     private int _part = 1;
@@ -25,11 +27,17 @@ internal sealed class RunLogWriter
     private long _reportedDropped;
     private volatile bool _closing;
 
-    public RunLogWriter(RunRecord record, RunLogFolder folder, string stem, long maxBytes)
+    /// <param name="record">Whose ring to empty.</param>
+    /// <param name="folder">Where the log file goes.</param>
+    /// <param name="stem">What the run's files start with.</param>
+    /// <param name="maxBytes">The most the log may take.</param>
+    /// <param name="leave">Called once, on the writer's thread, when it reads the record no more.</param>
+    public RunLogWriter(RunRecord record, RunLogFolder folder, string stem, long maxBytes, Action leave)
     {
         _record = record;
         _folder = folder;
         _stem = stem;
+        _leave = leave;
         _partBytes = Math.Max(4096, maxBytes / Parts);
         _file = Open(folder.LogFile(stem));
         _thread = new Thread(Run) { IsBackground = true, Name = "Run Log", Priority = ThreadPriority.BelowNormal };
@@ -53,12 +61,14 @@ internal sealed class RunLogWriter
         }
     }
 
-    /// <summary>Writes what is left and closes the file. False when the disk took too long: the thread may still read the ring.</summary>
-    public bool Close(TimeSpan limit)
+    /// <summary>Writes what is left and closes the file, on the writer's thread. The task ends when that is done.</summary>
+    public Task Close()
     {
+        // Whoever closes waits, so it no longer runs below what else the computer is busy with: that held a stop up for its whole limit.
+        _thread.Priority = ThreadPriority.Normal;
         _closing = true;
         _wake.Set();
-        return _thread.Join(limit);
+        return _done.Task;
     }
 
     // No buffer: each write goes to the operating system, which keeps it when the process dies.
@@ -74,6 +84,8 @@ internal sealed class RunLogWriter
             if (closing)
             {
                 _file?.Dispose();
+                _leave();
+                _done.SetResult();
                 return;
             }
         }

@@ -29,5 +29,6 @@ internal static class PreviewCatalog
         new WallPreview(),
         new WoodPreview(),
         new BannerPreview(),
+        new EmberBedPreview(),
     ];
 }

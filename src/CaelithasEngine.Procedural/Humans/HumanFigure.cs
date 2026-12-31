@@ -65,7 +65,7 @@ internal sealed class HumanFigure
     public List<int> Indices { get; } = [];
 
     // What hangs loose round it, to be laid for each Detail Level by itself.
-    public List<GarmentTailor> Loose { get; private set; } = [];
+    public List<GarmentTailor> Loose { get; } = [];
 
     // What each layer of the body is made of, skin and brows first.
     public uint[] Materials { get; private set; } = [];
@@ -204,7 +204,11 @@ internal sealed class HumanFigure
         if (_look.Wears.Any(static garment => garment is LooseGarment))
         {
             var form = new GarmentForm([.. surface.At], [.. Enumerable.Range(0, count).Select(HangsOn)], new BoneNames([.. HumanBones.All.Select(static bone => bone.Name)]), [.. _joints]);
-            Loose = [.. _look.Wears.OfType<LooseGarment>().Select((garment, i) => new GarmentTailor(garment, form, _seed.At((ulong)i)))];
+            foreach (var garment in _look.Wears.OfType<LooseGarment>())
+            {
+                Loose.Add(new GarmentTailor(garment, form, _seed.At((ulong)Loose.Count), garment.IsOuter ? [.. Loose] : []));
+            }
+
             for (var point = 0; point < count; point++)
             {
                 skin.Extra(point)[Hidden] = Loose.Exists(tailor => tailor.Hides(point)) ? 1 : 0;

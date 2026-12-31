@@ -33,7 +33,13 @@ internal sealed class SampleWood : IDisposable
 
     // The cloth's maps after those of the wood.
     private const int Cloth = WoodMaterials.Count;
-    private const int Maps = WoodMaterials.Count + 1;
+    private const int Ash = Cloth + 1;
+    private const int Ashen = Ash + 1;
+    private const int Embers = Ashen + 1;
+    private const int Maps = Embers + 1;
+
+    // How high the ash lies in a campfire, which its flames stand on.
+    public const double BedHeight = 0.05;
 
     // How far the head stands in its flame. The Effect's light lies above it on the stick's line, so the head shades the stick, as a
     // real one does.
@@ -48,11 +54,13 @@ internal sealed class SampleWood : IDisposable
     private readonly GeneratorRequests<MaterialRecipe, MaterialTextures> _maps;
     private readonly GeneratorRequests<WoodRecipe, MeshBundle> _pieces;
     private readonly GeneratorRequests<WrapRecipe, MeshBundle> _wraps;
+    private readonly GeneratorRequests<EmberBedRecipe, MeshBundle> _beds;
     private readonly GenerationRequest[] _mapRequests = new GenerationRequest[Maps];
     private readonly MaterialTextures?[] _textures = new MaterialTextures?[Maps];
     private readonly Dictionary<UInt128, MeshBundle> _bundles = [];
     private readonly Dictionary<UInt128, Mesh> _meshes = [];
     private readonly List<Piece> _campfire = [];
+    private readonly List<Piece> _bed = [];
     private readonly List<Piece> _stack = [];
     private readonly List<Piece> _torch = [];
     private Material[]? _materials;
@@ -60,6 +68,10 @@ internal sealed class SampleWood : IDisposable
     // The same with smoother bark: a branch as thin as a torch's stick has hardly any relief.
     private Material[]? _thin;
     private Material[]? _cloth;
+
+    // The bed's, by EmberBedMaterials: only one campfire burns at a time, so they are its own and glow as hot as it is.
+    private Material[]? _embers;
+    private double _heat;
 
     public SampleWood(Renderer renderer, AssetCache cache, GenerationPool pool, FrameId body, int finestLevel, ILogger logger)
     {
@@ -75,10 +87,22 @@ internal sealed class SampleWood : IDisposable
         }), MaterialTextures.Codec);
         _pieces = _scheduler.Add(new WoodGenerator(), new Sink<WoodRecipe, MeshBundle>((key, mesh) => _bundles[key] = mesh));
         _wraps = _scheduler.Add(new WrapGenerator(), new Sink<WrapRecipe, MeshBundle>((key, mesh) => _bundles[key] = mesh));
+        _beds = _scheduler.Add(new EmberBedGenerator(), new Sink<EmberBedRecipe, MeshBundle>((key, mesh) => _bundles[key] = mesh));
     }
 
     // Changes with every pile that is laid or taken away, for who keeps their colliders.
     public int Version { get; private set; }
+
+    // How hot the campfire's coals are, 0 to 1: they glow by it, with a flame over them or without.
+    public double Heat
+    {
+        get => _heat;
+        set
+        {
+            _heat = value;
+            _embers?[EmberBedMaterials.Glow].Emissive = new float3(EmberBedMaterials.GlowOf(value));
+        }
+    }
 
     // Whether all that was asked for is drawn, or can't be.
     public bool IsWhole { get; private set; } = true;
@@ -92,10 +116,18 @@ internal sealed class SampleWood : IDisposable
         return _bundles.TryGetValue(lies.Key, out var bundle) ? (bundle.Physics, lies.At, lies.Turn) : null;
     }
 
-    // Logs in a star around a fire's place on the ground, burnt from the middle, each another one.
+    // Logs in a star around a fire's place on the ground, burnt from the middle, each another one, on a bed of ash and coals.
     public void LayCampfire(double3 ground, ISurface surface)
     {
-        Take(_campfire);
+        TakeCampfire();
+        AskMaps();
+        if (_beds.Request(new EmberBedRecipe(Wood.Derive("bed")) { Height = BedHeight }, 0, out var bed))
+        {
+            var (x, up, z) = Axes(ground, surface);
+            _bed.Add(new Piece(bed.Key) { Kind = PieceKind.Bed, At = On(ground, surface), Turn = Turn(x, up, z, Quaternion.Identity) });
+            IsWhole = false;
+        }
+
         var places = WoodPile.Star(Wood.Derive("campfire"), Logs, LogLength, LogThickness);
         for (var i = 0; i < places.Length; i++)
         {
@@ -104,7 +136,11 @@ internal sealed class SampleWood : IDisposable
         }
     }
 
-    public void TakeCampfire() => Take(_campfire);
+    public void TakeCampfire()
+    {
+        Take(_campfire);
+        Take(_bed);
+    }
 
     // A stack of firewood across the way to it: eight kinds, over and over.
     public void LayStack(double3 ground, double3 across, ISurface surface)
@@ -137,15 +173,17 @@ internal sealed class SampleWood : IDisposable
         if (_torch.Count == 0)
         {
             Ask(_torch, new WoodRecipe(Wood.Derive("stick")) { Length = StickLength, Thickness = 0.03, Taper = 0.15, Crook = 0.02, From = WoodEnd.Broken, Burnt = 0.12, BurntFrom = 1 });
-            _wraps.Request(new WrapRecipe(Wood.Derive("head")) { Length = HeadLength, Thickness = 0.053, Taper = 0.4, Strip = 0.02, Lumps = 0.6, Burnt = 0.6 }, 0, out var head);
-            _torch.Add(new Piece(head.Key) { IsCloth = true });
+            if (_wraps.Request(new WrapRecipe(Wood.Derive("head")) { Length = HeadLength, Thickness = 0.053, Taper = 0.4, Strip = 0.02, Lumps = 0.6, Burnt = 0.6 }, 0, out var head))
+            {
+                _torch.Add(new Piece(head.Key) { Kind = PieceKind.Cloth });
+            }
         }
 
         var turn = Along(way, ahead);
         for (var i = 0; i < _torch.Count; i++)
         {
             var piece = _torch[i];
-            (piece.At, piece.Turn) = (at + (way * (Licked - (i == 0 ? (0.5 * StickLength) + (0.3 * HeadLength) : 0.5 * HeadLength))), turn);
+            (piece.At, piece.Turn) = (at + (way * (Licked - (piece.Kind == PieceKind.Wood ? (0.5 * StickLength) + (0.3 * HeadLength) : 0.5 * HeadLength))), turn);
             if (piece.Instance is { } instance)
             {
                 (instance.Position, instance.Rotation) = (new UniversePosition(_body, piece.At), piece.Turn);
@@ -167,12 +205,12 @@ internal sealed class SampleWood : IDisposable
             return;
         }
 
-        IsWhole = Place(_campfire) && Place(_stack) && Place(_torch);
+        IsWhole = Place(_bed) && Place(_campfire) && Place(_stack) && Place(_torch);
     }
 
     public void Dispose()
     {
-        Take(_campfire);
+        TakeCampfire();
         Take(_stack);
         Take(_torch);
         _scheduler.Dispose();
@@ -182,12 +220,12 @@ internal sealed class SampleWood : IDisposable
         }
 
         _meshes.Clear();
-        foreach (var material in (_materials ?? []).Union(_thin ?? []).Union(_cloth ?? []))
+        foreach (var material in (_materials ?? []).Union(_thin ?? []).Union(_cloth ?? []).Union(_embers ?? []))
         {
             _renderer.RemoveMaterial(material);
         }
 
-        (_materials, _thin, _cloth) = (null, null, null);
+        (_materials, _thin, _cloth, _embers) = (null, null, null, null);
     }
 
     // Puts what is made into the renderer, one new mesh a Frame. True once all of them are in it or failed.
@@ -196,7 +234,7 @@ internal sealed class SampleWood : IDisposable
         var isWhole = true;
         foreach (var piece in pieces)
         {
-            if (piece.Instance is not null || (piece.IsCloth ? _wraps.HasFailed(piece.Key) : _pieces.HasFailed(piece.Key)))
+            if (piece.Instance is not null || HasFailed(piece))
             {
                 continue;
             }
@@ -209,7 +247,7 @@ internal sealed class SampleWood : IDisposable
                     continue;
                 }
 
-                _meshes[piece.Key] = _renderer.CreateMesh(bundle, piece.IsCloth ? _cloth! : pieces == _torch ? _thin! : _materials!, finestLevel: pieces == _torch ? 0 : _finestLevel); // A torch is at arm's length.
+                _meshes[piece.Key] = _renderer.CreateMesh(bundle, piece.Kind switch { PieceKind.Cloth => _cloth!, PieceKind.Bed => _embers!, _ => pieces == _torch ? _thin! : _materials! }, finestLevel: pieces == _torch ? 0 : _finestLevel); // A torch is at arm's length.
                 return false;
             }
 
@@ -220,20 +258,17 @@ internal sealed class SampleWood : IDisposable
         return isWhole;
     }
 
+    private bool HasFailed(Piece piece) => piece.Kind switch
+    {
+        PieceKind.Cloth => _wraps.HasFailed(piece.Key),
+        PieceKind.Bed => _beds.HasFailed(piece.Key),
+        _ => _pieces.HasFailed(piece.Key),
+    };
+
     // One piece of a pile on the ground there, which may slope: the pile leans with it, and each piece sinks in a little.
     private void Lay(List<Piece> pile, in WoodRecipe recipe, in MeshTransform place, double3 ground, ISurface surface, double3 ahead = default)
     {
-        const double Around = 0.4;
-        var up = ground * (1 / ground.Length());
-        var x = ahead == default ? Across(up) : ahead - (up * double3.Dot(ahead, up));
-        x *= 1 / x.Length();
-        var z = double3.Cross(x, up);
-        var alongX = On(ground + (x * Around)) - On(ground - (x * Around));
-        var alongZ = On(ground + (z * Around)) - On(ground - (z * Around));
-        up = double3.Cross(alongZ, alongX);
-        up *= 1 / up.Length();
-        x = alongX * (1 / alongX.Length());
-        z = double3.Cross(x, up);
+        var (x, up, z) = Axes(ground, surface, ahead);
 
         // The lowest corner of its hull, turned as it lies.
         var lowest = 0f;
@@ -245,33 +280,60 @@ internal sealed class SampleWood : IDisposable
         var isLowest = place.Translation.Y < 0.6 * LogThickness;
         var piece = Ask(pile, recipe);
         var at = place.Translation;
-        piece.At = On(ground) + (x * at.X) + (up * (isLowest ? -lowest - 0.01 : at.Y)) + (z * at.Z);
+        piece.At = On(ground, surface) + (x * at.X) + (up * (isLowest ? -lowest - 0.01 : at.Y)) + (z * at.Z);
         piece.Turn = Turn(x, up, z, place.Rotation);
+    }
 
-        double3 On(double3 near)
-        {
-            var direction = near * (1 / near.Length());
-            return direction * (surface.Radius + surface.Sample(direction).Height);
-        }
+    // Along the ground, off it and across, as it slopes there.
+    private static (double3 X, double3 Up, double3 Z) Axes(double3 ground, ISurface surface, double3 ahead = default)
+    {
+        const double Around = 0.4;
+        var up = ground * (1 / ground.Length());
+        var x = ahead == default ? Across(up) : ahead - (up * double3.Dot(ahead, up));
+        x *= 1 / x.Length();
+        var z = double3.Cross(x, up);
+        var alongX = On(ground + (x * Around), surface) - On(ground - (x * Around), surface);
+        var alongZ = On(ground + (z * Around), surface) - On(ground - (z * Around), surface);
+        up = double3.Cross(alongZ, alongX);
+        up *= 1 / up.Length();
+        x = alongX * (1 / alongX.Length());
+        return (x, up, double3.Cross(x, up));
+    }
+
+    private static double3 On(double3 near, ISurface surface)
+    {
+        var direction = near * (1 / near.Length());
+        return direction * (surface.Radius + surface.Sample(direction).Height);
     }
 
     private Piece Ask(List<Piece> pieces, in WoodRecipe recipe)
     {
+        AskMaps();
+
+        // What failed before isn't made again, and is left out.
+        var isAsked = _pieces.Request(recipe, 0, out var request);
+        var piece = new Piece(request.Key);
+        if (!isAsked)
+        {
+            return piece;
+        }
+
+        pieces.Add(piece);
+        (IsWhole, Version) = (false, Version + (pieces == _torch ? 0 : 1));
+        return piece;
+    }
+
+    private void AskMaps()
+    {
         if (_mapRequests[0].Key == default)
         {
             var bark = BarkSpecies.Conifer(Wood.Derive("bark")) with { Size = MapSize, TileMetres = WoodMaterials.TileMetres };
-            ReadOnlySpan<MaterialRecipe> maps = [BarkMaterials.Tile(bark), WoodMaterials.SplitWood(Wood, MapSize), WoodMaterials.SawnWood(Wood, MapSize), WoodMaterials.Charred(Wood, MapSize), WoodMaterials.Cloth(Wood, MapSize)];
+            ReadOnlySpan<MaterialRecipe> maps = [BarkMaterials.Tile(bark), WoodMaterials.SplitWood(Wood, MapSize), WoodMaterials.SawnWood(Wood, MapSize), WoodMaterials.Charred(Wood, MapSize), WoodMaterials.Cloth(Wood, MapSize), EmberBedMaterials.AshOf(Wood, MapSize), EmberBedMaterials.AshenOf(Wood, MapSize), EmberBedMaterials.Glowing(Wood, MapSize)];
             for (var i = 0; i < maps.Length; i++)
             {
                 _maps.Request(maps[i], 0, out _mapRequests[i]);
             }
         }
-
-        _pieces.Request(recipe, 0, out var request);
-        var piece = new Piece(request.Key);
-        pieces.Add(piece);
-        (IsWhole, Version) = (false, Version + 1);
-        return piece;
     }
 
     private void Take(List<Piece> pieces)
@@ -284,7 +346,7 @@ internal sealed class SampleWood : IDisposable
             }
         }
 
-        Version += pieces.Count > 0 ? 1 : 0;
+        Version += pieces.Count > 0 && pieces != _torch && pieces != _bed ? 1 : 0;
         pieces.Clear();
     }
 
@@ -304,8 +366,11 @@ internal sealed class SampleWood : IDisposable
             }
         }
 
-        Material[] all = [.. _textures.Select((maps, i) => maps is null ? new Material { BaseColor = i == WoodMaterials.Charcoal ? new float4(0.02f, 0.02f, 0.02f, 1) : new float4(0.2f, 0.13f, 0.07f, 1), Roughness = 0.9f } : _renderer.CreateMaterial(maps))];
-        (_materials, _cloth) = (all[..WoodMaterials.Count], all[Cloth..]);
+        Material[] all = [.. _textures.Select((maps, i) => maps is null || i == Embers ? new Material { BaseColor = i == WoodMaterials.Charcoal ? new float4(0.02f, 0.02f, 0.02f, 1) : new float4(0.2f, 0.13f, 0.07f, 1), Roughness = 0.9f } : _renderer.CreateMaterial(maps))];
+        (_materials, _cloth) = (all[..WoodMaterials.Count], [all[Cloth]]);
+        var glow = _textures[Embers] is { } embers ? (MaterialTexture)_renderer.CreateTexture(embers.Albedo) : default;
+        _embers = [all[Ash], all[WoodMaterials.Charcoal], all[Ashen], Glowing(all[WoodMaterials.Charcoal], glow)];
+        Heat = _heat;
         var bark = _materials[WoodMaterials.Bark];
         _thin = [.. _materials];
         _thin[WoodMaterials.Bark] = new Material
@@ -315,6 +380,13 @@ internal sealed class SampleWood : IDisposable
         };
         return true;
     }
+
+    // Charcoal that can glow.
+    private static Material Glowing(Material coal, MaterialTexture glow) => new()
+    {
+        BaseColor = coal.BaseColor, Metallic = coal.Metallic, Roughness = coal.Roughness, BaseColorTexture = coal.BaseColorTexture, NormalTexture = coal.NormalTexture,
+        MetallicRoughnessTexture = coal.MetallicRoughnessTexture, OcclusionTexture = coal.OcclusionTexture, EmissiveTexture = glow,
+    };
 
     private static double3 Across(double3 up) => double3.Cross(up, Math.Abs(up.Y) < 0.9 ? double3.UnitY : double3.UnitX);
 
@@ -343,8 +415,12 @@ internal sealed class SampleWood : IDisposable
 
         public MeshInstance? Instance { get; set; }
 
-        // Wound cloth, not wood.
-        public bool IsCloth { get; init; }
+        public PieceKind Kind { get; init; }
+    }
+
+    private enum PieceKind
+    {
+        Wood, Cloth, Bed,
     }
 
     private sealed class Sink<TRecipe, TOutput>(Action<UInt128, TOutput> take) : IGenerationSink<TRecipe, TOutput>
