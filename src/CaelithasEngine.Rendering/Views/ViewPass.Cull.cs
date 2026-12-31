@@ -33,14 +33,14 @@ internal sealed unsafe partial class ViewPass
     // bucket is Solid or Masked by its material; its fading instances draw in FadedBucket. ImpostorBucket follows them.
     internal const int Buckets = MeshBuckets + 1;
 
-    private VkShaderModule _cullModule;
+    private PipelineShader _cullModule = null!;
     private VkDescriptorSetLayout _cullSetLayout;
 
     // The cull's pyramid set, which the grass's tile pass binds too.
     internal VkDescriptorSetLayout CullSetLayout => _cullSetLayout;
     private VkPipelineLayout _cullLayout;
     private readonly VkPipeline[] _cullPipelines = new VkPipeline[(int)CullMode.Cached + 1];
-    private VkShaderModule _compactModule;
+    private PipelineShader _compactModule = null!;
     private VkPipelineLayout _compactLayout;
     private VkPipeline _compactPipeline;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
@@ -850,9 +850,9 @@ internal sealed unsafe partial class ViewPass
         VkDescriptorSetLayout setLayout;
         GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
         _cullSetLayout = setLayout;
-        _cullModule = CreateModule(shader);
+        _cullModule = new PipelineShader(_device, shader);
         _cullLayout = CreateComputeLayout(&setLayout, 1, sizeof(CullPush));
-        _compactModule = CreateModule(compactShader);
+        _compactModule = new PipelineShader(_device, compactShader);
         _compactLayout = CreateComputeLayout(null, 0, sizeof(CompactPush));
 
         // The cull's mode is a specialisation constant, so each phase compiles to its own pipeline with no branches on it.
@@ -891,18 +891,16 @@ internal sealed unsafe partial class ViewPass
     }
 
     // A module with one entry point names it "main".
-    private VkPipeline CreateComputePipeline(VkPipelineCache cache, VkShaderModule module, VkPipelineLayout layout, ReadOnlySpan<byte> entryPoint, VkSpecializationInfo* specialization)
+    private VkPipeline CreateComputePipeline(VkPipelineCache cache, PipelineShader module, VkPipelineLayout layout, ReadOnlySpan<byte> entryPoint, VkSpecializationInfo* specialization)
     {
         fixed (byte* name = entryPoint)
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = name, SpecializationInfo = specialization },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name, SpecializationInfo = specialization },
                 Layout = layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return module.CreateCompute(cache, info);
         }
     }
 
@@ -941,8 +939,6 @@ internal sealed unsafe partial class ViewPass
         table.vkDestroyPipelineLayout.Invoke(handle, _compactLayout, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _cullLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _cullSetLayout, null);
-        table.vkDestroyShaderModule.Invoke(handle, _compactModule, null);
-        table.vkDestroyShaderModule.Invoke(handle, _cullModule, null);
     }
 
     // The draw counts of the slot's last Frame, which has finished: the Views' sum and the cascades' sum.
