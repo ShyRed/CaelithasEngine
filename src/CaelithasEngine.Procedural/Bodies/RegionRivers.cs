@@ -488,7 +488,9 @@ internal sealed class RegionRivers
                 }
             }
 
-            return new RiverNetwork(_whole, _waters.Shape, 0, rivers, isPiece: true, _waters.Rivers);
+            var network = new RiverNetwork(_whole, _waters.Shape, 0, rivers, isPiece: true, _waters.Rivers);
+            network.MeetSea(_waters.LandAt, _waters.IsSea);
+            return network;
         }
 
         // A steep volcano has gullies of its own, and a river's valley would take the place of its flank. So none begins on one: rain sinks into it

@@ -10,6 +10,36 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// bring, and is one line without gaps, whoever asks for a piece of it.</summary>
 public sealed class RiverNetworkTests
 {
+    // A river comes to the sea. Beside one the ground is no lower than the river, and in the sea that once made a tongue of land in whose tip it ended, two
+    // kilometres and more from any water (#678). There it has the sea's level, give or take half a metre where another river is near, and no bank.
+    [Theory]
+    [InlineData(1, 0.7, false)]
+    [InlineData(3, 0.4, true)]
+    public void River_ThatEndsInTheSea_ReachesIt(ulong seed, double ocean, bool hasLakes)
+    {
+        var recipe = new BodyRecipe { Seed = seed, OceanShare = ocean, Lakes = hasLakes ? Lakes.Natural : new Lakes() };
+        var map = SharedBodies.Bake(recipe);
+        var shape = new MapShape(recipe, map);
+        var wear = CoarseWear.Of(recipe, map, shape)!;
+        Assert.True(wear.Lay(int.MaxValue) && wear.BodyWaters.Ends.Go(int.MaxValue));
+        var waters = wear.BodyWaters;
+        var ground = new MapGround(shape, new RiverField(recipe.Seed, recipe.Radius, BakeRegions.Fineness * map.Grid.Size, waters, RiverField.ShareOf(recipe, map), waters.Lakes), shape.LevelErrors(octaves: MapGround.SmoothOctaves));
+        var (ends, places) = (0, new double3[1]);
+        foreach (var (mouth, node) in waters.Rivers.Mouths.Span)
+        {
+            if (waters.IsSea(mouth))
+            {
+                ends++;
+                waters.Rivers.Reach(node).Lay([1.0], places);
+                var end = places[0] * (1 / places[0].Length());
+                var height = ground.Height(end, 0, null, null, isSparse: true, grid: 0, out var water);
+                Assert.True(height < -2 && Math.Abs(water.Highest(0)) < 0.6, $"The river into cell {mouth} ends on ground of {height:F0} m, with water at {water.Highest(0):F1} m.");
+            }
+        }
+
+        Assert.True(ends > 50 && waters.OnLand == 0, $"{ends} rivers end in the sea, {waters.OnLand} on land.");
+    }
+
     [Theory]
     [InlineData("Earth's size")]
     [InlineData("no sea")]

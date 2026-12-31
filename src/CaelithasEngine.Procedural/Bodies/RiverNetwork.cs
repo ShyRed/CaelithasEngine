@@ -40,6 +40,10 @@ internal sealed class RiverNetwork
     private const double JointsAside = 0.03, LeastDown = 0.02;
     private const double Bow = 0.7;
 
+    // How many cells on a river that ends on land goes at most for the sea, and how far under the sea's level ground counts as that, in metres.
+    private const double OnToTheSea = 0.85;
+    private const double InTheSea = -4;
+
     private readonly BodyGrid _grid;
     private readonly RiverShape _shape;
     private readonly double _cubicMetres;
@@ -52,6 +56,12 @@ internal sealed class RiverNetwork
 
     // Mouths that lie on a river of another network, and where its curve passes there; by node.
     private readonly Dictionary<int, Joint> _onOthers = [];
+
+    // Where rivers' last nodes stand that would end on land (MeetSea).
+    private readonly Dictionary<int, double3> _onTheCoast = [];
+
+    // Last reaches into the sea, whose part in it is known.
+    private readonly HashSet<int> _inTheSea = [];
 
     private readonly bool _isPiece;
 
@@ -192,7 +202,7 @@ internal sealed class RiverNetwork
 
         foreach (var (mouth, node) in _mouths)
         {
-            if (!isNear(mouth))
+            if (!isNear(mouth) || _inTheSea.Contains(node))
             {
                 continue;
             }
@@ -207,6 +217,100 @@ internal sealed class RiverNetwork
             {
                 _inLakes[node] = (_inLakes.GetValueOrDefault(node).First, InLake(lakesAt, node, isSource: false));
             }
+        }
+    }
+
+    /// <summary>Lets rivers end where the land ends, and have the sea's level from there on. A river's last cell lies under that by its middle and by coarse
+    /// ground; finished ground may still be land there. Then its last node moves on to the nearest sea, ahead of it rather than to the side. From there back
+    /// to the last land it lies in the sea. By whoever made this, before anybody else reads it and before <see cref="MeetLakes"/>.</summary>
+    /// <param name="landAt">The ground without any river, in metres above the sea.</param>
+    /// <param name="isSea">Whether a cell is the sea's.</param>
+    /// <returns>How many rivers still end on land, as no sea is near enough.</returns>
+    public int MeetSea(Func<double3, double> landAt, Func<int, bool> isSea)
+    {
+        const int Ways = 24, Steps = 32;
+        var (size, onLand) = (_grid.Size, 0);
+        var step = OnToTheSea / Steps * (Math.PI / 2 / size);
+        foreach (var (mouth, node) in _mouths)
+        {
+            if (!isSea(mouth))
+            {
+                continue;
+            }
+
+            var end = PlaceOf(node - 1);
+            if (landAt(end) < InTheSea)
+            {
+                ComeToTheSea(landAt, node);
+                continue;
+            }
+
+            var ahead = end - PlaceOf(node);
+            ahead -= end * double3.Dot(ahead, end);
+            ahead *= 1 / ahead.Length();
+            var side = double3.Cross(end, ahead);
+            var (best, least) = (default(double3), double.PositiveInfinity);
+            for (var way = 0; way < Ways; way++)
+            {
+                // Straight back counts as four times as far as ahead.
+                var angle = way * 2 * Math.PI / Ways;
+                var (cosine, sine) = (DetMath.Cos(angle), DetMath.Sin(angle));
+                var dear = 1 + (1.5 * (1 - cosine));
+                for (var far = 1; far <= Steps && far * dear < least; far++)
+                {
+                    var place = end + (((ahead * cosine) + (side * sine)) * (far * step));
+                    place *= 1 / place.Length();
+                    if (landAt(place) < InTheSea)
+                    {
+                        (best, least) = (place, far * dear);
+                    }
+                }
+            }
+
+            if (double.IsPositiveInfinity(least))
+            {
+                onLand++;
+            }
+            else
+            {
+                _onTheCoast.Add(node - 1, best);
+                ComeToTheSea(landAt, node);
+            }
+        }
+
+        return onLand;
+    }
+
+    // From its last reach upwards: how much of each lies in the sea, to the first that comes from land. Of a piece of the body's rivers only the last one,
+    // which every region that has it knows to be that.
+    private void ComeToTheSea(Func<double3, double> landAt, int node)
+    {
+        const int Steps = 40;
+        _inTheSea.Add(node);
+        Span<double> parts = stackalloc double[Steps];
+        Span<double3> places = stackalloc double3[Steps];
+        for (var k = 0; k < Steps; k++)
+        {
+            parts[k] = 1 - ((k + 1.0) / Steps);
+        }
+
+        for (var at = node; at >= 0; at = AboveOf(at))
+        {
+            Reach(at).Lay(parts, places);
+            var far = 0;
+            while (far < Steps && landAt(places[far]) < InTheSea)
+            {
+                far++;
+            }
+
+            if (far < Steps || _isPiece)
+            {
+                _inLakes[at] = (_inLakes.GetValueOrDefault(at).First, Math.Min((double)far / Steps, 0.95));
+                return;
+            }
+
+            // All of it: what comes from above has the sea's level there already.
+            _levels[at] = _levels[at - 1];
         }
     }
 
@@ -502,6 +606,11 @@ internal sealed class RiverNetwork
 
     private double3 PlaceOf(int node)
     {
+        if (_onTheCoast.TryGetValue(node, out var coast))
+        {
+            return coast;
+        }
+
         if (_onOthers.TryGetValue(node, out var on))
         {
             return on.Place;
