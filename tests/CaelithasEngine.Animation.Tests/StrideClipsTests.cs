@@ -14,7 +14,7 @@ public sealed class StrideClipsTests
     private const double Radius = 6_371_000;
     private const double Frame = 1.0 / 120;
 
-    // On level ground, at a clip's own pace, unlike people move as they were recorded: hips as high and pushed no harder, a leg that turns no more abruptly, a knee as straight as it lands. These are what a
+    // On level ground, at a clip's own pace, unlike people move as they were recorded: hips as high and pushed no harder, a leg that turns no more abruptly, a knee as straight as it lands, palms that face the same way. These are what a
     // first try got wrong while its feet were perfect: it bobbed and jerked.
     [Theory]
     [InlineData("person", "walk")]
@@ -63,6 +63,25 @@ public sealed class StrideClipsTests
         var (upper, lower) = (names.IndexOf(HumanoidBones.LeftUpperArm), names.IndexOf(HumanoidBones.LeftLowerArm));
         var (arm, ownArm) = (stride.Select(frame => Lean(frame.Bones[upper].Position, frame.Bones[lower].Position)).ToArray(), recorded.Select(pose => Lean(pose[upper], pose[lower])).ToArray());
         Assert.Equal(ownArm.Max() - ownArm.Min(), arm.Max() - arm.Min(), 3f);
+
+        // The palms face where they did, by the joints of wrist and knuckles, and that is where the markers on wrist and hand had them: this far ahead on average in the very takes the strides are from.
+        // A first try had them 40 to 54 degrees too far ahead as they walked, half of it in the cooked clip.
+        var file = Clip(clip);
+        var lands = file.Contacts.First(contact => file.Bones[contact.Bone] == HumanoidBones.LeftFoot).Lands / file.Seconds;
+        foreach (var (side, s, markers) in ((string, int, float)[])[("left", 1, clip == "walk" ? -0.46f : -0.27f), ("right", -1, clip == "walk" ? -0.32f : -0.29f)])
+        {
+            var faced = Enumerable.Range(0, file.Keys - 1).Select(key => Vector3.Transform(-Vector3.UnitY, file.Turn(file.Bones.IndexOf(side + "Hand"), key))).ToArray();
+            Assert.Equal(markers, faced.Average(static palm => palm.Z), 0.1f);
+            for (var i = 0; i < stride.Length; i++)
+            {
+                Vector3 On(string bone) => stride[i].Bones[names.IndexOf(side + bone)].Position;
+                var palm = s * Vector3.Normalize(Vector3.Cross(On("MiddleProximal") - On("Hand"), On("IndexProximal") - On("MiddleProximal")));
+                var at = (lands + (i / (float)stride.Length)) % 1 * faced.Length;
+                var then = Vector3.Normalize(Vector3.Lerp(faced[(int)at % faced.Length], faced[((int)at + 1) % faced.Length], at - (int)at));
+                var degrees = MathF.Acos(Math.Clamp(Vector3.Dot(palm, then), -1, 1)) * 180 / MathF.PI;
+                Assert.True(degrees < 6, $"The {side} palm faces {palm}, {degrees:F0} degrees from where it was recorded, {i / (float)stride.Length:F2} of a stride after the first foot landed.");
+            }
+        }
 
         // The stride begins as the first leg lands.
         var first = skeleton.Legs[0];

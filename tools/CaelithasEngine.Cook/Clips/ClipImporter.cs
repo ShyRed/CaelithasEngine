@@ -18,7 +18,7 @@ public sealed class ClipImporter : IImporter
     public string Id => "clip";
 
     /// <inheritdoc/>
-    public int Version => 1;
+    public int Version => 2;
 
     /// <inheritdoc/>
     public IReadOnlyList<string> Extensions { get; } = [".clips", ".bvh"];

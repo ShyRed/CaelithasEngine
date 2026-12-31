@@ -29,11 +29,20 @@ internal static class WalkingFigure
     /// <summary>A model in metres that faces +Z, with its arms held out at rest and bones whose own axes lie anyhow.</summary>
     /// <param name="seconds">How long it walks.</param>
     /// <param name="onTheSpot">Whether the ground goes by instead of the body.</param>
-    public static byte[] Glb(float seconds, bool onTheSpot = false)
+    /// <param name="reaches">Whether it stands at rest as somebody recorded may: upper arms sloping down, elbows bent ahead, hands dipped and rolled; and has the knuckles that show where its palms face.</param>
+    public static byte[] Glb(float seconds, bool onTheSpot = false, bool reaches = false)
     {
         // Every bone's own axes at rest: another turn for each, as an exporter may have them.
         var own = Bones.Select(static (_, i) => Quaternion.Normalize(new Quaternion(0.3f * i, 0.5f, -0.1f * i, 1))).ToArray();
         var rest = Bones.Select(static bone => Out(bone.Unreal, bone.Place)).ToArray();
+
+        // How each bone is turned at rest from arms held out, and where that brings what hangs on it.
+        var held = Bones.Select((_, i) => reaches && IsArm(i, out var side) ? Reaches((i - 5) % 3, side) : Quaternion.Identity).ToArray();
+        for (var (i, straight) = (0, rest.ToArray()); i < rest.Length; i++)
+        {
+            rest[i] = Bones[i].Parent < 0 ? rest[i] : rest[Bones[i].Parent] + Vector3.Transform(straight[i] - straight[Bones[i].Parent], held[Bones[i].Parent]);
+        }
+
         var frames = (int)(seconds * Rate) + 1;
         var data = new List<float>();
         data.AddRange(Enumerable.Range(0, frames).Select(static frame => frame / (float)Rate));
@@ -67,14 +76,24 @@ internal static class WalkingFigure
         var nodes = Bones.Select((bone, i) =>
         {
             var on = bone.Parent;
-            var place = on < 0 ? rest[i] : Vector3.Transform(rest[i] - rest[on], Quaternion.Conjugate(own[on]));
-            var turn = on < 0 ? own[i] : Quaternion.Conjugate(own[on]) * own[i];
+            var place = on < 0 ? rest[i] : Vector3.Transform(rest[i] - rest[on], Quaternion.Conjugate(held[on] * own[on]));
+            var turn = on < 0 ? own[i] : Quaternion.Conjugate(held[on] * own[on]) * held[i] * own[i];
             var children = Enumerable.Range(0, Bones.Length).Where(child => Bones[child].Parent == i).ToArray();
             return new Dictionary<string, object>
             {
                 ["name"] = bone.Unreal, ["translation"] = new[] { place.X, place.Y, place.Z }, ["rotation"] = new[] { turn.X, turn.Y, turn.Z, turn.W },
             }.Concat(children.Length > 0 ? [new("children", children)] : Array.Empty<KeyValuePair<string, object>>()).ToDictionary();
-        }).ToArray();
+        }).ToList();
+        foreach (var hand in reaches ? (int[])[7, 10] : [])
+        {
+            nodes[hand]["children"] = new[] { nodes.Count, nodes.Count + 1 };
+            foreach (var (finger, ahead) in ((string, float)[])[("index", 0.022f), ("middle", 0)])
+            {
+                var place = Vector3.Transform(new Vector3(hand == 7 ? 0.09f : -0.09f, 0, ahead), Quaternion.Conjugate(own[hand]));
+                nodes.Add(new Dictionary<string, object> { ["name"] = $"{finger}_01_{(hand == 7 ? 'l' : 'r')}", ["translation"] = new[] { place.X, place.Y, place.Z } });
+            }
+        }
+
         var bytes = MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(data)).ToArray();
         var views = new List<object> { View(0, frames), View(frames, frames * 3) };
         var accessors = new List<object> { Accessor(0, "SCALAR"), Accessor(1, "VEC3") };
@@ -193,6 +212,16 @@ internal static class WalkingFigure
         // Ahead is a turn against the left axis' own sense.
         return (-(lean + bend), -(lean - bend));
     }
+
+    // Upper arm, forearm or hand, from held out to the side with the palm down.
+    private static Quaternion Reaches(int part, int side) => part switch
+    {
+        0 => About(Vector3.UnitZ, -0.3f * side),
+        1 => About(Vector3.UnitX, 0.35f) * About(Vector3.UnitY, -1.5f * side),
+        _ => About(Vector3.UnitX, 0.5f) * About(Vector3.UnitY, -1.6f * side) * About(Vector3.UnitX, 0.4f),
+    };
+
+    private static Quaternion About(Vector3 axis, float angle) => Quaternion.CreateFromAxisAngle(axis, angle);
 
     private static bool IsArm(int bone, out int side)
     {
