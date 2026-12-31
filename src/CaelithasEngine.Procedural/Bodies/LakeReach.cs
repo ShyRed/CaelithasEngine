@@ -29,7 +29,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 internal sealed class LakeReach
 {
     // So many fine cells count as one coarse cell's way of a river, by the time they take.
-    private const int CellsPerWay = 8;
+    private const int CellsPerWay = 24;
 
     // And so many coarse cells of a round, which only hands on what comes.
     private const int BlocksPerCell = 64;
@@ -137,7 +137,7 @@ internal sealed class LakeReach
     public int[] Order => _order;
 
     /// <summary>Goes on with the search.</summary>
-    /// <param name="most">How much at most, in what <see cref="HeldWaters.Lay"/> counts; what is left of that afterwards.</param>
+    /// <param name="most">How much at most, in what <see cref="HeldWaters.Lay(int)"/> counts; what is left of that afterwards.</param>
     /// <returns>Whether it is over.</returns>
     public bool Look(ref int most)
     {

@@ -181,7 +181,10 @@ internal sealed class LakeField
     /// <param name="ground">Coarse ground on fine cells, as <paramref name="waters"/> were made from.</param>
     /// <param name="size">As for the constructor.</param>
     /// <param name="lapse">Colder by this with each metre of height.</param>
-    public static LakeField Of(BodyMap map, HeldWaters waters, FineGround ground, double size, double lapse)
+    public static LakeField Of(BodyMap map, HeldWaters waters, FineGround ground, double size, double lapse) => Of(map, waters, BedsOf(map, waters, ground, size), size, lapse);
+
+    /// <summary>The same with <see cref="BedsOf"/> worked out before.</summary>
+    public static LakeField Of(BodyMap map, HeldWaters waters, LakeField? beds, double size, double lapse)
     {
         var fine = BodyGrid.Whole(map.Grid.Size * BakeRegions.Fineness);
         var (levels, cells) = (new List<(int Lake, double Level)>(), new List<(int, int)>());
@@ -198,7 +201,7 @@ internal sealed class LakeField
             }
         }
 
-        return new LakeField(fine, [.. levels.Select(one => one.Level)], cells, size, FrozenOf(map, levels, lapse)) { Beds = BedsOf(map, waters, ground, size), _dryLow = DryLowOf(fine, waters.DryPieces, size) };
+        return new LakeField(fine, [.. levels.Select(one => one.Level)], cells, size, FrozenOf(map, levels, lapse)) { Beds = beds, _dryLow = DryLowOf(fine, waters.DryPieces, size) };
     }
 
     // For how much of the year the air over each is colder than 0 °C, by the mean of its cells of the map.
@@ -238,7 +241,7 @@ internal sealed class LakeField
     /// <param name="waters">Its waters.</param>
     /// <param name="ground">Coarse ground on fine cells, as <paramref name="waters"/> were made from.</param>
     /// <param name="size">As for the constructor.</param>
-    private static LakeField? BedsOf(BodyMap map, HeldWaters waters, FineGround ground, double size)
+    public static LakeField? BedsOf(BodyMap map, HeldWaters waters, FineGround ground, double size)
     {
         var fine = BodyGrid.Whole(map.Grid.Size * BakeRegions.Fineness);
         var (levels, cells, numbers) = (new List<double>(), new List<(int, int)>(), new Dictionary<int, int>());

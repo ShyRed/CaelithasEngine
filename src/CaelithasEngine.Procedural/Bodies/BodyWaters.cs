@@ -14,7 +14,7 @@ namespace CaelithasEngine.Procedural.Bodies;
 internal sealed class BodyWaters
 {
     // By HeldWaters.IndexOf.
-    private readonly int[] _nodes;
+    private int[] _nodes = [];
     private readonly BodyGrid _grid;
     private readonly MapShape _shape;
     private readonly (Fbm Broad, Fbm Fine) _noise;
@@ -26,40 +26,80 @@ internal sealed class BodyWaters
     /// <param name="share">The share of its hills that water makes (<see cref="RiverField.Share"/>).</param>
     /// <param name="lakes">Its lakes, where they have water in the ground.</param>
     public BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held, double share, LakeField? lakes = null)
+        : this(recipe, grid, shape, held, share)
+    {
+        foreach (var _ in Steps(recipe, share, new FineGround(shape, grid), lakes))
+        {
+        }
+    }
+
+    // Without its rivers yet.
+    private BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held, double share)
     {
         (Held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
         Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale, shape.Strength);
         Foot = new HillsFoot(shape, _grid, share);
+        (LandAt, Rivers, Ends) = (null!, null!, null!);
+    }
+
+    /// <summary>Makes it in steps of up to some 50 ms, each when the next is asked for: null until the last, which gives it. The same as in one go.</summary>
+    /// <param name="recipe">What the body is made from.</param>
+    /// <param name="ground">Coarse ground on fine cells: the less of it is new to that one, the faster.</param>
+    /// <param name="shape">As for the constructor.</param>
+    /// <param name="grid">As for the constructor.</param>
+    /// <param name="held">As for the constructor.</param>
+    /// <param name="share">As for the constructor.</param>
+    /// <param name="lakes">As for the constructor.</param>
+    public static IEnumerable<BodyWaters?> InSteps(BodyRecipe recipe, FineGround ground, BodyGrid grid, MapShape shape, HeldWaters held, double share, LakeField? lakes)
+    {
+        var made = new BodyWaters(recipe, grid, shape, held, share);
+        foreach (var isLast in made.Steps(recipe, share, ground, lakes))
+        {
+            yield return isLast ? made : null;
+        }
+    }
+
+    // One after another, as each reads what those before have made. Whether it was the last.
+    private IEnumerable<bool> Steps(BodyRecipe recipe, double share, FineGround ground, LakeField? lakes)
+    {
         var (valley, water) = recipe.Narrowest;
-        Rivers = LargeRivers.Of(held, new FineGround(shape, _grid), _grid, Shape, Foot, valley);
-        LandAt = LandOf(recipe, _grid, shape, share, lakes);
+        Rivers = LargeRivers.Of(Held, ground, _grid, Shape, Foot, valley);
+        yield return false;
+
+        LandAt = LandOf(recipe, _grid, _shape, share, lakes);
         OnLand = HasSea(recipe, share) ? Rivers.MeetSea(LandAt, IsSea) : 0;
         if (lakes is not null)
         {
+            yield return false;
+
             // Those that come to a lake and those that leave one first: at its shore they aren't strangers.
             Rivers.MeetLakes(lakes.At, lakes.IsNear);
             var size = RiverField.SizeOf(recipe.Radius, _grid.Size);
             var gone = LakeField.GivenUp(Rivers, lakes.At, _grid, size, lakes.IsNear);
+            yield return false;
+
             var ofBeds = lakes.Beds is null ? [] : LakeField.GivenUp(Rivers, lakes.At, _grid, size, lakes.Beds.IsNear, ofBeds: true);
             Lakes = lakes.Without(gone, ofBeds);
             Rivers.MeetLakes(Lakes.At, cell => lakes.IsNear(cell) && (LakeField.IsAnyNear(gone, cell, _grid) || LakeField.IsAnyNear(ofBeds, cell, _grid)));
         }
 
         Ends = new RiverEnds(Rivers, recipe.Radius, least: water > valley ? RiverShape.DischargeOf(water) : 0);
-        _nodes = new int[held.RiverCells];
+        _nodes = new int[Held.RiverCells];
         Array.Fill(_nodes, -1);
         for (var node = 0; node < Rivers.Nodes; node++)
         {
-            if (held.IndexOf(Rivers.CellOf(node)) is >= 0 and var index)
+            if (Held.IndexOf(Rivers.CellOf(node)) is >= 0 and var index)
             {
                 _nodes[index] = node;
             }
         }
+
+        yield return true;
     }
 
     /// <summary>The ground without any river, in metres above the sea: what is sea stays sea where a river comes to it. Infinity where a lake has a say or
     /// the land keeps the sea out.</summary>
-    public Func<double3, double> LandAt { get; }
+    public Func<double3, double> LandAt { get; private set; }
 
     /// <summary><see cref="LandAt"/> for a body whose waters aren't laid out yet.</summary>
     public static Func<double3, double> LandOf(in BodyRecipe recipe, BodyGrid grid, MapShape shape, double share, LakeField? lakes)
@@ -72,13 +112,13 @@ internal sealed class BodyWaters
     public static bool HasSea(in BodyRecipe recipe, double share) => BodyNature.Of(recipe).OceanShare is not 0 && share > 0;
 
     /// <summary>How many large rivers end on land, too far from the sea that they were to run into.</summary>
-    public int OnLand { get; }
+    public int OnLand { get; private set; }
 
     /// <summary>Whether a fine cell is the sea's.</summary>
     public bool IsSea(int cell) => Held.At(cell, FineGround.At(_shape, _grid.Direction(cell), _noise.Broad, _noise.Fine), out _) == Water.Sea;
 
     /// <summary>The lakes with water in the ground that every region holds; null for none.</summary>
-    public LakeField? Lakes { get; }
+    public LakeField? Lakes { get; private set; }
 
     /// <summary>The waters on fine cells.</summary>
     public HeldWaters Held { get; }
@@ -90,10 +130,10 @@ internal sealed class BodyWaters
     public RiverShape Shape { get; }
 
     /// <summary>The large rivers, those of them that are as wide as the Recipe's smallest, and those of which it leaves a dry valley.</summary>
-    public RiverNetwork Rivers { get; }
+    public RiverNetwork Rivers { get; private set; }
 
     /// <summary>Where they end. Not found yet when this is made: whoever reads them calls <see cref="RiverEnds.Go"/> before.</summary>
-    public RiverEnds Ends { get; }
+    public RiverEnds Ends { get; private set; }
 
     /// <summary>The node of <see cref="Rivers"/> in a fine cell of a large river; −1 for none.</summary>
     public int NodeIn(int cell) => Held.IndexOf(cell) is >= 0 and var index ? _nodes[index] : -1;

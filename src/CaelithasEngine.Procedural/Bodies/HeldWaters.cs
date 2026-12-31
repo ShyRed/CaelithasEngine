@@ -50,6 +50,9 @@ internal sealed class HeldWaters
     private const int Fineness = BakeRegions.Fineness;
     private const int BlockCells = Fineness * Fineness;
 
+    /// <summary>A step that can't be cut counts as so many coarse cells' ways: some 50 ms, about a piece of its own.</summary>
+    public const int StepWays = 4_000;
+
     // The coarse cells one way may cross: its own and the next, those over the edges of its own, and those around the next. So a way
     // knows at most 224 fine cells.
     private const int MostBlocks = 2 + 4 + BodyGrid.Slots;
@@ -64,9 +67,9 @@ internal sealed class HeldWaters
     private readonly double _noise;
     private Laying? _laying;
 
-    // How far lakes reach, and what is to do once that is known; null for a body whose lakes have no water in the ground.
+    // How far lakes reach, null for a body whose lakes have no water in the ground, and what is to do once that is known.
     private readonly LakeReach? _reach;
-    private Action? _settle;
+    private Settling? _settling;
 
     // The water of LakeReach that a coarse cell's lowest wet ground lies in, or for a dry one of a lake the lake's largest; −1 for none.
     private readonly int[]? _waterIn;
@@ -105,7 +108,7 @@ internal sealed class HeldWaters
     /// <param name="noise">The share of the ground's small hills that noise makes, 0 to 1 (1 − <see cref="RiverField.Share"/>).</param>
     /// <param name="lakes">The body, where its lakes lose water to the air (<see cref="LakeStage"/>); null where every hollow is full.</param>
     /// <param name="sea">How far the sea reaches into the map's land, worked out to its end; null for a body without a sea.</param>
-    /// <remarks>Rivers have no way yet: <see cref="Lay"/>.</remarks>
+    /// <remarks>Rivers have no way yet: <see cref="Lay(int)"/>.</remarks>
     public HeldWaters(BodyMap map, FineGround ground, HeightLimits limits, Seed seed, double noise, LakeParameters? lakes = null, SeaReach? sea = null)
     {
         (_coarse, _ground, _limits, _seed, _noise, _sea) = (map.Grid, ground, limits, seed, noise, sea);
@@ -202,17 +205,7 @@ internal sealed class HeldWaters
 
             _waterIn = new int[_coarse.Count];
             _reach = new LakeReach(_coarse, _ground, inLake, all, _next, _isDryEnd, _water, cell => IsSeaAt(cell, _ground.At(cell)), water);
-            _settle = () =>
-            {
-                do
-                {
-                    var most = int.MaxValue;
-                    _ = _reach.Look(ref most);
-                    SettleLakes(all, closed, height, isSill, water, limits);
-                }
-                while (TakesABasin(height, inLake, limits));
-                _laying = new Laying(_reach.Order, height, isSill);
-            };
+            _settling = new Settling(all, closed, height, inLake, isSill, water);
             return;
         }
 
@@ -251,9 +244,60 @@ internal sealed class HeldWaters
         _laying = new Laying(order, height, isSill);
     }
 
-    // Lakes as far as they reach, coarse cell by coarse cell, and the beds of those without a way out.
-    private void SettleLakes(Lake[] all, Dictionary<int, List<int>> closed, BodyLayer<float> height, bool[] isSill, OpenWater? water, HeightLimits limits)
+    // How far lakes reach, then what that makes of the coarse cells, and again if the sea takes a basin then. Whether all of it is done.
+    private bool Settle(Settling settling, ref int most)
     {
+        for (var whole = most; ; settling.Step++)
+        {
+            if (settling.Step == 0)
+            {
+                if (!_reach!.Look(ref most))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!MayStep(ref most, whole))
+            {
+                return false;
+            }
+
+            if (settling.Step == 1)
+            {
+                SettleLakes(settling);
+            }
+            else if (TakesABasin(settling.Height, settling.InLake, _limits))
+            {
+                settling.Step = -1;
+            }
+            else
+            {
+                (_laying, _settling) = (new Laying(_reach!.Order, settling.Height, settling.IsSill), null);
+                return true;
+            }
+        }
+    }
+
+    /// <summary>Whether one more step that can't be cut fits into a piece of the work: always as the first of it.</summary>
+    /// <param name="most">What is left of the piece, in coarse cells' ways. A step takes <see cref="StepWays"/> of it.</param>
+    /// <param name="whole">What there was at first.</param>
+    public static bool MayStep(ref int most, int whole)
+    {
+        if (most <= 0 || (most < whole && most < StepWays))
+        {
+            return false;
+        }
+
+        most = Math.Max(0, most - StepWays);
+        return true;
+    }
+
+    // Lakes as far as they reach, coarse cell by coarse cell, and the beds of those without a way out.
+    private void SettleLakes(Settling settling)
+    {
+        var (all, closed, height, isSill, water) = (settling.All, settling.Closed, settling.Height, settling.IsSill, settling.Water);
         var (reach, largest) = (_reach!, new Dictionary<int, int>());
         _flat?.AsSpan().Fill((float.NaN, float.NaN));
         for (var block = 0; block < _next.Length; block++)
@@ -323,7 +367,7 @@ internal sealed class HeldWaters
                 var ends = largest.TryGetValue(lake.Id, out var number) ? reach.Waters[number].Level : Math.Max(0, heights[0]);
                 foreach (var cell in bed)
                 {
-                    _flat[cell] = (ends, (float)Math.Max(ends, Math.Min(was, ends + (DryBasins.Filled * limits.Scale))));
+                    _flat[cell] = (ends, (float)Math.Max(ends, Math.Min(was, ends + (DryBasins.Filled * _limits.Scale))));
                 }
             }
         }
@@ -465,22 +509,19 @@ internal sealed class HeldWaters
     public bool HasLakes { get; }
 
     /// <summary>Whether every river has its way. Before, nothing may be asked for but <see cref="BedOf(BodyLayer{float}, int)"/>.</summary>
-    public bool IsLaid => _laying is null && _settle is null;
+    public bool IsLaid => _laying is null && _settling is null;
 
     /// <summary>Goes on: first how far lakes reach (<see cref="LakeReach.Look"/>), then more rivers, from the mouths upwards.</summary>
     /// <param name="most">How many coarse cells' ways at most, one or more.</param>
     /// <returns><see cref="IsLaid"/>.</returns>
-    public bool Lay(int most)
-    {
-        if (_settle is not null)
-        {
-            if (!_reach!.Look(ref most))
-            {
-                return false;
-            }
+    public bool Lay(int most) => Lay(ref most);
 
-            _settle();
-            _settle = null;
+    /// <summary>The same, and what is left of <paramref name="most"/> afterwards.</summary>
+    public bool Lay(ref int most)
+    {
+        if (_settling is { } settling && !Settle(settling, ref most))
+        {
+            return false;
         }
 
         if (_laying is not { } laying)
@@ -1093,6 +1134,18 @@ internal sealed class HeldWaters
         public PlaceKind Kind;
 
         public readonly bool IsBefore(in Place other) => Cost != other.Cost ? Cost < other.Cost : Cell < other.Cell;
+    }
+
+    // What it takes to settle the lakes, and how far that has come: how far they reach, the coarse cells, the sea.
+    private sealed class Settling(Lake[] all, Dictionary<int, List<int>> closed, BodyLayer<float> height, BodyLayer<int> inLake, bool[] isSill, OpenWater? water)
+    {
+        public readonly Lake[] All = all;
+        public readonly Dictionary<int, List<int>> Closed = closed;
+        public readonly BodyLayer<float> Height = height;
+        public readonly BodyLayer<int> InLake = inLake;
+        public readonly bool[] IsSill = isSill;
+        public readonly OpenWater? Water = water;
+        public int Step;
     }
 
     // How far the laying has come: the cells before Left in Order, sources first, are still to do.
