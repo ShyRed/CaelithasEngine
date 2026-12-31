@@ -1604,8 +1604,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _content.Scatter ??= new GpuScatter(Gpu, _scatterShader, _pipelineCache.Handle, _instances, _content);
-        return new GpuScatterLayer(_content.Scatter, scatter, layer, centre, variants.ToArray());
+        return new GpuScatterLayer(GetScatter(), scatter, layer, centre, variants.ToArray());
     }
 
     /// <summary>
@@ -2304,8 +2303,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _taa ??= new TemporalAa(Gpu, _taaShader, _taaHalfShader, _sharpenShader, _taaFleetingShader, _taaFleetingHalfShader, _pipelineCache.Handle, _views!, SceneTarget, PostTarget, DepthTarget, GBuffer, FleetingMask);
-        var targets = new UpscalerTargets(SceneTarget, DepthTarget, GBuffer.Motion, ReactiveTarget, PostTarget);
-        _upscaling ??= new Upscaling(_views!, targets, _content.Time, _taa);
+        _upscaling ??= new Upscaling(_views!, UpscalerTargets, _content.Time, _taa);
         var upscaler = ChosenUpscaler();
         var plugin = upscaler != _taa;
         if (_taaPass is not null && _upscaling.Upscaler == upscaler && plugin == (_inputsPass is not null))
@@ -2326,8 +2324,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (plugin)
         {
-            _inputs ??= new UpscalerInputs(Gpu, _inputsShader, _inputsFleetingShader, _pipelineCache.Handle, _views!, targets, GBuffer.Materials);
-            _inputsPass = Graph.AddPass("upscaler inputs", PostPhases.UpscalerInputs, UpscalerInputs.Record, _inputs)
+            _inputsPass = Graph.AddPass("upscaler inputs", PostPhases.UpscalerInputs, UpscalerInputs.Record, GetUpscalerInputs())
                 .Use(DepthTarget, ResourceAccess.Sampled)
                 .Use(GBuffer.Materials, ResourceAccess.Sampled)
                 .Use(GBuffer.Motion, ResourceAccess.StorageWrite)

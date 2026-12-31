@@ -80,14 +80,14 @@ About 3 min on an AMD integrated GPU (RDNA 2).
 
 ## New shaders on an AMD GPU
 
-Before a new or changed shader **of any pass** draws on an AMD GPU for the first time, compute shaders too, let its driver compile it and read the machine code. On 2026-12-31 a changed grass shader drew there without this, as the rule then named terrain, water and Effects only: the driver hung and the machine restarted. The GPU does no work in this test, as every submit is refused, so nothing can lose the device:
+Before a new or changed shader, of any pass, **draws on an AMD GPU for the first time**, let its driver compile it and read the machine code. The GPU does no work in this test, as every submit is refused, so nothing can lose the device:
 
 ```bash
 VK_LOADER_DRIVERS_SELECT="*amd*" dotnet test -c Release --project tests/CaelithasEngine.Rendering.Tests --filter-class "*.ShaderCodeTests"
 ```
 
-- **What it covers:** every form of the terrain's and the water's pipelines, what the Views draw meshes and leaves with, the grass's, the Effects', a reader of the gust map, and what a renderer makes at its start; all without MSAA. **Another pass is not covered** until the test makes it (`ShaderCode` sees every pipeline of the device) and names its stages in an assertion: do that first.
-- **The first draw** comes after it, alone: one process, one scene, nothing else on that GPU. A lost device or a hang ends it; it isn't repeated.
+- **What it covers:** every entry point of the engine's shaders, in every form of the terrain's and the water's pipelines, and with one and four samples per pixel for the Views' meshes. `Renderer.MakeEveryPipeline` makes them, and CI fails when an entry point is left out. A game's own shaders aren't covered.
+- **The first draw** comes after it, alone: one process, one scene, nothing else on that GPU. A lost device or a hang ends it; it isn't repeated. On 2026-12-31 a changed grass shader drew without this check, as the rule then named other passes only: the driver hung and the machine restarted.
 - **What it finds:** the two address faults in [gpu-workarounds.md](gpu-workarounds.md) that lost the device or drew nonsense, and registers spilled to scratch memory. `AmdMachineCode` says what they look like. Nothing found is no proof: the first draw is still one process and one scene, with [careful submits](device-and-swapchain.md#when-the-gpu-hangs): `--careful-submits` for a Scripted Run, `CAELITHAS_CAREFUL_GPU=1` for tests. Prefer the Scripted Run: its Run Log has the pass on the disk even if the computer goes down, and tests keep no Run Log.
 - **`SHADER_CODE=<folder>`** keeps the machine code, one file a stage.
 - **When it finds something:** the line is the driver's fault, not the shader's. Change how the shader comes to that address until the machine code is right, and note it in gpu-workarounds.md.
