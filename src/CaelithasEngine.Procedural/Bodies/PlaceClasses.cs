@@ -316,7 +316,7 @@ internal sealed class PlaceClasses
                 isDry &= !(water > sea.Level);
 
                 // At the foot of a steep wall in the water the next point drawn stands high over it, and the sea's floor would climb the wall half the way.
-                var wall = high < sea.Level ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
+                var wall = high < sea.Level && (levels.IsEmpty || !IsDryUnder(sea, high, levels[at])) ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
                 slopes[k] = Math.Max(slopes[k], wall);
                 if (chunk.GridStep > 1 && slopes[k] > 0)
                 {
@@ -738,8 +738,12 @@ internal sealed class PlaceClasses
     private SurfaceLiquid LiquidAt(in LiquidSample sea, double3 direction, double height, in LiquidSample liquid) =>
         liquid.IsLake && liquid.Level > height ? SurfaceLiquid.Lake
         : liquid.LakeBed is null && liquid.Level is var water && water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 ? SurfaceLiquid.Lake
-        : sea.DepthAt(height) > 0 ? SurfaceLiquid.Sea
+        : sea.DepthAt(height) > 0 && !IsDryUnder(sea, height, liquid) ? SurfaceLiquid.Sea
         : SurfaceLiquid.None;
+
+    // A dry basin's bed or a lake's bank may lie under the sea's level, as around the Dead Sea. The liquid's own level there is lower than the sea's.
+    private static bool IsDryUnder(in LiquidSample sea, double height, in LiquidSample liquid) =>
+        double.IsFinite(liquid.Level) && liquid.Level < sea.Level && liquid.Level <= height;
 
     // Only for a table that asks, so that for the others all places are alike.
     private double BedOf(in LiquidSample liquid) => _asksForBeds && liquid.LakeBed is { } bed ? bed : double.NaN;
@@ -905,8 +909,8 @@ internal sealed class PlaceClasses
     // The levels of a river near the Node's ground; empty where none is.
     private ReadOnlySpan<LiquidSample> LevelsOf(ISurface ground, in LiquidSample sea, SurfaceChunk chunk)
     {
-        var highest = ground.LiquidBounds(chunk.Node).Max;
-        if (!(highest > sea.Level && highest + _highestOverWater > ground.Bounds(chunk.Node).Min))
+        var (lowest, highest) = ground.LiquidBounds(chunk.Node);
+        if (!(lowest < sea.Level || (highest > sea.Level && highest + _highestOverWater > ground.Bounds(chunk.Node).Min)))
         {
             return [];
         }
