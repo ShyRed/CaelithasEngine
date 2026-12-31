@@ -98,6 +98,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private readonly GameContext _game;
     private readonly PauseScreen _pause;
     private readonly PlayerBody _player;
+    private readonly PersonClothes _clothes;
     private readonly PlayerFigure _figure;
     private WalkedGround? _walked;
 
@@ -141,6 +142,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private HomeWallPlace? _wallPlace;
     private HomeTowerPlace? _towerPlace;
     private HomeStructures? _structures;
+    private readonly bool _hasGuard;
+    private HomeGuard? _guardPlace;
+    private TowerGuard? _guard;
     private SampleWood? _wood;
 
     // The other world's stones, and what they are for.
@@ -183,15 +187,17 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private Descent? _descent;
     private Request _request;
 
-    public DawnScene(GameContext game, RunSettings run, BodyOption? body, bool hasStructures)
+    public DawnScene(GameContext game, RunSettings run, BodyOption? body, bool hasStructures, bool hasGuard)
     {
         _bodyOption = body;
         _hasStructures = hasStructures && body is null;
+        _hasGuard = hasGuard && _hasStructures;
         _game = game;
         RunSettings = run;
         _pause = new PauseScreen(game, this);
         _player = new PlayerBody(game, game.Logging.CreateLogger("CaelithasKingdoms.Player"));
-        _figure = new PlayerFigure(game);
+        _clothes = new PersonClothes(game);
+        _figure = new PlayerFigure(game, _clothes);
         _cuts = new Cuts(CanCut, Cut);
     }
 
@@ -303,7 +309,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Whether streaming is quiet: no Surface Chunk requested or integrated, the ground textures and the model resident,
     // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
-    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || _structures is null or { IsWhole: true }) && _wood is null or { IsWhole: true } && (IsAtHome || _game.BodyDrawing.IsScatterSettled);
+    public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || (_structures is null or { IsWhole: true } && _guard is null or { IsWhole: true })) && _wood is null or { IsWhole: true } && (IsAtHome || _game.BodyDrawing.IsScatterSettled);
 
     // A generated body's comes a Frame after Play, when the renderer first draws the body.
     public TerrainInstance? Terrain =>
@@ -441,6 +447,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _ground = _walker.StandHeight;
         _view = renderer.AddView(_walker.Camera);
         (_wallPlace, _towerPlace) = _hasStructures ? (HomeWall.Sample.On(world.Ground, _startDirection), HomeTower.Sample.On(world.Ground, _startDirection)) : (null, null);
+        _guardPlace = _hasGuard ? HomeGuard.On(world.Ground, _towerPlace!) : null;
         ApplyGraphics();
         Effects.Start(_body);
         if (_wallPlace is not null && _towerPlace is not null)
@@ -449,6 +456,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _structures.Add(_wallPlace);
             _structures.Add(_towerPlace);
             _structures.Hang(_towerPlace, HomeBanner.Sample);
+            _guard = _guardPlace is { } place ? new TowerGuard(_game, _clothes, _body, place, world.Ground) : null;
         }
 
         if (!IsOnBody)
@@ -547,6 +555,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         IsOnFoot = false;
         _forest?.Dispose();
         _structures?.Dispose();
+        _guard?.Dispose();
+        _guard = null;
         _wood?.Dispose();
         (_forest, _structures, _wood) = (null, null, null);
         renderer.SkyObjects.ClearStars();
@@ -688,6 +698,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         UpdateSky();
         AddModel();
         _structures?.Frame(playing ? frame.Delta.TotalSeconds : 0, _walker?.Camera.Position.Offset ?? default);
+        _guard?.Frame(_walker?.Camera.Position.Offset ?? default, QualityLevel.Of(DrawnGraphics).PersonLevel, playing ? frame.Delta.TotalSeconds : 0);
         _wood?.Frame();
         if (PressesGrass && IsAtHome)
         {
@@ -757,7 +768,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var centre = new UniversePosition(_home, default);
             _forest = new Forest(
                 renderer, _game.Assets.Cache, _game.Generation, _placedOn!, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
-                _game.Logging.CreateLogger("CaelithasKingdoms.Forest"), _wallPlace is null || _towerPlace is null ? [] : [.. _wallPlace.Strips, .. _towerPlace.Strips]);
+                _game.Logging.CreateLogger("CaelithasKingdoms.Forest"), _wallPlace is null || _towerPlace is null ? [] : [.. _wallPlace.Strips, .. _towerPlace.Strips, .. _guardPlace?.Strips ?? []]);
             PlacedQuality = quality;
             if (_terrain is { Material: { } material } terrain)
             {
@@ -1125,6 +1136,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         (_away, _body) = (world, world.Body.Frame);
         _terrain!.Visible = false;
         _structures?.Visible = false;
+        _guard?.Visible = false;
         _wood?.Dispose();
         _wood = null;
         if (_model is not null)
@@ -1194,6 +1206,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game.BodyDrawing.IsOn = false;
         _terrain!.Visible = true;
         _structures?.Visible = true;
+        _guard?.Visible = true;
         _wood?.Dispose();
         _wood = null;
         IsHeld = false;
@@ -1280,9 +1293,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _figure.Dispose();
         _forest?.Dispose();
         _structures?.Dispose();
+        _guard?.Dispose();
+        _guard = null;
         _wood?.Dispose();
         _patterns?.Dispose();
         _grounds?.Dispose();
+        _clothes.Dispose();
         (_forest, _structures, _wood) = (null, null, null);
     }
 
@@ -1437,7 +1453,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _view!.Camera = behind?.Camera ?? walker.Camera;
         if (behind is { HidesBody: false })
         {
-            _figure.Frame(walker, FeetGround(walker), _player.WayVelocity, _view.Camera.Position.Frame, seconds);
+            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds);
         }
         else
         {
@@ -1477,7 +1493,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
             if (!_player.IsFor(_forest))
             {
-                _player.EnterHome(_forest, _home, _world!.Ground, PlacedQuality, _structures, _modelPosition, () => _wood);
+                _player.EnterHome(_forest, _home, _world!.Ground, PlacedQuality, _structures, _modelPosition, () => _wood, _guard?.Place);
             }
 
             return true;

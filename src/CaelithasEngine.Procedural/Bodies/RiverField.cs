@@ -61,15 +61,24 @@ internal sealed class RiverField
 
     private readonly RiverCells? _large;
 
+    // Over so many metres under the sea's level a river's own ground goes over into what is there without it, and by so many metres that it stands over the
+    // sea it keeps all of its own: it runs over low land there, and hasn't come to the sea (RiverNetwork.MeetSea).
+    private const double SeaDeep = 6;
+    private const double OverSea = 0.5;
+
+    // The sea's level, negative infinity on a body without one.
+    private readonly double _sea;
+
     /// <param name="seed">The body's.</param>
     /// <param name="radius">The body's radius, in metres.</param>
     /// <param name="fineSize">Fine cells along a face.</param>
     /// <param name="waters">Its rivers, with all their ends found; null for a body that has none.</param>
     /// <param name="share">How far water has shaped the hills, over 0 to 1 (<see cref="ShareOf"/>).</param>
     /// <param name="lakes">Its lakes with water; null for none.</param>
-    public RiverField(Seed seed, double radius, int fineSize, BodyWaters? waters, double share = 1, LakeField? lakes = null)
+    /// <param name="hasSea">Whether ground under level zero is sea, but for what lakes say.</param>
+    public RiverField(Seed seed, double radius, int fineSize, BodyWaters? waters, double share = 1, LakeField? lakes = null, bool hasSea = true)
     {
-        (Share, Lakes, FineSize) = (share, lakes, fineSize);
+        (Share, Lakes, FineSize, _sea) = (share, lakes, fineSize, hasSea ? 0 : double.NegativeInfinity);
         var own = seed.Derive("valleys");
         _size = SizeOf(radius, fineSize);
         Width = radius * Math.PI / 2 / fineSize / EarthsCell;
@@ -239,8 +248,10 @@ internal sealed class RiverField
             return OnDryHills(place, strength / _size, smooth, noise / _size, young) * _size;
         }
 
+        // A lake's own level counts there and no sea's, and dry low ground has none (LakeField.Near.Sea).
+        var sea = place.Lakes.IsNone ? _sea : double.IsFinite(place.Lakes.Stands) ? double.NegativeInfinity : place.Lakes.Sea / _size ?? _sea;
         var hills = new Hill(this, place, strength / _size, smooth, young);
-        var height = hills.Height(out var walls);
+        var height = hills.Height(sea, out var walls, out var inSea);
         if (Share < 1)
         {
             // Beside a river it is water's all the same.
@@ -261,10 +272,14 @@ internal sealed class RiverField
 
         if (place.IsNear)
         {
-            height += AtWater(ref place, height, ref water, out var nearest, out var isOne);
+            var shaped = AtWater(ref place, height, ref water, out var nearest, out var isOne);
+            height += shaped * (1 - inSea);
 
             // Beside a river the ground may lie lower than its water, behind a bank: that doesn't fill.
             water = water > height && !place.IsIn ? height - UnderGround : water;
+
+            // In the sea its width goes on to its end, though it has no bank and no level of its own there: from afar samples lie kilometres apart, and a line
+            // that stopped at the shore would be drawn up to the last of them on land.
             river = (nearest.Of is null ? default : isOne || grid <= 0 ? AsBoth(LineOf(place.Desk!, nearest, place.Direction, grid * _radius)) : Both(ref place, nearest, grid)) with { Level = water * _size };
         }
 
@@ -273,9 +288,9 @@ internal sealed class RiverField
             river = river with { Lake = double.IsFinite(place.Lakes.Stands) ? place.Lakes.Stands : null, LakeFrozen = place.Lakes.FrozenShare, IsInLake = place.Lakes.Weight >= LakeField.Shore, LakeBed = place.Lakes.BedAt(height * _size, RaggedBed * (place.Noise[0] + place.Noise[1])) };
         }
 
-        if (place.Lakes.Sea is { } sea)
+        if (place.Lakes.Sea is { } level)
         {
-            river = river with { Sea = sea };
+            river = river with { Sea = level };
         }
 
         return height * _size;
@@ -747,8 +762,10 @@ internal sealed class RiverField
         /// <summary>How much of the hills is left where mountains stand.</summary>
         public double Kept => _young.IsAny ? YoungRanges.HillsKept(_hills, _young) : 1;
 
-        /// <summary>The ground, and how much of its height are <see cref="YoungRanges"/>.</summary>
-        public double Height(out double walls)
+        /// <summary>The ground, how much of its height are <see cref="YoungRanges"/>, and how far it is the sea's floor, 0 to 1.</summary>
+        /// <remarks>Beside a river the ground is no lower than that, out to its valley's end. Where without the river there would be sea that made a tongue of
+        /// land around it, and it ended in the middle of its tip (#678). So where it has the sea's level the ground is what it is without a river.</remarks>
+        public double Height(double sea, out double walls, out double inSea)
         {
             walls = 0;
             ref readonly var place = ref _place;
@@ -756,7 +773,8 @@ internal sealed class RiverField
 
             // Over into open land by the mean way to the rivers near, which is Reach too where the nearest is so far off. By the nearest alone it
             // would turn over halfway between two rivers, and valleys may lie hundreds of metres under open land there: a knife's edge.
-            var leaves = place.IsNear ? Ease((place.Mean - Reach + Ends) / Ends) : 1;
+            inSea = place.IsNear ? Ease((sea - open) / SeaDeep) * (1 - Ease((place.OwnLevel - sea) / OverSea)) : 0;
+            var leaves = place.IsNear ? Math.Max(Ease((place.Mean - Reach + Ends) / Ends), inSea) : 1;
             var (height, rise, stands) = (open, 1.0, _tall * (Base + Crest + (Own * _top)));
             var up = _topRises * (_tall * Own);
             var push = FirstGullies(leaves, out var along, out var sideways);

@@ -10,6 +10,43 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// bring, and is one line without gaps, whoever asks for a piece of it.</summary>
 public sealed class RiverNetworkTests
 {
+    // A river comes to the sea. Beside one the ground is no lower than the river, and in the sea that once made a tongue of land in whose tip it ended, two
+    // kilometres and more from any water (#678). There it has the sea's level, give or take half a metre where another river is near, and no bank.
+    [Theory]
+    [InlineData(1, 0.7, false)]
+    [InlineData(3, 0.4, true)]
+    public void River_ThatEndsInTheSea_ReachesIt(ulong seed, double ocean, bool hasLakes)
+    {
+        var recipe = new BodyRecipe { Seed = seed, OceanShare = ocean, Lakes = hasLakes ? Lakes.Natural : new Lakes() };
+        var map = SharedBodies.Bake(recipe);
+        var shape = new MapShape(recipe, map);
+        var wear = CoarseWear.Of(recipe, map, shape)!;
+        Assert.True(wear.Lay(int.MaxValue) && wear.BodyWaters.Ends.Go(int.MaxValue));
+        var waters = wear.BodyWaters;
+        var ground = new MapGround(shape, new RiverField(recipe.Seed, recipe.Radius, BakeRegions.Fineness * map.Grid.Size, waters, RiverField.ShareOf(recipe, map), waters.Lakes), shape.LevelErrors(octaves: MapGround.SmoothOctaves));
+        var (ends, onLand, places) = (0, 0, new double3[1]);
+        foreach (var (mouth, node) in waters.Rivers.Mouths.Span)
+        {
+            if (waters.IsSea(mouth))
+            {
+                ends++;
+                waters.Rivers.Reach(node).Lay([1.0], places);
+                var end = places[0] * (1 / places[0].Length());
+                if (waters.LandAt(end) >= RiverNetwork.InTheSea)
+                {
+                    onLand++;
+                    continue;
+                }
+
+                var height = ground.Height(end, 0, null, null, isSparse: true, grid: 0, out var water);
+                Assert.True(height < 0 && Math.Abs(water.Highest(0)) < 0.01, $"The river into cell {mouth} ends on ground of {height:F0} m, with water at {water.Highest(0):F3} m.");
+            }
+        }
+
+        // A few have no sea within a cell's width.
+        Assert.True(ends > 50 && onLand == waters.OnLand && onLand <= 0.05 * ends, $"{ends} rivers end in the sea, {onLand} on land, {waters.OnLand} by their own count.");
+    }
+
     [Theory]
     [InlineData("Earth's size")]
     [InlineData("no sea")]
@@ -144,7 +181,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("8e5430ea406d8c4a91b7f54607fb52ae", hash.ToString());
+        Assert.Equal("29b63eaf0f449e464a219deec768fa11", hash.ToString());
     }
 
     // Rivers wind, so a side river's bends come to the other's water before its course does. That is where it ends: at the edge of the

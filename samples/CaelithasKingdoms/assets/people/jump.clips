@@ -1,0 +1,8 @@
+{
+  "source": "quaternius-jump.glb",
+  "clips": {
+    "leap": { "movement": "Jump_Start", "start": 0.07, "end": 0.2, "tags": ["air"] },
+    "fall": { "movement": "Jump_Loop", "loop": true, "tags": ["air"] },
+    "land": { "movement": "Jump_Land", "start": 0, "end": 0.87, "tags": ["ground"] }
+  }
+}

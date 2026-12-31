@@ -841,7 +841,7 @@ Shapes a Human's body can be moved towards, all over the same base mesh, with a 
 _Avoid_: morphs, blend shapes, morph pack
 
 **Garment**:
-One piece of clothing in the order it is worn: a tunic, a hood, a helm. It is made for the body under it, hides what it covers, and bends with it.
+One piece of clothing in the order it is worn: a tunic, a hood, a boot. It is made for the body under it, hides what it covers, and bends with it. A helm is none: it is stiff, a mesh of its own on the head's bone.
 _Avoid_: outfit (that is all of them), cloth (a material), skin, proxy
 
 **Cloak**:
@@ -951,7 +951,7 @@ A Creature that a character can ride.
 A machine that a character can control: a cart, boat, plane or ship.
 
 **Seat**:
-A place on a Mount or Vehicle that a character can occupy, with its own controls and camera.
+A place that a character can occupy, on a Mount, a Vehicle or a thing such as a bench. On a Mount or Vehicle it can have controls and a camera of its own.
 
 **Dialogue**:
 A branching conversation with a non-player character, whether written or generated.

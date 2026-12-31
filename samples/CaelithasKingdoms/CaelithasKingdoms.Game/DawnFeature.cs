@@ -9,7 +9,7 @@ namespace CaelithasKingdoms.Game;
 
 // The morning's Frame System and its Scripted Run steps. Used before UseRendering(), so the morning moves the camera,
 // the light and Universe Time before the renderer draws the Frame.
-internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, bool hasStructures = false) : Feature
+internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, bool hasStructures = false, bool hasGuard = false) : Feature
 {
     private const long Minute = 60_000_000;
 
@@ -26,7 +26,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     protected override void Start(GameContext game)
     {
         run.Apply(game.Settings);
-        Scene = new DawnScene(game, run, body, hasStructures);
+        Scene = new DawnScene(game, run, body, hasStructures, hasGuard);
         game.Client.Add(Scene);
         game.Services.Add(Scene);
         _measured = new MeasuredSettings();

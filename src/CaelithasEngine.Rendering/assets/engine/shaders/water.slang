@@ -171,10 +171,23 @@ float4 packedHalves(RiverSide side)
     return float4(side.half, side.depth);
 }
 
-// How far inside each river drawn between samples a pixel lies, in metres; below 0 outside.
-float3 insideOf(float4 across, float4 halves)
+// A river thinner than a pixel is drawn a pixel wide, or pixels would hit and miss it along its way: gaps that wander as the eye moves. In full from
+// this share of a pixel on, and thinner down to none at the other, or every brook would be a line from space.
+static const float FullLineFrom = 0.25;
+static const float NoLineBelow = 0.125;
+
+// Half the width each river drawn between samples is drawn at, in metres; below 0 where there is none, as in half. pixel: how far across changes from
+// pixel to pixel.
+float3 drawnHalves(float3 half, float3 pixel)
 {
-    return halves.xyz - abs(across.xyz);
+    float3 share = 2.0 * half / max(pixel, 1e-3);
+    return select(half > 0.0 && share < 1.0, 0.5 * pixel * saturate((share - NoLineBelow) / (FullLineFrom - NoLineBelow)), half);
+}
+
+// How far inside each of them a pixel lies, in metres; below 0 outside. half: drawnHalves.
+float3 insideOf(float4 across, float3 half)
+{
+    return half - abs(across.xyz);
 }
 
 // Whether a pixel lies between two rivers of one kind and not at one: samples on either side go by different rivers there, and across passes 0
@@ -208,10 +221,10 @@ bool3 isBetweenRivers(float4 across, float3 now, float3 up)
 
 // Whether a pixel of the surface laid on the ground shows no water: neither a depth nor one of the rivers. Where nothing is laid there, the depth
 // test alone tells.
-bool isBesideWater(float4 across, float4 halves, bool3 isBetween)
+bool isBesideWater(float4 across, float4 halves, float3 pixel, bool3 isBetween)
 {
     bool isLaid = across.w > 0.0 && halves.w <= 0.0;
-    return isLaid && !any(insideOf(across, halves) > 0.0 && !isBetween);
+    return isLaid && !any(insideOf(across, drawnHalves(halves.xyz, pixel)) > 0.0 && !isBetween);
 }
 
 // The floor's steepness at a sample: the tangent of the angle between its normal and the way up.
@@ -314,7 +327,8 @@ PrepassOut waterPrepass(WaterPrepassOut input)
 {
     // Asked first and for every pixel: it compares pixels side by side, and those a branch has left have no numbers to compare.
     bool3 isBetween = isBetweenRivers(input.across, input.now, normalize(input.normal));
-    if (isBesideWater(input.across, input.halves, isBetween))
+    float3 pixel = fwidth(input.across.xyz);
+    if (isBesideWater(input.across, input.halves, pixel, isBetween))
     {
         discard;
     }
@@ -478,12 +492,15 @@ float4 waterFragment(WaterOut input) : SV_Target
     TerrainWater* w = (TerrainWater*)view->terrainWater + input.terrain;
     // A river's bed is a parabola as deep as RiverShape.DepthOf says for its width.
     // Of several the one the pixel lies deepest in.
-    float3 insides = insideOf(input.across, input.halves);
+    float3 changes = fwidth(input.across.xyz);
+    float3 insides = insideOf(input.across, drawnHalves(input.halves.xyz, changes));
     uint deepest = insides.y > insides.x ? 1u : 0u;
     deepest = insides.z > insides[deepest] ? 2u : deepest;
-    float3 changes = fwidth(input.across.xyz);
     float halfWidth = input.halves[deepest];
-    float inside = max(insides[deepest], 0.0);
+    // Of a river thinner than a pixel each pixel shows the middle. One beside it comes here too where the water laid on the ground is just as deep as
+    // that: it takes the floor's colour.
+    float inside = insides[deepest] <= 0.0 ? 0.0
+        : lerp(halfWidth, max(halfWidth - abs(input.across[deepest]), 0.0), saturate((2.0 * halfWidth / max(changes[deepest], 1e-3)) - 1.0));
     float off = 1.0 - (inside / max(halfWidth, 1e-3));
     float bed = halfWidth > 0.0 ? 0.405 * pow(halfWidth / 3.6, 0.8) * (1.0 - (off * off)) : 0.0;
     float depth = max(input.halves.w, bed);

@@ -234,8 +234,11 @@ internal static class ClipCooker
         {
             _movement = movement;
             _now = new SourceBone[movement.Bones.Length];
-            Names = [.. map.Select(static pair => pair.Ours)];
-            _bones = [.. map.Select(static pair => pair.Bone)];
+
+            // Knuckles without the rest of their fingers tell how the hands lie, and bend nothing.
+            var names = map.Select(static pair => pair.Ours).ToArray();
+            Names = [.. names.Where(name => !HumanoidStance.IsKnuckleOnly(name, names))];
+            _bones = [.. map.Where(pair => Names.Contains(pair.Ours)).Select(static pair => pair.Bone)];
             var (left, right) = (Rest(HumanoidBones.LeftUpperLeg), Rest(HumanoidBones.RightUpperLeg));
             var across = left - right;
             var down = Rest(HumanoidBones.LeftFoot) - left;
@@ -272,47 +275,9 @@ internal static class ClipCooker
             Points = [feet[0], leftToes, Tip(leftToes), feet[1], rightToes, Tip(rightToes)];
             PointsAtRest = [.. Points.Select(point => Scaled(rest[point].Position).Y)];
 
-            _fromStance = new Turn[_bones.Length];
-            var known = new bool[_bones.Length];
-            for (var i = 0; i < _bones.Length; i++)
-            {
-                FromStance(i);
-            }
-
-            Turn FromStance(int i)
-            {
-                if (known[i])
-                {
-                    return _fromStance[i];
-                }
-
-                known[i] = true;
-                var turn = Turn.None;
-                if (HumanoidStance.TryGet(Names[i], out var stands, out var next))
-                {
-                    var end = next is null ? -1 : Names.IndexOf(next);
-                    var points = end < 0 ? default : _front.Apply(rest[_bones[end]].Position - rest[_bones[i]].Position);
-                    if (points.Length() > 1e-9)
-                    {
-                        turn = Turn.Between(new double3(stands.X, stands.Y, stands.Z), points / points.Length());
-                    }
-                    else
-                    {
-                        // As the nearest of our bones it hangs on.
-                        var on = -1;
-                        for (var parent = movement.Parents[_bones[i]]; parent >= 0 && on < 0; parent = movement.Parents[parent])
-                        {
-                            on = Array.IndexOf(_bones, parent);
-                        }
-
-                        turn = on < 0 ? turn : FromStance(on);
-                    }
-                }
-
-                // Together with how the bone's own axes lie at rest, which mean nothing outside the file.
-                _fromStance[i] = turn;
-                return turn;
-            }
+            // From the stance to how its bones point at rest; how their own axes lie there means nothing outside the file.
+            var toStance = HumanoidStance.TurnsFrom([.. names], [.. map.Select(pair => On(pair.Bone))], [.. map.Select(pair => _front.Apply(rest[pair.Bone].Position))]);
+            _fromStance = [.. Names.Select(name => toStance[Array.IndexOf(names, name)]).Select(static turn => new Turn(-turn.X, -turn.Y, -turn.Z, turn.W))];
 
             _atRest = [.. _bones.Select(bone => (rest[bone].Rotation.Back * _front.Back).Unit())];
 
@@ -323,6 +288,23 @@ internal static class ClipCooker
             int Toes(string name, int otherwise) => Names.IndexOf(name) is >= 0 and var i ? _bones[i] : otherwise;
 
             int Tip(int toes) => Array.FindIndex(movement.Parents, parent => parent == toes) is >= 0 and var tip ? tip : toes;
+
+            // Which of the bones in the map it hangs on, past any that aren't.
+            int On(int bone)
+            {
+                for (var parent = movement.Parents[bone]; parent >= 0; parent = movement.Parents[parent])
+                {
+                    for (var i = 0; i < map.Count; i++)
+                    {
+                        if (map[i].Bone == parent)
+                        {
+                            return i;
+                        }
+                    }
+                }
+
+                return -1;
+            }
 
             bool HangsOn(int bone, int foot)
             {
