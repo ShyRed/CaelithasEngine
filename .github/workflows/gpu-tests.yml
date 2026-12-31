@@ -191,6 +191,14 @@ jobs:
           path: artifacts/goldens/
           if-no-files-found: ignore
           retention-days: 14
+      # Every pipeline of the engine, for a machine with AMD's driver to compile without its chip (docs/design/gpu-tests.md).
+      - if: matrix.shard == 'rest' || matrix.shard == 'selected'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pipelines-${{ matrix.shard }}
+          path: artifacts/pipelines/pipelines.bin
+          if-no-files-found: ignore
+          retention-days: 14
       # The sample's screenshots in each Skin, for a person to look at, pass or fail.
       - if: always() && (matrix.shard == 'rest' || matrix.shard == 'selected')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

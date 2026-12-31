@@ -18,7 +18,7 @@ namespace CaelithasEngine.Rendering.Tests.Devices;
 public sealed class ShaderCodeTests
 {
     // What the start-up noise probe spills, in bytes. It has since it was made, and works.
-    private const long NoiseProbeScratch = 48_896;
+    internal const long NoiseProbeScratch = 48_896;
 
     // The faults as the driver wrote them (26.12.1), and a read as it has to be. Those without the instructions' bits are written by hand in its form: a 0 on
     // one path of an if, right on both, a 0 that no thread reads through, two pointers' halves, a half as an offset, a loop, and numbers.
@@ -151,7 +151,8 @@ public sealed class ShaderCodeTests
     [Trait("Category", "Gpu")]
     public void Every_entry_point_of_the_engine_reaches_Vulkan_in_a_module_of_its_own()
     {
-        var code = new ShaderCode { CompilesOnly = true };
+        var recording = new PipelineRecording();
+        var code = new ShaderCode { CompilesOnly = true, Attached = recording.Attach };
         using var folder = new TemporaryFolder();
         using var host = Start(folder, code);
         MakePipelines(host);
@@ -168,6 +169,16 @@ public sealed class ShaderCodeTests
             .Select(entry => entry.Key)
             .ToList();
         Assert.True(missing.Count == 0, $"No pipeline used:\n{string.Join('\n', missing)}");
+
+        // Written down for a machine with AMD's driver (NullDeviceTests), and whole: this device makes all of them again from the recording alone.
+        var (written, count, forms) = (recording.ToArray(), recording.Count, new List<string>());
+        var output = Path.Combine(ArtifactsFolder(), "pipelines", "pipelines.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        File.WriteAllBytes(output, written);
+        var (pipelines, stages, refused) = PipelineRecording.Replay(written, host.Game.Rendering.Gpu.Device, forms.Add);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{pipelines} pipelines of {stages} stages recorded, {written.Length >> 20} MiB:\n{string.Join('\n', forms)}");
+        Assert.Empty(refused);
+        Assert.Equal(count, pipelines);
     }
 
     // Run it on an AMD GPU before a new or changed shader draws there for the first time: the GPU does no work here, so nothing can lose the device.
@@ -201,6 +212,17 @@ public sealed class ShaderCodeTests
         Assert.True(faults.Length == 0, string.Join('\n', faults));
         Assert.Contains(stages, stage => stage.Name.StartsWith("texturedFragment 0=1 1=1 2=1 3=1 4=1", StringComparison.Ordinal));
         Assert.Contains(stages, stage => stage.Name.StartsWith("placeParticles", StringComparison.Ordinal));
+    }
+
+    private static string ArtifactsFolder()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && folder.Name != "artifacts")
+        {
+            folder = folder.Parent;
+        }
+
+        return folder?.FullName ?? Path.GetTempPath();
     }
 
     private static TestHost Start(TemporaryFolder folder, ShaderCode code) => TestHost.Start(builder => builder
