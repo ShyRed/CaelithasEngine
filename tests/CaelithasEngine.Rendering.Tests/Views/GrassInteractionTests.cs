@@ -7,11 +7,13 @@ using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Grass;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Procedural.Weather;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 using CaelithasEngine.Universe.Surfaces;
 using Microsoft.Extensions.Logging;
 
@@ -86,6 +88,16 @@ public sealed class GrassInteractionTests : IDisposable
         Assert.Equal(passes, field.Passes);
         Goldens.AssertAlike(risen, untouched, "Risen grass against untouched grass");
         TestContext.Current.TestOutputHelper?.WriteLine($"{_frames} Frames after the meadow settled.");
+
+        // A game's air bends it, with that air's own gust for whoever hangs there, and leaves no trace once it is gone.
+        var air = new SteadyWind(AtmosphereDesc.Earth with { GroundRadius = Ground.Radius }) { Mean = way * 14, Seed = 3 };
+        var time = WindTime.AtRealPace(new UniverseTime(20 * UniverseTime.MicrosecondsPerSecond));
+        renderer.Air = new AirField(centre.Frame, air, time);
+        var blown = Changed(PngImage.Read(risen), PngImage.Read(Shoot(host, folder, "blown")));
+        Assert.True(blown > 2_000, $"The air changed {blown} pixels.");
+        Assert.InRange((renderer.WindAt(centre with { Offset = walker.Direction * (Ground.Radius + 10) }) - air.Wind(walker.Direction, 10, time)).Length(), 0, 1e-6);
+        renderer.Air = null;
+        Goldens.AssertAlike(Shoot(host, folder, "calm"), untouched, "Grass after the wind against untouched grass");
 
         field.Probing = false;
         var foot = new GrassContact(centre with { Offset = middle }, way, Radius);

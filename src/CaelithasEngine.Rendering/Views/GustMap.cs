@@ -63,7 +63,7 @@ internal sealed class GustMap
     }
 
     // Follows the camera and fills up to so many texels. direction and metres: the camera's place, from the body's centre; toFrame turns the body's
-    // axes into the camera frame's. Returns the header; its reach is 0 where there are no gusts.
+    // axes into the camera frame's. Returns the header; where there are no gusts it has only the mean wind.
     [HotPath]
     public GustHeader Update(in GustPatterns gusts, double3 direction, double3 metres, in FrameTransform toFrame, Span<ulong> texels, int budget)
     {
@@ -75,7 +75,8 @@ internal sealed class GustMap
         }
 
         (_last, _hasLast) = (metres, true);
-        var header = default(GustHeader);
+        var mean = toFrame.ApplyDirection(gusts.Mean);
+        var header = new GustHeader { Mean = new float4((float)mean.X, (float)mean.Y, (float)mean.Z, 0) };
         if (!(gusts.OldShare + gusts.NewShare > 0) || double3.Dot(gusts.Spread, gusts.Spread) <= 0)
         {
             Forget();
@@ -281,4 +282,5 @@ internal struct GustHeader
     public float4 Along;
     public float4 Across;
     public float4 Up;
+    public float4 Mean;
 }

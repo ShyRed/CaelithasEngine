@@ -20,6 +20,13 @@ public sealed class SteadyWind(IAtmosphere still) : IAtmosphere, IGustSource
 {
     private readonly IAtmosphere _still = still ?? throw new ArgumentNullException(nameof(still));
 
+    /// <summary>A wind in the air that a description tells of.</summary>
+    /// <param name="still">The air, such as <see cref="AtmosphereDesc.Earth"/> on the body's radius.</param>
+    public SteadyWind(AtmosphereDesc still)
+        : this(new Described(still))
+    {
+    }
+
     /// <summary>The wind at 10 m over open land, m/s in the body-fixed frame; of it only what is level counts at a place.</summary>
     public double3 Mean { get; init; }
 
@@ -73,5 +80,12 @@ public sealed class SteadyWind(IAtmosphere still) : IAtmosphere, IGustSource
 
         var carries = GroundWind.CarriesAt(open, ground);
         return WindGusts.At(Seed, Math.Max(0, altitude), time.Gusts, carries, carries, mean, spread * (Math.Min(3, Gustiness) * WindGusts.ShareAt(time.Rate)));
+    }
+
+    private sealed class Described(AtmosphereDesc desc) : IAtmosphere
+    {
+        public AtmosphereDesc Desc => desc;
+
+        public double Density(double altitude) => desc.Density(altitude);
     }
 }

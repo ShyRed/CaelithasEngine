@@ -52,7 +52,7 @@ Today `Renderer.Wind` is one direction, speed and gust share for the whole pictu
 | 1 | `Renderer.Wind`, set by `DawnScene` | A constant from the sample's Recipe | Asks `IAtmosphere.Wind` at the player once a Tick, blended over seconds. An override by hand still wins |
 | 2 | Banner, cloak, tails (`Renderer.WindAt`) | The mean wind times the gust of the grass at that place | The same call answers from B10c's gusts at the chain's own height |
 | 3 | Flame, embers, smoke, foot dust (`EffectWorld`) | The mean wind times a gust that has no place | Each Effect asks at its own place. Its [two sums of the wind](../design/effects.md) stay, so nothing jumps |
-| 4 | Grass (`GrassWind`) | Gusts from a noise that travels with the mean wind | Reads the wind map; the noise only fills in below the map's cell |
+| 4 | Grass (`GrassWind`) | Gusts from a noise that travels with the mean wind | Reads the wind map; a noise fills in below the map's cell. Went first, with 1 and 2, as its field would jump in a wind that turns; still fed with a constant |
 | 5 | Trees and bushes (`wind.slang`, `FoliageWind`) | A gust phase drawn by lot for each tree | Reads the wind map, so gusts run through a wood |
 | 6 | Clouds (`AtmospherePass.Clouds`) | Twice the ground's wind, summed Frame by Frame | Wind aloft from the map; the sum stays. Cover from the weather waits for the Weather look phase |
 | 7 | Water's ripples | A light breeze whatever the wind | With B10g |

@@ -21,6 +21,7 @@ struct GustHeader
     float4 along;        // xyz: m/s for each 1 of a pattern along the wind, in the camera frame's axes
     float4 across;       // xyz: across it
     float4 up;           // xyz: upwards
+    float4 mean;         // xyz: the mean wind at the camera, m/s, also where there are no gusts
 };
 
 // Two halves of a word. f16tof32 would ask the device for 16-bit types, which the engine doesn't turn on.

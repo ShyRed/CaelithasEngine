@@ -80,7 +80,7 @@ public sealed class GustMapTests
         var now = new UniverseTime(31 * Second);
         var before = map.Made;
         var none = map.Update(Wind.GustsAt(new double3(1, 0, 0), 5, new WindTime(now, now, 60)), new double3(1, 0, 0), new double3(Radius, 0, 0), FrameTransform.Identity, texels, 256);
-        Assert.Equal((default(GustHeader), before), (none, map.Made));
+        Assert.Equal((default(GustHeader), before), (none with { Mean = default }, map.Made));
     }
 
     private static WindTime TimeOf(int frame) => WindTime.AtRealPace(new((7 * Second) + (frame * Second / 60)));

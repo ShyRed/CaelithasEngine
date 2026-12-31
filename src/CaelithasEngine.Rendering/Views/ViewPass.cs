@@ -868,8 +868,15 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // The wind at a place, in m/s in its frame's axes: the mean one times the gust that passes there, as the grass below has it in the first
     // View. Before a View was drawn there are no gusts yet.
     [HotPath]
-    internal double3 WindAt(UniversePosition position)
+    internal double3 WindAt(UniversePosition position, double altitude)
     {
+        if (_content.Air is { } air)
+        {
+            var isThere = air.Frame == default || position.Frame == air.Frame;
+            var wind = GustMaps.WindAt(air, isThere ? position.Offset : _content.ToCamera(position.Frame, air.Frame).Apply(position.Offset), altitude);
+            return isThere ? wind : _content.ToCamera(air.Frame, position.Frame).ApplyDirection(wind);
+        }
+
         var speed = _content.Wind.Strength * (double)FoliageWind.SpeedUnit;
         if (speed > 0 && _grassFields.Length > 0 && _grassFields[0].AlongD != default)
         {
