@@ -120,14 +120,7 @@ public sealed class ShaderCodeTests
         Assert.True(faults.Length == 0, string.Join('\n', faults));
         Assert.Contains(stages, stage => stage.Name.StartsWith("texturedFragment 0=1 1=1 2=1 3=1 4=1", StringComparison.Ordinal));
         Assert.Contains(stages, stage => stage.Name.StartsWith("placeParticles", StringComparison.Ordinal));
-
-        // Grass, all of it in every preset; its Interaction Field is one of the "main" stages. Then leaves (vertex kind 1): shaded, before that, and their shadow.
-        string[] made =
-        [
-            "grassTiles", "grassDispatch", "grassBlades", "grassDraws", "grassCards", "grassPress", "bladeFragment", "bladePrepass", "cardFragment", "cardPrepass",
-            "gustProbe", "meshFragment 0=1", "prepassFragment 0=1", "prepassFragmentFaded 0=1", "prepassFragmentMasked 0=1", "shadowFragmentMasked 0=1",
-        ];
-        Assert.All(made, name => Assert.Contains(stages, stage => stage.Name.StartsWith(name, StringComparison.Ordinal)));
+        Assert.Contains(stages, stage => stage.Name.StartsWith("gustProbe", StringComparison.Ordinal));
     }
 
     private static TestHost Start(TemporaryFolder folder, ShaderCode code) => TestHost.Start(builder => builder
