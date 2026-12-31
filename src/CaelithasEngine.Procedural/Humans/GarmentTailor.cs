@@ -25,6 +25,9 @@ public sealed class GarmentTailor
     // How much further off each level lies, in metres: large triangles cut across what is round, and what is under them would come through.
     private static ReadOnlySpan<float> Spares => [0, 0.004f, 0.012f, 0.024f];
 
+    // The least that cloth faces the way the skin below does, as the cosine between them: a steep fold's side does by more.
+    private const float LeastFacing = 0.25f;
+
     private readonly LooseGarment _garment;
     private readonly GarmentForm _form;
     private readonly WrapSkin[] _skins;
@@ -100,6 +103,10 @@ public sealed class GarmentTailor
             var (along, around) = (spots[v - first].Along, turn * spots[v - first].Around);
             ref var vertex = ref mesh.Vertices[v];
             var at = vertex.Position;
+
+            // In a hollow tighter than it stands off, as a coarse level does at a throat, the cloth folds over itself and its own slope looks inwards: there it faces as the skin below does.
+            var way = turn * skin.Way(along, around);
+            vertex = Vector3.Dot(vertex.Normal, way) < LeastFacing ? vertex with { Normal = way } : vertex;
             var light = isInner ? 0.4f : skin.Light(along, around);
             var colour = Vector3.Clamp((wrap.Colour ?? _garment.Colour) * light * (1 + (_garment.Mottle * (float)_mottle.Sample(new double3(at.X, at.Y, at.Z)))), Vector3.Zero, Vector3.One) * 255;
             vertex = vertex with { Color = (uint)(colour.X + 0.5f) | ((uint)(colour.Y + 0.5f) << 8) | ((uint)(colour.Z + 0.5f) << 16) | 0xFF000000, TexCoord1 = default, TexCoord0 = vertex.TexCoord0 / HumanMeshGenerator.TileMetres, Tangent = skin.Tangent(along, around, vertex.Normal, turn) };
@@ -293,17 +300,21 @@ public sealed class GarmentTailor
             return At(along, around, Thickness * Smooth(open / 0.015f));
         }
 
-        private Vector3 At(float along, float around, float inside)
+        // Which way the skin faces over as wide a place as cloth stands off it: over a narrower one every small bump turns it, and the cloth gets dents.
+        public Vector3 Way(float along, float around)
         {
-            // Which way the skin faces over as wide a place as cloth stands off it: over a narrower one every small bump turns it, and the cloth gets dents.
             const float Wide = 0.02f;
-            var stop = StopAt(along);
             var (length, turn) = (Wide / _length, Wide / Math.Max(Skin(along, around), 0.05f));
             var (down, round) = (Under(along + length, around) - Under(along - length, around), Under(along, around + turn) - Under(along, around - turn));
             var way = Vector3.Cross(round, down);
 
             // At the tip of a peak it has no width: there it faces along the axis.
-            way = way.LengthSquared() > 1e-14f ? way : OnAxis(along - length) - OnAxis(along + length);
+            return Vector3.Normalize(way.LengthSquared() > 1e-14f ? way : OnAxis(along - length) - OnAxis(along + length));
+        }
+
+        private Vector3 At(float along, float around, float inside)
+        {
+            var stop = StopAt(along);
 
             // Close to the skin along a neckline, but only there: behind and on the shoulders it lies over everything.
             var start = Start(around);
@@ -312,7 +323,7 @@ public sealed class GarmentTailor
 
             // Never all of it to one side: cloth that lies on something has a thickness.
             room = Math.Max(room * (1 + (_wrap.Slack.Share * MathF.Cos(around - _wrap.Slack.Around))), Math.Min(room, Thickness));
-            return Under(along, around) + (Vector3.Normalize(way) * (room + Spare + Relief(along, around, stop).Height - inside));
+            return Under(along, around) + (Way(along, around) * (room + Spare + Relief(along, around, stop).Height - inside));
         }
 
         // The skin itself.
