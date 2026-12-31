@@ -59,6 +59,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-lakes.md](worlds-results-lakes.md): what W5g, lakes and dry basins, built and measured: how full lakes are on nine bodies against Earth, what tests found of lakes in the ground, and why rivers ran uphill beside them.
 - [worlds-results-many-bodies.md](worlds-results-many-bodies.md): what W2g built and measured: sizes of a body, memory and cache budgets.
 - [worlds-results-rivers.md](worlds-results-rivers.md): what W5d, the River Network, built and measured, part by part.
+- [worlds-results-rivers-sea.md](worlds-results-rivers-sea.md): where rivers meet the sea, before and after each of its rules.
 - [worlds-results-river-ground.md](worlds-results-river-ground.md): what W5e, the ground that rivers carve, built and measured.
 - [worlds-results-small-rivers.md](worlds-results-small-rivers.md): W5e's second part, small rivers and dry valleys.
 - [worlds-results-drainage.md](worlds-results-drainage.md): what W5a, routing and lakes, measured, and its rivers' weak spots.
@@ -81,4 +82,5 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [m4-horse.md](m4-horse.md): the plan for M4's slice B9: a horse, how it moves, a Seat for saddle and bench, riding; decisions, pieces, budget and risks.
 - [m4-swinging-chains.md](m4-swinging-chains.md): the plan for M4's slice B12: chains of bones that lag, fall and take the wind, for tails, hair, cloaks and banners; decisions, parts, cost and what it can't do.
 - [m4-weather.md](m4-weather.md): the plan for M4's second half, slice B10: weather core, wind, who moves over to it and in which order, then waves, clear water, boat, glider and cart; pieces, decisions, tests and budget.
+- [amd-safe-shaders.md](amd-safe-shaders.md): the plan for shaders that AMD's compiler can't break: one entry point per module, no null addresses, no pointers inside buffers, checks without a chip, ten steps and a careful first run; the compile-only proof that comes before them in [amd-safe-shaders-proof.md](amd-safe-shaders-proof.md).
 - [local-lights.md](local-lights.md): the plan for torch and campfire, the first part of M7's local lights, built beside M4: slices L1 to L5, budget and risks.

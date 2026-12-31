@@ -880,7 +880,7 @@ internal sealed unsafe partial class ViewPass
     // kind's specialisation constant, null for the card; the vertex input is PackedVertex's attributes at the locations
     // whose bits inputs sets, which its vertex entry point reads.
     private VkPipeline CreateCasterPipeline(
-        VkPipelineCache cache, VkShaderModule module, VkPipelineLayout layout, VertexKind? kind, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, uint inputs)
+        VkPipelineCache cache, PipelineShader module, VkPipelineLayout layout, VertexKind? kind, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, uint inputs)
     {
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
@@ -890,8 +890,8 @@ internal sealed unsafe partial class ViewPass
             var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &kindValue };
             var special = kind is null ? null : &specialization;
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = special };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = special };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex, SpecializationInfo = special };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment, SpecializationInfo = special };
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)PackedVertex.Bytes, InputRate = VkVertexInputRate.Vertex };
             var attribute = stackalloc VkVertexInputAttributeDescription[5];
             var attributes = 0;
@@ -910,7 +910,7 @@ internal sealed unsafe partial class ViewPass
                 VertexAttributeDescriptionCount = attributes,
                 VertexAttributeDescriptions = attribute,
             };
-            return CreateDepthOnlyPipeline(_gpu, cache, layout, stages, fragmentName.IsEmpty ? 1 : 2, &vertexInput);
+            return CreateDepthOnlyPipeline(_gpu, module, cache, layout, stages, fragmentName.IsEmpty ? 1 : 2, &vertexInput);
         }
     }
 
@@ -918,8 +918,8 @@ internal sealed unsafe partial class ViewPass
     // depth, a caster nearer the sun than the cascade's Toward reach still casts, flattened onto its near plane;
     // elsewhere it is clipped.
     internal static VkPipeline CreateDepthOnlyPipeline(
-        GpuDevice gpu, VkPipelineCache cache, VkPipelineLayout layout, VkPipelineShaderStageCreateInfo* stages, int stageCount, VkPipelineVertexInputStateCreateInfo* vertexInput,
-        VkCompareOp compare = VkCompareOp.Greater)
+        GpuDevice gpu, PipelineShader shader, VkPipelineCache cache, VkPipelineLayout layout, VkPipelineShaderStageCreateInfo* stages, int stageCount,
+        VkPipelineVertexInputStateCreateInfo* vertexInput, VkCompareOp compare = VkCompareOp.Greater)
     {
         var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
         var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -956,9 +956,6 @@ internal sealed unsafe partial class ViewPass
             DynamicState = &dynamic,
             Layout = layout,
         };
-        VkPipeline pipeline;
-        var device = gpu.Device;
-        GpuDevice.Check(device.PInvoke.vkCreateGraphicsPipelines.Invoke(device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-        return pipeline;
+        return shader.CreateGraphics(cache, info);
     }
 }

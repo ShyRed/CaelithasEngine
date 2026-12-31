@@ -44,8 +44,9 @@ internal struct TerrainWater : IAddressRecord
     public float4 Swash;
     public WaveRows Waves;
 
-    // Of a terrain without liquid beside one that has some.
-    public static TerrainWater None(ulong zeros) => new() { Depths = zeros, Lines = zeros, Thirds = zeros, ShoreRow = NoRow };
+    // Of a terrain without liquid, whose Nodes no liquid's pipeline draws. pool: its Tile Pool, which has more bytes a sample than depths and lines, so
+    // any index of theirs lies in it. The thirds are asked first for where a slot's own begin, and zeros say that it has none.
+    public static TerrainWater None(ulong pool, ulong zeros) => new() { Depths = pool, Lines = pool, Thirds = zeros, ShoreRow = NoRow };
 
     // The liquid of a terrain whose depths and river lines the Tile Pool keeps at these addresses, for an eye in body axes. seconds: the
     // ripples' clock.
@@ -109,7 +110,7 @@ internal struct TerrainWater : IAddressRecord
         private float4 _first;
     }
 
-    public readonly string? NullAddress =>
+    public readonly string? WrongAddress(ulong zeros) =>
         Depths == 0 ? nameof(Depths) :
         Lines == 0 ? nameof(Lines) :
         Thirds == 0 ? nameof(Thirds) : null;

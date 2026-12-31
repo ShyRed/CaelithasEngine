@@ -164,13 +164,22 @@ public sealed unsafe partial class GpuDevice : IDisposable
     /// <summary>The features enabled on the device: every required one, and the optional ones it offers.</summary>
     public DeviceFeatures EnabledFeatures { get; }
 
-    // The address of ZeroBytes of zeros, for every address in a record or push constants that has nothing to point at: a number or a flag says so, never
-    // a 0 in its place. A shader's branch that keeps from a null address isn't enough, as AMD's compiler may read through it before the branch
-    // (docs/design/rendering.md). Shaders never write here. What is longer, such as the Interaction Field, gives an address of its own.
+    // The address of ZeroBytes of zeros, for an address in a record or push constants when there is nothing it could point at: a number or a flag says so,
+    // never a 0 in its place. A shader's branch that keeps from a null address isn't enough, as AMD's compiler may read through it before the branch
+    // (docs/design/rendering.md).
+    // - No shader writes here. What one writes gets the real buffer, or Scratch.
+    // - Such an early read comes with the index the shader worked out, however large. So this is only for reads that end within ZeroBytes; where a real
+    //   buffer of that size exists, hand that over.
+    // - A record that holds addresses itself is never read from here: its own would be 0.
     internal ulong Zeros { get; }
 
-    // More than any one record or table that a shader reads through one of these addresses.
     internal const int ZeroBytes = 64 * 1024;
+
+    // The address of ScratchBytes that a shader may write when it has no use for what it counts or writes there. Nobody reads it for a result, and what it
+    // holds isn't known.
+    internal ulong Scratch => Zeros + ZeroBytes;
+
+    internal const int ScratchBytes = 256;
 
     /// <summary>Whether the validation layer runs.</summary>
     public bool IsValidating => _validation is not null;
@@ -455,23 +464,23 @@ public sealed unsafe partial class GpuDevice : IDisposable
         }
     }
 
-    // Under validation, that a record handed to a shader has no address 0. Costs a comparison without.
+    // Under validation, that a record handed to a shader has no address 0 and none of the zeros' that it writes. Costs a comparison without.
     [HotPath]
     internal void CheckAddresses<T>(in T record)
         where T : unmanaged, IAddressRecord
     {
         if (IsValidating)
         {
-            ThrowIfNullAddress(record);
+            ThrowIfWrongAddress(record, Zeros);
         }
     }
 
-    internal static void ThrowIfNullAddress<T>(in T record)
+    internal static void ThrowIfWrongAddress<T>(in T record, ulong zeros)
         where T : unmanaged, IAddressRecord
     {
-        if (record.NullAddress is { } field)
+        if (record.WrongAddress(zeros) is { } field)
         {
-            throw new InvalidOperationException($"{typeof(T)}.{field} is a null address, which some GPU drivers read whatever branch the shader puts before it: give it GpuDevice.Zeros and a flag or a count that says there is nothing.");
+            throw new InvalidOperationException($"{typeof(T)}.{field} is a null address, which some GPU drivers read whatever branch the shader puts before it, or the zeros that all share though a shader writes there. Give it a real buffer, or GpuDevice.Zeros or Scratch, and a flag or a count that says there is nothing.");
         }
     }
 
@@ -479,14 +488,14 @@ public sealed unsafe partial class GpuDevice : IDisposable
     {
         var info = new VkBufferCreateInfo
         {
-            Size = (Brutal.ByteSize64)ZeroBytes,
+            Size = (Brutal.ByteSize64)(ZeroBytes + ScratchBytes),
             Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
             SharingMode = VkSharingMode.Exclusive,
         };
         var allocation = new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto, Flags = VmaAllocationCreateFlags.HostAccessSequentialWriteBit | VmaAllocationCreateFlags.MappedBit };
         Check(Allocator.CreateBuffer(info, allocation, out var buffer, out var memory, out var allocated), "vmaCreateBuffer");
-        NativeMemory.Clear(allocated.PMappedData, ZeroBytes);
-        Check(Allocator.FlushAllocation(memory, default, (Brutal.ByteSize)ZeroBytes), "vmaFlushAllocation");
+        NativeMemory.Clear(allocated.PMappedData, ZeroBytes + ScratchBytes);
+        Check(Allocator.FlushAllocation(memory, default, (Brutal.ByteSize)(ZeroBytes + ScratchBytes)), "vmaFlushAllocation");
         return (buffer, memory, Unsafe.BitCast<VkDeviceAddress, ulong>(Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = buffer })));
     }
 

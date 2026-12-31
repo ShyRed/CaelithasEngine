@@ -90,12 +90,13 @@ public sealed partial class MaterialShaderTests : IDisposable
         foreach (var shader in shaders)
         {
             Assert.True(shader.Succeeded, shader.Diagnostics);
+            HoldsEachEntryPointAlone(shader);
         }
 
         // CompactPush: nine addresses and the command count, padded; CullPush: nine, the area, the planes and three counts,
         // padded to 16 bytes; TerrainDraw.CullPush: the projection, five addresses, the area and four counts;
         // ViewEdges: the View's area and near plane, padded; the Impostor bake: the materials' address, a row and four
-        // vectors; its resolve: two addresses and four counts; the GPU Scatter's: eight addresses, the base quaternion and whether it is probed,
+        // vectors; its resolve: two addresses and four counts; the GPU Scatter's: eight addresses and the base quaternion,
         // for both entry points; the Ground Cover map's: two addresses, two vectors, its two bands and its shift, and the flower cover, padded; the
         // grass's Interaction Field: three addresses, three places, two counts, the rectangle's corner, the last rectangle and the rise; ViewPass.DrawPush, per preset: eight device addresses, the last the mesh table, and the
         // Impostor's the same; TerrainDraw.DrawConstants, per preset: the full 128 bytes.
@@ -105,7 +106,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(32, shaders[3].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[4].Layout.PushConstantBytes);
         Assert.Equal(32, shaders[5].Layout.PushConstantBytes);
-        Assert.Equal(96, shaders[6].Layout.PushConstantBytes);
+        Assert.Equal(80, shaders[6].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[7].Layout.PushConstantBytes);
         Assert.Equal(96, shaders[8].Layout.PushConstantBytes);
         Assert.Equal((ShadingPreset.All.Length * 3) + GrassDraw.Shaders.Length, shaders.Count - 9);
@@ -191,6 +192,41 @@ public sealed partial class MaterialShaderTests : IDisposable
             Assert.True(bare == 0, $"{request.Module}: {bare} of {results.Count} float operations may be fused or reordered.");
             Assert.True(name is not ("terrain" or "mesh" or "impostor") || positions.Count > 0, $"{request.Module}: no vertex position.");
             Assert.True(positions.IsSubsetOf(invariant), $"{request.Module}: a vertex position is not Invariant.");
+        }
+    }
+
+    // What a pipeline's stage gets: a module with its entry point and no other, as AMD's compiler loses addresses beside others (docs/research/amd-shader-compiler.md),
+    // and every other word as Slang wrote it, so no shader's result changes.
+    private static void HoldsEachEntryPointAlone(CompiledShader shader)
+    {
+        // OpEntryPoint, OpExecutionMode and OpExecutionModeId; an entry point names its function in its third word, a mode in its second.
+        var whole = Instructions(shader.Spirv);
+        var rest = Rest(whole);
+        foreach (var entry in shader.Layout.EntryPoints)
+        {
+            // Slang names an entry point that has its module to itself "main".
+            var name = System.Text.Encoding.UTF8.GetBytes(shader.Layout.EntryPoints.Length == 1 ? "main" : entry.Name);
+            var cut = Instructions(SpirvEntryPoint.Only(shader.Spirv, name));
+            var only = Assert.Single(cut, i => (i[0] & 0xFFFF) == 15);
+            Assert.True(MemoryMarshal.AsBytes(only.AsSpan(3)).StartsWith(name), $"{shader.Request.Module}: not {entry.Name}");
+            Assert.Equal(Modes(whole).Where(mode => mode[1] == only[2]), Modes(cut));
+            Assert.True(rest.AsSpan().SequenceEqual(Rest(cut)), $"{shader.Request.Module}: {entry.Name} alone isn't the shader that Slang wrote.");
+        }
+
+        static IEnumerable<uint[]> Modes(List<uint[]> instructions) => instructions.Where(i => (i[0] & 0xFFFF) is 16 or 331);
+
+        static uint[] Rest(List<uint[]> instructions) => [.. instructions.Where(i => (i[0] & 0xFFFF) is not (15 or 16 or 331)).SelectMany(i => i)];
+
+        static List<uint[]> Instructions(ReadOnlyMemory<byte> spirv)
+        {
+            var words = MemoryMarshal.Cast<byte, uint>(spirv.Span);
+            var all = new List<uint[]> { words[..5].ToArray() };
+            for (var at = 5; at < words.Length; at += (int)(words[at] >> 16))
+            {
+                all.Add(words.Slice(at, (int)(words[at] >> 16)).ToArray());
+            }
+
+            return all;
         }
     }
 

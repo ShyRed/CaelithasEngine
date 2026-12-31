@@ -30,7 +30,7 @@ internal sealed unsafe partial class TerrainDraw
     private readonly Work[] _works = new Work[Swapchain.FramesInFlight];
     private readonly Readback[] _readbacks = new Readback[Swapchain.FramesInFlight];
     private readonly List<(long Frame, VkBuffer Buffer, VmaAllocation Memory)> _retiredBits = [];
-    private VkShaderModule _cullModule;
+    private PipelineShader _cullModule = null!;
     private VkDescriptorSetLayout _cullSetLayout;
     private VkPipelineLayout _cullLayout;
     private Bits _bits;
@@ -362,13 +362,7 @@ internal sealed unsafe partial class TerrainDraw
         VkDescriptorSetLayout setLayout;
         GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
         _cullSetLayout = setLayout;
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-            _cullModule = module;
-        }
+        _cullModule = new PipelineShader(_device, shader);
 
         var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(CullPush) };
         var layoutInfo = new VkPipelineLayoutCreateInfo { SetLayoutCount = 1, SetLayouts = &setLayout, PushConstantRangeCount = 1, PushConstantRanges = &range };
@@ -386,11 +380,10 @@ internal sealed unsafe partial class TerrainDraw
             {
                 var info = new VkComputePipelineCreateInfo
                 {
-                    Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _cullModule, Name = name, SpecializationInfo = &specialization },
+                    Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name, SpecializationInfo = &specialization },
                     Layout = layout,
                 };
-                VkPipeline pipeline;
-                GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+                var pipeline = _cullModule.CreateCompute(cache, info);
                 _cullPipelines[phase] = pipeline;
             }
         }
@@ -427,7 +420,6 @@ internal sealed unsafe partial class TerrainDraw
 
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _cullLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _cullSetLayout, null);
-        table.vkDestroyShaderModule.Invoke(_device.Handle, _cullModule, null);
     }
 
     private Work CreateWork(long bytes)
@@ -511,12 +503,12 @@ internal sealed unsafe partial class TerrainDraw
         public uint Levels;
         public uint LateBase;
 
-        public readonly string? NullAddress =>
+        public readonly string? WrongAddress(ulong zeros) =>
             Records == 0 ? nameof(Records) :
             Culls == 0 ? nameof(Culls) :
-            Commands == 0 ? nameof(Commands) :
-            Visible == 0 ? nameof(Visible) :
-            Visibility == 0 ? nameof(Visibility) : null;
+            Commands == 0 || Commands == zeros ? nameof(Commands) :
+            Visible == 0 || Visible == zeros ? nameof(Visible) :
+            Visibility == 0 || Visibility == zeros ? nameof(Visibility) : null;
     }
 
     // The ring: every NodeRecord, every NodeCull, two empty commands per batch, then the shadow cascades' records,

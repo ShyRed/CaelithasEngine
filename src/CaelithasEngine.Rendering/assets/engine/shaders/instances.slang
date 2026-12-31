@@ -52,7 +52,7 @@ struct ViewConstants
     ShadowConstants shadow;
     float2* materials;   // the material table (MaterialTable): its DFG table, then a MaterialRecord per row, for the
                          // draws that push no address of it (terrain.slang)
-    AmbientLight* ambient; // this View's sky light (sky-light.slang); zeros in a cascade
+    AmbientLight* ambient; // this View's sky light (sky-light.slang); a caster has the first View's and reads none
     float4 wind;         // xyz: the Zone's Wind in frame axes, its direction times its strength (speed over 10 m/s, at
                          // most 3); 0 in a cascade that keeps the rest pose; w: its gusts (wind.slang)
     float4 windTime;     // x: seconds into WindPeriod; y: the focal length (projection.y) of the camera whose distance
@@ -96,7 +96,7 @@ struct ViewConstants
                          // transmittance towards the sun from the View's camera instead (cloudSunThrough)
     float* cloudSunThrough; // the clouds' transmittance along this View's ray to the sun (the clouds pass's sunMain, which
                          // the glare reads too); 0 without clouds
-    float4* terrainWater; // per terrain in this View, TerrainWater in water.slang; zeros with no liquid and in a cascade
+    float4* terrainWater; // per terrain in this View, TerrainWater in water.slang, a dry one's too; a caster has the first View's and reads none
     float4 groundCover0; // rows from view axes, camera-relative, into the Ground Cover map (ambient.slang's
     float4 groundCover1; // groundCoverAt): x and y in texels across it
     float4 groundCover2; // the same into the last anchor's map while the new one fades in; 0 otherwise
@@ -107,10 +107,10 @@ struct ViewConstants
                          // z: the blades' far distance; w: the fallen leaves' (GrassDraw.Cards), 0 with no grass
     float4 groundCoverShift; // xy: the map's centre in texels from its anchor's, which places its texels in the images,
                          // toroidally (GroundCover.MapFrame.Shift); zw: the last anchor's map's
-    float4* terrainLooks; // per terrain in this View, 91 rows (TerrainLook in terrain.slang); zeros in a cascade
-    uint* meshData;      // the mesh buffer, for the radii its Foliage meshes keep in it (MeshRow.arrival.w); zeros in a cascade
-    PlacedInstance* placements; // this View's Foliage instances the cull placed (placement.slang); zeros in a cascade
-    int* placementsLeft; // how many more placements holds, counted down by the cull, below 0 once it is full; zeros in a cascade
+    float4* terrainLooks; // per terrain in this View, 91 rows (TerrainLook in terrain.slang); a caster has the first View's and reads none
+    uint* meshData;      // the mesh buffer, for the radii its Foliage meshes keep in it (MeshRow.arrival.w); a caster has the first View's and reads none
+    PlacedInstance* placements; // this View's Foliage instances the cull placed (placement.slang); a caster has the first View's and reads none
+    int* placementsLeft; // how many more placements holds, counted down by the cull, below 0 once it is full; a caster has a scratch word
     float4 localLights;  // x: this View's local lights, 0 for none and in a cascade; y: its first cell; z: its first light
                          // (lights.slang)
     float4 localLook;    // x: the luminance, pre-exposed, from which what local lights light holds its colour (hold-color.slang);

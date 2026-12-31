@@ -29,7 +29,7 @@ internal sealed unsafe class LocalExposurePass : IDisposable
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
@@ -62,13 +62,7 @@ internal sealed unsafe class LocalExposurePass : IDisposable
         {
             ref var table = ref _device.PInvoke;
             var handle = _device.Handle;
-            fixed (byte* code = shader.Spirv.Span)
-            {
-                var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-                VkShaderModule module;
-                GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                _module = module;
-            }
+            _module = new PipelineShader(_device, shader);
 
             var samplerInfo = new VkSamplerCreateInfo
             {
@@ -174,7 +168,6 @@ internal sealed unsafe class LocalExposurePass : IDisposable
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
         table.vkDestroySampler.Invoke(handle, _sampler, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
     [HotPath]
@@ -225,12 +218,10 @@ internal sealed unsafe class LocalExposurePass : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return _module.CreateCompute(cache, info);
         }
     }
 

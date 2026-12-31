@@ -43,7 +43,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private readonly ViewContent _content;
-    private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
+    private readonly PipelineShader[] _modules = new PipelineShader[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _caster;
 
@@ -168,13 +168,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         var handle = _device.Handle;
         for (var i = 0; i < _modules.Length; i++)
         {
-            fixed (byte* code = shaders[i].Spirv.Span)
-            {
-                var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shaders[i].Spirv.Length, Code = (int*)code };
-                VkShaderModule module;
-                GpuDevice.Check(vk.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                _modules[i] = module;
-            }
+            _modules[i] = new PipelineShader(_device, shaders[i]);
         }
 
         // Set 0: the material table's bindless set, which the textured ground reads; set 1: the sun's shadow maps, laid
@@ -337,7 +331,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 batch = default;
                 _motion[index] = default;
                 _looks[index] = default;
-                ClearWater(index);
+                ClearWater(terrain, index);
                 if (draw)
                 {
                     batch = Prepare(terrain, views[v], target, textured, classes, layers, sward, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
@@ -808,11 +802,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         ref var table = ref _device.PInvoke;
         StopSteps();
         DestroyDrawPipelines();
-        foreach (var module in _waterModules)
-        {
-            table.vkDestroyShaderModule.Invoke(_device.Handle, module, null);
-        }
-
         table.vkDestroyPipeline.Invoke(_device.Handle, _caster, null);
         if (_hasSteps)
         {
@@ -821,10 +810,6 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _shadowSetLayout, null);
-        foreach (var module in _modules)
-        {
-            table.vkDestroyShaderModule.Invoke(_device.Handle, module, null);
-        }
     }
 
     // One View's selection of one terrain, as records in double relative to its camera, each with its culling sphere
@@ -1490,7 +1475,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the
     // ground bit; the shading draws' into the Scene Target, testing depth EQUAL and writing neither; or the wireframe's
     // lines over it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false, bool thirds = false)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false, bool thirds = false)
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
@@ -1515,8 +1500,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             entries[5] = new VkSpecializationMapEntry { ConstantID = 5, Offset = (Brutal.ByteSize32)(5 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
             var specialization = new VkSpecializationInfo { MapEntryCount = 6, MapEntries = entries, DataSize = (Brutal.ByteSize64)(6 * sizeof(uint)), Data = values };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment, SpecializationInfo = &specialization };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -1585,9 +1570,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 DynamicState = &dynamic,
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return module.CreateGraphics(cache, info);
         }
     }
 
@@ -1600,9 +1583,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             var value = step ? 1u : 0u;
             var entry = new VkSpecializationMapEntry { ConstantID = 2, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &value };
-            var stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _modules[0], Name = vertex, SpecializationInfo = &specialization };
+            var stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex, SpecializationInfo = &specialization };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
-            return ViewPass.CreateDepthOnlyPipeline(_gpu, cache, _layout, &stage, 1, &vertexInput);
+            return ViewPass.CreateDepthOnlyPipeline(_gpu, _modules[0], cache, _layout, &stage, 1, &vertexInput);
         }
     }
 
@@ -1640,7 +1623,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         public ulong Nodes;
         public ulong View;
 
-        public readonly string? NullAddress =>
+        public readonly string? WrongAddress(ulong zeros) =>
             Pool == 0 ? nameof(Pool) :
             PoolLow == 0 ? nameof(PoolLow) :
             Nodes == 0 ? nameof(Nodes) :

@@ -45,7 +45,7 @@ internal sealed unsafe class InteractionField : IDisposable
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _pipeline;
     private readonly Buffer[] _fields = new Buffer[2];
@@ -93,13 +93,7 @@ internal sealed unsafe class InteractionField : IDisposable
         _gpu = gpu;
         _device = gpu.Device;
         ref var table = ref _device.PInvoke;
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
-            _module = module;
-        }
+        _module = new PipelineShader(_device, shader);
 
         var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(Push) };
         var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
@@ -111,11 +105,10 @@ internal sealed unsafe class InteractionField : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+            var pipeline = _module.CreateCompute(cache, info);
             _pipeline = pipeline;
         }
 
@@ -132,6 +125,9 @@ internal sealed unsafe class InteractionField : IDisposable
 
     // What the blades read this Frame, once Record has run: the fields' addresses, 0 for none, and the lattice's axes.
     public InteractionFrame Current { get; private set; }
+
+    // A field of that size, for the blades' settings while no grass is pressed. What it holds doesn't count.
+    public ulong AnyField => _fields[_current].Address;
 
     // The contacts within reach this Frame.
     public int Contacts => _count;
@@ -393,7 +389,6 @@ internal sealed unsafe class InteractionField : IDisposable
         ref var table = ref _device.PInvoke;
         table.vkDestroyPipeline.Invoke(_device.Handle, _pipeline, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
-        table.vkDestroyShaderModule.Invoke(_device.Handle, _module, null);
     }
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
@@ -454,9 +449,9 @@ internal sealed unsafe class InteractionField : IDisposable
         public int4 LastLive;
         public float4 Rise;
 
-        public readonly string? NullAddress =>
+        public readonly string? WrongAddress(ulong zeros) =>
             Last == 0 ? nameof(Last) :
-            Next == 0 ? nameof(Next) :
+            Next == 0 || Next == zeros ? nameof(Next) :
             Contacts == 0 ? nameof(Contacts) : null;
     }
 

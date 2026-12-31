@@ -7,6 +7,52 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// or the sea, without a gap and without crossing another.</summary>
 public sealed class HeldWatersTests
 {
+    // Water that has come to the sea is gone from the map: a coarse cell of land with a piece of the sea in it sends none on, or the river below it would begin
+    // as wide as the one that ended there (#697). A body without a sea has the waters it had before there was such a rule, to the bit.
+    [Theory]
+    [InlineData(1, 0.7, false)]
+    [InlineData(3, 0.4, true)]
+    [InlineData(1, 0, true)]
+    public void Water_ThatHasComeToTheSea_RunsNoFarther(ulong seed, double ocean, bool hasLakes)
+    {
+        var recipe = new BodyRecipe { Seed = seed, OceanShare = ocean, Rainfall = 1, Lakes = hasLakes ? Lakes.Natural : new Lakes() };
+        var map = SharedBodies.Bake(recipe);
+        var (shape, fine) = (new MapShape(recipe, map), BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size));
+        var (ground, body) = (new FineGround(shape, fine), new BodyInput(recipe));
+        var wear = CoarseWear.Of(recipe, map, shape)!;
+        var without = new HeldWaters(map, ground, HeightLimits.Of(body), recipe.Seed.Derive("river-ways"), 1 - RiverField.ShareOf(recipe, map), LakeParameters.Of(body));
+        Assert.True(wear.Lay(int.MaxValue) && without.Lay(int.MaxValue));
+        var waters = wear.Waters;
+
+        var (height, lake) = (map.Layer<float>("height"), map.Layer<int>("lake"));
+        var (atTheSea, less) = (0, 0);
+        for (var block = 0; block < map.Grid.Count; block++)
+        {
+            var first = waters.FirstCellOf(block);
+            var cells = Enumerable.Range(0, 16).Select(k => first + (k % 4) + (k / 4 * fine.Size));
+            if (height[block] >= 0 && (lake[block] < 0 || waters.Taken.Contains(block)) && cells.Any(cell => waters.At(cell, ground.At(cell), out _) == Water.Sea))
+            {
+                atTheSea++;
+                Assert.True(waters.NextOf(block) < 0 && !waters.IsHeld(block), $"Coarse cell {block} holds a piece of the sea and sends its water on to {waters.NextOf(block)}.");
+            }
+
+            less += waters.WaterOf(block) < without.WaterOf(block) ? 1 : 0;
+            if (ocean == 0)
+            {
+                Assert.Equal((without.WaterOf(block), without.NextOf(block), without.IsHeld(block)), (waters.WaterOf(block), waters.NextOf(block), waters.IsHeld(block)));
+            }
+        }
+
+        if (ocean > 0)
+        {
+            Assert.True(atTheSea > 50 && less > 50, $"{atTheSea} coarse cells of land hold a piece of the sea, {less} get less water.");
+            return;
+        }
+
+        Assert.Equal((0, 0, without.RiverCells), (atTheSea, less, waters.RiverCells));
+        Assert.All(Enumerable.Range(0, waters.RiverCells), river => Assert.Equal(without.RiverAt(river), waters.RiverAt(river)));
+    }
+
     [Theory]
     [InlineData("Earth's size", 64)]
     [InlineData("no sea", 64)]
