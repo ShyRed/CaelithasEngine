@@ -79,7 +79,15 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 Horse and rider together: at Low on the AMD integrated GPU 0.5 ms [calc], where one plain body took 0.19 [M]; at Ultra on the RTX 5090 under 0.25 ms [calc]; main thread 0.05 ms [A]. Near by 10,000 triangles at Low and 30,000 at Ultra, hair and saddle included.
 
-**The world may cost more than the horse.** At 12 m/s instead of 3 the p95 Frame went from 11.5 to 16 ms on a laptop RTX 3070 [M] ([source](worlds-results-runtime.md#smooth-play)). On the integrated GPU nobody has measured it. Piece 4 does, with the camera alone; if it doesn't hold, the gallop waits.
+**The world may cost more than the horse.** At 12 m/s instead of 3 the p95 Frame went from 11.5 to 16 ms on a laptop RTX 3070 [M] ([source](worlds-results-runtime.md#smooth-play)). On the integrated GPU nobody has measured it, as that chip is off for now; until it is, the gallop waits there.
+
+**On the RTX 5090 it hardly costs more** [M]: the camera alone at the forest's edge, Ultra at 1080p, two windows of 12 s each by turns, over ground it had been over once before (2027-01-01).
+
+| | 3 m/s | 9 m/s |
+| --- | --- | --- |
+| GPU, p50 and p95 | 3.85 and 4.5 to 4.8 ms | 4.1 and 4.7 to 4.8 ms |
+| Main thread, p50 and p95 | 2.7 and 3.2 ms | 2.7 and 3.4 to 3.5 ms |
+| Frames slower than 60 a second | 0 | 0 |
 
 ## Risks
 
