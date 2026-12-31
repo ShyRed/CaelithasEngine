@@ -240,7 +240,8 @@ internal sealed unsafe class MistPass : IDisposable
             }
 
             (grid.LastFrame, grid.LastExposure, grid.Now) = (_views.Frame, exposure, 1 - grid.Now);
-            push.Area = new float4((float)_content.Atmosphere!.BodyAt(v).Body.Mist!.Value.LocalLights, 0, 0, 0);
+            var layer = _content.Atmosphere!.BodyAt(v).Body.Mist!.Value;
+            push.Area = new float4((float)layer.LocalLights, Math.Max((float)layer.LocalLightsNear, 1e-3f), 0, 0);
             Ready(commands, grid);
             Bind(commands, VkPipelineBindPoint.Compute, pass.Slot, grid, push);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _light);

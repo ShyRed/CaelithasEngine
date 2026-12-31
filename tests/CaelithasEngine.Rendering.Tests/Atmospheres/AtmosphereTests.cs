@@ -1491,11 +1491,11 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var lamp = renderer.AddLight(new UniversePosition(zone, new double3(3, 4, -10)));
         (lamp.Candela, lamp.Reach) = (100, 40);
         var glow = Air() - dark;
-        var expected = MistTests.FineGlow(0.01, 10, 3, 40, 30) * lamp.Candela;
+        var expected = MistTests.FineGlow(0.01, 10, 3, 40, 30, mist.LocalLightsNear) * lamp.Candela;
         // The block's near face, 0.75 m from the lamp and 1.5 m wide, hides the air up to 45° to both sides.
         block.Position = new UniversePosition(zone, new double3(1.5, 4, -10));
         var shaft = Air() - dark;
-        var expectedShaft = MistTests.FineGlow(0.01, 10, 3, 40, 30, shaded: 3) * lamp.Candela;
+        var expectedShaft = MistTests.FineGlow(0.01, 10, 3, 40, 30, mist.LocalLightsNear, shaded: 3) * lamp.Candela;
         block.Position = new UniversePosition(zone, new double3(0, 50, 0));
 
         // A lamp with a beam: across the line it lights the same air, but only where the beam passes; turned away it lights none of it.

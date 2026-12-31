@@ -79,7 +79,8 @@ internal static class MistMath
                 mean += window * window * Phase(-along / Math.Sqrt(Math.Max(square, 1e-8))) / GlowSteps;
             }
 
-            light += through * (1 - passes) * mean * angle / (h * (b - a));
+            var near = mist.LocalLightsNear > 0 ? Math.Min(SliceDepth(k + 0.5, slices) / mist.LocalLightsNear, 1) : 1;
+            light += through * (1 - passes) * mean * angle / (h * (b - a)) * mist.LocalLights * near * near * (3 - (2 * near));
             through *= passes;
         }
 

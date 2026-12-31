@@ -20,7 +20,8 @@ import shading;
     float4 layer;        // x: scattering a metre at the layer's base; y: metres it thins to 1/e over; z: the eye's height
                          // above its base; w: 1 / (2 x the body's radius)
     float4 area;         // the View's area in the target's pixels: xy offset, zw size; for the dispatches x: how much of the
-                         // local lights' light the mist takes, MistLayer.LocalLights
+                         // local lights' light the mist takes, MistLayer.LocalLights; y: metres before the eye over which
+                         // it comes in, MistLayer.LocalLightsNear, over 0
     float4 last0;        // rows from view axes, camera-relative, into the last Frame's
     float4 last1;
     float4 last2;
@@ -162,6 +163,9 @@ static const float GlowSpread = 0.28;
 // square's fall is added up in closed form, and the points where the shadow, the angle and the reach are looked up lie at even angles
 // seen from the light, close together where it is near (Kulla and Fajardo 2012). It needs no other Frames to settle: a carried torch
 // leaves no trail and a fire that is put out leaves no glow, and it doesn't flicker as a chance point does.
+//
+// Right before the eye the glow fades out: a torch in the player's own hand lights that air most, straight into the eye, and hid the wood
+// it should light.
 [shader("compute")]
 [numthreads(4, 4, 4)]
 void mistGlow(uint3 id : SV_DispatchThreadID)
@@ -173,6 +177,7 @@ void mistGlow(uint3 id : SV_DispatchThreadID)
 
     float4 info = view->localLights;
     float2 scales = view->projection.xy;
+    float comesIn = 0.0;
     float3 sum = float3(0.0);
     if (lit[id].a > 1e-7)
     {
@@ -180,6 +185,7 @@ void mistGlow(uint3 id : SV_DispatchThreadID)
         float along = length(ray);
         float3 direction = ray / along;
         float middle = sliceDepth(float(id.z) + 0.5);
+        comesIn = smoothstep(0.0, area.y, middle * along);
         float start = sliceDepth(float(id.z)) * along;
         float end = sliceDepth(float(id.z) + 1.0) * along;
         float2 width = 2.0 * middle / (scales * float2(grid.xy));
@@ -224,7 +230,7 @@ void mistGlow(uint3 id : SV_DispatchThreadID)
     }
 
     // Beside a small lamp more than a half float holds.
-    glow[id] = float4(min(sum * area.x, float3(60000.0)), 0.0);
+    glow[id] = float4(min(sum * (area.x * comesIn), float3(60000.0)), 0.0);
 }
 
 [shader("compute")]
