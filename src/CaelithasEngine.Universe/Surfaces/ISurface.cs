@@ -78,7 +78,7 @@ public interface ISurface
     /// <para>
     /// Never less than <see cref="LevelError"/>. It must not grow with the level, nor from a Node to one inside it. It
     /// comes from the Recipe alone, never from what was built so far. Selection keeps the answers for the Nodes it sees, but
-    /// asks up to some twenty times for each new one, and for all of them when the ground changes: keep it as cheap as
+    /// asks up to some thirty times for each new one, and for all of them when the ground changes: keep it as cheap as
     /// <see cref="Bounds"/>.
     /// </para>
     /// <para>
