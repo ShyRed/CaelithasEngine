@@ -19,9 +19,10 @@ public sealed class HeldWatersTests
         var map = SharedBodies.Bake(recipe);
         var (shape, fine) = (new MapShape(recipe, map), BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size));
         var (ground, body) = (new FineGround(shape, fine), new BodyInput(recipe));
-        var waters = CoarseWear.Of(recipe, map, shape)!.Waters;
+        var wear = CoarseWear.Of(recipe, map, shape)!;
         var without = new HeldWaters(map, ground, HeightLimits.Of(body), recipe.Seed.Derive("river-ways"), 1 - RiverField.ShareOf(recipe, map), LakeParameters.Of(body));
-        Assert.True(waters.Lay(int.MaxValue) && without.Lay(int.MaxValue));
+        Assert.True(wear.Lay(int.MaxValue) && without.Lay(int.MaxValue));
+        var waters = wear.Waters;
 
         var (height, lake) = (map.Layer<float>("height"), map.Layer<int>("lake"));
         var (atTheSea, less) = (0, 0);

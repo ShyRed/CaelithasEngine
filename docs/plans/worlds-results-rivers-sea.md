@@ -23,7 +23,7 @@ The coarse map sent all of a river's water on below a bay. A river that had ende
 
 | River Country, Thousand Islands, One Continent and Salt Lakes together | Before | Now |
 | --- | --- | --- |
-| Rivers that begin over 300 m wide | 479 | 262 |
+| Rivers that begin over 300 m wide | 482 | 262 |
 | Strips of river land in the sea's own water, 1 km and more | 90, 744 km | 59, 357 km |
 | Such strips in any low ground | 492, 5,551 km | 438, 4,906 km |
 | Rivers that end on land or in under 4 m of water | 175 of 4,052 | 76 of 2,537 |
@@ -33,5 +33,7 @@ The coarse map sent all of a river's water on below a bay. A river that had ende
 - **Rivers get shorter:** one that ran on past an inlet ends in it. 100 are shorter by 50 km and more, the longest by some 100 km; none of them ends on land. Ten short pieces inland, 101 to 157 m wide, fell under the size of a large river.
 - **Low ground alone isn't sea.** Said to be sea all the way below a river's first contact, ponds between mountains counted too, and rivers fell by up to 1,067 m. It has to hang together with the sea, over finished ground.
 - **Coarse ground alone isn't sea either.** Where finished ground is land all over a cell, rivers ended on land, one of them 1.9 km wide.
+- **A dry hole in the sea is gone.** On Salt Lakes a region had made a dry basin of a bay's floor, 66 m under the sea, as the map had it as land.
 - **A hollow that the sea only touches keeps its water.** One of 28 cells of the map had the sea on 3 of its 448 fine cells, and its far end lies 383 km away. As a whole it becomes sea only if most of its low ground hangs together with the sea, and never where hollows hold water: no lake is lost.
-- **Left:** strips over low ground inland that the map calls land, 288 of the 438.
+- **Small rivers** in ten coastal regions a planet: 834 strips before, 783 now.
+- **Left:** strips over low ground inland that the map calls land, 288 of the 438. The bank at a small river's mouth ends in a square corner, as before.
