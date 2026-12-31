@@ -119,7 +119,7 @@ public abstract record Garment
                 Axis = [[HumanoidBones.Neck], [HumanoidBones.UpperChest], [HumanoidBones.Chest], [HumanoidBones.Hips], [HumanoidBones.LeftLowerLeg, HumanoidBones.RightLowerLeg]],
                 Over = [HumanoidBones.Chest, HumanoidBones.Spine, HumanoidBones.Hips, HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg], Colour = new(0.035f, 0.018f, 0.010f), Material = HumanMeshGenerator.Leather,
                 IsOnTop = true,
-                From = 2.42f, To = 2.72f, Stops = [new(2.42f, -0.004f), new(2.45f, 0.005f), new(2.69f, 0.005f), new(2.72f, -0.004f)], Grid = (4, 48),
+                From = 2.42f, To = 2.72f, Stops = [new(2.42f, 0.001f), new(2.44f, 0.005f), new(2.7f, 0.005f), new(2.72f, 0.001f)], Grid = (4, 48),
             },
         ],
     };
