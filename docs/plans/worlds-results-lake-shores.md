@@ -51,3 +51,28 @@ What is left of shores with lower ground behind lies at the dry cell between two
 - A basin's cells may drain out of it and into it again on the map. Each such place was taken for its end, and the basin was filled with a part of its water. Its end is where no water comes back.
 - A lake kept clear of the cells that the map gave to a neighbour, and that one then needed fewer. So lakes are looked at again until none stops at a water that isn't there.
 - When the sea takes a basin, the lakes around are worked out again. A river below such a basin had gone on carrying its water.
+
+## The beds of dry basins
+
+What `LakeReach.LayBeds` and `LakeField.FilledOf` changed ([design](../design/lakes.md#dry-beds)).
+
+**The fault.** A lake without a way out lies in a bed of salt, and that one still took its cells within the map's of 39 km, so salt ended in right angles. Its floor was levelled by cells of 10 km, so the lake's shore in it had nothing left of the ground and ran in rounded steps.
+
+| Salt Lakes | Before | Now |
+| --- | --- | --- |
+| Edge of the beds on a border of the map's cells, 25 % by chance | 54 % | 24 % |
+| Beds, thousand km² | 2,130 | 2,065 |
+| of these without water | 1,005 | 939 |
+| Lakes, thousand km² | 5,559 | 5,559 |
+
+- **On 30 small dry bodies** beds grow by 13 % and lakes keep their size.
+- **The first view of Salt Lakes moves** along the same lake, from 33.56, -93.14 to 34.36, -90.35, onto the salt plain in its north. No other planet of the menu has beds, and ground without them keeps every bit.
+- **Regions give up more of a bed** to rivers of their own, 8 to 17 % of its cells on six bodies after 6 to 13 %, as it is longer beside the land.
+
+**What it costs,** two builds by turns, processor only: Salt Lakes' first view takes 1.02 to 1.04 times as long, part of it because the new place has 5 % more Nodes. At one and the same place it is 0.94 to 1.02, a flight 0.98 to 0.99.
+
+**What went wrong on the way**
+
+- A bed under the sea's level rose to 60 m over its lake like all others, up to land right beside the sea. As a floor that would have lain under the sea, so the basin was taken for a part of it, and a lake was gone. Such a bed ends at 0 m.
+- Without the 60 m the flood ran over high saddles into other hollows and spent its area there: the salt shrank to a third. It starts from all of the lake's water now and stays under them.
+- Small beds gave cells up to rivers that their own lakes kept. The lake then had land in its middle.
