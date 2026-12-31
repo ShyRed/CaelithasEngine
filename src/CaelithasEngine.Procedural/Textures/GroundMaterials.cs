@@ -108,10 +108,10 @@ public readonly record struct RubbleGround()
 /// </example>
 public readonly record struct CrustGround()
 {
-    /// <summary>The pale grey salt of a dry lake: lumpy as cauliflower, with cracks that open and close and seldom meet.</summary>
+    /// <summary>The pale grey salt of a dry lake: lumpy as cauliflower, with ragged cracks that its lumps close here and there.</summary>
     public static CrustGround Salt { get; } = new()
     {
-        Plate = 0.7, Crack = 0.014, Open = 0.3, Nested = 0.5, Lump = 0.035, Lumpy = 1, DepthMetres = 0.045, Crust = new float3(0.60f, 0.60f, 0.60f), Beneath = new float3(0.17f, 0.145f, 0.115f),
+        Plate = 0.7, Crack = 0.024, Open = 0.55, Nested = 0.4, Ragged = 1, Edge = 0.2, Rise = 0.4, Lump = 0.05, Lumpy = 1, DepthMetres = 0.08, Crust = new float3(0.60f, 0.60f, 0.60f), Beneath = new float3(0.17f, 0.145f, 0.115f),
     };
 
     /// <summary>Salt that grew in the cracks of a wet floor: plates a step wide between narrow white ridges.</summary>
@@ -141,6 +141,9 @@ public readonly record struct CrustGround()
 
     /// <summary>How many of the plates smaller cracks divide, twice over, from 0 to 1.</summary>
     public double Nested { get; init; }
+
+    /// <summary>How ragged they are, from 0, cut clean, to 1: the crust's lumps grow over their sides and here and there close them.</summary>
+    public double Ragged { get; init; }
 
     /// <summary>The width of the lumps on the crust, at least a 200th of a tile.</summary>
     public double Lump { get; init; } = 0.04;
@@ -242,6 +245,7 @@ public static class GroundMaterials
         Range(ground.Plate, ground.TileMetres / 50, ground.TileMetres / 4, nameof(ground.Plate));
         Range(ground.Crack, 0, ground.Plate / 4, nameof(ground.Crack));
         Range(ground.Open, 0, 1, nameof(ground.Open));
+        Range(ground.Ragged, 0, 1, nameof(ground.Ragged));
         Range(ground.Lump, ground.TileMetres / 200, ground.TileMetres / 4, nameof(ground.Lump));
         Range(ground.Lumpy, 0, 1, nameof(ground.Lumpy));
         Range(ground.Nested, 0, 1, nameof(ground.Nested));
@@ -264,6 +268,7 @@ public static class GroundMaterials
         // Plates of three sizes, each in the larger ones, bent so that no crack runs straight. How far a border lies is in plates.
         var bend = g.Noise(NoiseKind.Fbm, Cells(0.9 * ground.Plate), 3, 1);
         var (crack, edge) = (g.Constant(0), g.Constant(0));
+        var grown = ground.Ragged > 0 ? g.Noise(NoiseKind.Fbm, Cells(1.2 * ground.Lump), 3, 13) : crack;
         for (var size = 0; size < (ground.Nested > 0 ? 3 : 1); size++)
         {
             var plate = ground.Plate * Math.Pow(0.44, size);
@@ -274,7 +279,8 @@ public static class GroundMaterials
             if (ground.Crack > 0)
             {
                 var width = 0.5 * ground.Crack * less / plate;
-                crack = g.Blend(BlendMode.Max, crack, g.Blend(BlendMode.Multiply, g.Levels(border, 0.6 * width, 1.5 * width, 1 - (0.2 * size), 0), isOpen));
+                var side = ground.Ragged > 0 ? Sum(g, (border, 1), (grown, 6 * ground.Ragged * width), (g.Constant(1), -2.6 * ground.Ragged * width)) : border;
+                crack = g.Blend(BlendMode.Max, crack, g.Blend(BlendMode.Multiply, g.Levels(side, 0.6 * width, 1.5 * width, 1 - (0.2 * size), 0), isOpen));
             }
 
             if (ground.Edge > 0)

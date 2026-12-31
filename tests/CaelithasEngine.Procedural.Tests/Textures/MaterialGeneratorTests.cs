@@ -205,6 +205,10 @@ public sealed class MaterialGeneratorTests
             var flat = Seen(GroundMaterials.Of(CrustGround.SaltPlates with { Edge = 0 }, seed, size));
             Assert.True(ridged.Brightness > flat.Brightness, $"seed {number}: ridges make {flat.Brightness:0.000} to {ridged.Brightness:0.000}");
 
+            // Where a crust's lumps grow over its cracks, less of the dark beneath shows.
+            var ragged = Seen(GroundMaterials.Of(CrustGround.Mud with { Ragged = 1 }, seed, size));
+            Assert.True(ragged.Brightness > mud.Brightness, $"seed {number}: ragged cracks make {mud.Brightness:0.000} to {ragged.Brightness:0.000}");
+
             // The form for weak GPUs has all of the gaps' darkness in its colour.
             var plain = Seen(GroundMaterials.Of(RubbleGround.BrokenLava, seed, size, isPlain: true));
             Assert.True(plain.Brightness < broken.Brightness, $"seed {number}: {plain} beside {broken}");

@@ -445,33 +445,46 @@ public sealed class LakeTests
         Assert.InRange(wet, 20, int.MaxValue);
         Assert.True(plain.TryGround(node, out var dry) && !dry.SampleLiquid(place).IsLake);
 
-        // On a dry basin's floor lies salt, at each point of a Node and at a place alone, and no water.
-        var arid = new BodyRecipe { Seed = 1, OceanShare = 0.3, MeanTemperature = 298, Lakes = Lakes.Natural };
+        // On a dry basin's floor lies salt, at each point of a Node and at a place alone, and no water: also where it lies under the sea's level.
+        var arid = new BodyRecipe { Seed = 7, OceanShare = 0.4, MeanTemperature = 298, Lakes = Lakes.Natural };
         var flat = launch.Regions.Of(arid, SharedBodies.Bake(arid), 3);
         launch.UntilExact(flat, new NodeId(0, 9, 0, 0));
         var beds = flat.Wear!.BodyWaters.Lakes!;
         var cells = BodyGrid.Whole(beds.Size);
-        var floor = cells.Direction(Enumerable.Range(0, cells.Count).First(cell => beds.At(cells.Direction(cell)) is { Weight: 0, Beds: { Weight: > 0.95, Nearest: > 50 } }));
-        var salt = CubeSphere.NodeAt(floor, 14);
-        launch.UntilExact(flat, salt);
-        Assert.True(flat.TryGround(salt, out var pan));
-        pan.Build(salt, chunk);
         var classes = new ushort[SurfaceChunk.TileLength];
-        pan.BuildClasses(chunk, classes);
-        var salty = 0;
-        for (var k = 0; k < 65 * 65; k += 7)
+        foreach (var (least, most) in (ReadOnlySpan<(double, double)>)[(50, double.PositiveInfinity), (double.NegativeInfinity, -5)])
         {
-            var direction = CubeSphere.LatticeDirection(salt, k % 65, k / 65, SurfaceChunk.Quads);
-            if (pan.SampleLiquid(direction) is { RiverWidth: <= 0 } under)
+            var floor = cells.Direction(Enumerable.Range(0, cells.Count).First(cell => beds.At(cells.Direction(cell)) is { Weight: 0, Beds: { Weight: > 0.95, Nearest: var at } } && at > least && at < most));
+            var salt = CubeSphere.NodeAt(floor, 14);
+            launch.UntilExact(flat, salt);
+            Assert.True(flat.TryGround(salt, out var pan));
+            pan.Build(salt, chunk);
+            pan.BuildClasses(chunk, classes);
+            var salty = 0;
+            for (var k = 0; k < 65 * 65; k += 7)
             {
-                Assert.True(under.DepthAt(pan.Sample(direction).Height) == 0 && pan.SampleClass(direction)?.Name == "salt flat", $"{pan.SampleClass(direction)?.Name} at {direction}.");
-                salty += pan.Classes[SurfaceChunk.UnpackClasses(classes[SurfaceChunk.IndexOf(k % 65, k / 65)]).First].Name == "salt flat" ? 1 : 0;
+                var direction = CubeSphere.LatticeDirection(salt, k % 65, k / 65, SurfaceChunk.Quads);
+                if (pan.SampleLiquid(direction) is { RiverWidth: <= 0 } under)
+                {
+                    Assert.True(under.DepthAt(pan.Sample(direction).Height) == 0 && pan.SampleClass(direction)?.Name == "salt flat", $"{pan.SampleClass(direction)?.Name} at {direction}.");
+                    salty += pan.Classes[SurfaceChunk.UnpackClasses(classes[SurfaceChunk.IndexOf(k % 65, k / 65)]).First].Name == "salt flat" ? 1 : 0;
+                }
             }
+
+            Assert.InRange(salty, 100, int.MaxValue);
         }
 
-        Assert.InRange(salty, 100, int.MaxValue);
+        // The map has it too, under the sea's level as well, where all other land is sea. But not for a body whose ground has no beds.
+        var (dryMap, under0) = (SharedBodies.Bake(arid), 0);
+        for (var cell = 0; cell < dryMap.Grid.Count; cell++)
+        {
+            var (height, isIn) = (dryMap.Layer<float>("height")[cell], dryMap.Layer<int>("lake")[cell] >= 0);
+            var name = arid.SurfaceClasses[dryMap.Layer<byte>("class")[cell]].Name;
+            Assert.True(height >= 0 || isIn || name is "sea" or "shallows", $"{name} at {height} m in the sea.");
+            under0 += height < 0 && name == "salt flat" ? 1 : 0;
+        }
 
-        // The map has it too, but not for a body whose ground has no beds.
+        Assert.InRange(under0, 1, int.MaxValue);
         Assert.Contains("salt flat", Names(arid));
         Assert.DoesNotContain("salt flat", Names(arid with { Lakes = new Lakes { Evaporation = 1 } }));
 
