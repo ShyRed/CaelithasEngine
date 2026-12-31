@@ -48,9 +48,9 @@ About 190 exact tests a step at most and 230 to 260 comparisons of boxes, for 35
 
 - **Folds are part of its shape at rest.** They swing with the chains, but none comes or goes as the cloth moves.
 - **Pale edges on steep folds** where they are seen at a slant: wool mirrors some 9 % of the sky there, and only 2 % seen straight on [calc]. Without ambient occlusion, as at Low, they show inside the cloak too.
-- **It goes through walls,** and the ground if it is long enough.
+- **It goes through walls,** and the ground if it is long enough, unless it is told of them ([things beside the body](swinging-chains.md#things-beside-the-body)).
 - **Nothing lies on an arm that lifts it:** cloth can't be thrown over an arm or a shoulder.
-- **Sitting and riding** haven't been tried.
+- **Riding** hasn't been tried. On a bench it lies on the plank and the ground behind it, once it is told of both.
 
 ## Tests
 

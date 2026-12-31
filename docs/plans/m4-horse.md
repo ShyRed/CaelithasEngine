@@ -48,7 +48,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 - **The rider hangs on the horse's pose,** not beside it on a clock of their own. The hips follow the seat with a share and a delay for each axis; the back takes most of it up, so the head stays calm.
 - **Hands and feet** go to places on the horse by `Reach`. It refuses legs today, as feet would leave the ground; for somebody seated it may not.
-- **On and off** is a Montage between an exit and the seat. Off goes where `HasRoom` allows, else by another exit.
+- **On and off** is a way worked out between an exit and the seat, not a clip, so that it fits every height; getting onto the horse adds a Montage of its own, as a leg goes over its back. Off goes where `HasRoom` allows, else by another exit.
 - **Who sits where** is the Authority's to say, one to a Seat. The Seat names what the input goes to; a bench names nothing. The rider's Character leaves the scene meanwhile, and `Herd.Lead` already takes a ridden member.
 
 ## The ride
@@ -67,7 +67,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 | 2 | **Clips for any body:** stance and footfalls of four legs in Cook, uneven gaits, three clips | A hoof on the ground moves under 1 cm; hips within 1 cm of the clip; no jump between gaits | 2 |
 | 3 | **Mane, tail and fetlock hair, and the head near by:** eyelids, open nostrils and ears, as at 2 m the head is what a rider sees; it grazes in the meadow | No hair inside the neck; no allocation; a sheet at 2 m | 2.5 |
 | 4 | **A long body,** steered | Never a trunk inside it; the same at 30 and 240 Frames a second | 2 |
-| 5 | **Seat,** proven on the bench | Hips within 1 cm of the seat; off beside a wall | 2.5 |
+| 5 | **Seat,** proven on the bench; the engine's part built ([seats.md](../design/seats.md)) | Hips within 1 cm of the seat; off beside a wall | 2.5 |
 | 6 | **Saddle, bridle, reins** that fit any plan; chains held at both ends | On horse and donkey, nothing cuts in | 1.5 |
 | 7 | **Riding in the sample,** camera, Low | `LocalGpu` smoke run with a ride | 2 |
 

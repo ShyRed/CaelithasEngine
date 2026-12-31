@@ -13,5 +13,6 @@ What moves and what is built: physics under characters, animation, Creatures and
 | [horse-and-riding.md](horse-and-riding.md) | A horse's bones and gaits in numbers, which recorded horse movement may ship, tracing Muybridge's plates, how a rider's hips and hands follow, bends and slopes |
 | [horse-reference-set.md](horse-reference-set.md) | Photographs and films of horses with authors and licences, data for a trial, targets for the tests |
 | [local-lights.md](local-lights.md) | Measured torches and fires, how the light grid is built elsewhere, shadows of a light that shines all around, what a torch lights in our night, two reference photographs |
+| [sitting-down.md](sitting-down.md) | How people sit down and get up: seconds, the lean of the trunk, the hips' way and speed, seat heights, an animated person measured, defaults for the Seat |
 | [skeletal-animation.md](skeletal-animation.md) | Skinning in compute against the vertex shader, clip compression, blending, foot IK, footfall tables for any number of legs, crowds, reckoned costs for 1 to 1,000 characters on three GPUs |
 | [structure-generators.md](structure-generators.md) | Methods for generated buildings, which structure first, measured dry stone walls and small towers, standing on generated ground, surfaces without a repeat, Detail Levels, interiors, reckoned costs |

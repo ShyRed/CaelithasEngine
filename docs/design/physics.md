@@ -59,7 +59,7 @@ An aircraft is a rigid body plus `AeroSurface` entries (wings, flaps, stabiliser
 | Spacecraft | Thrusters and RCS in vacuum; aero terms vanish by density |
 | Mount | One capsule or compound collider driven by a gait speed and turn input; leg motion is visual only ([animation.md](animation.md)) |
 
-A **Seat** is `(anchor, role, controls, camera, exit points)`: the same type for a driver's chair, a gunner's turret or a saddle. Controls are an Action map the Vehicle or Mount reads. A character in a Seat sends input to the owning entity's pure step instead of its own.
+A **Seat** is `(anchor, role, controls, camera, exit points)`: the same type for a driver's chair, a gunner's turret or a saddle. Controls are an Action map the Vehicle or Mount reads. A character in a Seat sends input to the owning entity's pure step instead of its own. How a body gets onto one, sits there and gets off is built, for things too: [seats.md](seats.md). Role, controls and camera come with the first Mount.
 
 ### Physics data from Generators
 

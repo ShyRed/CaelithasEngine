@@ -89,6 +89,8 @@ public sealed class BodyStates<T>
     private double _since;
     private double _fade;
     private bool _starts;
+    private bool _keepsWay;
+    private Vector3 _goesOn;
 
     private readonly BoneTransform[] _locals;
     private readonly BoneTransform[] _feet;
@@ -332,9 +334,10 @@ public sealed class BodyStates<T>
         }
     }
 
-    private void Begin(double fade)
+    // The next pose goes on from the last one, whatever either is. keepsWay: the hips also go on the way they went, a little, where that isn't towards the new pose: of who is thrown off in the middle of a movement.
+    internal void Begin(double fade, bool keepsWay = false)
     {
-        (Time, _fade, _starts) = (0, fade, true);
+        (Time, _fade, _starts, _keepsWay, _goesOn) = (0, fade, true, keepsWay, default);
         if (Shows is { IsLoop: true } loop && _count > 0 && !_skeleton.Legs.IsEmpty)
         {
             Time = MostAlike(loop, _played is null ? Now.Bones : _playedBones);
@@ -406,6 +409,13 @@ public sealed class BodyStates<T>
         var bones = pose.Bones;
         var rest = _skeleton.Bones;
         _hips = WayEase.From(last[0].Position + rise, before[0].Position + riseBefore, _shownSeconds, bones[0].Position, _fade);
+        if (_keepsWay && _shownSeconds > 0)
+        {
+            var speed = (last[0].Position + rise - before[0].Position - riseBefore) / (float)_shownSeconds;
+            var way = last[0].Position + rise - bones[0].Position;
+            _goesOn = way.LengthSquared() > 1e-10f ? speed - (way * (MathF.Min(Vector3.Dot(speed, way), 0) / way.LengthSquared())) : speed;
+        }
+
         for (var i = 0; i < bones.Length; i++)
         {
             var on = rest[i].Parent;
@@ -460,8 +470,9 @@ public sealed class BodyStates<T>
     private void Hang(Span<BoneTransform> bones, int bone, in BoneTransform local)
     {
         var on = _skeleton.Bones[bone].Parent;
+        var left = (float)(1 - (_since / _fade));
         bones[bone] = on < 0
-            ? new BoneTransform(local.Position + _hips.At(_since), Quaternion.Normalize(local.Rotation))
+            ? new BoneTransform(local.Position + _hips.At(_since) + (_goesOn * ((float)_since * left * left * left)), Quaternion.Normalize(local.Rotation))
             : new BoneTransform(bones[on].Position + Vector3.Transform(local.Position, bones[on].Rotation), Quaternion.Normalize(bones[on].Rotation * local.Rotation));
     }
 
