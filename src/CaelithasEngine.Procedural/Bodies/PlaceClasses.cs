@@ -382,7 +382,9 @@ internal sealed class PlaceClasses
                 if (isSettled && finer < 0.05)
                 {
                     var moved = _ragged is null || IsPastNoise(rows.Rules, deep) ? 0 : _ragged.At(SphereWays.Unit(points[at]) * ground.Radius, spacing).Value;
-                    classes[at] = Look(spots[k], slope, moved, rows, point, deep, weights, shares);
+                    classes[at] = BitOperations.IsPow2(rows.Rules) && (rows.Rules & _hollowRules) != 0 && !HasEdgeNear(slope)
+                        ? InHollow(spots[k], slope, moved, rows, chunk.Node.Level, deep)
+                        : Look(spots[k], slope, moved, rows, point, deep, weights, shares);
                     continue;
                 }
 
@@ -537,6 +539,27 @@ internal sealed class PlaceClasses
         shares.Fill(double.NaN);
         Weigh(spot, slope, noise, 1, rows, point, depths, weights, shares);
         return Strongest(weights);
+    }
+
+    // What Look comes to where one hollow alone decides between two classes, which is most of a desert: without weighing every row.
+    [HotPath]
+    private ushort InHollow(in Spot spot, double slope, double noise, in Rows rows, int level, ReadOnlySpan<double> depths)
+    {
+        var rule = BitOperations.TrailingZeroCount(rows.Rules);
+        var share = CoversHollow(depths[HollowOf(rule)], _hollows[rule]!.Value, HollowGround.Shown(_hollowLevels[rule], level), noise);
+        var (without, within) = (RowAt(spot, slope, rows), RowAt(spot, slope, rows, rows.Rules));
+        return !(share > 0) ? SurfaceChunk.PackClasses(without, without, 0)
+            : !(share < 1) ? SurfaceChunk.PackClasses(within, within, 0)
+            : without < within ? SurfaceChunk.PackClasses(without, within, share / (1 - share + share))
+            : SurfaceChunk.PackClasses(within, without, (1 - share) / (share + (1 - share)));
+    }
+
+    // Whether a row begins or ends among the slopes a point stands for.
+    private bool HasEdgeNear(double slope)
+    {
+        var soft = SoftOf(slope);
+        var first = FirstEdge(slope - soft);
+        return first < _edges.Length && _edges[first] < slope + soft;
     }
 
     // The slopes a point stands for, all alike, reach so far to both sides. Level ground stands for itself alone.
