@@ -16,7 +16,7 @@ public sealed class Human
     /// <summary>What the bones are called: <see cref="HumanoidBones"/>.</summary>
     public BoneNames Names { get; }
 
-    /// <summary>How they walk: a foot lands on its heel and rolls over the toes, and the arms swing against the legs.</summary>
+    /// <summary>How they walk without clips: a foot lands on its heel and rolls over the toes, and the arms swing against the legs. A run is a recorded one (<c>StrideClips</c>); without one they walk faster.</summary>
     public Gait Gait { get; }
 
     /// <summary>How tall they stand without shoes, in metres.</summary>

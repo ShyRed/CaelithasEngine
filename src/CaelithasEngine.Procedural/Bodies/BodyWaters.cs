@@ -34,9 +34,12 @@ internal sealed class BodyWaters
         if (lakes is not null)
         {
             // Those that come to a lake and those that leave one first: at its shore they aren't strangers.
-            Rivers.MeetLakes(lakes.At);
-            Lakes = lakes.Without(LakeField.GivenUp(Rivers, lakes.At, _grid, RiverField.SizeOf(recipe.Radius, _grid.Size), lakes.MayBeNear));
-            Rivers.MeetLakes(Lakes.At);
+            Rivers.MeetLakes(lakes.At, lakes.IsNear);
+            var size = RiverField.SizeOf(recipe.Radius, _grid.Size);
+            var gone = LakeField.GivenUp(Rivers, lakes.At, _grid, size, lakes.IsNear);
+            var ofBeds = lakes.Beds is null ? [] : LakeField.GivenUp(Rivers, lakes.At, _grid, size, lakes.Beds.IsNear, ofBeds: true);
+            Lakes = lakes.Without(gone, ofBeds);
+            Rivers.MeetLakes(Lakes.At, cell => lakes.IsNear(cell) && (LakeField.IsAnyNear(gone, cell, _grid) || LakeField.IsAnyNear(ofBeds, cell, _grid)));
         }
 
         Ends = new RiverEnds(Rivers, recipe.Radius, least: water > valley ? RiverShape.DischargeOf(water) : 0);

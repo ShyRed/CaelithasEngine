@@ -4,6 +4,17 @@ using CaelithasEngine.Rendering.Streaming;
 
 namespace CaelithasEngine.Rendering.Materials;
 
+/// <summary>What a ground read through hexagons shows where two of them meet, each of which has its texture from another place.</summary>
+public enum HexJoin
+{
+    /// <summary>Both, one fading into the other: for what is even or runs on, such as soil, rock or ripples in sand.</summary>
+    Mixed,
+
+    /// <summary>The one whose <see cref="Material.HeightTexture"/> is higher there: for single things on a ground, such as stones, which mixed show through each
+    /// other. Without a height map as <see cref="Mixed"/>, with a harder edge.</summary>
+    Higher,
+}
+
 /// <summary>How a material's alpha is used, as glTF 2.0's <c>alphaMode</c> without blending.</summary>
 public enum AlphaMode
 {
@@ -81,7 +92,7 @@ public readonly struct MaterialTexture : IEquatable<MaterialTexture>
 /// </summary>
 /// <remarks>
 /// <para>
-/// Immutable: make a new one to change a surface. Give it to <see cref="Renderer.CreateMesh(ReadOnlySpan{Views.MeshVertex}, ReadOnlySpan{uint}, ReadOnlySpan{Views.MeshDetailLevel}, Material, Views.VertexKind)"/>;
+/// Immutable but for <see cref="Emissive"/>: make a new one to change a surface. Give it to <see cref="Renderer.CreateMesh(ReadOnlySpan{Views.MeshVertex}, ReadOnlySpan{uint}, ReadOnlySpan{Views.MeshDetailLevel}, Material, Views.VertexKind)"/>;
 /// a loaded Cooked Mesh brings its glTF materials. The renderer gives each material in use one 64-byte record on the
 /// GPU, which every View reads, and samples its textures through one bindless set. It keeps both until
 /// <see cref="Renderer.RemoveMaterial"/>.
@@ -115,7 +126,13 @@ public sealed class Material
     public float Roughness { get; init; } = 1;
 
     /// <summary>Emitted luminance per channel in cd/m², multiplied with <see cref="EmissiveTexture"/>. None by default.</summary>
-    public float3 Emissive { get; init; }
+    /// <remarks>
+    /// The one value that may change while it is drawn: set it on the main thread, each Frame if need be, and every mesh with this
+    /// material shows it from the next Frame on, as coals that cool. What shall glow by itself needs a material, and so a mesh, of its
+    /// own. Seen from the dark it keeps its colour, as fire does (<see cref="PostEffects.HoldColorStops"/>), and it lights nothing: give
+    /// it a <see cref="CaelithasEngine.Rendering.LocalLight"/> for that.
+    /// </remarks>
+    public float3 Emissive { get; set; }
 
     /// <summary>Scales the normal map's X and Y. 1 by default.</summary>
     public float NormalScale { get; init; } = 1;
@@ -164,6 +181,9 @@ public sealed class Material
 
     /// <summary>How deep <see cref="HeightTexture"/> reaches below the surface, in texture repeats (after <see cref="TextureScale"/>): 0.02 by default, at most 0.25; 0 turns parallax off.</summary>
     public float HeightScale { get; init; } = 0.02f;
+
+    /// <summary>What shows where two hexagons of a hex-tiled ground meet (<see cref="Terrain.TerrainMaterial.HexTiled"/>). <see cref="HexJoin.Mixed"/> by default.</summary>
+    public HexJoin HexJoin { get; init; }
 
     /// <summary>Multiplies the texture coordinates of every texture, so a tileable map repeats this many times per unit. (1, 1) by default.</summary>
     public float2 TextureScale { get; init; } = new(1, 1);

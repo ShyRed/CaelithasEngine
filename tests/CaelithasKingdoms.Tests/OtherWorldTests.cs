@@ -304,6 +304,40 @@ public sealed class OtherWorldTests
         }
     }
 
+    // How long a world took to load, a few seconds more or less, doesn't choose where the player lands.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void The_player_lands_at_the_same_place_all_through_a_quarter_of_an_hour()
+    {
+        using var host = TestHost.Start(builder => builder.UseBodies());
+        var frames = new ReferenceFrames();
+        var system = frames.Add(FrameKind.StarSystem, frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default)), FramePlacement.InSector(default, default));
+        var worlds = new OtherWorlds(host.Game, World, frames, system, frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(World.Sky.Orbit.PositionAt(World.Start))));
+        var places = new List<double3>();
+        foreach (var seconds in (int[])[0, 890])
+        {
+            var time = new UniverseTime(World.Start.Microseconds + (seconds * UniverseTime.MicrosecondsPerSecond));
+            worlds.MoveTo(time);
+            frames.Update(time);
+            var world = worlds.Ask(new BodyChoice("a planet", BodyRecipe.Temperate with { Seed = 3 }));
+            Lookout? landing = null;
+            Eventually.Until(
+                () =>
+                {
+                    worlds.Want(null, null);
+                    host.Advance(TimeSpan.FromMilliseconds(50));
+                    worlds.TryLand(world, out landing);
+                    return landing is not null;
+                },
+                "a place to land");
+            places.Add(landing!.Value.Place);
+            worlds.Clear();
+            frames.Update(time);
+        }
+
+        Assert.All(places, place => Assert.Equal(places[0], place));
+    }
+
     // A planet may have classes of its own. One whose name WorldGrounds doesn't know would be bare grey ground, without a word; regolith is that.
     [Fact]
     public void Every_class_of_the_menus_planets_has_a_ground_of_its_own()
@@ -312,6 +346,12 @@ public sealed class OtherWorldTests
         Assert.All(
             Planets.Examples.SelectMany(planet => planet.Recipe.SurfaceClasses).Where(row => row.Name != "regolith"),
             row => Assert.False(ReferenceEquals(grounds.Other, grounds[row.Name]), $"'{row.Name}' has none."));
+
+        // And only a world that needs one has a ground made for it: any with air and land that thaws may have deserts, green ones too.
+        var fire = Planets.Examples.Single(planet => planet.Name == "Fire Islands").Recipe;
+        Assert.Equal(["lava", "old lava", "ash", "hot desert", "cold desert", "sand"], MadeGrounds.NeededBy(fire, WorldKind.Green));
+        Assert.Equal(["hot desert", "cold desert", "sand"], MadeGrounds.NeededBy(new BodyRecipe(), WorldKind.Green));
+        Assert.Empty(MadeGrounds.NeededBy(new BodyRecipe(), WorldKind.Frozen));
     }
 
     // What a planet of the menu is called is what the player sees after landing, at whatever hour, and five minutes later still: or the search
@@ -326,7 +366,10 @@ public sealed class OtherWorldTests
     [InlineData("Fire Islands")]
     [InlineData("Thousand Islands")]
     [InlineData("Grey Moon")]
-    public void The_player_sees_what_the_planet_is_called_for(string name)
+
+    // At one hour nearly all it tries lies in a basin with its salt under the sea's level, where this planet's wish lands nobody (docs/plans/worlds-results-lakes.md).
+    [InlineData("Salt Lakes", 5)]
+    public void The_player_sees_what_the_planet_is_called_for(string name, int hours = 6)
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
@@ -366,7 +409,7 @@ public sealed class OtherWorldTests
             shown += found.IsAsWished ? 1 : 0;
         }
 
-        Assert.True(shown == Hours, $"{shown} of {Hours} hours show it.");
+        Assert.True(shown >= hours, $"{shown} of {Hours} hours show it, and {hours} did.");
 
         static double3 SunAt(double angle) => new(Math.Cos(angle), Math.Sin(angle), 0);
     }

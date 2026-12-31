@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Gameplay.Movement;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.UI;
 using CaelithasEngine.Universe;
@@ -87,6 +88,34 @@ internal sealed class WalkerFeature((int Count, bool StopForPlayer, bool KeepTog
         var draw = new WalkerDraw(game, rules);
         game.Client.Add(draw);
         game.Services.Add(draw);
+        game.ScriptedRun.AddStep("--scare", value => new ScareStep(draw, value), example: "75:24");
+    }
+}
+
+// --scare 75:24: from now on the hinds shy from a place that way from the start, in degrees from north over east, and that many metres off, and no longer from the player: so that a
+// run can look at them from the side as they go.
+internal sealed class ScareStep : IScriptedStep
+{
+    private readonly WalkerDraw _draw;
+    private readonly double2 _at;
+
+    public ScareStep(WalkerDraw draw, string value)
+    {
+        var parts = value.Split(':');
+        if (parts.Length != 2 || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var bearing) || !double.IsFinite(bearing)
+            || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) || !(metres is >= 0 and <= WalkerSystem.Reach))
+        {
+            throw new ArgumentException($"--scare needs a bearing in degrees and metres from the start, 0 to {WalkerSystem.Reach:F0}, such as --scare 75:24, not '{value}'.", nameof(value));
+        }
+
+        var (sin, cos) = Math.SinCos(bearing * Math.PI / 180);
+        (_draw, _at) = (draw, new double2(sin, cos) * metres);
+    }
+
+    public StepStatus Advance()
+    {
+        _draw.Scare = _at;
+        return StepStatus.Done;
     }
 }
 
@@ -105,6 +134,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
     private readonly long _delay;
     private readonly PlayerState[] _player = new PlayerState[1];
     private readonly Figures _walkers;
+    private readonly FlatMap _map;
     private DawnScene? _scene;
     private int _morning;
     private bool _wasPlaying;
@@ -116,10 +146,14 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         // Two Ticks ago, so that there is a newer state to blend towards even when a Tick starts late.
         _delay = 2 * game.Time.TimestampFrequency / game.Authority.TicksPerSecond;
         _walkers = new Figures(game, rules.Bodies);
+        _map = new FlatMap(rules.World.Point, rules.World.Ground.Radius);
     }
 
     // Whether they are drawn: a measurement's segment compares the walk without (Walkers=false). They go on unseen.
     public bool IsShown { get; set; } = true;
+
+    // What frightens the hinds in place of the player, on the map around the start; null is the player.
+    public double2? Scare { get; set; }
 
     // How many walkers are drawn.
     public int CountShown => IsShown ? _walkers.Count : 0;
@@ -190,7 +224,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
             feet = direction * (_rules.World.Ground.Radius + _rules.World.Ground.Sample(direction).Height);
         }
 
-        _player[0] = new PlayerState(feet, isPlaying ? _morning : 0, !scene.IsAtHome || scene.IsHeld || _game.Ui.Current is not null);
+        _player[0] = new PlayerState(feet, isPlaying ? _morning : 0, !scene.IsAtHome || scene.IsHeld || _game.Ui.Current is not null, Scare is { } at ? _map.DirectionAt(at) : default);
         _rules.Player.Write(timestamp, _player);
     }
 
@@ -204,9 +238,10 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         var seconds = Math.Max(0, now.Age - walker.Age);
         walker.Driver.Advance(_rules.World.Ground, motion, seconds);
         walker.Grazing?.Apply(_rules.World.Ground, motion, now.Habit, now.Age, seconds, walker.Driver.Pose);
+        walker.Rest?.Apply(walker.Driver.Pose, seconds, Resting.Often(now.Habit));
         walker.Age = now.Age;
         var frame = scene.View!.Camera.Position.Frame;
-        _walkers.Show(walker, frame);
+        _walkers.Show(walker, frame, seconds);
 
         // It is in the player's way where it is seen.
         scene.Player.PutWalker(now.Walker.Id, walker.Body.Physics, new UniversePosition(frame, walker.Driver.Pose.Origin), walker.Driver.Pose.Axes);

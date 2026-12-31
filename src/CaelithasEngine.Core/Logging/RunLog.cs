@@ -48,8 +48,10 @@ public sealed unsafe partial class RunLog
     private ILogger? _logger;
     private Exception? _crash;
 
-    // Under the gate: who reads the record outside it, and how far Close is.
+    // Under the gate: who reads the record outside it, and how far Close is. The writer and Close itself use the record too: the last of
+    // them all to be done with it takes it away.
     private int _holds;
+    private int _users = 2;
     private TaskCompletionSource? _released;
     private bool _closing;
     private bool _closed;
@@ -76,7 +78,7 @@ public sealed unsafe partial class RunLog
         Frame = new RunStep(record.Track(1));
         Tick = new RunStep(record.Track(2));
         Path = folder.LogFile(stem);
-        _writer = new RunLogWriter(record, folder, stem, maxBytes);
+        _writer = new RunLogWriter(record, folder, stem, maxBytes, Leave);
     }
 
     /// <summary>This run's log file; <see langword="null"/> while files are off or could not be made.</summary>
@@ -399,14 +401,14 @@ public sealed unsafe partial class RunLog
         _lookUp?.Join(limit);
 
         // A crash or a signal on another thread ends first: it still reads the record, and its lines belong in the log.
-        var free = WaitFor(released, limit);
+        WaitFor(released, limit);
         lock (_gate)
         {
             _closed = true;
         }
 
         // No Frame or Tick runs any more, so nothing writes their steps while the record goes.
-        free &= _writer!.Close(limit);
+        WaitFor(_writer!.Close(), limit);
         Frame.Close();
         Tick.Close();
         lock (_gate)
@@ -417,13 +419,23 @@ public sealed unsafe partial class RunLog
             }
         }
 
-        // Someone still stuck on the disk reads the record's memory, so then it stays until the process is gone.
-        if (!free)
+        // Someone still stuck on the disk reads the record's memory, and then takes it away when done. If the process is gone before that,
+        // the next start does, without a word.
+        Leave();
+    }
+
+    // One user of the record less. The last takes it away: its file too, unless that has a crash to tell the next start of.
+    private void Leave()
+    {
+        lock (_gate)
         {
-            return;
+            if (--_users > 0)
+            {
+                return;
+            }
         }
 
-        if (_record.State == RunState.Ended)
+        if (_record!.State == RunState.Ended)
         {
             _record.Delete();
         }
@@ -463,6 +475,7 @@ public sealed unsafe partial class RunLog
             }
 
             _holds++;
+            _users++;
             return true;
         }
     }
@@ -476,18 +489,18 @@ public sealed unsafe partial class RunLog
                 _released?.SetResult();
             }
         }
+
+        Leave();
     }
 
-    private bool WaitFor(Task task, TimeSpan limit)
+    private void WaitFor(Task task, TimeSpan limit)
     {
         try
         {
             task.WaitAsync(limit, _time).GetAwaiter().GetResult();
-            return true;
         }
         catch (TimeoutException)
         {
-            return false;
         }
     }
 

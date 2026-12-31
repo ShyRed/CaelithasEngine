@@ -1,6 +1,6 @@
 # Ground by Surface Class
 
-Status: built (W7b), volcanic ground (W7c, first part) · Package: `CaelithasEngine.Rendering` (`GroundByClass`, `ClassGround`, `TerrainMaterial.Classes`; internal `ClassGrounds`, `NodeClasses`, `terrain.slang`'s `HasClasses`) · Which class lies where: [body-surface-classes.md](body-surface-classes.md)
+Status: built (W7b), volcanic ground and deserts (W7c) · Package: `CaelithasEngine.Rendering` (`GroundByClass`, `ClassGround`, `TerrainMaterial.Classes`; internal `ClassGrounds`, `NodeClasses`, `terrain.slang`'s `HasClasses`) · Which class lies where: [body-surface-classes.md](body-surface-classes.md)
 
 A terrain draws each Surface Class of its Surface as the game says. **The Surface's table says where a class lies, `GroundByClass` what it looks like,** so a game changes either alone.
 
@@ -43,21 +43,34 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 
 `GroundMaterials` (`CaelithasEngine.Procedural`) makes a layer's maps on a worker from a Recipe. A game sets its own numbers or takes the ready ones:
 
+- **`LavaGround`:** lava that flowed and set in lobes of several sizes, one lying over the next: how wide the widest are, how far apart the ropes on their skin, its colour, how rusty and how grown over with lichen it is.
 - **`RubbleGround`:** loose stones on each other: from which width to which, how worn, how full of holes, two colours and their share, lichen. `BrokenLava`, `Cinder` and `RiverGravel` are three settings of it.
+  With **fine ground** between them (`FineShare`) the stones lie one beside the other instead of in a heap: `StonyPlain` for hot deserts and `ColdPlain`, grey-brown and sharp-edged, for cold ones.
+- **`CrustGround`:** a skin of salt or mud that dried and cracked: how far apart cracks lie, how wide and how many are open, how ragged, smaller ones within larger ones, lumps, raised edges, what shows beneath. `Salt`, `SaltPlates` and `Mud` are three settings of it.
+- **`SandGround`:** sand in ripples: how wide, how high, how much steeper on one side, how far they wander, how level in between, how dark in the troughs. `Dune` is wind's, `Beach` what waves leave.
 
 | Topic | Decision | Why |
 | --- | --- | --- |
+| Stones on a plain | Laid one by one, the largest first, each where there is room, some leaning on others (`TextureGraphBuilder.Pack`) | Scattered by chance they covered each other and looked like fallen leaves |
+| Ripples | A narrow band of waves summed, all as high as each other (`TextureGraphBuilder.Ripples`) | Crests run on for metres and end one at a time, as real ones. Two trains of stripes, one giving way to the other, broke off in rows |
+| Where two hexagons meet | Stones: the higher one shows. Ripples: both, mixed | [Textures without a visible repeat](texture-repeat.md#decisions) |
+| Plain and sand | The plain's dust has the sand's hue. Four parts of plain and one of sand have the colour satellites see | At their border stones get fewer, as the higher ground shows, and the colour doesn't jump |
 | Variation by distance | Up to some 40 m by the maps, from there by the class's `Weathering` | The maps' detail fades there, as it repeats |
 | Cinder's flank | Weathered in soft bands down the slope, without cracks | On a photograph its brightness varies by 13 to 23 %, a lava field's by 63 % ([numbers](../research/volcanic-ground.md)) |
 | Its own colours | Not `IsTinted`: black grains lie beside red ones. `Colour` is `MaterialTextures.MeanColour` | A tint has one hue |
 | A volcano's rock and gravel | Dark, by [rows of their own](body-surface-classes.md#one-table-the-first-row-that-fits) in the default table | Beside ash the red-brown rock of other mountains looked wrong, on any game's volcano. On a photograph a wall of broken lava is half as bright as cinder, much of it shade between blocks, which the colour stands in for |
+| A crust's cracks | By the true distance to a cell's border (`WorleyKind.Border`), not by the difference to the second nearest point | That one is wide where points lie far apart, and filled whole plates |
+| No patch on a crust's tile that an eye could find again | Nothing lies bare by default (`BeneathShare` 0) and all patches wider than a tile are the class's `Weathering` | On a dead flat floor one sees hundreds of repeats at once |
+| Young lava beside old | Darker: at noon old lava is about 1.1 times as bright | The maintainer (2026-12-30). A photograph has young lava about as bright as cinder; here it is darker than that, as old lava and cinder are nearly alike |
+| What is as wide as a tile | Taken out of young lava, most of it on Low | One deep hollow, seen again and again, drew rows. Low has no hexagons to hide them |
 | Low | Two maps in place of four: colour with the gaps' darkness in it, and normals. One roughness for all, no parallax | Each read counts on an integrated GPU. A map that isn't there costs the shader next to nothing, so it needs no second path |
 | Until they are made | The classes wear the home's rock and mud in their own dark colours | Nobody waits longer than 15 s for them |
 
-They are built from the Texture Graph alone, whose new parts any material can use: `Waves` (stripes, straight or bent by another tile), `SplatShape.Stone` and `SplatOutput.Number` (a number for each stamp).
+They are built from the Texture Graph alone, whose new parts any material can use: `Waves` (stripes, straight or bent by another tile), `SplatShape.Stone` and `Lobe` (it rises to a steep front and runs out behind), `SplatOutput.Number` (a number for each stamp) and `Along` (how far along its stamp a place lies, for folds that follow it).
 
 ## Not done
 
-- **Grass by class** (W7d) and **materials of each Biome** (W7c) beyond old lava and cinder. Young lava still wears rock in its own dark colour.
+- **Sand looks woven where the ground faces between two texture planes,** as ripples of both show there, each its own way: some 8 % of a body's surface. The shader has no register left to choose more sharply. An idea, not tried: a `ClassGround` names a second, calm ground for such places, and where a Node gets its materials (`NodeClasses`) its points go over from one to the other by the way they face, as between two classes. A Node with four classes already has no place for it. Not a row of the class table: what the ground is must not hang on how it is drawn.
+- **Grass by class** (W7d) and **materials of each Biome** (W7c) beyond lava, cinder and deserts. **Dunes** as shapes are landforms.
 - **A class changes at once when ground gets finer** while a player watches, as only the ground after the step has classes.
 - **Until its textures are there** a terrain shows the stand-in colours by height, not its classes'.

@@ -76,6 +76,8 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 
 - [m4-bodies-in-motion.md](m4-bodies-in-motion.md): the plan for milestone M4, whose first half runs beside the Worlds phase: first structures, Creatures, a person and a horse, then wind, boat and glider; its decisions, slices B1 to B10, spikes, budgets and risks.
 - [m4-person.md](m4-person.md): the plan for M4's slice B8: the human Generator's first stage, clips and blending, a camera behind the player; its decisions, parts, budget and risks.
+- [m4-people-clips.md](m4-people-clips.md): the plan for people who move by recorded or animated clips on the gait's clock: five pieces, decisions, tests.
 - [m4-herd.md](m4-herd.md): the plan for M4's slice B6: a herd that grazes, keeps together and flees; the maintainer's decisions, its parts and budget.
 - [m4-swinging-chains.md](m4-swinging-chains.md): the plan for M4's slice B12: chains of bones that lag, fall and take the wind, for tails, hair, cloaks and banners; decisions, parts, cost and what it can't do.
+- [m4-weather.md](m4-weather.md): the plan for M4's second half, slice B10: weather core, wind, who moves over to it and in which order, then waves, clear water, boat, glider and cart; pieces, decisions, tests and budget.
 - [local-lights.md](local-lights.md): the plan for torch and campfire, the first part of M7's local lights, built beside M4: slices L1 to L5, budget and risks.

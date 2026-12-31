@@ -160,7 +160,7 @@ public sealed class PoseLayer
     // How each bone was turned in the last two Frames, and what is left of the way from there: about an axis, by an angle, at a speed.
     private readonly Quaternion[] _last;
     private readonly Quaternion[] _before;
-    private readonly Ease[] _eases;
+    private readonly TurnEase[] _eases;
     private double _lastSeconds;
     private double _since;
     private double _fade;
@@ -173,7 +173,7 @@ public sealed class PoseLayer
         _tracks = new int[mask.Length];
         _last = new Quaternion[mask.Length];
         _before = new Quaternion[mask.Length];
-        _eases = new Ease[mask.Length];
+        _eases = new TurnEase[mask.Length];
     }
 
     /// <summary>What it plays; null for nothing.</summary>
@@ -239,7 +239,7 @@ public sealed class PoseLayer
             if (_starts)
             {
                 // From what this layer showed last, or, when it showed nothing, from what is below.
-                _eases[i] = _hasLast ? Ease.From(_last[i], _before[i], _lastSeconds, target, _fade) : Ease.From(below, below, 0, target, _fade);
+                _eases[i] = _hasLast ? TurnEase.From(_last[i], _before[i], _lastSeconds, target, _fade) : TurnEase.From(below, below, 0, target, _fade);
             }
 
             var turn = _eases[i].At(_since) * target;
@@ -251,65 +251,5 @@ public sealed class PoseLayer
         (_starts, _lastSeconds) = (false, seconds);
         _since += seconds;
         _hasLast = Clip is not null || _since < _fade;
-    }
-
-    // What is left of a way that a bone still has to turn, and how it dies out: a curve of the fifth degree that begins at the angle and
-    // speed there were and ends with neither (Bollo, "Inertialization", GDC 2018).
-    private readonly struct Ease
-    {
-        private readonly Vector3 _axis;
-        private readonly double _angle;
-        private readonly double _speed;
-        private readonly double _pull;
-        private readonly double _seconds;
-
-        private Ease(Vector3 axis, double angle, double speed, double seconds)
-        {
-            // A speed away from the target would swing past, so it counts as none; one towards it may shorten the time.
-            speed = Math.Min(speed, 0);
-            seconds = speed < 0 ? Math.Min(seconds, -5 * angle / speed) : seconds;
-            (_axis, _angle, _speed, _seconds) = (axis, angle, speed, seconds);
-            _pull = seconds > 0 ? Math.Max(((-8 * speed * seconds) - (20 * angle)) / (seconds * seconds), 0) : 0;
-        }
-
-        // From the turn there was to the target; before: the turn a Frame earlier, for the speed.
-        public static Ease From(Quaternion last, Quaternion before, double seconds, Quaternion target, double fade)
-        {
-            var back = Quaternion.Conjugate(target);
-            var (axis, angle) = Split(last * back);
-            if (angle < 1e-6 || fade <= 0)
-            {
-                return default;
-            }
-
-            var past = before * back;
-            var earlier = 2 * Math.Atan2(Vector3.Dot(new Vector3(past.X, past.Y, past.Z), axis), past.W);
-            earlier = earlier > Math.PI ? earlier - (2 * Math.PI) : earlier < -Math.PI ? earlier + (2 * Math.PI) : earlier;
-            return new Ease(axis, angle, seconds > 0 ? (angle - earlier) / seconds : 0, fade);
-        }
-
-        public Quaternion At(double t)
-        {
-            if (!(t < _seconds))
-            {
-                return Quaternion.Identity;
-            }
-
-            var s = _seconds;
-            var (s2, s3) = (s * s, s * s * s);
-            var a = -((_pull * s2) + (6 * _speed * s) + (12 * _angle)) / (2 * s3 * s2);
-            var b = ((3 * _pull * s2) + (16 * _speed * s) + (30 * _angle)) / (2 * s2 * s2);
-            var c = -((3 * _pull * s2) + (12 * _speed * s) + (20 * _angle)) / (2 * s3);
-            var angle = ((((((((a * t) + b) * t) + c) * t) + (_pull / 2)) * t) + _speed) * t + _angle;
-            return Quaternion.CreateFromAxisAngle(_axis, (float)angle);
-        }
-
-        private static (Vector3 Axis, double Angle) Split(Quaternion turn)
-        {
-            turn = turn.W < 0 ? -turn : turn;
-            var axis = new Vector3(turn.X, turn.Y, turn.Z);
-            var length = axis.Length();
-            return length < 1e-7f ? (Vector3.UnitX, 0) : (axis / length, 2 * Math.Atan2(length, turn.W));
-        }
     }
 }

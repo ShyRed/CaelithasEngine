@@ -33,7 +33,8 @@ public readonly record struct Course(double3 Direction, double3 Heading, double 
 /// <param name="Place">Where, on the <see cref="FlatMap"/>.</param>
 /// <param name="Radius">The room they take, in metres.</param>
 /// <param name="Speed">How fast they go, in m/s: they come on until they have stopped too.</param>
-public readonly record struct Other(double2 Place, double Radius, double Speed);
+/// <param name="Way">Which way they go, of unit length. Without it they might come on any way, which leaves no room beside somebody fast; and each with one is judged by itself.</param>
+public readonly record struct Other(double2 Place, double Radius, double Speed, double2 Way = default);
 
 /// <summary>Takes one kind of body over open ground without running into things or others, and without a jerk.</summary>
 /// <remarks>
@@ -52,11 +53,14 @@ public readonly record struct Other(double2 Place, double Radius, double Speed);
 [Deterministic]
 public sealed class Steering
 {
-    /// <summary>How far it looks for an open way, in metres.</summary>
+    /// <summary>How far it looks for an open way at a walk, in metres. Who goes faster looks half as far again as they need to stop.</summary>
     public const double LooksAhead = 4;
 
     // The ways it tries, as turns from the wanted one: straight on, then ever further to either side.
     private const int Ways = 17;
+
+    // How many of them somebody fast tries who has to brake: up to 90 degrees to either side.
+    private const int Brakes = 9;
     private static readonly double2[] Turns = [.. Enumerable.Range(0, Ways).Select(TurnAt)];
 
     private readonly IOpenGround _ground;
@@ -85,18 +89,26 @@ public sealed class Steering
     /// <param name="others">All others near by, without themselves.</param>
     /// <param name="wanted">Where they want to go, of unit length.</param>
     [HotPath]
-    public (double2 Way, double Speed) OpenWay(in Course course, ReadOnlySpan<Other> others, double2 wanted)
+    public (double2 Way, double Speed) OpenWay(in Course course, ReadOnlySpan<Other> others, double2 wanted) => OpenWay(course, others, wanted, isFrightened: false);
+
+    // Who is frightened must not stand still for long: standing too near to something, their first step has to be open too. A way that is open further on may lead nearer to it at
+    // first, and they would stand there until they want another. Everybody else has the time.
+    [HotPath]
+    internal (double2 Way, double Speed) OpenWay(in Course course, ReadOnlySpan<Other> others, double2 wanted, bool isFrightened)
     {
         var (place, ahead) = (_ground.Map.PlaceAt(course.Direction), Flat.Unit(_ground.Map.WayOf(course.Heading)));
         var (best, most) = (ahead * -1, double.NegativeInfinity);
-        var here = RoomAt(others, place);
+        var here = Here(others, place);
+        var looks = LooksAheadAt(Plan, course.Speed);
+
+        var first = isFrightened && course.Speed == 0 && here.Room < Plan.Radius + Plan.Gap ? Plan.Gap : 1;
         foreach (var turn in Turns)
         {
             var way = Flat.Turned(wanted, turn);
 
             // Rather near the wanted way, and a little rather the way they go already, so that they don't waver between two.
             var worth = turn.X + (0.4 * Flat.Dot(way, ahead));
-            if (worth > most && IsOpen(others, place + (way * 1), here) && IsOpen(others, place + (way * 2.5), here) && IsOpen(others, place + (way * LooksAhead), here))
+            if (worth > most && IsOpen(others, place + (way * first), here) && IsOpen(others, place + (way * 1), here) && IsOpen(others, place + (way * 2.5), here) && IsOpen(others, place + (way * LooksAhead), here) && IsOpenBeyond(others, place, way, looks, here))
             {
                 (best, most) = (way, worth);
             }
@@ -123,6 +135,18 @@ public sealed class Steering
         if (!CanStop(others, course, place, ahead, way))
         {
             speed = 0;
+
+            // Faster than a walk the way they brake along matters: the first that is open of straight on and round to either side, and not the one they want just now.
+            // With none, others are in the way, who may still give it, and what can't move counts alone.
+            for (var i = 0; i < 2 * Brakes && course.Speed > Plan.Speed; i++)
+            {
+                var other = Flat.Turned(ahead, Turns[i % Brakes]);
+                if (CanStop(i < Brakes ? others : [], course, place, ahead, other))
+                {
+                    turn = Turn(ahead, other, course.TurnRate);
+                    break;
+                }
+            }
         }
 
         var turnRate = course.TurnRate + Math.Clamp(turn - course.TurnRate, -Plan.TurnPush * seconds, Plan.TurnPush * seconds);
@@ -132,6 +156,9 @@ public sealed class Steering
         var direction = Flat.Unit(up + (heading * (speed * seconds / _ground.Map.Radius)));
         return new Course(direction, Flat.Unit(heading - (direction * Flat.Dot(heading, direction))), speed, turnRate);
     }
+
+    // How far somebody at a speed looks for an open way.
+    internal static double LooksAheadAt(SteeringPlan plan, double speed) => Math.Max(LooksAhead, 1.5 * speed * speed / (2 * plan.Push));
 
     // How fast they should turn from one way to another.
     private double Turn(double2 ahead, double2 way, double turnRate)
@@ -145,14 +172,15 @@ public sealed class Steering
     // tightens as they slow down, so a look straight ahead isn't enough.
     private bool CanStop(ReadOnlySpan<Other> others, in Course course, double2 place, double2 ahead, double2 way)
     {
-        const double Step = 0.1;
-        var here = RoomAt(others, place);
+        // In steps of a tenth of a second at a walk, and of no more than 16 cm.
+        var step = Math.Min(0.1, 0.16 / Math.Max(course.Speed, 1));
+        var here = Here(others, place);
         var (at, turnRate) = (place, course.TurnRate);
-        for (var speed = course.Speed; speed > 0; speed -= Plan.Push * Step)
+        for (var speed = course.Speed; speed > 0; speed -= Plan.Push * step)
         {
-            turnRate += Math.Clamp(Turn(ahead, way, turnRate) - turnRate, -Plan.TurnPush * Step, Plan.TurnPush * Step);
-            ahead = Flat.Unit(ahead + (new double2(-ahead.Y, ahead.X) * (turnRate * Step)));
-            at += ahead * (speed * Step);
+            turnRate += Math.Clamp(Turn(ahead, way, turnRate) - turnRate, -Plan.TurnPush * step, Plan.TurnPush * step);
+            ahead = Flat.Unit(ahead + (new double2(-ahead.Y, ahead.X) * (turnRate * step)));
+            at += ahead * (speed * step);
             if (!IsOpen(others, at, here))
             {
                 return false;
@@ -162,23 +190,68 @@ public sealed class Steering
         return IsOpen(others, at + (ahead * Plan.Gap), here);
     }
 
-    // Whether they have room at a place. Where they have too little already, any place with more is open.
-    private bool IsOpen(ReadOnlySpan<Other> others, double2 at, double here) =>
-        RoomAt(others, at) is var room && (room >= Plan.Radius + Plan.Gap || room > here + 0.01);
+    // Whether the way is open from where a walk's look ends to where this one does.
+    private bool IsOpenBeyond(ReadOnlySpan<Other> others, double2 place, double2 way, double looks, in (double2 Place, double Room) here)
+    {
+        for (var far = LooksAhead + 1.5; far <= looks; far += 1.5)
+        {
+            if (!IsOpen(others, place + (way * far), here))
+            {
+                return false;
+            }
+        }
 
-    // How far a place is from the nearest thing and from all others.
+        return true;
+    }
+
+    private (double2 Place, double Room) Here(ReadOnlySpan<Other> others, double2 place) => (place, RoomAt(others, place));
+
+    // Whether they have room at a place. Where they have too little already, any place with more is open; and so for each of those whose way is known, or one of them near by would
+    // hide the others.
+    private bool IsOpen(ReadOnlySpan<Other> others, double2 at, in (double2 Place, double Room) here)
+    {
+        var need = Plan.Radius + Plan.Gap;
+        var room = RoomAt(others, at);
+        if (room < need && room <= here.Room + 0.01)
+        {
+            return false;
+        }
+
+        foreach (ref readonly var other in others)
+        {
+            if (Flat.Dot(other.Way, other.Way) > 0 && RoomBefore(other, at) is var left && left < need && left <= RoomBefore(other, here.Place) + 0.01)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // How far a place is from the nearest thing and from all others whose way isn't known.
     private double RoomAt(ReadOnlySpan<Other> others, double2 at)
     {
         var room = _ground.RoomAt(at);
         foreach (ref readonly var other in others)
         {
-            // They come on until they have stopped too, so each leaves the other that much.
-            var stops = other.Speed * other.Speed / (2 * Plan.Push);
-            var way = other.Place - at;
-            room = Math.Min(room, Math.Sqrt(Flat.Dot(way, way)) - other.Radius - stops);
+            if (Flat.Dot(other.Way, other.Way) == 0)
+            {
+                // They come on until they have stopped too, so each leaves the other that much.
+                var stops = other.Speed * other.Speed / (2 * Plan.Push);
+                var way = other.Place - at;
+                room = Math.Min(room, Math.Sqrt(Flat.Dot(way, way)) - other.Radius - stops);
+            }
         }
 
         return room;
+    }
+
+    // How far a place is from somebody and from the stretch they still come on along.
+    private double RoomBefore(in Other other, double2 at)
+    {
+        var way = other.Place - at;
+        way += other.Way * Math.Clamp(-Flat.Dot(way, other.Way), 0, other.Speed * other.Speed / (2 * Plan.Push));
+        return Math.Sqrt(Flat.Dot(way, way)) - other.Radius;
     }
 
     private static double2 TurnAt(int i)

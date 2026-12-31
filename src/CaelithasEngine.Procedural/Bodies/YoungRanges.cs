@@ -65,9 +65,9 @@ internal static class YoungRanges
     // By how far apart the points lie, from 4.9 km on, each next one half as far, the smooth ground's own error in it: the most of four regions each on
     // three planets, a tenth more, and half as much again for the farthest. One of 1,000 points, not of 10,000 as for hills: with those few edges in it
     // the Tile Pool ran short in every valley, and then all ground is drawn coarser. The farthest found lies three times as far off,
-    // but on grids finer than 1.2 m, where a low step in the ground may lie between two points (docs/design/body-ranges.md).
+    // and on grids of 1.2 and 0.6 m six times, where the edge of a steep wall lies between two points (docs/design/body-ranges.md).
     private static readonly double[] Usual = [1_700, 1_210, 670, 320, 131, 59, 30, 15.8, 7.4, 3.4, 1.77, 1.3, 0.2, 0.05, 0.014];
-    private static readonly double[] Most = [3_200, 2_500, 1_550, 1_240, 510, 180, 97, 57, 25, 14, 7.5, 5.6, 0.9, 0.25, 0.06];
+    private static readonly double[] Most = [3_200, 2_500, 1_550, 1_240, 510, 180, 97, 57, 25, 14, 7.5, 5.6, 1.75, 0.35, 0.06];
 
     /// <summary>How far a place is in mountains, 0 to 1.</summary>
     /// <param name="hills">How high its hills are.</param>

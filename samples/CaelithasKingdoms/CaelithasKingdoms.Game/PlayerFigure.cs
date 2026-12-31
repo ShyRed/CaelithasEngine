@@ -8,18 +8,20 @@ using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Meshes;
+using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasKingdoms.Game;
 
 // What the player sees of themselves from behind: a traveller (docs/plans/m4-person.md). Made only once somebody looks from behind. They
 // turn to where the player walks, not to where they look. Owned by the main thread; a Frame of theirs allocates nothing.
-internal sealed class PlayerFigure(GameContext game) : IDisposable
+internal sealed partial class PlayerFigure(GameContext game) : IDisposable
 {
     // How quickly they turn: a quarter turn takes about a third of a second. At once, the feet left behind would pull the body down.
     private const double TurnPull = 10;
@@ -27,14 +29,53 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
 
+    // How long the arm takes to go up with a torch.
+    private const double ArmSeconds = 0.4;
+
+    // The same at every Quality, so that nothing is made anew when it changes: half of it at Low would save about 6 MB.
+    private const int TextureSize = 1024;
+
+    // Their textures' own grey, made up for: what colour they are comes with the mesh.
+    private const float WoolBrightness = 2.2f;
+    private const float LeatherBrightness = 1.65f;
+
     private static readonly HumanRecipe Traveller = HumanRecipe.From(height: 1.74f, Seed.From(7)) with { Male = 0.8f };
+
+    // The speeds their recorded walk and run are played at as they are, in m/s; between and beyond them they are mixed and stretched.
+    private const float WalkPace = 1.4f;
+    private const float RunPace = 3;
 
     // Closed for a moment every few seconds. Upper lids do nearly all of it.
     private static readonly Clip Blink = Lids(new ClipDraft("blink", seconds: 4.3, isLoop: true), "left", "right");
 
+    private const double Gravity = 9.81;
+
+    // Half of the wind, as the tower's banner takes it: at a brisk 7 m/s real wool would stand out level.
+    private const double Sheltered = 0.5;
+
+    private readonly ILogger _logger = game.Logging.CreateLogger("CaelithasKingdoms.Figure");
+    private Handle<ClipFile> _walk;
+    private Handle<ClipFile> _run;
+    private Human? _human;
+
+    // How they go, while another thread fits the clips to their body; null before and after.
+    private Task<GaitDriver>? _fitting;
     private GaitDriver? _driver;
+    private CloakBundle? _cloak;
+    private SwingingChains? _hangs;
+    private Mesh? _cloakMesh;
+    private Material[]? _cloakMaterials;
+    private MeshInstance? _cloakShown;
+    private int _bones;
+    private PoseLayer? _arm;
+    private TorchHand? _hand;
+    private bool _holdsTorch;
     private PoseLayers? _layers;
     private GenerationScheduler? _scheduler;
+    private GeneratorRequests<MaterialRecipe, MaterialTextures>? _cloths;
+    private MaterialTextures? _wool;
+    private MaterialTextures? _leather;
+    private UInt128 _woolKey;
     private MeshBundle? _made;
     private DawnScene? _scene;
     private Mesh? _mesh;
@@ -45,8 +86,37 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
     private double3 _heading;
     private double _turning;
 
+    // Whether they wear their cloak: without it nothing of it is moved or drawn.
+    public bool WearsCloak { get; set; } = true;
+
     // Whether they can be seen.
-    public bool IsMade => _driver is not null && (_mesh is not null || (_made is not null && !_isDrawn));
+    public bool IsMade => _driver is not null && _cloak is not null && (_mesh is not null || (_made is not null && !_isDrawn));
+
+    // Whether they carry a torch: the arm goes up for it, and comes down again.
+    public bool HoldsTorch
+    {
+        get => _holdsTorch;
+        set
+        {
+            if (_holdsTorch == value)
+            {
+                return;
+            }
+
+            _holdsTorch = value;
+            if (value)
+            {
+                _arm?.Play(_hand!.Arm, ArmSeconds);
+            }
+            else
+            {
+                _arm?.Stop(ArmSeconds);
+            }
+        }
+    }
+
+    // Where the torch in their hand burns and which way it points, about the middle of the world as their pose is; null while nobody sees them.
+    public (double3 Flame, double3 Way)? Torch => _shown is null || _driver is null ? null : _hand!.Hold(_driver.Pose);
 
     // walker: where the player is. ground: exact, for the feet. velocity: how they move, in m/s, with a leap or a fall in it.
     [HotPath]
@@ -75,6 +145,11 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
         driver.Advance(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), seconds);
         _layers!.Apply(driver.Pose, seconds);
+        if (WearsCloak)
+        {
+            _hangs!.Apply(driver.Pose, up * -Gravity, game.Rendering.WindAt(new UniversePosition(frame, driver.Pose.Origin)) * Sheltered, seconds);
+        }
+
         Show(driver, frame);
     }
 
@@ -84,27 +159,59 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         if (_scheduler is null)
         {
             _scheduler = new GenerationScheduler(
-                new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Figure"), pool: game.Generation);
+                new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
+            (_walk, _run) = (game.Assets.Load<ClipFile>("people/walk.easy.clip"), game.Assets.Load<ClipFile>("people/run.easy.clip"));
             var sink = new Sink(this);
+            var dressed = new HumanMeshRecipe(Traveller, HumanLook.InHood);
             _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
-            _scheduler.Add(new HumanMeshGenerator(), sink).Request(new HumanMeshRecipe(Traveller, HumanLook.Traveller), 0, out _);
+            _scheduler.Add(new HumanMeshGenerator(), sink).Request(dressed, 0, out _);
+            _scheduler.Add(new CloakGenerator(), sink).Request(new CloakRecipe(dressed, Cloak.Traveller), 0, out _);
+            _cloths = _scheduler.Add(new MaterialTextureGenerator(), sink, MaterialTextures.Codec);
         }
 
-        if (_made is null || _driver is null)
+        if (_made is null || _human is null || _cloak is null || _wool is null || _leather is null)
         {
             _scheduler.Integrate();
+        }
+
+        if (_driver is null && _human is { } human && _cloak is { } hung)
+        {
+            Fit(human, hung);
         }
 
         _scene ??= game.Services.TryGet<DawnScene>(out var scene) ? scene : null;
         var level = _scene is null ? 0 : QualityLevel.Of(_scene.DrawnGraphics).PersonLevel;
         _isDrawn = level < MeshBundle.LevelCount;
-        if (_made is { } bundle && _isDrawn && (_mesh is null || level != _level))
+        if (_isDrawn && _woolKey == default)
+        {
+            var wool = MaterialRecipe.From(MaterialTemplate.Wool, Seed.From(63), TextureSize);
+            _woolKey = _cloths!.Generator.Key(wool);
+            _cloths.Request(wool, 0, out _);
+            _cloths.Request(MaterialRecipe.From(MaterialTemplate.Leather, Seed.From(64), TextureSize), 0, out _);
+        }
+
+        if (_made is { } bundle && _cloak is { } cloak && _isDrawn && _wool is not null && _leather is not null && (_mesh is null || level != _level))
         {
             Hide();
             _mesh?.Dispose();
-            _materials ??= [new Material { Roughness = 0.9f }, new Material { Roughness = 0.12f }];
+            _cloakMesh?.Dispose();
+
+            // By HumanMeshGenerator's slots: cloth, eyes, leather.
+            _materials ??= [Of(_wool, WoolBrightness), new Material { Roughness = 0.12f }, Of(_leather, LeatherBrightness)];
             (_mesh, _level) = (game.Rendering.CreateMesh(bundle, _materials, finestLevel: level), level);
+            _cloakMaterials ??= [new Material { Roughness = 0.92f, DoubleSided = true }, new Material { Roughness = 0.35f, Metallic = 1, DoubleSided = true }];
+            _cloakMesh = game.Rendering.CreateMesh(cloak.Mesh, _cloakMaterials, finestLevel: level);
         }
+    }
+
+    private Material Of(MaterialTextures maps, float brightness)
+    {
+        var orm = game.Rendering.CreateTexture(maps.OcclusionRoughnessMetallic);
+        return new Material
+        {
+            BaseColor = new(brightness, brightness, brightness, 1), BaseColorTexture = game.Rendering.CreateTexture(maps.Albedo), NormalTexture = game.Rendering.CreateTexture(maps.Normal),
+            MetallicRoughnessTexture = orm, OcclusionTexture = orm, HeightScale = 0,
+        };
     }
 
     // Not drawn from now on.
@@ -114,6 +221,17 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         {
             game.Rendering.RemoveMesh(shown);
             _shown = null;
+        }
+
+        TakeOff();
+    }
+
+    private void TakeOff()
+    {
+        if (_cloakShown is { } cloak)
+        {
+            game.Rendering.RemoveMesh(cloak);
+            _cloakShown = null;
         }
     }
 
@@ -134,7 +252,18 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         var place = new UniversePosition(frame, driver.Pose.Origin);
         _shown ??= game.Rendering.AddMesh(_mesh, place);
         (_shown.Position, _shown.Rotation) = (place, driver.Pose.Axes);
-        _shown.SetPose(driver.Pose.Bones);
+        _shown.SetPose(driver.Pose.Bones[.._bones]);
+        if (WearsCloak)
+        {
+            _cloakShown ??= game.Rendering.AddMesh(_cloakMesh!, place);
+            (_cloakShown.Position, _cloakShown.Rotation) = (place, driver.Pose.Axes);
+            _cloakShown.SetPose(driver.Pose.Bones);
+        }
+        else
+        {
+            TakeOff();
+        }
+
         foreach (ref readonly var foot in driver.Feet)
         {
             if (foot.IsDown)
@@ -158,19 +287,72 @@ internal sealed class PlayerFigure(GameContext game) : IDisposable
         return draft.Build();
     }
 
-    // Their bones, once they are there: how they walk and blink.
-    private void Take(Human human)
+    // Once their bones, the cloak's behind them and the recorded strides are there, how they go: fitted on another thread, as it takes longer than a Frame has to spare. Once for the one figure there is; more of them would go
+    // through the Generation pool, as all else that is made does.
+    private void Fit(Human human, CloakBundle cloak)
     {
-        _driver = new GaitDriver(human.Skeleton, human.Gait);
-        _layers = new PoseLayers(human.Skeleton, human.Names);
+        if (_fitting is null)
+        {
+            if ((_walk.IsReady || _walk.HasFailed) && (_run.IsReady || _run.HasFailed))
+            {
+                var (walk, run) = (_walk.IsReady ? _walk.Value : null, _run.IsReady ? _run.Value : null);
+                _fitting = Task.Run(() => DriverOf(human, cloak, walk, run));
+            }
+        }
+        else if (_fitting.IsCompleted)
+        {
+            Take(human, cloak, _fitting.GetAwaiter().GetResult());
+            _fitting = null;
+        }
+    }
+
+    // By recorded strides, which leave the cloak's bones alone, or by their own calculated walk where those can't be had.
+    private GaitDriver DriverOf(Human human, CloakBundle cloak, ClipFile? walk, ClipFile? run)
+    {
+        if (walk is not null && run is not null)
+        {
+            try
+            {
+                return new GaitDriver(cloak.Skeleton, new StrideClips(cloak.Skeleton, cloak.Names).Add(WalkPace, walk).Add(RunPace, run));
+            }
+            catch (ArgumentException exception)
+            {
+                LogUnfit(_logger, exception);
+            }
+        }
+
+        return new GaitDriver(cloak.Skeleton, human.Gait);
+    }
+
+    [LoggerMessage(1, LogLevel.Warning, "The traveller's walk and run don't fit their body; they go by a calculated walk")]
+    private static partial void LogUnfit(ILogger logger, Exception exception);
+
+    // How they blink, the arm for a torch and what hangs on them, over how they go.
+    private void Take(Human human, CloakBundle cloak, GaitDriver driver)
+    {
+        _bones = human.Skeleton.Bones.Length;
+        _driver = driver;
+        _layers = new PoseLayers(cloak.Skeleton, cloak.Names);
+        _hangs = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak), Traveller.Seed);
         _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
+        _arm = _layers.Add(HumanoidBones.RightUpperArm);
+        _hand = new TorchHand(human);
+        if (_holdsTorch)
+        {
+            _arm.Play(_hand.Arm, fade: 0);
+        }
     }
 
     // Both are made by workers: the first Human of a run unpacks the base body, which no Frame should wait for.
-    private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>
+    private sealed class Sink(PlayerFigure figure) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>, IGenerationSink<CloakRecipe, CloakBundle>, IGenerationSink<MaterialRecipe, MaterialTextures>
     {
-        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => figure.Take(output);
+        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => figure._human = output;
 
         public void Integrate(UInt128 key, in HumanMeshRecipe recipe, MeshBundle output) => figure._made = output;
+
+        public void Integrate(UInt128 key, in CloakRecipe recipe, CloakBundle output) => figure._cloak = output;
+
+        public void Integrate(UInt128 key, in MaterialRecipe recipe, MaterialTextures output) =>
+            (figure._wool, figure._leather) = key == figure._woolKey ? (output, figure._leather) : (figure._wool, output);
     }
 }

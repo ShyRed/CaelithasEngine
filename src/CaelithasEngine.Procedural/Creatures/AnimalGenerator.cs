@@ -17,7 +17,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
     public override string Id => "animal";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => 4;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The plan is broken: a part grows from a later one, has too few sections, or a leg too few joints.</exception>
@@ -26,11 +26,13 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
     {
         var plan = recipe.Plan;
         var (height, girth) = recipe.Own();
+        var gravity = recipe.Gravity;
         var layout = new AnimalLayout(plan);
         var bones = ImmutableArray.CreateBuilder<Bone>();
         var names = ImmutableArray.CreateBuilder<string>();
         var legs = ImmutableArray.CreateBuilder<Leg>();
         var phases = ImmutableArray.CreateBuilder<float>();
+        var loose = ImmutableArray.CreateBuilder<LoosePart>();
         var (head, hips) = (-1, 0.0);
         foreach (var limb in layout.Limbs)
         {
@@ -40,6 +42,14 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
                 var joint = part.Joints[j];
                 bones.Add(new Bone(limb.ParentOf(j), Metres(side * joint.Side, joint.Up, joint.Ahead)));
                 names.Add($"{(part.IsPaired ? side > 0 ? "left " : "right " : "")}{part.Name}{(j == 0 ? "" : $" {j + 1}")}");
+            }
+
+            if (part.Loose is { } how)
+            {
+                var (end, last) = (part.Sections[^1], part.Joints[^1]);
+                loose.Add(new LoosePart(
+                    [.. names.Skip(names.Count - part.Joints.Length)],
+                    Metres(side * (end.Side - last.Side), ((end.UpperUp + end.LowerUp) / 2) - last.Up, ((end.UpperAhead + end.LowerAhead) / 2) - last.Ahead), how));
             }
 
             // The first part of a neck's end that isn't one of a pair is what turns to look.
@@ -52,7 +62,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
             var (upper, count) = (limb.FirstBone + (leg.Blade > 0 ? 1 : 0), part.Joints.Length - (leg.Blade > 0 ? 1 : 0));
             legs.Add(new Leg(
                 upper, upper + 1, upper + count - 1, Metres(side * part.Joints[^1].Side, 0, leg.Sole), leg.KneeAhead ? Vector3.UnitZ : -Vector3.UnitZ,
-                count == 4 ? upper + 2 : -1, (float)(leg.Toe * height), leg.Blade, (float)(leg.Heel * height)));
+                count == 4 ? upper + 2 : -1, (float)(leg.Toe * height), leg.Blade, (float)(leg.Heel * height), leg.Fold));
             phases.Add((leg.Phase + (side > 0 ? 0 : 0.5f)) % 1);
             hips = Math.Max(hips, part.Joints[^count].Up);
         }
@@ -63,14 +73,45 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
             Phases = phases.ToImmutable(),
             Duty = plan.Duty,
             Stride = (float)(plan.Stride * height),
-            Speed = (float)Math.Sqrt(plan.Pace * recipe.Gravity * hips * height),
+            Speed = Speed(plan.Pace),
             Lift = (float)(plan.Lift * height),
             Bob = (float)(0.01 * height),
             Sway = (float)(0.01 * height),
             Roll = plan.Roll,
             Strike = plan.Strike,
+            Longest = plan.Longest,
+            Until = plan.Faster.IsEmpty ? float.PositiveInfinity : Speed(plan.Faster[0].From),
         };
-        return new Animal(new Skeleton(bones.ToImmutable(), legs.ToImmutable(), head), new BoneNames(names.ToImmutable()), gait, Trunk(), (float)height);
+        var faster = ImmutableArray.CreateBuilder<Gait>();
+        for (var i = 0; i < plan.Faster.Length; i++)
+        {
+            var next = plan.Faster[i];
+            if (next.Phases.IsDefault || next.Phases.Length != plan.Parts.Count(static part => part.Leg is not null))
+            {
+                throw new ArgumentException($"The plan's faster gait {i} needs one phase for each of its leg parts.", nameof(recipe));
+            }
+
+            faster.Add(new Gait
+            {
+                Phases = [.. layout.Limbs.Where(limb => plan.Parts[limb.Part].Leg is not null).Select(limb => (next.Phases[LegsBefore(limb.Part)] + (limb.Side > 0 ? 0 : 0.5f)) % 1)],
+                Duty = next.Duty,
+                Stride = (float)(next.Stride * height),
+                Speed = Speed(next.Pace),
+                Least = Speed(next.Least),
+                Lift = (float)(next.Lift * height),
+                Bob = (float)(next.Bob * height),
+                Sway = 0,
+                Roll = next.Roll,
+                Strike = next.Strike,
+                Until = i + 1 < plan.Faster.Length ? Speed(plan.Faster[i + 1].From) : float.PositiveInfinity,
+            });
+        }
+
+        return new Animal(new Skeleton(bones.ToImmutable(), legs.ToImmutable(), head), new BoneNames(names.ToImmutable()), gait, Trunk(), (float)height, loose.ToImmutable(), faster.ToImmutable());
+
+        float Speed(float froude) => (float)Math.Sqrt(froude * gravity * hips * height);
+
+        int LegsBefore(int part) => plan.Parts.Take(part).Count(static before => before.Leg is not null);
 
         Vector3 Metres(double left, double up, double ahead) => new((float)(left * height), (float)(up * height), (float)(ahead * height));
 
@@ -117,6 +158,11 @@ internal sealed class AnimalLayout
             if (part.Leg is { } leg && part.Joints.Length - (leg.Blade > 0 ? 1 : 0) is not (3 or 4))
             {
                 throw new ArgumentException($"The leg \"{part.Name}\" has {part.Joints.Length} joints: it needs hip, knee and ankle, a hock before the ankle if it has one, and a shoulder blade first if that swings.", nameof(plan));
+            }
+
+            if (part.Loose is not null && (p == 0 || part.Leg is not null || part.Joints.Length == 0))
+            {
+                throw new ArgumentException($"\"{part.Name}\" can't hang loose: it is {(p == 0 ? "what everything else hangs on" : part.Leg is not null ? "a leg" : "a part without a joint")}.", nameof(plan));
             }
 
             foreach (var side in part.IsPaired ? (ReadOnlySpan<int>)[1, -1] : [1])

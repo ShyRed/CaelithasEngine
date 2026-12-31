@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Text;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
@@ -121,6 +122,9 @@ public sealed class AssetLibraryTests : IDisposable
     public void UseAssets_WithNoCacheArgument_LoadsFromTheAssetsFolderThenThePacksLeavesTheCacheOffAndFramesApplyLoads()
     {
         WriteFile("a.txt", "a");
+        WriteFile("no.clip", "no movement");
+        var clip = new ClipFile(["tail"], [Quaternion.Identity, Quaternion.Identity], [default, default], 2, isLoop: false, 0.9f, [], ["wag"]);
+        File.WriteAllBytes(_folder.Combine("assets", "wag.clip"), clip.ToBytes());
         Directory.CreateDirectory(_folder.Combine("packs"));
         foreach (var (pack, entries) in (ValueTuple<string, string[]>[])[("b.cpack", ["a.txt", "b.txt"]), ("a.cpack", ["b.txt"])])
         {
@@ -146,9 +150,11 @@ public sealed class AssetLibraryTests : IDisposable
         assets.AddLoader(new TextLoader());
         var loose = assets.Load<Text>("a.txt");
         var packed = assets.Load<Text>("b.txt");
-        Eventually.Until(() => { app.Context.Client.RunFrame(); return loose.IsReady && packed.IsReady; }, "a Frame applies the loads");
+        var (wag, broken) = (assets.Load<ClipFile>("wag.clip"), assets.Load<ClipFile>("no.clip"));
+        Eventually.Until(() => { app.Context.Client.RunFrame(); return loose.IsReady && packed.IsReady && wag.IsReady && broken.HasFailed; }, "a Frame applies the loads");
 
         Assert.Equal(("a", "b.txt in a.cpack"), (loose.Value.Content, packed.Value.Content));
+        Assert.Equal(("wag", 2f, false), (wag.Value.Tags[0], wag.Value.Seconds, broken.IsReady));
         Assert.Equal((false, false), (assets.Cache.IsEnabled, Directory.Exists(_folder.Combine("cache"))));
     }
 

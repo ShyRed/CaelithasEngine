@@ -1,6 +1,6 @@
 # B12: swinging chains, for hair, cloaks, tails and banners
 
-Status: **accepted** on 2026-12-30; chains, the air at a place, the rope, linked chains and the banner built ([swinging-chains.md](../design/swinging-chains.md)), tail and ears next · Slice B12 of [M4](m4-bodies-in-motion.md), needed by B9. [M] measured, [S] from a source's summary, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-30; chains, the air at a place, the rope, linked chains, the banner, and a deer's tail and ears built ([swinging-chains.md](../design/swinging-chains.md)): part 1 is done. Part 2, the shapes to bump against and the [cloak](../design/cloaks.md), is built but for its measured cost · Slice B12 of [M4](m4-bodies-in-motion.md), needed by B9. [M] measured, [S] from a source's summary, [calc] reckoned, [A] judgement.
 
 **At the end:** what hangs swings: a banner on the tower in the wind, the deer's tail and ears, the horse's mane, a cloak.
 
@@ -57,7 +57,7 @@ Today `Renderer.Wind` is one direction, speed and gusts for the whole picture, a
 | # | What | You see | Tests | Days [A] | When |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Chains, the air at a place; rope, banner, deer's tail and ears | The banner blows with the grass; the deer's tail swings | A rope of 1 m swings once in 1.67 s [calc], within 5%, at 30, 60 and 240 Frames a second; pause, teleport, long Frame; never longer than it is; no allocation | 2.5 | After the person's camera is on main; the deer's half once its skin is |
-| 2 | Linked chains, shapes to bump against, the cloak | The player from behind in a cloak: walk, run, turn, stop, in wind, beside photographs | No point inside a leg in any pose of the gait; threads stretch by 5% at most | 2.5 | With B9 |
+| 2 | Linked chains, shapes to bump against, the cloak | The player from behind in a cloak: walk, run, turn, stop, in wind, beside photographs | No point inside a leg in any pose of the gait. Threads stretch by 5% at most, but for a moment where a shape pushes them ([limit](../design/swinging-chains.md#known-limits)) | 2.5 | With B9 |
 | 3 | Mane and tail | The horse | The same, on its Skeleton | 1 | With B9 |
 | 4 | Fewer steps by distance, Low's path | A clip at Low and High | Nothing snaps where it changes; cost on both GPUs | 1 | With B6 or after 2 |
 
@@ -69,7 +69,7 @@ A joint takes 0.06 to 0.11 µs a step without shapes to bump against ([measured]
 
 **The dear part is the shadow:** what moves has its shadow drawn anew. One moving body cost 0.19 ms at Low on the AMD integrated GPU [M], and a banner in the wind never rests.
 
-Full up to 10 m, half the steps to 25 m, stiff beyond, eased over 0.3 s; at Low half of these distances, and a banner's shadow stays still [A]. A person with a cloak has 73 bones, so `Skeleton.MaxBones` goes from 64 to 128.
+Full up to 10 m, half the steps to 25 m, stiff beyond, eased over 0.3 s; at Low half of these distances, and a banner's shadow stays still [A]. A person with a cloak has 73 bones, so `Skeleton.MaxBones` is 128, not 64 any more.
 
 ## What it can't do
 

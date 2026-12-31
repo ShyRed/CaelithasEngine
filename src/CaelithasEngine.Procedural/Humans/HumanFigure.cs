@@ -25,6 +25,10 @@ internal sealed class HumanFigure
     private const int Brows = 1;
     private const int FirstWorn = 2;
 
+    // Of each point: where it lies on the bare body, and whether something loose hides it. Then what it hangs on.
+    private const int Hidden = 3;
+    private const int OwnNumbers = 4;
+
     private const float IrisRadius = 0.0062f;
     private const float PupilRadius = 0.0026f;
 
@@ -33,6 +37,8 @@ internal sealed class HumanFigure
     private readonly Vector3[] _points;
     private readonly Vector3[] _joints;
     private readonly float[] _weights;
+    private readonly Seed _seed;
+    private byte[] _alphas = [];
     private readonly Fbm _creases;
     private readonly Fbm _mottle;
 
@@ -44,6 +50,7 @@ internal sealed class HumanFigure
         _joints = [.. body.Joints.Select(Metres)];
         _weights = Weights(body.Base);
         var own = seed.Derive("look");
+        _seed = own.Derive("cloth");
         _creases = new Fbm(own.Derive("creases"), octaves: 2, frequency: 1, amplitude: 1);
         _mottle = new Fbm(own.Derive("mottle"), octaves: 3, frequency: 18, amplitude: 1);
         AddBody();
@@ -53,9 +60,24 @@ internal sealed class HumanFigure
     }
 
     // The colour's alpha is what a vertex is of, far from that of the layers beside it, so that MeshDraft.Simplify keeps the border.
-    public List<(Vector3 At, Vector3 Normal, uint Colour, BoneWeights Weights)> Vertices { get; } = [];
+    public List<(Vector3 At, Vector3 Normal, uint Colour, BoneWeights Weights, bool IsHidden)> Vertices { get; } = [];
 
     public List<int> Indices { get; } = [];
+
+    // What hangs loose round it, to be laid for each Detail Level by itself.
+    public List<GarmentTailor> Loose { get; } = [];
+
+    // What each layer of the body is made of, skin and brows first.
+    public uint[] Materials { get; private set; } = [];
+
+    // The same by a vertex's colour, whose alpha names its layer.
+    public uint MaterialOf(uint colour) => Materials[Array.IndexOf(_alphas, (byte)(colour >> 24))];
+
+    // The colour of the skin, without its unevenness.
+    public uint Skin => ColourOf(_look.Skin, layer: 0);
+
+    // Whether a vertex is of a brow.
+    public bool IsBrow(uint colour) => (byte)(colour >> 24) == AlphaOf(Brows);
 
     // Where in the indices the eyes begin.
     public int FirstEye { get; private set; }
@@ -104,6 +126,17 @@ internal sealed class HumanFigure
         return weights;
     }
 
+    private BoneWeights HangsOn(int point)
+    {
+        Span<(int, float)> carried = stackalloc (int, float)[Bones];
+        for (var bone = 0; bone < Bones; bone++)
+        {
+            carried[bone] = (bone, _weights[(point * Bones) + bone]);
+        }
+
+        return BoneWeights.Of(carried);
+    }
+
     private int Heaviest(int point)
     {
         var row = _weights.AsSpan(point * Bones, Bones);
@@ -118,23 +151,25 @@ internal sealed class HumanFigure
 
     private void AddBody()
     {
-        Garment[] worn = [Garment.Underwear, .. _look.Wears];
+        TightGarment[] worn = [Garment.Underwear, .. _look.Wears.OfType<TightGarment>()];
+        Materials = [HumanMeshGenerator.Leather, HumanMeshGenerator.Leather, .. worn.Select(static garment => garment.Material)];
+        _alphas = [.. Enumerable.Range(0, Materials.Length).Select(AlphaOf)];
         var quads = _body.Base.Part(HumanPart.Body).Quads;
         var count = quads.Max() + 1;
         var surface = new Surface(quads, _points.AsSpan(0, count));
-        var skin = new LayeredSkin(FirstWorn + worn.Length, count, 3 + Bones, surface.Triangles);
+        var skin = new LayeredSkin(FirstWorn + worn.Length, count, OwnNumbers + Bones, surface.Triangles);
         var brows = _joints[HumanBones.Index(HumanoidBones.LeftEye)];
         for (var point = 0; point < count; point++)
         {
             var at = _points[point];
             skin.Place(point, 0, at);
 
-            // They lie on the skin like something worn, so that they keep their edge: a bow over each eye.
+            // They lie on the skin like something worn, so that they keep their edge: a bow over each eye, thinner and lower outside.
             skin.Place(point, Brows, at + new Vector3(0, 0, 0.0004f));
             var (aside, up) = (Math.Abs(at.X) - brows.X, at.Y - brows.Y);
-            skin.Cover(point, Brows) = at.Z < brows.Z ? -1 : Math.Min(0.0032f - Math.Abs(up - 0.021f + (6 * (aside - 0.004f) * (aside - 0.004f))), 0.026f - Math.Abs(aside)) / 0.01f;
+            skin.Cover(point, Brows) = at.Z < brows.Z ? -1 : Math.Min(0.0024f - (0.03f * aside) - Math.Abs(up - 0.022f + (0.09f * aside) + (6 * (aside - 0.006f) * (aside - 0.006f))), 0.025f - Math.Abs(aside)) / 0.01f;
             at.CopyTo(skin.Extra(point));
-            _weights.AsSpan(point * Bones, Bones).CopyTo(skin.Extra(point)[3..]);
+            _weights.AsSpan(point * Bones, Bones).CopyTo(skin.Extra(point)[OwnNumbers..]);
         }
 
         // Each lies on what is under it, the first one on the skin.
@@ -150,7 +185,9 @@ internal sealed class HumanFigure
             {
                 var under = surface.At[point];
                 var crease = garment.Folds == 0 ? 0 : garment.Folds * (float)_creases.Sample(new double3(under.X, under.Y, under.Z) / garment.FoldSize);
-                places[point] = under + (normals[point] * (garment.Thickness + Math.Max(crease, -garment.Thickness / 2)));
+                var (up, ahead) = (Math.Max(normals[point].Y, 0), Math.Max(normals[point].Z, 0));
+                var filling = garment.Filling * (1 - (up * up * up)) * (1 - ahead) * Smooth((covers[point] - Outside) / (0.5f - Outside));
+                places[point] = under + (normals[point] * (garment.Thickness + filling + Math.Max(crease, -garment.Thickness / 2)));
                 places[point].Y = Math.Max(places[point].Y, 0);
             }
 
@@ -160,6 +197,21 @@ internal sealed class HumanFigure
                 skin.Place(point, layer, places[point]);
                 skin.Cover(point, layer) = covers[point];
                 surface.At[point] = Vector3.Lerp(surface.At[point], places[point], Fade(covers[point]));
+            }
+        }
+
+        // Loose ones go over all that lies tight, whatever their order among those.
+        if (_look.Wears.Any(static garment => garment is LooseGarment))
+        {
+            var form = new GarmentForm([.. surface.At], [.. Enumerable.Range(0, count).Select(HangsOn)], new BoneNames([.. HumanBones.All.Select(static bone => bone.Name)]), [.. _joints]);
+            foreach (var garment in _look.Wears.OfType<LooseGarment>())
+            {
+                Loose.Add(new GarmentTailor(garment, form, _seed.At((ulong)Loose.Count), garment.IsOuter ? [.. Loose] : []));
+            }
+
+            for (var point = 0; point < count; point++)
+            {
+                skin.Extra(point)[Hidden] = Loose.Exists(tailor => tailor.Hides(point)) ? 1 : 0;
             }
         }
 
@@ -185,7 +237,7 @@ internal sealed class HumanFigure
         var first = quads.Min();
         var count = quads.Max() + 1 - first;
         var surface = new Surface([.. quads.Select(point => (ushort)(point - first))], _points.AsSpan(first, count));
-        var skin = new LayeredSkin(3, count, 3 + Bones, surface.Triangles);
+        var skin = new LayeredSkin(3, count, OwnNumbers + Bones, surface.Triangles);
         var middle = _joints[HumanBones.Index(bone)];
         for (var point = 0; point < count; point++)
         {
@@ -199,7 +251,7 @@ internal sealed class HumanFigure
 
             (skin.Cover(point, 1), skin.Cover(point, 2)) = (IrisRadius - aside, PupilRadius - aside);
             at.CopyTo(skin.Extra(point));
-            _weights.AsSpan((first + point) * Bones, Bones).CopyTo(skin.Extra(point)[3..]);
+            _weights.AsSpan((first + point) * Bones, Bones).CopyTo(skin.Extra(point)[OwnNumbers..]);
         }
 
         skin.Build();
@@ -214,21 +266,29 @@ internal sealed class HumanFigure
         for (var vertex = 0; vertex < skin.Vertices.Count; vertex++)
         {
             var own = skin.Vertices[vertex];
-            var weights = skin.Extra(own.Point)[3..];
+            var weights = skin.Extra(own.Point)[OwnNumbers..];
             for (var bone = 0; bone < Bones; bone++)
             {
                 carried[bone] = (bone, weights[bone]);
             }
 
             var c = Vector3.Clamp(colour(own) * (own.LipOver >= 0 ? UnderHem : 1), Vector3.Zero, Vector3.One) * 255;
-            Vertices.Add((skin.Place(own), normals[vertex], (uint)(c.X + 0.5f) | ((uint)(c.Y + 0.5f) << 8) | ((uint)(c.Z + 0.5f) << 16) | ((uint)(byte)(own.Layer * 97) << 24), BoneWeights.Of(carried)));
+            Vertices.Add((skin.Place(own), normals[vertex], ColourOf(c / 255, own.Layer), BoneWeights.Of(carried), skin.Extra(own.Point)[Hidden] > 0.99f));
         }
 
         Indices.AddRange(skin.Indices.Select(index => first + index));
     }
 
+    private static byte AlphaOf(int layer) => (byte)(layer * 97);
+
+    private static uint ColourOf(Vector3 colour, int layer)
+    {
+        var c = colour * 255;
+        return (uint)(c.X + 0.5f) | ((uint)(c.Y + 0.5f) << 8) | ((uint)(c.Z + 0.5f) << 16) | ((uint)AlphaOf(layer) << 24);
+    }
+
     // For each point how surely a Garment covers it: 0 is its edge.
-    private float[] CoversOf(Garment garment, int count)
+    private float[] CoversOf(TightGarment garment, int count)
     {
         var covers = new float[count];
         Array.Fill(covers, -0.5f);

@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Humans;
 
 namespace CaelithasEngine.Animation;
 
@@ -30,8 +32,47 @@ public sealed record ChainPlan
     /// folds; 0.1 for a banner with a rod in its hem, which keeps its width.</summary>
     public float Slack { get; init; } = 0.5f;
 
+    /// <summary>How much farther than at rest two joints of linked chains side by side may go, as a share: cloth with folds has more width than it shows,
+    /// and they open when something pushes, such as an elbow under a cloak. 0 by default, for cloth that hangs flat, such as a banner.</summary>
+    public float Fullness { get; init; }
+
+    /// <summary>What the chains bump against: capsules on bones of the same body, such as thighs under a cloak. None by default, and then none is
+    /// looked for. One on a bone the body doesn't have is left out.</summary>
+    public ImmutableArray<ChainShape> Shapes { get; init; } = [];
+
     /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
     public ChainJoint Joint { get; init; } = new();
+
+    /// <summary>What of an animal hangs loose by its plan, such as its tail and its ears: each about its place in the pose. Null if nothing does.</summary>
+    /// <param name="animal">The animal.</param>
+    public static ChainPlan? Of(Animal animal)
+    {
+        ArgumentNullException.ThrowIfNull(animal);
+        return animal.Loose.IsEmpty ? null : new ChainPlan
+        {
+            Chains = [.. animal.Loose.Select(static part => new Chain(
+                part.Bones, part.Tip, [.. part.Bones.Select(_ => new ChainJoint { PullBack = part.How.PullBack, Drag = part.How.Drag, Weight = 0, Air = 0.1f })]))],
+        };
+    }
+
+    /// <summary>A cloak of wool: its strips linked, held to their place at the shoulders and free below, off the body and the clothes beneath.</summary>
+    /// <param name="cloak">The cloak.</param>
+    public static ChainPlan Of(CloakBundle cloak)
+    {
+        ArgumentNullException.ThrowIfNull(cloak);
+        var wool = new ChainJoint { Air = 1.2f, Drag = 0.8f, Flutter = 0.15f, Radius = 0.035f };
+
+        // A braid along both front edges, and a little of a pull back: thrown behind an arm, an edge would stay there.
+        var braid = wool with { Mass = 1.6f, Air = wool.Air / 1.6f, PullBack = 0.6f };
+        return new ChainPlan
+        {
+            Chains = [.. cloak.Strips.Select((strip, at) => new Chain(strip.Bones, strip.Tip, Hangs(at == 0 || at == cloak.Strips.Length - 1 ? braid : wool, strip.Bones.Length)))],
+            IsLinked = true, Slack = 0.2f, Fullness = 0.15f, Joint = wool,
+            Shapes = [.. cloak.Body.Select(static part => new ChainShape(part.Bone, part.From, part.To, part.FromRadius, part.ToRadius))],
+        };
+
+        static ImmutableArray<ChainJoint> Hangs(ChainJoint cloth, int bones) => [cloth with { PullBack = 3, Drag = 3 }, .. Enumerable.Repeat(cloth, bones - 1)];
+    }
 }
 
 /// <summary>Bones that hang one on another, from the first, which hangs on the body or on whatever carries it.</summary>
@@ -63,6 +104,22 @@ public readonly record struct ChainJoint()
     /// light cloth.</summary>
     public float Air { get; init; } = 0.05f;
 
+    /// <summary>How thick it is, from its middle, in metres: so far it keeps from a <see cref="ChainShape"/>. 1 cm by default; a lantern has its own radius.</summary>
+    public float Radius { get; init; } = 0.01f;
+
     /// <summary>How restless the air about it is, as a share of the wind: what makes cloth flutter. 0.2 to 0.3 for a banner.</summary>
     public float Flutter { get; init; }
 }
+
+/// <summary>A capsule on a bone, which <see cref="Chain"/>s are pushed out of. It may be wider at one end, as a thigh in a skirt is.</summary>
+/// <remarks>
+/// It goes with its bone. Few and large ones do best: a joint between two that overlap has nowhere to go. A chain that hangs nearer to one than its
+/// <see cref="ChainJoint.Radius"/> keeps only that far from it with its first bone,
+/// and none can be kept out of a shape that moves over the place it hangs from.
+/// </remarks>
+/// <param name="Bone">The bone's name.</param>
+/// <param name="From">One end of its middle line, from the bone's joint, in the body's axes at rest.</param>
+/// <param name="To">The other end; the same for a ball.</param>
+/// <param name="FromRadius">How thick it is at the one end, in metres.</param>
+/// <param name="ToRadius">How thick it is at the other.</param>
+public readonly record struct ChainShape(string Bone, Vector3 From, Vector3 To, float FromRadius, float ToRadius);

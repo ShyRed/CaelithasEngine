@@ -11,7 +11,7 @@ Water comes from the body's `ISurface` liquid layer (sea level and water bodies,
 | One point or a whole Node | Both queries, and the Node's answer is the point's at every sample, to the bit | Gameplay wants one point; drawing wants 4,489, and rivers find a Node's few segments once ([below](#the-liquid-seam)) |
 | Two wave models | Boats feel a deterministic Gerstner-style sum of about 32 components (Gameplay Output). The FFT ocean is Visual Output only | The FFT cannot be exact on every machine; buoyancy must be ([ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md)) |
 | Swell | From the Weather Systems' storm list by deep-water dispersion | Distant storms send long waves ahead of themselves |
-| Wind for waves | Smoothed wind, fetch and storm age from Weather ([climate-and-weather.md](climate-and-weather.md)) | One source for sky, foliage and sea |
+| Wind for waves | Smoothed wind, fetch and storm age from Weather ([weather.md](weather.md)) | One source for sky, foliage and sea |
 | Shoreline | Only the crossing of terrain height and liquid level | No separate coast mesh to disagree with collision |
 | Tides | Equilibrium tide from Rails plus a per-coast amplification; off by default | Cheap and deterministic; most games do not want them |
 | Liquid Kind | `LiquidKind` carries density, viscosity, refractive index, absorption, back-scatter and freezing point from the start; only `LiquidKind.Water` is built in v1. A game sets its own values | Alien presets later need no new seam |

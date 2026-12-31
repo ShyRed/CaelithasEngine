@@ -1,6 +1,6 @@
 # Animation
 
-Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); limbs that reach for a place built (`Reach`, [herds.md](herds.md#grazing-and-other-reaches), B6); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code, clips cooked from files ([clip-import.md](clip-import.md)) and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); limbs that reach for a place built (`Reach`, [herds.md](herds.md#grazing-and-other-reaches), B6); states of a whole body built ([body-states.md](body-states.md), B8); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -13,7 +13,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 | Runtime | Pose jobs on `Frame` (client) and `Simulation` (Authority, hit poses only); SoA, zero allocation | [threading.md](threading.md) |
 | Graphs | Blend trees and a small code-first state machine | No visual graph |
 | IK | Two-bone, FABRIK (CCD fallback), look-at, foot placement | Humanoids and 2 to 8+ legs |
-| Locomotion | Procedural gait from the Generator's `Gait` | A seed makes a body with no clips |
+| Locomotion | Procedural gait from the Generator's `Gait`; people by clips on that gait's clock ([gaits.md](gaits.md#going-by-clips)) | A seed makes a body with no clips; people look best as recorded |
 | Vehicles | Parts driven by pure functions of physics state | Visual only |
 | Network | Derived from movement state; only Montage ids replicate | Bandwidth, one source of truth |
 | Detail Levels | Update rate by screen size; Impostors static; optional vertex animation textures | Thousands of animated things |
@@ -45,13 +45,17 @@ layers.Apply(driver.Pose, seconds);
 
 - **A clip holds turns, no lengths:** each bone's turn from rest, seen from the bone it hangs on, 30 keys a second. So one fits a tall body and a short one.
 - **Bones by name** (`BoneNames`): a body built like a person uses VRM 1.0's names (`HumanoidBones`), and a clip leaves out what a body lacks. A Stone Walker on two legs has them, so a person's clip moves it too.
-- **Layers** go over a pose in the order they were added. What none moves stays to the bit as the gait had it. A layer can't move the body or a leg: the feet would leave the ground. That needs the gait's last step to go on top of a clip, which comes with the running gaits.
+- **Layers** go over a pose in the order they were added. What none moves stays to the bit as the gait had it. A layer can't move the body or a leg: the feet would leave the ground. That is for a state.
 - **Changes never jump:** a layer goes on from the turn and speed its bones have and lets the difference die out (inertialization), so only the new clip is worked out meanwhile.
-- **Not yet:** clips from glTF, a clip that follows the stride, events, state machines, movements of the body itself.
+- **By itself, now and then:** a `RestPlan` lists movements of a body at rest: which bones, a few clips of which one is drawn each time, how long between, how long it stays, how long back. `RestMovements` plays them for one body, each at times of its own from the body's Seed. How restless it is now is the game's to say each Frame (`often`), and 0 begins nothing new. An ear that turns, a flick of the tail, a person who scratches the head; the sample's are in [herds.md](herds.md#at-rest).
+- **From files:** `Clip.From` fits a cooked clip to a body ([clip-import.md](clip-import.md)).
+- **By the stride:** `StrideClips` are a walk and a run that a `GaitDriver` goes by ([gaits.md](gaits.md#going-by-clips)).
+- **The whole body,** hips and legs too, one state at a time with rules for the change: `BodyStates` ([body-states.md](body-states.md)).
+- **Not yet:** events.
 
 ### Clips and runtime model
 
-- Import: glTF 2.0 skins and channels via the engine's glTF reader, which reads meshes today; a bake resamples to 30 Hz, drops redundant keys and quantises, cached by file hash plus bake version. Clips carry named events (footstep, hit window) that fire once per crossing, also across loops and jumps.
+- Import: built, for glTF and BVH ([clip-import.md](clip-import.md)). Later clips carry named events (footstep, hit window) that fire once per crossing, also across loops and jumps.
 - Root motion is a separate track, per clip "apply" or "ignore". In networked play it feeds the movement step as a desired delta, so prediction can replay it.
 - Skeletons hold up to 256 bones (default cap 128 characters, 64 creatures), parents before children: evaluation is one linear pass. `Pose` is SoA; each worker owns a pose arena reset per frame, with no heap allocation after warm-up.
 - Budget (default, to measure): 25 bones, 3 layers, one IK pair under 20 microseconds per character on one core.
@@ -60,7 +64,7 @@ layers.Apply(driver.Pose, seconds);
 
 - Nodes: `Clip`, `Blend1D` (speed), `Blend2D` (direction), `Additive`, `Layer` (bone mask, weight), `Mirror`. Transitions cross-fade, with an inertialising option.
 - Layers use named bone masks (upper body, arms, head). Montages are one-shot clips on a layer with blend in and out; the machine resumes after.
-- State machines are code-first: transitions are static lambdas over a game-defined parameter struct (no string lookups, no allocation). More than about 12 states means split into layers.
+- State machines are code-first ([body-states.md](body-states.md)). More than about 12 states means split into layers.
 
 ### IK
 
@@ -70,23 +74,24 @@ layers.Apply(driver.Pose, seconds);
 | `Reach` (built) | A muzzle to the grass, a hand to a door, a crane's hook: two bones as an arm, more in an even arc ([herds.md](herds.md#grazing-and-other-reaches)) |
 | FABRIK, CCD fallback | Spines, tails, tentacles, legs with three or more segments |
 | Look-at | Head, eyes, turrets; angle limits |
-| Foot placement | Probe under each foot, lower the pelvis by the lowest offset, tilt foot to the normal |
+| `FeetOnGround` (built) | Any pose made for level ground, on the ground that is there ([below](#feet-under-any-pose)) |
 
-Foot probes run at most once per foot per frame through a Physics ray query, smoothed (critically damped). Entities beyond 25 m skip IK. Order: animation, root and pelvis, limbs, look-at.
+Later foot probes go through a Physics ray query, for steps and floors that are no Surface. Entities beyond 25 m skip IK. Order: animation, root and pelvis, limbs, look-at.
+
+### Feet under any pose
+
+`FeetOnGround` takes a pose that stands on a level floor and puts its feet on the real ground: somebody who sits by the road or waves on a slope, by a clip. A `GaitDriver` places its feet itself; both bend legs by the same code (`LegIk`).
+
+- **On level ground nothing changes,** to the bit, however straight or lifted a leg is in the pose.
+- **Each foot** goes up or down by what the ground does under it, tilted as the ground is. One that is lifted stays as high over the ground as it was over the floor.
+- **A leg that is too short lifts its heel first,** by 2 cm for a grown person, which nobody sees. Hooves and stones have none.
+- **Only the rest lowers the body,** by what the feet asked for within about a stride, over a spring. Lowered at once by whichever leg was straight, hips bobbed three times as far as they were recorded, which looked abrupt while the feet were perfect.
+- **It never tilts a trunk.** On four legs whoever makes the pose has to, or two legs hang over a slope.
+- **It goes after** all that moves hips or legs, and before an arm's `Reach` and what swings.
 
 ### Procedural locomotion for generated creatures
 
-The creature Generator returns a `Gait` ([procedural.md](procedural.md#creatures-vehicles-buildings)): cycle time at a reference speed, stride length from leg length, a phase offset per leg (so 2, 4, 6, 8 or more legs all work; a trot, a walk and a gallop are different offset tables), duty factor (stance fraction), body bob and sway amplitude, and speed thresholds between gaits. The `Gait` is bit-exact with the Recipe.
-
-At runtime a `GaitDriver` keeps one phase per entity and advances it by distance, so feet do not slide: stance feet move back at body speed, swing feet follow an arc scaled by stride, legs solved in closed form (`TwoBoneIk`, `ThreeBoneIk`) and snapped to the Surface. Body bob and roll come from the same phase. The physics side stays a capsule driven by speed and turn ([physics.md](physics.md#vehicles-mounts-and-the-seat-model)); leg motion is visual only.
-
-**A stride longer than the legs reach:** a deer's body would sink by a third of a metre at every step if its feet stayed flat and its trunk stiff. What real ones do keeps it up, together:
-
-- **The foot rolls over its toe** (`Gait.Roll`, `Leg.Toe`): the heel rises about a toe that keeps its place, and the ankle comes along.
-- **It lands on its heel** (`Gait.Strike`, `Leg.Heel`), toes up, and goes flat as the body comes over it: the same for the leg ahead. A person's, not a deer's, which walks on its toes.
-- **The shoulder blade swings with its foot** (`Leg.Blade`) and carries the shoulder along.
-
-All go by how far the body is ahead of the foot, not by the phase as arms do (`Gait.Swings`): a foot stands for more than half the stride, so a blade that swung by the phase would be on its way ahead again when the foot needs it furthest back. It also means that a creature that stops stands square by itself. All are off by default: a stone lies flat until it lifts.
+A creature's Generator returns its gaits, and a `GaitDriver` walks it by them over any ground, on two to eight legs, from standing to a run, without a clip: [gaits.md](gaits.md).
 
 ### Bodies that fall limp
 
@@ -156,7 +161,7 @@ app.UseAnimation(a => a.IkDistance = 25f);
 
 ## Gotchas we design around
 
-- Foot sliding: gait advances by distance, not time; clips use a speed-matched `Blend1D` with phase-synchronised cycles.
+- Foot sliding: gait advances by distance, not time, and leads the clips a body goes by.
 - IK popping on stairs: smooth targets, clamp the pelvis offset, hold the foot in stance.
 - Root motion fights prediction: it is a movement input and never moves a transform.
 - Riders and passengers follow the Vehicle or Mount pose on the same render clock, or they judder.

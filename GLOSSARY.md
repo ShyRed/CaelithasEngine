@@ -155,15 +155,15 @@ One tiling texture, made once by a Generator, that tells where plants grow, how 
 _Avoid_: noise texture, detail map, splat map
 
 **Weather System**:
-One front, low or convective cell, placed on a seeded lattice with a fixed track and lifetime, so its state at any time is a closed-form function. Weather is the sum of the Weather Systems near a place, on top of its Climate.
+One low with its fronts, area of rain or convective cell, placed by the Seed in a ring of latitude that the wind carries round the body, with a fixed track and lifetime, so its state at any time is a closed-form function. Weather is the sum of the Weather Systems near a place, on top of its Climate.
 _Avoid_: storm (one kind of it), weather event, weather state
 
 **Weather Kind**:
-A family of Weather Systems a body can have, such as fronts and convective cells on an Earthlike body or dust storms on a Mars-like one. A body's Recipe lists its Weather Kinds.
+A family of Weather Systems a body can have, such as fronts and convective cells on an Earthlike body or dust storms on a Mars-like one. The Weather Recipe lists a body's.
 _Avoid_: weather type, weather preset
 
 **Weather Override**:
-A small replicated record that forces weather on an area for a time, such as a spell's storm: an area, ramps in and out, a Weather Kind and a strength. With lightning strikes, the only weather state that is sent.
+A small replicated record that forces weather on an area for a time, such as a spell's storm: an area, ramps in and out, and the wind, rain or temperature to set. With lightning strikes, the only weather state that is sent.
 _Avoid_: weather event, forced weather
 
 **Weather Map**:
@@ -308,6 +308,10 @@ _Avoid_: outline (the Anime preset's line), polygon, sketch
 **Sheet**:
 Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
 _Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
+
+**Board**:
+A piece of timber sawn square: a bench's seat, a beam, a post, a door's board. `BoardGenerator` makes it; a round log or a split one is cut wood, `WoodGenerator`'s.
+_Avoid_: plank (one laid flat, in the sample), timber, lumber
 
 **Vessel**:
 A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
@@ -836,6 +840,10 @@ _Avoid_: morphs, blend shapes, morph pack
 One piece of clothing in the order it is worn: a tunic, a hood, a helm. It is made for the body under it, hides what it covers, and bends with it.
 _Avoid_: outfit (that is all of them), cloth (a material), skin, proxy
 
+**Cloak**:
+A Garment that is held at the throat and hangs free from the shoulders on Linked Chains of its own. It is laid over all else that is worn, and is a mesh of its own.
+_Avoid_: cape (a short Cloak), mantle, coat (that has sleeves)
+
 **Stone Walker**:
 A Creature of 12 to 20 loose rocks on two, four or six legs. Every stone is rigid and hangs on one bone, so nothing bends. `StoneWalkerGenerator` makes it.
 _Avoid_: golem, stone golem, rock monster
@@ -857,7 +865,7 @@ Where every bone of a Skeleton is in one Frame. Look only: it is worked out wher
 _Avoid_: animation state, keyframe
 
 **Clip**:
-A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size.
+A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size. Written in code, or cooked from what somebody recorded or animated.
 _Avoid_: animation (alone), motion, take
 
 **Pose Layer**:
@@ -873,7 +881,7 @@ Chains side by side that hold on to each other by threads across, which may slac
 _Avoid_: cloth simulation, soft body, chain sheet (a Sheet is a mesh)
 
 **Chain Plan**:
-Which bones of a body are Chains and how each joint swings: its pull back, drag, weight, mass, air and flutter. Data that a game sets.
+Which bones of a body are Chains, how each joint swings (its pull back, drag, weight, mass, air, flutter and radius) and which capsules on bones they bump against, its shapes. Data that a game sets.
 _Avoid_: spring settings, chain config
 
 **Posed Mesh**:
@@ -888,9 +896,21 @@ _Avoid_: skin weights, influences
 How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.
 _Avoid_: walk cycle (it is no clip), locomotion
 
+**Stride Clips**:
+The Clips a body goes by, each one stride at a speed of its own: a walk, a run. The Gait stays the clock and places the feet, everything else is as recorded, mixed by how fast the body goes.
+_Avoid_: blend tree, blend space, locomotion set
+
+**Body State**:
+What a whole body does until a rule of the game's says otherwise: go by its gait, fall, land, sit; a door's is open or shut. One at a time, and no change jumps. `BodyStates` holds a body's.
+_Avoid_: animation state, state machine node
+
 **Reach**:
 A few bones of a body that bend so that their end gets to a place, over what gait and Pose Layers make of them: a muzzle in the grass, a palm on a door, a crane's hook at its load. A `ReachPlan` says which bones and with what.
 _Avoid_: IK target, look-at, effector
+
+**Rest Movement**:
+Something a body does by itself now and then while it has nothing better to do: an ear that turns, a flick of the tail, a hand through the hair. A `RestPlan` says which bones move, how and how often. For looks alone.
+_Avoid_: idle animation, fidget, tic
 
 **Steering**:
 How a body gets over open ground without running into anything: it takes the open way nearest to the one it wants, brakes in time and turns softly. It knows no goals. A `SteeringPlan` is one kind of body's room, speed and pushes.
@@ -899,6 +919,10 @@ _Avoid_: pathfinding (that finds a way round what is far off), navigation, locom
 **Herd**:
 Some bodies that keep together and do a few things in turn, each by what its nearest neighbours do. Nobody leads. Deer, people on a market place and stone walkers in company are Herds alike. A game makes one itself; a `HerdPlan` holds its numbers.
 _Avoid_: flock, crowd (that is people without number), group, boids
+
+**Shyness**:
+What frightens a Herd, and how: at which distances its members notice it, leave and flee, how fast something has to be to frighten them from farther off, and when they feel safe again. One for each kind of thing, such as a player or a dog.
+_Avoid_: aggro (that is the other way round), fear stat, flight distance (alone: that is one of its numbers)
 
 **Habit**:
 One thing the members of a Herd do for a while, such as grazing or walking on: a name, how long, how often and how fast. What it looks like is up to who draws them.

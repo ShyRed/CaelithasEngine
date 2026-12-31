@@ -49,22 +49,7 @@ internal static class WoodMesher
         {
             context.ThrowIfCancelled();
             var mesh = MeshDraft.Take(context.Scratch, 4 * Budgets.Of(0), 3 * Budgets.Of(0));
-            var piece = new Piece(recipe, Around[level], Across[level]);
-            var at = rings[..Rings(recipe, level, rings)];
-            for (var material = 0; material < WoodMaterials.Count; material++)
-            {
-                var isStarted = false;
-                piece.Add(ref mesh, at, Face.Bark, 0, material, points, made, ref isStarted);
-                if (recipe.Split > 1)
-                {
-                    piece.Add(ref mesh, at, Face.Split, 1, material, points, made, ref isStarted);
-                    piece.Add(ref mesh, at, Face.Split, -1, material, points, made, ref isStarted);
-                }
-
-                piece.Add(ref mesh, at, Face.From, 0, material, points, made, ref isStarted);
-                piece.Add(ref mesh, at, Face.To, 0, material, points, made, ref isStarted);
-            }
-
+            Draw(ref mesh, recipe, level, rings, points, made);
             var error = (float)recipe.Thickness * 0.5f * (1 - MathF.Cos(MathF.PI / Around[level]));
 
             // The renderer goes by its whole length.
@@ -73,6 +58,32 @@ internal static class WoodMesher
         }
 
         return MeshBundle.Create(levels, Budgets, physics);
+    }
+
+    // A piece alone, put into a mesh with others: an ember bed's coals. As many of them as it takes, by one set of working memory.
+    public static void Draw(ref MeshDraft mesh, in WoodRecipe recipe, int level, Workspace work)
+    {
+        Span<float> rings = stackalloc float[MaxRings];
+        Draw(ref mesh, recipe, level, rings, work.Points, work.Made);
+    }
+
+    private static void Draw(ref MeshDraft mesh, in WoodRecipe recipe, int level, scoped Span<float> rings, Span<Point> points, Span<int> made)
+    {
+        var piece = new Piece(recipe, Around[level], Across[level]);
+        var at = rings[..Rings(recipe, level, rings)];
+        for (var material = 0; material < WoodMaterials.Count; material++)
+        {
+            var isStarted = false;
+            piece.Add(ref mesh, at, Face.Bark, 0, material, points, made, ref isStarted);
+            if (recipe.Split > 1)
+            {
+                piece.Add(ref mesh, at, Face.Split, 1, material, points, made, ref isStarted);
+                piece.Add(ref mesh, at, Face.Split, -1, material, points, made, ref isStarted);
+            }
+
+            piece.Add(ref mesh, at, Face.From, 0, material, points, made, ref isStarted);
+            piece.Add(ref mesh, at, Face.To, 0, material, points, made, ref isStarted);
+        }
     }
 
     // Where the rings lie, 0 to 1 along the piece: evenly, finer where it burns, and closer at an end that isn't sawn.
@@ -139,7 +150,14 @@ internal static class WoodMesher
 
     // A point of a grid: where it is, how far across the face and along the piece in metres, how far it is burnt (1: charred), and whether
     // the axe took its bark.
-    private record struct Point(Vector3 At, float U, float V, float Burnt, bool IsCut);
+    internal record struct Point(Vector3 At, float U, float V, float Burnt, bool IsCut);
+
+    // What drawing a piece takes of a call's scratch memory, once for all its pieces.
+    internal readonly ref struct Workspace(GenScratch scratch)
+    {
+        public readonly Span<Point> Points = scratch.Take<Point>(MaxRings * MaxColumns);
+        public readonly Span<int> Made = scratch.Take<int>(MaxRings * MaxColumns);
+    }
 
     private sealed class Piece
     {
