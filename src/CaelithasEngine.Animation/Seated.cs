@@ -681,7 +681,10 @@ public sealed class Seated
             {
                 var held = frame.Out(_held[i]);
                 var lift = share < 1 ? StepHeight * _size * MathF.Sin(MathF.PI * share) : 0;
-                foot = new BoneTransform(Vector3.Lerp(foot.Position, held.Position, share) + new Vector3(0, lift, 0), Quaternion.Slerp(foot.Rotation, held.Rotation, share));
+
+                // Up first, then over, or the sole would brush the ground as it sets off and lands.
+                var over = share * share * (3 - (2 * share));
+                foot = new BoneTransform(Vector3.Lerp(foot.Position, held.Position, over) + new Vector3(0, lift, 0), Quaternion.Slerp(foot.Rotation, held.Rotation, over));
             }
 
             // The knee goes on from where it points as one stands, and over a seat it points ahead and up.
@@ -690,8 +693,8 @@ public sealed class Seated
             var out_ = knee - hip - (line * Vector3.Dot(knee - hip, line));
             var pole = Vector3.Normalize(leg.Pole);
             var stands = out_.LengthSquared() > 1e-4f * _size * _size ? Vector3.Normalize(out_) : pole;
-            var over = Vector3.Normalize(Vector3.Transform(pole, yaw) + new Vector3(0, 1.2f, 0) + (Vector3.Transform(new Vector3(Hip(leg).X, 0, 0), yaw) * (1.2f / _size)));
-            _legs.BendOn(i, bones, foot, Vector3.Lerp(stands, over, moment.Hips));
+            var bent = Vector3.Normalize(Vector3.Transform(pole, yaw) + new Vector3(0, 1.2f, 0) + (Vector3.Transform(new Vector3(Hip(leg).X, 0, 0), yaw) * (1.2f / _size)));
+            _legs.BendOn(i, bones, foot, Vector3.Lerp(stands, bent, moment.Hips));
         }
 
         var rest = _skeleton.Bones;
@@ -785,10 +788,15 @@ public sealed class Seated
             throw new ArgumentException("A body without legs has no hips to sit on: hang it on the seat's place itself.", nameof(skeleton));
         }
 
-        var (moves, feet) = (seat.Moves, seat.Feet.Length);
+        var (moves, feet) = (seat.Moves, seat.Feet.IsDefault ? 0 : seat.Feet.Length);
         if (seat.Exits.IsDefaultOrEmpty)
         {
             throw new ArgumentException("A seat needs an exit to get on and off, such as SeatExit.Ahead.", nameof(seat));
+        }
+
+        if (seat.Hands.IsDefault || seat.Feet.IsDefault)
+        {
+            throw new ArgumentException("A seat without places for hands or feet has empty lists of them, not none.", nameof(seat));
         }
 
         if (feet != 0 && feet != skeleton.Legs.Length)
