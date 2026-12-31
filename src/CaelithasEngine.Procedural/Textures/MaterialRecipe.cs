@@ -93,6 +93,18 @@ public enum MaterialTemplate
     Embers,
 
     /// <summary>
+    /// Beaten and worn metal, such as a helm's: bare patches and dull ones under oxide, a few centimetres wide, fine scratches, and pits of a millimetre in clusters where it once rusted. A grey of
+    /// about 0.85 on average that the metal's own colour, what it reflects, is multiplied by. One repeat is 30 cm.
+    /// </summary>
+    Metal,
+
+    /// <summary>
+    /// Linen quilted over wool, such as what is worn under armour: stuffed tubes 3 cm wide that run along v, puckered where the seams between them hold them down. A grey of about 0.6 on
+    /// average that the linen's own colour is multiplied by. One repeat is half a metre.
+    /// </summary>
+    Quilted,
+
+    /// <summary>
     /// The sleek summer coat of a horse, a cow or a short-haired dog: hair as in <see cref="Fur"/>, but finer, close to the skin and shining, with hardly a tuft in it. A grey of about 0.7 on average
     /// that the coat's own colours are multiplied by. One repeat is about half a metre.
     /// </summary>

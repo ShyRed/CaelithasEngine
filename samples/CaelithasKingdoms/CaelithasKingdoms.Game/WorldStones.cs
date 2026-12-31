@@ -8,8 +8,7 @@ namespace CaelithasKingdoms.Game;
 // Which stones lie on which kind of world: a kind that isn't listed has none. To give one its own, add a row.
 //
 // Deserts alone, the only kind whose stones the maintainer has seen and approved. Green worlds are to have StoneRecipe.Scree and Rockfall, in
-// the colour of their cliffs (rock_face's mean is 0.121, 0.061, 0.032), once the ground under them turns to gravel: on grass they look strewn
-// (docs/design/sample-worlds.md).
+// the colour of the scree they lie on (WorldGrounds), once the ground under them turns to gravel: on grass they look strewn (docs/design/sample-worlds.md).
 internal static class WorldStones
 {
     private static readonly ImmutableDictionary<WorldKind, ImmutableArray<StoneRecipe>> s_stones = ImmutableDictionary.CreateRange(

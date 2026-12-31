@@ -21,22 +21,32 @@ public sealed partial class GaitDriver
 
     private Pose? _from;
 
+    // For how long a body that stands still leaves its feet where they are, in seconds.
+    private double _stays;
+
     // Whether this is the first Frame after that.
     private bool _begins;
 
     /// <summary>The next <see cref="Advance"/> goes on from how the body is in a pose, as after a fall or a seat, and not from where this gait left it.</summary>
     /// <remarks>Feet near the ground stay where they are, and a body that moves goes on in the middle of the stride that fits them best. <see cref="BodyStates{T}"/> carries the rest over.</remarks>
     /// <param name="pose">The pose, such as <see cref="Pose"/> itself as something else has changed it. It is read by the next <see cref="Advance"/>.</param>
+    /// <param name="stays">How long a body that stands still leaves its feet where they are before it puts them side by side, in seconds: until it is up again after a landing, say. One that sets off doesn't wait.</param>
     /// <exception cref="ArgumentException">The pose is another skeleton's.</exception>
-    public void GoOnFrom(Pose pose)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="stays"/> is negative or not finite.</exception>
+    public void GoOnFrom(Pose pose, double stays = 0)
     {
         ArgumentNullException.ThrowIfNull(pose);
+        if (!(stays >= 0 && double.IsFinite(stays)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(stays), stays, "Feet stay for 0 seconds or more.");
+        }
+
         if (!ReferenceEquals(pose.Skeleton, _skeleton))
         {
             throw new ArgumentException("The pose is another skeleton's.", nameof(pose));
         }
 
-        _from = pose;
+        (_from, _stays) = (pose, stays);
     }
 
     // Where a foot of the pose is, and how high over the ground.

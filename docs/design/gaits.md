@@ -67,6 +67,20 @@ A body with named bones goes by recorded strides ([clip-import.md](clip-import.m
 - **Known limits:** faster than a fifth above the fastest clip it gets hard, at 5 m/s by a run made for 3 the hips are pushed by 2 g; list a faster one. No leaning into curves: that takes clips of their own.
 - **Choose recordings of people built like the body.** One with other legs goes crouched by them.
 
+## On what is no Surface
+
+A gait takes its ground from an `ISurface`. A wall, a rock, a cart or a floor is none, so whoever stood there was drawn with their feet on the ground below. `RaisedGround` gives a gait, or `FeetOnGround`, the plane a body stands on instead, for as long as something carries it:
+
+```csharp
+var ground = new RaisedGround(surface);
+driver.Advance(ground.Under(new FootPlace(body.ViewPosition.Offset, body.GroundNormal, body.Footing == Footing.Ground), seconds), motion, seconds);
+```
+
+- **From 15 cm over the Surface on** (`LeastHeight`): lower than that it is a step, and a body stands some centimetres off a steep Surface itself.
+- **Tilted by the contact's normal,** eased, or a wall's rough stones would make it flicker. Steeper than 32 degrees (`MostTilt`) it is an edge the body touches, and the plane stays level.
+- **Feet are set anew** as somebody gets onto such a thing and off it. Those of somebody who lands and stands still would stay below.
+- **Known limit:** the plane goes on beside a top that is narrower than the body's stance, so one foot may stand in the air there.
+
 ## A knee that folds more than the elbow
 
 A leg of three segments folds at both joints together (`ThreeBoneIk`). A hind leg does so evenly; a deer's foreleg folds more at the knee as it swings. `Leg.Fold` says how much more, 1 by default. Folded unevenly some limbs get longer again on their way: the joints stop there, and a share by which a leg would get longer as soon as it folds from rest is held short of that (the hind's forelegs would be at 2.9). It rises until 0.4 of the swing and is gone by 0.7: a leg that stands bends evenly, and one share for all of the swing opened the knee faster than an animal's. Held against Muybridge's elk (plate 692):

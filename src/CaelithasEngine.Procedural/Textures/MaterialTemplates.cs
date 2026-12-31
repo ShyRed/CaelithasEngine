@@ -39,8 +39,10 @@ internal static class MaterialTemplates
         MaterialTemplate.Ash => Ash(),
         MaterialTemplate.AshenCoal => AshenCoal(),
         MaterialTemplate.Embers => Embers(),
+        MaterialTemplate.Metal => Metal(),
+        MaterialTemplate.Quilted => Quilted(),
         MaterialTemplate.SleekFur => SleekFur(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, GreyWood, Wool, Leather, Ash, AshenCoal, Embers or SleekFur."),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, GreyWood, Wool, Leather, Ash, AshenCoal, Embers, Metal, Quilted or SleekFur."),
     };
 
     // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
@@ -460,6 +462,48 @@ internal static class MaterialTemplates
         colour = g.Blend(BlendMode.Lerp, colour, g.Constant(1), worn, opacity: 0.3);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.0012), height, g.Levels(worn, 0, 1, 0.68, 0.84), g.HeightToAO(height, 0.004, 0.0012), g.Constant(0)));
+    }
+
+    // Sixteen tubes to half a metre, round from seam to seam; the light does most of it, and only the seam itself is dark. A stitch every centimetre pulls the cloth into puckers that run out over the tube; the linen itself is
+    // a plain weave.
+    private static TextureGraph Quilted()
+    {
+        const int Tubes = 16;
+        const int Threads = 250;
+        var g = new TextureGraphBuilder();
+        var bend = g.Noise(NoiseKind.Fbm, cells: 5, octaves: 3, seed: 0);
+        var wave = g.Waves(bend, count: 1, across: Tubes);
+        var tubes = g.Levels(wave, 0, 0.8);
+        var seams = g.Levels(wave, 0, 0.16, 0.5, 1, LevelsCurve.Smooth);
+        var puckers = g.Warp(g.Noise(NoiseKind.Fbm, cells: 24, octaves: 3, seed: 1, cellsDown: 44), bend, 0.02);
+        var weave = g.Blend(BlendMode.Lerp, g.Waves(null, across: Threads), g.Waves(null, down: Threads), g.Constant(0.5));
+        var worn = g.Noise(NoiseKind.Fbm, cells: 7, octaves: 5, seed: 2);
+        var height = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, tubes, puckers, g.Levels(tubes, 0, 1, 0.34, 0.14)), weave, g.Constant(0.03));
+        var colour = g.Map(height, [new ColourStop(0.1, 0.54, 0.53, 0.52), new ColourStop(0.45, 0.68, 0.67, 0.66), new ColourStop(0.85, 0.76, 0.75, 0.74)]);
+        colour = g.Blend(BlendMode.Multiply, colour, seams);
+        colour = g.Blend(BlendMode.Multiply, colour, g.Levels(worn, 0.32, 0.68, 0.74, 1));
+        colour = g.Blend(BlendMode.Multiply, colour, g.Levels(weave, 0.2, 0.8, 0.86, 1));
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.026), height, g.Constant(0.94), g.HeightToAO(height, 0.02, 0.014), g.Constant(0)));
+    }
+
+    // Wiped and handled for years: some patches shine and some are dull under a skin of oxide, which is no bare metal any more. That is what shows from a few metres off. Pits of 1 to 2 mm lie in clusters, dark and no longer bare
+    // metal; between them scratches a tenth of a millimetre deep run any way.
+    private static TextureGraph Metal()
+    {
+        var g = new TextureGraphBuilder();
+        var patches = g.Blend(BlendMode.Lerp, g.Noise(NoiseKind.Fbm, cells: 5, octaves: 5, seed: 0), g.Noise(NoiseKind.Fbm, cells: 14, octaves: 4, seed: 1), g.Constant(0.4));
+        var dull = g.Levels(patches, 0.36, 0.66, 0, 1, LevelsCurve.Smooth);
+        var scratches = g.Blend(
+            BlendMode.Max, g.Levels(g.Noise(NoiseKind.Fbm, cells: 7, octaves: 2, seed: 2, cellsDown: 190), 0.66, 0.84), g.Levels(g.Noise(NoiseKind.Fbm, cells: 170, octaves: 2, seed: 3, cellsDown: 9), 0.7, 0.86));
+        var clusters = g.Levels(g.Noise(NoiseKind.Fbm, cells: 6, octaves: 4, seed: 4), 0.46, 0.68);
+        var pits = g.Blend(BlendMode.Multiply, g.Levels(g.Noise(NoiseKind.Fbm, cells: 95, octaves: 3, seed: 5), 0.6, 0.72), clusters);
+        var height = g.Blend(BlendMode.Lerp, g.Blend(BlendMode.Lerp, g.Constant(0.8), g.Constant(0.55), scratches, opacity: 0.6), g.Constant(0.1), pits);
+        var colour = g.Blend(BlendMode.Lerp, g.Map(dull, [new ColourStop(0, 1, 1, 1), new ColourStop(1, 0.8, 0.79, 0.77)]), g.Constant(0.22), pits, opacity: 0.85);
+        var rough = g.Blend(BlendMode.Lerp, g.Levels(dull, 0, 1, 0.46, 0.7), g.Constant(0.72), scratches, opacity: 0.4);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.0008), height, g.Blend(BlendMode.Lerp, rough, g.Constant(0.85), pits), g.HeightToAO(height, 0.004, 0.0008),
+            g.Blend(BlendMode.Multiply, g.Levels(dull, 0, 1, 0.8, 0.3), g.Levels(pits, 0, 1, 1, 0.3))));
     }
 
     // Lines from the wheel 2 to 5 mm apart, pores of 1 to 2 mm, and a pale skin that has come off in ragged patches of every size, more in

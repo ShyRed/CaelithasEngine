@@ -60,6 +60,8 @@ if (ClipFile.TryRead(bytes, out var file, out var problem))
 
 `people/walk.clips` and `people/run.clips`: one stride each of somebody who walks at 1.39 and runs at 3.19 m/s at their own easy pace, from Riglet and others 2024 (CC0). The traveller goes by them ([sample-player.md](sample-player.md#from-behind)). The data set is markers and segment axes in C3D, turned into `.glb` by a tool outside the repository.
 
+`people/jump.clips`: a push off the ground, a fall and a hard landing, from Quaternius' Universal Animation Library (CC0). Of the library's file only the skeleton and these three movements are here.
+
 ## Licences
 
 `Cook` refuses a source whose Provenance entry names no licence. CC BY asks whoever passes a clip on, changed or not, to name author and licence and to say that it was changed: cooking is a change, so its entry has `"modified": true`.

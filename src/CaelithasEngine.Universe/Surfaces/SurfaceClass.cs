@@ -115,6 +115,12 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// <remarks>The class covers all of the ground up to a ragged edge in the last third of it.</remarks>
     public double? Beside { get; init; }
 
+    /// <summary>Whether it gives way little by little to another class that fades, over some kilometres where the Climate alone decides between them, and not at
+    /// a ragged line. False by default.</summary>
+    /// <remarks>For ground of one kind in several colours, such as rock, on which a line would look painted. A single place
+    /// (<see cref="ISurface.SampleClass"/>) has one of them, the stronger one but where three meet.</remarks>
+    public bool Fades { get; init; }
+
     /// <summary>A hollow or a ridge: how far the place lies below the mean of the ground around it; null for anywhere. Known where <see cref="Below"/> is.</summary>
     /// <remarks>For what wind and water carry there, or leave bare: sand, snow, damp ground. Seen from near and far the same places have it.</remarks>
     public SurfaceHollow? Hollow { get; init; }
@@ -154,6 +160,11 @@ public sealed record SurfaceClass(string Name) : IRecipe
         {
             writer.Write("beside");
             writer.Write(beside);
+        }
+
+        if (Fades)
+        {
+            writer.Write("fades");
         }
 
         if (Hollow is { } hollow)
