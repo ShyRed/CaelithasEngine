@@ -1,0 +1,89 @@
+# Weather and wind
+
+Status: the weather core is built (M4, B10a, [plan](../plans/m4-weather.md)), the rest designed · Package: `CaelithasEngine.Procedural` (folder `Weather`, headless, runs on the Dedicated Server), with its seam in `Universe`
+
+Weather is what happens on top of a body's [Climate](climate-and-weather.md) at a moment: a pure function of Seed, place and Universe Time ([ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md)). The decisions at a glance are in [climate-and-weather.md](climate-and-weather.md#decisions-at-a-glance). Research: [procedural-weather.md](../research/procedural-weather.md).
+
+## Weather Systems and Weather Kinds
+
+Built in `CaelithasEngine.Procedural.Weather` (B10a); formulas and constants are in the types' docs. Nothing in the sample reads it yet.
+
+| Part | What it does |
+| --- | --- |
+| `BodyWeather` | The reader: `At(direction, height, time)` gives a `WeatherSample`, `Wind` the wind alone at any altitude, `MeanAt` what the Climate says without systems |
+| `WeatherRecipe` | The Kinds, Storminess, wind and size. Apart from the `BodyRecipe`, so one baked body may have any weather or none |
+| `WeatherKind` | The seam: how large and lasting, how many, where they come, and what one does at a point of itself. Built in: `Lows` with fronts, `Highs`, `RainAreas` |
+| `WeatherRings` | Places the systems of a Kind, moves them, fades them, and holds their mean |
+| `WeatherGround` | What the weather asks of the Climate, at 32² a face: prevailing wind with its yearly wave, how often each Kind comes |
+| `WeatherAtmosphere` | Any `IAtmosphere` with that wind |
+
+- **Rings that turn.** A system belongs to a cell of a ring of latitude, and a ring turns as a whole with the wind that steers it. The rate is constant and its period a whole number of microseconds, so places are exact at any age and a read visits only cells beside it. Fixed cells would have to be searched as far as a system travels, thousands of kilometres. The price: a ring's systems don't speed up or slow down with the season, and each strays from its cell only by some m/s.
+- **Two in each cell,** half a life apart. As one fades the other grows and their strengths add up to one, so the mean never swings with time. Every cell has a beat of its own.
+- **The Climate is met in the mean.** Systems are placed evenly, so the mean of their sum is what one of them does, summed over its area and life, for the area of a cell. The engine takes that sum once, for any Kind. Rain is divided by it, and from wind and warmth it is taken away. A game's own Kind can't spoil the Climate. One thing more hangs on the latitude: systems look to their pole, so a Kind whose rain lies on one side leaves the equator too dry and the poles too wet, up to twice; lows were 5% short at 50° and 20% at the poles. That is measured once a Kind and divided out as well.
+- **Dry places have fewer rains, not only less.** Each system has a rank, and a place feels those below its share. So a desert waits for weeks and then gets a proper rain, and a front that runs into it stops raining. At least 4% of the systems bring some, or one shower would hold the rain of a year.
+- **Lows** come amid the westerlies, none at the equator or on a body with one belt. Around each runs air, a third of it inwards. The warm front carries a wide band of rain ahead of it; at the cold one a narrow band, a turn of the wind and colder air pass within an hour or two. **Highs** turn the other way, bring no rain and keep the wind from standing still between two fronts, in the trades too. **Rain areas** bring most rain of warm places.
+- **They follow the belts:** size and life shrink with the width of a body's belts of wind, so a small or fast body has small quick lows. `WeatherRecipe.Size` makes them smaller for any body; the wind stays as fast as it is.
+- **No air, no weather:** below 0.001 bar the air is still. Mars, at 0.006, has some.
+- Convective cells come later (B10b): a jittered grid below the body map's resolution, peaking by local solar time, inside the rain areas. Cyclones, dust storms and ash are later entries through the same seam.
+
+**Beside Earth** (a body of 256² cells a face, Seed 47, Earth's size; Earth's numbers in [the check](../research/procedural-weather-sources.md#6-checked-again-2026-12-31)):
+
+| | This body | Earth |
+| --- | --- | --- |
+| Rain against the Climate, 3.2 million places and times | 1.003 | – |
+| One year's rain at one place against the Climate | 0.8 to 1.25 up to 55° of latitude, 0.35 to 2 by the poles, where little falls | years differ too |
+| Rain over 0.1 mm an hour, 40° to 60° | 20% of the time, 17 times a month | 11% of the time over all seas, 40% over the Southern Ocean |
+| Wind's spread about its mean, each way, 40° to 60° | 4.3 m/s | 5.6 and 6.7 over all seas, with the belts' own differences in it |
+| Lows travel | 6 m/s at 22° to 45°, 12 m/s at 45° to 67° | 10 to 15 m/s |
+| Rain areas in the trades travel | 8 m/s to the west | waves 7 to 9 m/s to the west |
+| A sharp front, 4 K colder within 4 hours, 40° to 60° | 3.5 a month; 23 at a quarter of the size | – |
+| Steepest change over 5 km, and in 5 minutes | wind 1.3 and 0.9 m/s, temperature 1.3 and 0.9 K, rain 0.6 and 0.5 mm an hour | – |
+
+Across a ring's border the wind changes no more than beside it: 0.101 against 0.103 m/s in 10 km from south to north, in the mean of 12,000 and 24,000 places and times. Over a pole it is as smooth.
+
+**Cost** [M], in a shared lane, so right to some 10%: 2.5 µs a read, on day 1, on day 9000 and at a quarter of the size alike, 2.1 µs for the wind alone, nothing allocated. Making a body's weather takes about 0.3 s on one thread, two thirds of it the Climate's winds. A read goes straight to the rings within reach, so it costs the same at every `Size` down to 0.01, where there are some 2,000 rings.
+
+**Limits.** The year's rain falls evenly over the seasons, as the Climate keeps no rain by season yet (B10b). No time of day. Lows don't deepen over warm sea or die over mountains, and drift to no side: on Earth they run towards the pole. Two lows never know of each other. Fronts keep their shape for life. By the poles the systems leave some tenths of a m/s in the mean wind.
+
+## Wind
+
+- **Layers.** Climate's prevailing wind (`Winds`) and the Weather Systems (built), then terrain effects and turbulence (a cheap spectral sum), from the body map only.
+- **Height** (built): a logarithmic law over open ground, 1 at 10 m, 1.6 at 200 m, no more from 1,000 m on. The ground's own roughness and the wind aloft come with B10c.
+- **Gameplay wind** is `IAtmosphere.Wind`: exact, `DetMath`, read by the glider's thermals, boats, projectiles and audio. Particles read only the GPU wind map ([particles.md](particles.md)).
+- **GPU wind map** is derived from it each frame near the camera and is Visual Output. Foliage ([foliage.md](foliage.md)), clouds and particles read it. `Renderer.Wind` stays only as an override for tests and fixed scenes. Who moves over when is in the [plan](../plans/m4-weather.md#who-reads-the-wind).
+- **Water** receives smoothed wind, fetch and storm age from the same Weather Systems ([water.md](water.md)). Swell comes from the storm list.
+
+## Gameplay fields and accumulated state
+
+- `BodyWeather.At(direction, height, time)` returns a `WeatherSample`: wind, gusts, temperature, precipitation and how much of it is snow (built); fog visibility, wetness and snow depth later. It is public, allocation-free and callable from any thread.
+- **Wetness and snow depth** are a windowed integral: 8 to 16 past samples, decayed, cached per Surface Chunk, Overrides included. Snow depth slows movement and footing. It never deforms collision.
+- **Per-client detail**, such as drawn puddles, decays on each client and is Visual Output.
+
+## Weather Overrides, lightning and forecasts
+
+- A `WeatherOverride` holds area, edge, ramps in and out, and what to set: wind, gusts, precipitation, temperature, each or none. `BodyWeather.With(overrides)` gives the weather with them on top, for next to nothing, so every reader and every forecast sees the same (built). As a replicated component it comes with B10f.
+- **Lightning.** Strike time and point are pure. The Authority resolves metal attraction and replicates a `LightningStrike` event. Clients draw it.
+- **Forecasts** are `BodyWeather.At` with a later time. Overrides appear once started. Fuzzing them for players is the game's choice.
+
+## Time and warp
+
+Weather runs on Universe Time. Games warp it for faster days. Above about 60x warp, weather falls back to climatology: statistics without individual systems, so nothing flickers.
+
+## Debug Views
+
+Temperature, precipitation and wind vectors, beside the Bake's biome, drainage, plates and crater-age views. Each shows the Gameplay field, not the drawn result.
+
+## Later: other bodies
+
+Recorded, not built: Mars global dust storm as a seeded yearly toggle (about a third of years); Venus lightning as a preset flag, default off and documented as disputed; gas giants sky-only; tidal heating an authored number first; Pluto and Triton nitrogen pressure fixed per preset; thin-air audio filtering belongs to [audio.md](audio.md). Each preset brings its own Weather Kind and Reference Set.
+
+## Tests
+
+- Built (`WeatherTests`): a golden hash of every field, on Windows and Linux, in any order and on eight threads; no allocation; as many systems asked on day 9000 as on day 1; rain, wind and warmth against the Climate over four years, for a hostile Kind of a game's own too; the largest step along walks over the poles, the cube's edges and the rings' borders and through time; own Kinds, leaving out, no air; overrides.
+- To come: Overrides appear in wetness and snow integrals; the warp fallback is continuous at its threshold.
+- Visual Output: invariants and the Preview drift bound only.
+
+## Open questions
+
+- How many past samples of 2.5 µs each a Surface Chunk's wetness may use (B10f).
+- Whether the climatology fallback needs a blend band around 60x warp.
