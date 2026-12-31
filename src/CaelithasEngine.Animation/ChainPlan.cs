@@ -77,7 +77,7 @@ public sealed record ChainPlan
                 .. hair.Chains.Select(static chain => new Chain(chain.Bones, chain.Tip, [.. chain.Bones.Select((_, at) => new ChainJoint
                 {
                     // Held at its root and free at its end.
-                    PullBack = chain.How.PullBack * (1 + (1.5f * (1 - (at / (float)chain.Bones.Length)))), Drag = chain.How.Drag, Weight = 0, Air = chain.How.Air, Flutter = 0.2f, Radius = 0.03f,
+                    PullBack = chain.How.PullBack * (1 + (1.5f * (1 - (at / (float)chain.Bones.Length)))), Drag = chain.How.Drag, Weight = 0, Air = chain.How.Air, Flutter = 0.2f, Radius = chain.Radii[at],
                 })])),
             ],
             Shapes = Capsules(hair.Body),
@@ -90,7 +90,7 @@ public sealed record ChainPlan
         {
             if (loose.Bone == chain.Bones[0])
             {
-                return chain with { Joints = [.. chain.Joints.Select(joint => joint with { Air = 0.7f, Flutter = 0.2f, Radius = loose.Radius })] };
+                return chain with { Joints = [.. chain.Joints.Select((joint, at) => joint with { Air = 0.7f, Flutter = 0.2f, Radius = loose.Radii[at] })] };
             }
         }
 
