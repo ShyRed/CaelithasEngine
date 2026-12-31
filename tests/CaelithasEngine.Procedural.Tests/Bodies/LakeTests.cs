@@ -72,6 +72,12 @@ public sealed class LakeTests
             lost += water[end];
         }
 
+        // And the balance itself knows of none that it had to leave as it was.
+        var balance = new LakeBalance(
+            grid, recipe.Seed.Derive("routing"), height.Memory, Array.ConvertAll(gives, one => (long)one), Array.ConvertAll(loses, one => (long)one), new GenContext(new GenScratch(1 << 20)));
+        balance.Solve();
+        Assert.Equal(0, balance.LeftFull);
+
         // None stands over the lowest way out of it: there it runs over. A basin whose rivers brought more than it loses once filled up to its highest summit.
         foreach (var one in lakes.Values)
         {

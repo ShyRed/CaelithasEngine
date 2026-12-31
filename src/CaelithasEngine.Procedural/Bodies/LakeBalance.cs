@@ -103,7 +103,8 @@ internal sealed class LakeBalance
     /// <summary>How often the ground was routed.</summary>
     public int Routed { get; private set; }
 
-    /// <summary>Lakes that lose more than they get and still stand at their sill, as the rounds ran out.</summary>
+    /// <summary>Lakes that don't stand where they should, as the rounds ran out: at their sill though they lose more than they get, or at an end that gets
+    /// more than it can lose.</summary>
     public int LeftFull { get; private set; }
 
     /// <summary>Where each cell's water goes; <see cref="Drainage.Outlet"/> where it ends.</summary>
@@ -133,7 +134,10 @@ internal sealed class LakeBalance
             {
                 LeftFull = closed.Count;
                 FindEnds();
-                while (RunOver())
+
+                // It ends by itself (RunOver). The bound is there so that a mistake in that would leave a basin too full and not hold a planet up for ever.
+                var left = 0;
+                for (var most = 2 * Ends.Count; most > 0 && RunOver(out left); most--)
                 {
                     // A lake farther down that lived on a river which passes by now.
                     for (closed = Judge(); closed.Count > 0; closed = Judge())
@@ -144,6 +148,7 @@ internal sealed class LakeBalance
                     FindEnds();
                 }
 
+                LeftFull += left;
                 return;
             }
 
@@ -163,10 +168,11 @@ internal sealed class LakeBalance
     // - It is dry, so it is the way's highest place, and a river comes over it: that one passes by from now on, and the hollow keeps what else it gets.
     // - Such a river has been sent here from the other side, which is full to the same height: the two are one basin.
     // Whether there was any. A river is sent on once at most, only then may a lake get its end back, and the other two take one away: so this comes to an end.
-    // The last basin has no way out.
-    private bool RunOver()
+    // The last basin has no way out. And how many run over that were left for the next look, or for good.
+    private bool RunOver(out int left)
     {
         var isAny = false;
+        left = 0;
         var (cells, touched) = (new List<int>(), new HashSet<int>());
         for (var k = Ends.Count - 1; k >= 0; k--)
         {
@@ -176,8 +182,14 @@ internal sealed class LakeBalance
 
             // Of two that would run into each other only one does so, and the next look sees what that makes of the other. Beside water that stands as high
             // there is no dry cell for the way out, so that one stays as it is.
-            if (!spread.RunsOver || touched.Contains(end) || touched.Contains(_endOf.Span[spread.Out]) || Math.Max(_height.Span[spread.Last], _height.Span[spread.Out]) < spread.Level)
+            if (!spread.RunsOver)
             {
+                continue;
+            }
+
+            if (touched.Contains(end) || touched.Contains(_endOf.Span[spread.Out]) || Math.Max(_height.Span[spread.Last], _height.Span[spread.Out]) < spread.Level)
+            {
+                left++;
                 continue;
             }
 
@@ -197,9 +209,10 @@ internal sealed class LakeBalance
             Ends.RemoveAt(k);
             if (!isDry)
             {
-                // Lakes that stood lower within it are part of it.
+                // Lakes that stood lower within it are part of it. There are none if its floor is as high as the way out, beside a full lake of that height: then
+                // only the ways change.
                 var lake = cells.FindAll(cell => _ownSurface.Span[cell] < spread.Level);
-                var first = lake.Min();
+                var first = lake.Count > 0 ? lake.Min() : -1;
                 foreach (var cell in lake)
                 {
                     (Full[cell], surface[cell]) = (first, (float)spread.Level);
@@ -408,7 +421,8 @@ internal sealed class LakeBalance
             }
         }
 
-        return new Reach(level, 0, -1, -1);
+        // A hollow whose rim is all its neighbours' is full to the last cell, and what is left runs over the lowest of that.
+        return left > 0 && !isBed && way.RunsOver ? way : new Reach(level, 0, -1, -1);
     }
 
     /// <summary>Adds up along the ways found what each cell gives, as <see cref="Drainage.Accumulate"/> does.</summary>
