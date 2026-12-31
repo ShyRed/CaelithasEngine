@@ -30,6 +30,14 @@ The view goes behind the player by V, a press on the right stick, or Settings, C
 - **While the player has no body,** on a new world or in a run without `--on-foot`, the view stays at their eyes.
 - **A Scripted Run** looks from behind with `--behind 3.5`, whatever the settings say, and goes back with `--behind off`.
 
+## A horse that goes by itself
+
+Only a run has it, with `--on-foot` before it: nobody rides yet ([m4-horse.md](../plans/m4-horse.md)). `HorseRide` puts a [Long Body](long-bodies.md) into the player's Physics Scene and draws the horse by its three clips where that is.
+
+- `--ride 80:12,60:30:3.3,45:50:4.5` stands it at the first place, a bearing in degrees and metres from the start, and waits until it is made. The others are where it goes, each with its speed in m/s.
+- `--ride go` lets it go. At the last place it stops.
+- `--watch 40:6:1.8` looks at it from 40 degrees round to its left from behind, 6 m off and 1.8 m up, and comes along. `--watch off` goes back to the player.
+
 ## Settings
 
 Under Settings, Camera, and in the `KingdomsControls` section of the settings file: the field of view from bottom to top, 50 to 90 degrees, the mouse's speed, the stick's speed, both inversions, and the view from behind with its distance. A Scripted Run has 65 degrees whatever is set.

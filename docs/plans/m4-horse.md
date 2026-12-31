@@ -1,6 +1,6 @@
 # B9: a horse, a Seat and riding
 
-Status: **accepted** on 2026-12-31, the trial and the body (piece 1, [animals.md](../design/animals.md#a-horse-and-what-it-brought)) built · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-31; the trial, the body (piece 1, [animals.md](../design/animals.md#a-horse-and-what-it-brought)), the clips (piece 2) and the long body (piece 4, [long-bodies.md](../design/long-bodies.md)) built · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
 
 **At the end:** a sturdy chestnut horse with a light mane grazes by the tower. You get on, walk, trot and canter over the meadow, get off, and sit down on the bench by the fire.
 
@@ -79,7 +79,15 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 Horse and rider together: at Low on the AMD integrated GPU 0.5 ms [calc], where one plain body took 0.19 [M]; at Ultra on the RTX 5090 under 0.25 ms [calc]; main thread 0.05 ms [A]. Near by 10,000 triangles at Low and 30,000 at Ultra, hair and saddle included.
 
-**The world may cost more than the horse.** At 12 m/s instead of 3 the p95 Frame went from 11.5 to 16 ms on a laptop RTX 3070 [M] ([source](worlds-results-runtime.md#smooth-play)). On the integrated GPU nobody has measured it. Piece 4 does, with the camera alone; if it doesn't hold, the gallop waits.
+**The world may cost more than the horse.** At 12 m/s instead of 3 the p95 Frame went from 11.5 to 16 ms on a laptop RTX 3070 [M] ([source](worlds-results-runtime.md#smooth-play)). On the integrated GPU nobody has measured it, as that chip is off for now; until it is, the gallop waits there.
+
+**On the RTX 5090 it hardly costs more** [M]: the camera alone at the forest's edge, Ultra at 1080p, two windows of 12 s each by turns, over ground it had been over once before (2027-01-01).
+
+| | 3 m/s | 9 m/s |
+| --- | --- | --- |
+| GPU, p50 and p95 | 3.85 and 4.5 to 4.8 ms | 4.1 and 4.7 to 4.8 ms |
+| Main thread, p50 and p95 | 2.7 and 3.2 ms | 2.7 and 3.4 to 3.5 ms |
+| Frames slower than 60 a second | 0 | 0 |
 
 ## Risks
 
