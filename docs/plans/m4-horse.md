@@ -8,7 +8,7 @@ Status: **proposed** on 2026-12-31, nothing built · Slice B9 of [M4](m4-bodies-
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| 1 | How does it move? | **By clips we trace from Muybridge's plates of 1887** (public domain), on the gait's clock, as people do. We found no recording of a whole horse that a sold game may use. A trial of 1.5 days decides first |
+| 1 | How does it move? | **By clips we trace from Muybridge's plates of 1887** (public domain), on the gait's clock, as people do. We found no recording of a whole horse that a sold game may use. The trial (piece 0) holds: [what it showed](../research/horse-and-riding.md#3-recorded-movement) |
 | 2 | Which horse? | Strong, about 1.5 m, like a Black Forest horse: one free series shows it standing and in every gait. Others are other numbers |
 | 3 | Which gaits? | Walk, trot, canter. The gallop is a fourth clip once they hold |
 | 4 | Who steers? | The rider says where to and how fast; the horse goes round trees and stops before what it can't cross. How much will of its own it has is a number |
@@ -60,7 +60,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 | # | Piece | Tests | Days [A] |
 | --- | --- | --- | --- |
-| 0 | **Trial, thrown away:** a walk and a canter traced, put on the hind's plan with a horse's lengths, beside the calculated gait and a hand-animated CC0 horse; films with curves | The maintainer looks | 1.5 |
+| 0 | **Trial, thrown away,** done on 2026-12-31: a walk and a canter traced, on the hind's plan with a horse's lengths, beside the calculated gait and a real horse | The maintainer looks | 1.5 |
 | 1 | **Body:** plan, hoof, trunk, coat | Weight within 15%; bones' lengths; golden hashes; the hind as before, to the bit | 3 |
 | 2 | **Clips for any body:** stance and footfalls of four legs in Cook, uneven gaits, three clips | A hoof on the ground moves under 1 cm; hips within 1 cm of the clip; no jump between gaits | 2 |
 | 3 | **Mane and tail;** it grazes in the meadow | No hair inside the neck; no allocation | 1.5 |

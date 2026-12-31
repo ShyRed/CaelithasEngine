@@ -8,7 +8,8 @@ Tags: [V] read at the source; [S] from a search summary; [C] calculated; [A] our
 
 - **No recording of a whole horse that may ship was found.** The one good set, PFERD, is for non-commercial research only and may not be passed on.
 - **Muybridge's plates are the way out:** walk, trot, canter and gallop from the side, 10 to 24 pictures each, in the public domain, before a grid of 5 cm, timed by a chronograph.
-- **A horse is our deer plan with shorter shanks:** thigh and forearm match the hind's, the cannon bones are about 30% shorter.
+- **A horse is our deer plan with other numbers:** from joint to joint its shanks are 16% (fore) and 8% (hind) shorter than the hind's.
+- **A trial of tracing holds** (section 3): walk and canter follow the plates within about 2 cm.
 - **Its back hardly bends:** about 9 degrees in a canter, and the pelvis tilts by 15. Three trunk bones do.
 - **The rider's hips follow the horse,** a little late, and the rest of the body calms it.
 
@@ -23,7 +24,7 @@ Tags: [V] read at the source; [S] from a search summary; [C] calculated; [A] our
 | Tibia | 0.253 | 0.24 | 0.316 | −20% |
 | Metatarsus | 0.191 | 0.184 | 0.286 | −33% |
 
-The first column turns round the factors by which archaeologists reckon height from greatest bone length ([open book](https://www.sidestone.com/openaccess/9789464263350.pdf) [S]); the second is [one grave find](https://pmc.ncbi.nlm.nih.gov/articles/PMC8868351/), not fully grown. Living horses, marker to marker: radius 368 mm at 148 cm ([arXiv 1108.3980](https://arxiv.org/pdf/1108.3980) [V]), so 0.25. The hind's column is joint to joint; bones reach a little past their joints.
+The first column turns round the factors by which archaeologists reckon height from greatest bone length ([open book](https://www.sidestone.com/openaccess/9789464263350.pdf) [S]); the second is [one grave find](https://pmc.ncbi.nlm.nih.gov/articles/PMC8868351/), not fully grown. Living horses, marker to marker: radius 368 mm at 148 cm ([arXiv 1108.3980](https://arxiv.org/pdf/1108.3980) [V]), so 0.25. **The last column misleads for the shanks:** the hind's are from joint to joint, with carpus or tarsus in them, and the bones are bare. Measured alike on plate 574 a horse has 0.193 from carpus to fetlock against 0.23, and 0.262 from hock to fetlock against 0.286 [C]. Its thigh and shin fit the plate as 0.245 and 0.30, not as bare bones.
 
 - **Black Forest horse:** mares 148 to 156 cm, stallions to 160, 500 to 600 kg ([Wikipedia](https://en.wikipedia.org/wiki/Black_Forest_Horse) [S]). So about 150 kg at 1 m of height, where the hind has 80 [C].
 - **Head and neck** are about 10% of the mass, the neck alone 6% ([Dunbar and others 2008](https://pmc.ncbi.nlm.nih.gov/articles/PMC2768006/) [V]).
@@ -67,17 +68,25 @@ a [Ten horses, 2023](https://knowledge.lancashire.ac.uk/id/eprint/47003/1/Animal
 
 **Why the plates work.** The background is threaded every 5 cm, with thicker threads every 50, and a chronograph wrote down the intervals to a thousandth of a second ([Muybridge 1893](https://www.gutenberg.org/files/40215/40215-h/40215-h.htm) [V]); a walk's stride took 12 pictures 0.126 s apart. So lengths, speed and time can be read off. Some plates show front or rear at the same moment. One heavy horse, Hansel, walks (574, 575), canters (615) and gallops (629).
 
-**What tracing gives:** about 20 points a picture, turned into angles of the plan's bones, then smoothed by a few harmonics of the stride. It gives real timing and angles seen from the side; swaying and rolling come from the numbers above. Expect errors of 2 to 3 cm [A].
 
-**Compared:**
 
-| Way | For | Against |
-| --- | --- | --- |
-| Calculated | No data; any body; runs today for walk and trot | People showed that it looks like a robot. Canter needs new code |
-| **Traced** | Real, free, all gaits, under a rider too | Handwork; few pictures; mostly one side |
-| A film of our own at 240 pictures a second | Best in colour and detail, all ours | Needs a horse, its owner's yes and a day |
+**A film of our own** at 240 pictures a second would be better still, in colour and detail; it needs a horse, its owner's yes and a day.
 
-**What the trial shows,** before anything is built: whether traced hips, head and hooves run smoothly over two strides, how far they lie from the published numbers, and whether the maintainer sees a horse in it. It fails if smoothing takes the life out, or hooves slide by more than 3 cm.
+**What the trial showed** (2026-12-31, thrown away; Hansel's walk and canter on the hind with a horse's legs, 1.5 m high):
+
+| | Plate | Traced, played | Calculated | Published |
+| --- | --- | --- | --- | --- |
+| Walk: croup, up and down | 8.7 cm | 7.3 | 5.3, the wrong way round | 10 |
+| Walk: fore, hind hoof lifted | 16, 9 cm | 17, 9 | 13, 13 | – |
+| Canter: chest, up and down | 18 cm | 14 | 11, twice a stride | 18 at the withers |
+| Canter: hock at its most bent | 106° | 104° | 86° | – |
+| Canter: stride | 2.5 m | 2.5 | 2.5 | 2.6 |
+
+- **How:** about 20 points a picture by eye, then 5 harmonics a stride for the legs in the walk and 4 in the canter, 2 for the trunk. They lie 2 cm off on average. What is quicker than a tenth of a stride is gone, such as the hoof's snap as it lifts; so is half of the withers' small way in the walk.
+- **Hooves had to be moved** to stand still: 1 to 4 cm on average, at landing and lifting up to 9.
+- **A rigid foot costs** 4 to 5 cm at the fetlock: the hoof joint is needed.
+- **The gait can't do it by other numbers:** it lifts withers and croup together, where a horse lifts them in turn.
+- **Weak:** the walk's hock bends 17 degrees too far; the head doesn't nod, as Hansel lowers it once over the plate; nothing sways or rolls; Hansel's walk has its fore hoof land just before the hind one across, not a quarter of a stride apart.
 
 **In our way today:** `Cook` knows a stance and footfalls for people only ([limits](../design/clip-import.md#known-limits)).
 
@@ -133,7 +142,6 @@ Photographs 33 MB, films 231 MB. F2 and F3 need a credit where a sheet shows the
 ## Not found
 
 - A free recording of a horse's gallop, or any with thighs and shanks that may ship.
-- Joint angles through the stride for all joints; the plates have to give them.
 - The intervals of plates 574, 596, 615 and 616: *Animals in Motion* lists some. Without them speed follows from the grid and the stride.
 - How high a saddle and its stirrups sit; how riders get on, in numbers.
 - Free pictures of a clothed rider close by without a face.
