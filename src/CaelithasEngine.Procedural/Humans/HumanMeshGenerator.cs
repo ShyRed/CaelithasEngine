@@ -48,7 +48,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 2;
+    public override int LookRevision => 3;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">A Garment covers nothing, or a bone nobody has, or the loose ones leave too few triangles for the body.</exception>
@@ -100,17 +100,22 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         var finest = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
         var finer = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
         var reduced = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
-        var level = MeshDraft.Take(context.Scratch, 3 * Budgets.Of(0), 3 * Budgets.Of(0), 3 * materials.Length);
-        var sorted = MeshDraft.Take(context.Scratch, 3 * Budgets.Of(0), 3 * Budgets.Of(0), materials.Length);
+        
+        // A level has fewer vertices than triangles, even where a texture's seams split them.
+        var cloth = MeshDraft.Take(context.Scratch, Budgets.Of(0), 3 * Budgets.Of(0));
+        var level = MeshDraft.Take(context.Scratch, 3 * Budgets.Of(0) / 2, 3 * Budgets.Of(0), 3 * materials.Length);
+        var sorted = MeshDraft.Take(context.Scratch, 3 * Budgets.Of(0) / 2, 3 * Budgets.Of(0), materials.Length);
         for (var n = 0; n < levels.Length; n++)
         {
             level.Clear();
             foreach (var material in materials)
             {
                 level.StartPart(material);
-                foreach (var tailor in figure.Loose)
+                for (var i = 0; i < figure.Loose.Count; i++)
                 {
-                    tailor.Lay(ref level, n, material);
+                    cloth.Clear();
+                    figure.Loose[i].Lay(ref cloth, n, material);
+                    AddOpen(cloth, ref level, [.. figure.Loose.Skip(i + 1).Where(static tailor => tailor.IsOuter)]);
                 }
             }
 
@@ -220,6 +225,37 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
             }
 
             return at - 1;
+        }
+    }
+
+    // Cloth without what outer Garments hide of it.
+    private static void AddOpen(in MeshDraft from, ref MeshDraft to, GarmentTailor[] over)
+    {
+        var (number, isHidden) = (new int[from.VertexCount], new bool[from.VertexCount]);
+        for (var v = 0; v < number.Length; v++)
+        {
+            var (at, weights) = (from.Vertices[v].Position, from.WeightsOf(v));
+            isHidden[v] = Array.Exists(over, tailor => tailor.Hides(at, weights));
+        }
+
+        for (var i = 0; i < from.IndexCount; i += 3)
+        {
+            var (a, b, c) = ((int)from.Indices[i], (int)from.Indices[i + 1], (int)from.Indices[i + 2]);
+            if (!isHidden[a] || !isHidden[b] || !isHidden[c])
+            {
+                to.AddTriangle(Take(from, ref to, a), Take(from, ref to, b), Take(from, ref to, c));
+            }
+        }
+
+        int Take(in MeshDraft from, ref MeshDraft to, int vertex)
+        {
+            if (number[vertex] == 0)
+            {
+                number[vertex] = to.AddVertex(from.Vertices[vertex]) + 1;
+                to.Weigh(number[vertex] - 1, from.WeightsOf(vertex));
+            }
+
+            return number[vertex] - 1;
         }
     }
 

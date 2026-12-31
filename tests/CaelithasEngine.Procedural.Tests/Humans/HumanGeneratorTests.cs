@@ -73,13 +73,14 @@ public sealed class HumanGeneratorTests
     [InlineData("broad", "a bandage")]
     [InlineData("slim", "a tunic")]
     [InlineData("broad", "a tunic and all else")]
+    [InlineData("slim", "a tunic, a hood and all else")]
     public void A_person_is_one_closed_body_that_is_always_dressed(string who, string wears)
     {
         var (isTraveller, isBandaged, isLoose) = (wears == "a traveller's clothes", wears == "a bandage", wears.StartsWith("a tunic", StringComparison.Ordinal));
         var recipe = Person(who);
         var human = Make(recipe);
         var bandage = new TightGarment { Name = "bandage", Colour = Blue, Mottle = 0, Covers = [new(HumanoidBones.LeftLowerArm, 0.3f, 0.6f)] };
-        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Brows = Yellow, Wears = isTraveller ? [.. HumanLook.Traveller.Wears.Where(static garment => garment is TightGarment)] : wears == "a tunic" ? [Garment.Tunic] : isLoose ? HumanLook.InTunic.Wears : [bandage] };
+        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Brows = Yellow, Wears = isTraveller ? [.. HumanLook.Traveller.Wears.Where(static garment => garment is TightGarment)] : wears == "a tunic" ? [Garment.Tunic] : isLoose ? wears.Contains("hood", StringComparison.Ordinal) ? HumanLook.InHood.Wears : HumanLook.InTunic.Wears : [bandage] };
         var bundle = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, look), new GenContext(new GenScratch(64 << 20)));
         Assert.Equal(human.Skeleton.Joints, bundle.Joints);
         var (elbow, wrist) = (At(human, HumanoidBones.LeftLowerArm), At(human, HumanoidBones.LeftHand));
@@ -126,9 +127,9 @@ public sealed class HumanGeneratorTests
             Assert.Equal(isBandaged, bandaged > 0);
         }
 
-        // As tall as asked, but for what is worn on the head, and standing on the ground.
+        // As tall as asked, but for what is worn on the head, most of all a hood's peak, and standing on the ground.
         Assert.InRange(bundle.BoundsMin.Y, -0.002f, 0.004f);
-        Assert.InRange(bundle.BoundsMax.Y, recipe.Height - 0.002f, recipe.Height + 0.04f);
+        Assert.InRange(bundle.BoundsMax.Y, recipe.Height - 0.002f, recipe.Height + (wears.Contains("hood", StringComparison.Ordinal) ? 0.1f : 0.04f));
     }
 
     private static HumanRecipe Person(string who) => who == "slim"
