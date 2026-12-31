@@ -23,7 +23,7 @@ public sealed class WindTests
     public void Air_AtASpotAndTime_IsOneForEveryReader()
     {
         var random = new Random(4);
-        var spots = Enumerable.Range(0, 800).Select(k => (Place: Direction(DetMath.Asin((2 * random.NextDouble()) - 1) / Degree, 360 * random.NextDouble()), Altitude: (double)(k % 40 * (k % 40)), Time: new UniverseTime((k - 400) * 987_654_321_987L))).ToArray();
+        var spots = Enumerable.Range(0, 800).Select(k => (Place: Direction(DetMath.Asin((2 * random.NextDouble()) - 1) / Degree, 360 * random.NextDouble()), Altitude: (double)(k % 40 * (k % 40)), Time: WindTime.AtRealPace(new((k - 400) * 987_654_321_987L)))).ToArray();
         var steady = new SteadyWind(new Plain()) { Mean = new double3(4, -7, 3), Seed = 9 };
         var alone = new (AirSample Air, double3 Steady)[spots.Length];
         var allocated = 0L;
@@ -77,7 +77,7 @@ public sealed class WindTests
             var place = Direction((160 * random.NextDouble()) - 80, 0);
             
             // A minute at a time, from which one pattern fades and the next grows: gusts are as strong at any part of it.
-            var time = new UniverseTime(((long)(random.NextDouble() * 5e7) * 60 * Second) + (long)(((k % 6) + random.NextDouble()) * 10 * Second));
+            var time = WindTime.AtRealPace(new(((long)(random.NextDouble() * 5e7) * 60 * Second) + (long)(((k % 6) + random.NextDouble()) * 10 * Second)));
             var now = air.Air(place, altitude, time, air.Ground);
             var up = double3.Dot(now.Gust, place);
             byShare[k % 6] += double3.Dot(now.Gust, now.Gust);
@@ -125,7 +125,7 @@ public sealed class WindTests
                 }
             }
 
-            WindTime At(long passed) => rate == 1 ? new UniverseTime(start + passed) : new WindTime(new(start + (passed * rate)), new(passed + 77_000), rate);
+            WindTime At(long passed) => rate == 1 ? WindTime.AtRealPace(new(start + passed)) : new WindTime(new(start + (passed * rate)), new(passed + 77_000), rate);
 
             Assert.True(goes < 0.4 * stands && stands < 1.2 * all, $"In a second and a half {stands / all:P0} of a gust changes for who stands, {goes / all:P0} for who goes along.");
         }
@@ -133,7 +133,7 @@ public sealed class WindTests
         // Where a day goes by in minutes the wind turns within seconds, and no gust is left.
         var noon = new UniverseTime(50_000 * Second);
         Assert.Equal(default, Earths.Air(Direction(50, 10), 10, new WindTime(noon, noon, 60)).Gust);
-        Assert.Equal(Earths.MeanWind(Direction(50, 10), 10, noon), Earths.Air(Direction(50, 10), 10, new WindTime(noon, noon, 300)).Wind);
+        Assert.Equal(Earths.MeanWind(Direction(50, 10), 10, WindTime.AtRealPace(noon)), Earths.Air(Direction(50, 10), 10, new WindTime(noon, noon, 300)).Wind);
     }
 
     [Fact]

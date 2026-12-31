@@ -4,15 +4,15 @@ namespace CaelithasEngine.Universe.Atmospheres;
 /// <remarks>
 /// <para>
 /// Weather runs on Universe Time, which a game may let run faster for shorter days. A gust doesn't: it crosses a meadow as fast as the wind blows
-/// for the bodies that stand in it, whatever the day does. So a game with faster days gives the time its bodies move in too, such as its Ticks
-/// times their length, the same on every peer. A <see cref="UniverseTime"/> alone converts by itself, for a game whose day is as long as it says.
+/// for the bodies that stand in it, whatever the day does. So both are asked for together. <see cref="UniverseClock.WindNow"/> has them right;
+/// nothing turns a <see cref="UniverseTime"/> into this by itself, or gusts would race in every game with faster days.
 /// </para>
 /// <para>Above 30 times the gusts fade, and from 60 times on there are none: the wind itself then turns within seconds.</para>
 /// </remarks>
 /// <example>
 /// <code>
-/// var now = new WindTime(clock.Now, new UniverseTime(ticks * 1_000_000 / clock.TicksPerSecond), clock.WarpRate);
-/// var push = atmosphere.Wind(direction, altitude: 8, now);
+/// var push = atmosphere.Wind(direction, altitude: 8, clock.WindNow);
+/// var tomorrow = clock.WindNow with { Time = clock.Now + 86_400_000_000 };    // a forecast of the wind
 /// </code>
 /// </example>
 /// <param name="Time">The instant of the weather.</param>
@@ -20,9 +20,8 @@ namespace CaelithasEngine.Universe.Atmospheres;
 /// <param name="Rate">Seconds of <paramref name="Time"/> for each of <paramref name="Gusts"/>.</param>
 public readonly record struct WindTime(UniverseTime Time, UniverseTime Gusts, double Rate)
 {
-    /// <summary>One time for both.</summary>
-    public static WindTime From(UniverseTime time) => new(time, time, 1);
-
-    /// <summary>One time for both.</summary>
-    public static implicit operator WindTime(UniverseTime time) => From(time);
+    /// <summary>One time for both, for tests, tools and a game whose days are as long as they say. Where Universe Time runs faster, gusts race with
+    /// it.</summary>
+    /// <param name="time">The instant.</param>
+    public static WindTime AtRealPace(UniverseTime time) => new(time, time, 1);
 }

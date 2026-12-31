@@ -4,6 +4,7 @@ using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Weather;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 
 namespace CaelithasEngine.Bench.Benchmarks;
 
@@ -53,8 +54,8 @@ internal sealed class WeatherRead(string kind) : Benchmark
             var time = new UniverseTime(from + (k * 60_000_000L));
             sum += kind switch
             {
-                "Air" => weather.Air(_places[k], 10, time).Wind.X,
-                "MeanWind" => weather.MeanWind(_places[k], 10, time).X,
+                "Air" => weather.Air(_places[k], 10, WindTime.AtRealPace(time)).Wind.X,
+                "MeanWind" => weather.MeanWind(_places[k], 10, WindTime.AtRealPace(time)).X,
                 _ => weather.At(_places[k], 0, time).Wind.X,
             };
         }

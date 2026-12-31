@@ -9,7 +9,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// <example>
 /// <code>
 /// var ground = weather.GroundAt(direction) with { Slope = up };         // up: metres it climbs for each metre along the ground
-/// var lift = double3.Dot(weather.Air(direction, 30, clock.Now, ground).Wind, direction);
+/// var lift = double3.Dot(weather.Air(direction, 30, clock.WindNow, ground).Wind, direction);
 /// </code>
 /// </example>
 [GameplayOutput]

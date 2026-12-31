@@ -36,7 +36,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// var isWet = now.Precipitation * 3.6e6 &gt; 0.2;                              // more than 0.2 mm an hour
 /// var tomorrow = weather.At(direction, 350, clock.Now + 86_400_000_000);    // the forecast
 /// var stormy = weather.With(storm);                                         // a WeatherOverride on top
-/// var sail = weather.Air(direction, altitude: 8, clock.Now).Wind;            // with this second's gust; for faster days see WindTime
+/// var sail = weather.Air(direction, altitude: 8, clock.WindNow).Wind;        // with this second's gust
 /// </code>
 /// </example>
 [Deterministic]

@@ -139,7 +139,7 @@ public sealed class WeatherTests
                 // 10 km a step, and then on the spot 5 minutes a step.
                 var angle = Math.Min(step, 2_000) * 10_000 / Earthlike.Radius;
                 var now = weather.At((from * Math.Cos(angle)) + (to * Math.Sin(angle)), 0, new UniverseTime((walk * 977L * Hour) + (Math.Max(0, step - 2_000) * Hour / 12)));
-                var spot = weather.MeanWind((from * Math.Cos(angle)) + (to * Math.Sin(angle)), 10, new UniverseTime((walk * 977L * Hour) + (Math.Max(0, step - 2_000) * Hour / 12)));
+                var spot = weather.MeanWind((from * Math.Cos(angle)) + (to * Math.Sin(angle)), 10, WindTime.AtRealPace(new((walk * 977L * Hour) + (Math.Max(0, step - 2_000) * Hour / 12))));
                 blown = (step > 0 ? Math.Max(blown.Most, Length(spot - blown.Last)) : blown.Most, spot);
                 if (step > 0)
                 {
@@ -191,7 +191,7 @@ public sealed class WeatherTests
             moved += Math.Abs(both.At(places[k], 0, time).Precipitation - lows.At(places[k], 0, time).Precipitation) * Millimetres > 1e-9 ? 1 : 0;
             Assert.Equal(none.MeanAt(places[k], 0, time).Wind, none.At(places[k], 0, time).Wind);
             rained += none.At(places[k], 0, time).Precipitation > 0 ? 1 : 0;
-            Assert.Equal((default(double3), 0.0, 0.0), (airless.Air(places[k], 10, time).Wind, airless.At(places[k], 0, time).Precipitation, airless.At(places[k], 0, time).Gusts));
+            Assert.Equal((default(double3), 0.0, 0.0), (airless.Air(places[k], 10, WindTime.AtRealPace(time)).Wind, airless.At(places[k], 0, time).Precipitation, airless.At(places[k], 0, time).Gusts));
         }
 
         Assert.InRange(windy, 0.02 * places.Length, 0.5 * places.Length);
@@ -219,9 +219,9 @@ public sealed class WeatherTests
         Assert.InRange(weather.At(Direction(40.036, 20), 300, start + Hour).Gusts, 0.4, 0.95);
 
         // The air at a spot is the same storm: over open land its mean at 10 m is the weather's, and the seam adds the gust.
-        Assert.Equal(0, Length(weather.Air(tower, 10, start + Hour, new WindGround { Roughness = 0.05 }).Mean - during.Wind), 1e-9);
-        Assert.Equal(weather.Air(tower, 10, start + Hour).Wind, air.Wind(tower, 10, start + Hour));
-        Assert.Equal((new Plain().Density(10), default(double3)), (air.Density(10), ((IAtmosphere)new Plain()).Wind(tower, 10, start)));
+        Assert.Equal(0, Length(weather.Air(tower, 10, WindTime.AtRealPace(start + Hour), new WindGround { Roughness = 0.05 }).Mean - during.Wind), 1e-9);
+        Assert.Equal(weather.Air(tower, 10, WindTime.AtRealPace(start + Hour)).Wind, air.Wind(tower, 10, WindTime.AtRealPace(start + Hour)));
+        Assert.Equal((new Plain().Density(10), default(double3)), (air.Density(10), ((IAtmosphere)new Plain()).Wind(tower, 10, WindTime.AtRealPace(start))));
     }
 
     private static double Length(double3 v) => Math.Sqrt(double3.Dot(v, v));

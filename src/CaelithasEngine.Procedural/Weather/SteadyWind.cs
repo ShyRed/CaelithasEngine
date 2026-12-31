@@ -10,7 +10,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// <example>
 /// <code>
 /// IAtmosphere air = new SteadyWind(atmosphere) { Mean = new double3(0, 6, 0), Seed = 7 };
-/// var push = air.Wind(direction, altitude: 5, clock.Now);
+/// var push = air.Wind(direction, altitude: 5, clock.WindNow);
 /// </code>
 /// </example>
 /// <param name="still">The Atmosphere, such as the Atmosphere Generator's.</param>

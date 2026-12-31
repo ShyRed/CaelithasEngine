@@ -8,7 +8,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// <example>
 /// <code>
 /// IAtmosphere air = new WeatherAtmosphere(atmosphere, weather);
-/// var push = air.Wind(direction, altitude: 12, clock.Now);    // m/s at the top of the mast
+/// var push = air.Wind(direction, altitude: 12, clock.WindNow);    // m/s at the top of the mast
 /// </code>
 /// </example>
 /// <param name="still">The Atmosphere, such as the Atmosphere Generator's.</param>
