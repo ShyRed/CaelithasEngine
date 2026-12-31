@@ -62,8 +62,8 @@ public sealed class MistTests
     }
 
     // What even mist scatters towards the eye from a light of one candela, in cd/m², on a ray that passes it `beside` metres off `ahead`
-    // metres away and ends at `end`.
-    internal static double FineGlow(double scattering, double ahead, double beside, double reach, double end)
+    // metres away and ends at `end`; none of it from the air less than `shaded` metres before and behind the point nearest to the light.
+    internal static double FineGlow(double scattering, double ahead, double beside, double reach, double end, double shaded = 0)
     {
         const double Step = 0.01;
         var sum = 0.0;
@@ -72,7 +72,7 @@ public sealed class MistTests
             var along = way - ahead;
             var square = (beside * beside) + (along * along);
             var window = Math.Max(1 - (square * square / Math.Pow(reach, 4)), 0);
-            sum += scattering * Math.Exp(-scattering * way) * MistMath.Phase(-along / Math.Sqrt(square)) * window * window / square * Step;
+            sum += Math.Abs(along) < shaded ? 0 : scattering * Math.Exp(-scattering * way) * MistMath.Phase(-along / Math.Sqrt(square)) * window * window / square * Step;
         }
 
         return sum;

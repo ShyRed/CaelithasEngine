@@ -1492,8 +1492,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
         (lamp.Candela, lamp.Reach) = (100, 40);
         var glow = Air() - dark;
         var expected = MistTests.FineGlow(0.01, 10, 3, 40, 30) * lamp.Candela;
+        // The block's near face, 0.75 m from the lamp and 1.5 m wide, hides the air up to 45° to both sides.
         block.Position = new UniversePosition(zone, new double3(1.5, 4, -10));
         var shaft = Air() - dark;
+        var expectedShaft = MistTests.FineGlow(0.01, 10, 3, 40, 30, shaded: 3) * lamp.Candela;
         block.Position = new UniversePosition(zone, new double3(0, 50, 0));
 
         // A lamp with a beam: across the line it lights the same air, but only where the beam passes; turned away it lights none of it.
@@ -1515,18 +1517,30 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var held = Air();
         var expectedHeld = OutputColor.HoldColor(new float3((float)(expected * renderer.Exposure.Scale)), start).X / renderer.Exposure.Scale;
         renderer.Exposure = new Exposure(6);
+
+        // Without mist, as at every Quality below Ultra, the lamp costs neither a grid nor a dispatch.
+        var bytes = Allocated(renderer.Gpu);
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.Off };
         Air();
+        const long Grids = 4L * 160 * 90 * 128 * 8;
+        Assert.True(bytes - Allocated(renderer.Gpu) >= Grids, $"Switched off beside a lamp, the mist gave {bytes - Allocated(renderer.Gpu)} bytes back, not its grids' {Grids}.");
+        Assert.DoesNotContain(renderer.Plan.Passes, p => p.Pass.Name.StartsWith("mist", StringComparison.Ordinal));
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.High };
+        Air(40);
         Assert.True(renderer.RemoveLight(lamp));
         var gone = Air(1) - dark;
 
         TestContext.Current.TestOutputHelper?.WriteLine(
-            $"beside the lamp {glow:E3} cd/m², expected {expected:E3}, {shaft:E3} behind the block, {dark:E3} without the lamp; {held:E3} at night, expected {expectedHeld:E3}; {beam:E3} from a beam across, {away:E3} from one turned away, {twice:E3} at twice the light, {none:E3} at none, {gone:E3} once it is out");
+            $"beside the lamp {glow:E3} cd/m², expected {expected:E3}, {shaft:E3} behind the block, expected {expectedShaft:E3}, {dark:E3} without the lamp; {held:E3} at night, expected {expectedHeld:E3}; {beam:E3} from a beam across, {away:E3} from one turned away, {twice:E3} at twice the light, {none:E3} at none, {gone:E3} once it is out");
         Assert.Equal(1, glow / expected, 0.05);
-        Assert.InRange(shaft / glow, 0.02, 0.7);
+        Assert.Equal(1, shaft / expectedShaft, 0.1);
+        Assert.True(expectedShaft < 0.75 * expected, "The block hides too little of the air to test.");
         Assert.InRange(beam / glow, 0.2, 0.95);
         Assert.InRange(away / glow, -0.01, 0.01);
         Assert.Equal(2, twice / glow, 0.05);
-        Assert.InRange(none / glow, -0.01, 0.01);
+
+        // The black wall has a sheen of the lamp, mist or not.
+        Assert.InRange(none / glow, -0.01, 0.02);
         Assert.True(expected > 1.5 * expectedHeld, "The glow is too dim to be held.");
         Assert.Equal(1, held / expectedHeld, 0.1);
         Assert.InRange(gone / glow, -0.01, 0.2);
