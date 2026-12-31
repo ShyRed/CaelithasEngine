@@ -7,8 +7,8 @@ namespace CaelithasEngine.Procedural.Weather;
 [GameplayOutput]
 public readonly record struct WeatherSample
 {
-    /// <summary>The wind 10 m above the ground, in m/s along the axes of the body-fixed frame: where it blows to, level with the
-    /// ground. Without its gusts.</summary>
+    /// <summary>The wind of the area, as a station on open level land measures it at 10 m, in m/s along the axes of the body-fixed frame:
+    /// where it blows to, without its gusts. What of it blows at a spot is <see cref="BodyWeather.Air(double3, double, CaelithasEngine.Universe.UniverseTime)"/>.</summary>
     public double3 Wind { get; init; }
 
     /// <summary>How much it gusts about the mean, 0 for steady to 1 for between still air and twice as much.</summary>

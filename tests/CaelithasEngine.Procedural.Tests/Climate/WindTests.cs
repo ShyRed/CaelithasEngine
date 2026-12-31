@@ -1,0 +1,179 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Tests.Bodies;
+using CaelithasEngine.Procedural.Weather;
+using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
+
+namespace CaelithasEngine.Procedural.Tests.Climate;
+
+/// <summary>The wind near the ground: one air for every reader, gusts as strong as the ground makes them, that travel with the wind however it turns,
+/// and ground that slows, lifts and shelters.</summary>
+public sealed class WindTests
+{
+    private const double Degree = Math.PI / 180;
+    private const long Second = 1_000_000;
+
+    private static readonly BodyRecipe Earthlike = BodyRecipe.Temperate with { Seed = 47 };
+    private static readonly BodyWeather Earths = new(SharedBodies.Bake(Earthlike, 32), Earthlike);
+
+    // The hash is a Golden Test of Gameplay Output, as WeatherTests' is of the weather.
+    [Fact]
+    public void Air_AtASpotAndTime_IsOneForEveryReader()
+    {
+        var random = new Random(4);
+        var spots = Enumerable.Range(0, 800).Select(k => (Place: Direction(DetMath.Asin((2 * random.NextDouble()) - 1) / Degree, 360 * random.NextDouble()), Altitude: (double)(k % 40 * (k % 40)), Time: new UniverseTime((k - 400) * 987_654_321_987L))).ToArray();
+        var steady = new SteadyWind(new Plain()) { Mean = new double3(4, -7, 3), Seed = 9 };
+        var alone = new (AirSample Air, double3 Steady)[spots.Length];
+        var allocated = 0L;
+        for (var round = 0; round < 3; round++)
+        {
+            allocated = GC.GetAllocatedBytesForCurrentThread();
+            for (var k = 0; k < spots.Length; k++)
+            {
+                alone[k] = (Earths.Air(spots[k].Place, spots[k].Altitude, spots[k].Time), steady.Wind(spots[k].Place, spots[k].Altitude, spots[k].Time));
+            }
+
+            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        }
+
+        var atmosphere = new WeatherAtmosphere(new Plain(), Earths);
+        var together = new (double3 Air, double3 Steady)[spots.Length];
+        Parallel.For(0, spots.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, k =>
+        {
+            var spot = spots[^(k + 1)];
+            together[^(k + 1)] = (atmosphere.Wind(spot.Place, spot.Altitude, spot.Time), steady.Wind(spot.Place, spot.Altitude, spot.Time));
+        });
+
+        Assert.Equal(alone.Select(one => (one.Air.Wind, one.Steady)), together);
+        Assert.Equal(alone.Select(one => one.Air.Mean), spots.Select(spot => atmosphere.MeanWind(spot.Place, spot.Altitude, spot.Time)));
+        Assert.Equal(0, allocated);
+        using var hash = new GoldenHash();
+        foreach (var (air, constant) in alone)
+        {
+            hash.Add(air.Mean.X).Add(air.Mean.Y).Add(air.Mean.Z).Add(air.Gust.X).Add(air.Gust.Y).Add(air.Gust.Z).Add(constant.X).Add(constant.Y).Add(constant.Z);
+        }
+
+        Assert.Equal("28c3b573c2c282216c8b2a55077812b3", hash.ToString());
+    }
+
+    // Published: along the wind a share of 1 / ln(z / z0) of it, across three quarters and upwards half of that.
+    [Theory]
+    [InlineData(0.0002, 10, 0.09)]
+    [InlineData(0.03, 10, 0.17)]
+    [InlineData(0.03, 100, 0.12)]
+    [InlineData(1, 10, 0.43)]
+    public void Gusts_AreAsStrongAsTheGroundMakesThem(double roughness, double altitude, double published)
+    {
+        var air = new SteadyWind(new Plain()) { Mean = new double3(0, 8, 0), Ground = new WindGround { Roughness = roughness }, Seed = 5 };
+        var random = new Random(1);
+        var (mean, sum, squares) = (0.0, default(double3), default(double3));
+        var byShare = new double[6];
+        const int Moments = 20_000;
+        for (var k = 0; k < Moments; k++)
+        {
+            // Along the meridian where that wind blows due east.
+            var place = Direction((160 * random.NextDouble()) - 80, 0);
+            
+            // A minute at a time, from which one pattern fades and the next grows: gusts are as strong at any part of it.
+            var time = new UniverseTime(((long)(random.NextDouble() * 5e7) * 60 * Second) + (long)(((k % 6) + random.NextDouble()) * 10 * Second));
+            var now = air.Air(place, altitude, time, air.Ground);
+            var up = double3.Dot(now.Gust, place);
+            byShare[k % 6] += double3.Dot(now.Gust, now.Gust);
+            var parts = new double3(now.Gust.Y, Length(now.Gust - (place * up) - new double3(0, now.Gust.Y, 0)), up);
+            (mean, sum, squares) = (mean + (now.Mean.Y / Moments), sum + (new double3(now.Gust.Y, 0, up) * (1.0 / Moments)), squares + (new double3(parts.X * parts.X, parts.Y * parts.Y, parts.Z * parts.Z) * (1.0 / Moments)));
+        }
+
+        var (along, across, upward) = (Math.Sqrt(squares.X), Math.Sqrt(squares.Y), Math.Sqrt(squares.Z));
+        Assert.InRange(along / mean, 0.75 * published, 1.25 * published);
+        Assert.InRange(across / along, 0.7, 0.8);
+        Assert.InRange(upward / along, 0.2, 0.55);
+        Assert.All(byShare, share => Assert.InRange(share / byShare.Average(), 0.9, 1.1));
+        Assert.InRange(Math.Abs(sum.X) + Math.Abs(sum.Z), 0, 0.05 * along);
+    }
+
+    // A game turns the wind right round within two minutes. Who goes along with it at the eddies' speed feels nearly the same gust all the way, then as
+    // before and as on day 9000; who stands still doesn't.
+    [Fact]
+    public void Gusts_WhileTheWindTurns_StillTravelWithIt()
+    {
+        var (first, second) = (new double3(5, 15, 3), new double3(-18, 6, 0));
+        foreach (var start in (long[])[0, 9_000 * 86_400 * Second])
+        {
+            var before = new WeatherOverride { Radius = double.PositiveInfinity, Start = new(start - (900 * Second)), RampIn = 0, Wind = first, Gusts = 0.25 };
+            var turning = Earths.With(before, new WeatherOverride { Radius = double.PositiveInfinity, Start = new(start), RampIn = 120, Wind = second });
+            var random = new Random(7);
+            var (stands, goes, all) = (0.0, 0.0, 0.0);
+            for (var k = 0; k < 4_000; k++)
+            {
+                var (place, time) = (Direction(10 + random.NextDouble(), 30 + random.NextDouble()), new UniverseTime(start + (long)(random.NextDouble() * 120 * Second)));
+                var here = turning.Air(place, 10, time, new WindGround());
+                var gust = here.Gust * (1 / Length(here.Mean));
+
+                // The eddies go 1.43 times as fast as the wind at 10 m.
+                var there = place + (here.Mean * (1.43 * 1.5 / Earthlike.Radius));
+                stands += Squared(Later(place) - gust);
+                goes += Squared(Later(there * (1 / Length(there))) - gust);
+                all += Squared(gust);
+
+                double3 Later(double3 at)
+                {
+                    var air = turning.Air(at, 10, time + (1_500 * 1_000), new WindGround());
+                    return air.Gust * (1 / Length(air.Mean));
+                }
+            }
+
+            Assert.True(goes < 0.4 * stands && stands < 1.2 * all, $"In a second and a half {stands / all:P0} of a gust changes for who stands, {goes / all:P0} for who goes along.");
+        }
+    }
+
+    [Fact]
+    public void Ground_SlowsLiftsAndShelters_AndCostsNothingWhereThereIsNone()
+    {
+        var (place, east) = (new double3(1, 0, 0), new double3(0, 8, 0));
+        var air = new SteadyWind(new Plain()) { Mean = east, Gustiness = 0 };
+        double3 At(double altitude, WindGround ground) => air.Air(place, altitude, default, ground).Mean;
+
+        // Faster with every metre as far up as the ground is felt, none at the bottom, the same for all ground from 200 m on.
+        var (sea, meadow, forest) = (new WindGround { Roughness = 0.0002 }, new WindGround(), new WindGround { Roughness = 1 });
+        foreach (var ground in (WindGround[])[sea, meadow, forest, meadow with { Above = 700 }, meadow with { Above = -700 }])
+        {
+            Assert.Equal(default, At(0, ground));
+            Assert.All(Enumerable.Range(1, 55), k => Assert.True(At(k * k / 4.0, ground).Y > At((k - 1) * (k - 1) / 4.0, ground).Y));
+        }
+
+        Assert.InRange(At(10, sea).Y / At(10, meadow).Y, 1.1, 1.3);
+        Assert.InRange(At(10, forest).Y / At(10, meadow).Y, 0.6, 0.75);
+        Assert.Equal(At(300, sea).Y, At(300, forest).Y, 1e-9);
+
+        // Against a slope it slows and climbs, along it neither; down the other side it sinks.
+        var climb = At(30, meadow with { Slope = new double3(0, 0.3, 0) });
+        Assert.InRange(climb.Y / At(30, meadow).Y, 0.45, 0.6);
+        Assert.InRange(climb.X, 1, 3);
+        Assert.Equal(At(30, meadow), At(30, meadow with { Slope = new double3(0, 0, 0.3) }));
+        Assert.InRange(At(30, meadow with { Slope = new double3(0, -0.3, 0) }).X, -3, -1);
+        Assert.InRange(At(10, meadow with { Above = 1_000 }).Y / 8, 1.4, 1.8);
+        Assert.InRange(At(10, meadow with { Above = -800 }).Y / 8, 0.4, 0.6);
+        Assert.InRange(Length(At(10, meadow with { Above = 0.001 }) - At(10, meadow)) + Length(At(2, meadow with { Above = 0.001 }) - At(2, meadow)), 0, 1e-3);
+
+        // A body all of one level has the same open ground everywhere, and air over it is the weather's own.
+        var flat = BodyRecipe.Ocean with { Seed = 2 };
+        var ocean = new BodyWeather(SharedBodies.Bake(flat, 16), flat);
+        Assert.All((double3[])[place, Direction(40, 70), Direction(-80, 10)], at => Assert.Equal((default(double3), 0.0), (ocean.GroundAt(at).Slope, ocean.GroundAt(at).Above)));
+    }
+
+    private static double Length(double3 v) => Math.Sqrt(double3.Dot(v, v));
+
+    private static double Squared(double3 v) => double3.Dot(v, v);
+
+    private static double3 Direction(double latitude, double longitude) => new(
+        DetMath.Cos(latitude * Degree) * DetMath.Cos(longitude * Degree), DetMath.Cos(latitude * Degree) * DetMath.Sin(longitude * Degree), DetMath.Sin(latitude * Degree));
+
+    private sealed class Plain : IAtmosphere
+    {
+        public AtmosphereDesc Desc => AtmosphereDesc.Earth;
+
+        public double Density(double altitude) => Desc.Density(altitude);
+    }
+}

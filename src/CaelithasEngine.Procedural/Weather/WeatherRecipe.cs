@@ -29,6 +29,22 @@ public sealed record WeatherRecipe
     /// <remarks>A read costs the same at any size. The smallest takes about a fifth more time to make, as it has thousands of rings.</remarks>
     public double Size { get; init; } = 1;
 
+    /// <summary>Times how much the wind gusts, 0 to 3: 0 for none, which also makes <see cref="BodyWeather.Air(Brutal.Numerics.double3, double, CaelithasEngine.Universe.UniverseTime)"/> three
+    /// times as cheap.</summary>
+    public double Gustiness { get; init; } = 1;
+
+    /// <summary>How rough each Surface Class is to the wind, in metres, by its name (<see cref="WindGround.Roughness"/>); <c>open</c> for those that
+    /// aren't named.</summary>
+    public IReadOnlyDictionary<string, double> Roughness { get; init; } = DefaultRoughness;
+
+    /// <summary>The roughness of the default Surface Classes, after Davenport's table.</summary>
+    public static IReadOnlyDictionary<string, double> DefaultRoughness { get; } = new Dictionary<string, double>
+    {
+        ["open"] = 0.03, ["sea"] = 0.0002, ["shallows"] = 0.0002, ["lake"] = 0.0002, ["ice"] = 0.001, ["snow"] = 0.001, ["salt flat"] = 0.0005, ["mud flat"] = 0.001,
+        ["beach"] = 0.005, ["hot desert"] = 0.005, ["polar desert"] = 0.005, ["cold desert"] = 0.01, ["tundra"] = 0.02, ["savanna"] = 0.1, ["rock"] = 0.1, ["woodland"] = 0.5,
+        ["boreal forest"] = 1, ["temperate forest"] = 1, ["temperate rain forest"] = 1, ["tropical seasonal forest"] = 1, ["tropical rain forest"] = 1.5,
+    }.AsReadOnly();
+
     /// <summary>The orbit round the star that tells the season, <c>BodyOrbit.AroundStar</c>. Null for a year that starts at
     /// the Universe epoch, with the body nearest to its star.</summary>
     public Orbit? AroundStar { get; init; }

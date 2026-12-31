@@ -552,6 +552,10 @@ _Avoid_: shader, surface (a Surface is a body's ground), material instance
 Short for parallax occlusion mapping: a Material's height map moves its other textures' coordinates to where the eye ray meets the height, near the eye only, with no depth written, so silhouettes, shadows and the Hi-Z pyramid keep the flat surface. Never on foliage.
 _Avoid_: displacement (that moves vertices), relief mapping, bump mapping
 
+**Gust**:
+What the wind of a second adds to its mean over some minutes: eddies that the wind carries along. A formula of place and time, so everybody who asks for one spot and second gets the same.
+_Avoid_: turbulence (as a name in code), squall
+
 **Wind**:
 The air moving through a Zone as the renderer sees it: a direction, a speed and how much it gusts. It sways every Foliage-kind mesh by its Wind Words and stiffness, in the Views and the nearest Shadow Cascade, and calms a mesh to still before its Impostor takes over.
 _Avoid_: breeze, wind field (there is one wind, not a field), wind zone

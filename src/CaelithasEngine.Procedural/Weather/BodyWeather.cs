@@ -26,7 +26,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// Immutable. A read allocates nothing, and any thread may ask. Making one takes some 0.3 s on one thread for a map of 256² cells a face: do it once a body, on a worker,
 /// never on the thread that draws. <see cref="With"/> is cheap.
 /// </para>
-/// <para>Not in it yet: the time of day, single showers, lightning, fog, and what valleys and ridges do to the wind.</para>
+/// <para>Not in it yet: the time of day, with thermals and the winds of slope and coast, single showers, lightning and fog.</para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -35,6 +35,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// var isWet = now.Precipitation * 3.6e6 &gt; 0.2;                              // more than 0.2 mm an hour
 /// var tomorrow = weather.At(direction, 350, clock.Now + 86_400_000_000);    // the forecast
 /// var stormy = weather.With(storm);                                         // a WeatherOverride on top
+/// var sail = weather.Air(direction, altitude: 8, clock.Now).Wind;            // with this second's gust
 /// </code>
 /// </example>
 [Deterministic]
@@ -50,12 +51,9 @@ public sealed class BodyWeather
     // Bar. Mars has 0.006 and dust storms.
     private const double LeastAir = 0.001;
 
-    // How steady the wind blows where no system adds anything, and metres of roughness of open ground: the logarithmic law is right up to
-    // some hundred metres and good enough up to a kilometre, where the ground is no longer felt.
+    // How the wind gusts where no system adds anything, and how many times as much where the weather says 1.
     private const double PlainGusts = 0.25;
-    private const double Roughness = 0.05;
-    private const double Measured = 10;
-    private const double Unfelt = 1_000;
+    private const double GustiestTimes = 2.5;
 
     // Snow turns to rain between these, in kelvin.
     private const double AllSnow = 273.15;
@@ -103,31 +101,35 @@ public sealed class BodyWeather
     [HotPath]
     public WeatherSample MeanAt(double3 direction, double height, UniverseTime time) => Read(direction, height, time, hasSystems: false);
 
-    /// <summary>The wind alone, at any altitude, in m/s in the body-fixed frame: for less than <see cref="At"/> costs.</summary>
+    /// <summary>The air at a spot near the ground or high above it, with the gust of this second. Whoever asks for the same spot and time gets the same:
+    /// grass, a banner, a sail.</summary>
     /// <param name="direction">The unit direction.</param>
-    /// <param name="altitude">Metres above the ground: none at 0, as at <see cref="At"/> at 10, half as much again at 200, and no more from
-    /// 1,000 on.</param>
+    /// <param name="altitude">Metres above the ground.</param>
     /// <param name="time">The instant.</param>
     [HotPath]
-    public double3 Wind(double3 direction, double altitude, UniverseTime time)
-    {
-        var sum = default(WeatherSum);
-        if (_tables.Ground is { } ground)
-        {
-            var season = _tables.SeasonAt(time);
-            Blow(ground, direction, DetMath.Cos(season), DetMath.Sin(season), time, hasSystems: true, isWindOnly: true, ref sum);
-        }
+    public AirSample Air(double3 direction, double altitude, UniverseTime time) => Air(direction, altitude, time, GroundAt(direction));
 
-        foreach (ref readonly var over in _overrides.AsSpan())
-        {
-            if (over.Wind is { } wind && over.WeightAt(direction, _tables.Radius, time) is > 0 and var weight)
-            {
-                sum.Wind += (Level(wind, direction) - sum.Wind) * weight;
-            }
-        }
+    /// <summary>The same over ground that the caller knows better than the Body Map does.</summary>
+    /// <param name="direction">The unit direction.</param>
+    /// <param name="altitude">Metres above the ground.</param>
+    /// <param name="time">The instant.</param>
+    /// <param name="ground">The ground there, <see cref="GroundAt"/> with a change or one's own.</param>
+    [HotPath]
+    public AirSample Air(double3 direction, double altitude, UniverseTime time, in WindGround ground) =>
+        HasAir || !_overrides.IsEmpty ? AirOver(direction, altitude, time, ground, _tables.Gustiness > 0) : default;
 
-        return sum.Wind * (DetMath.Log(1 + (Math.Clamp(altitude, 0, Unfelt) / Roughness)) * _tables.PerLog);
-    }
+    /// <summary>The mean of <see cref="Air(double3, double, UniverseTime)"/> alone, to the bit, for less than half of what that costs.</summary>
+    /// <param name="direction">The unit direction.</param>
+    /// <param name="altitude">Metres above the ground.</param>
+    /// <param name="time">The instant.</param>
+    [HotPath]
+    public double3 MeanWind(double3 direction, double altitude, UniverseTime time) =>
+        HasAir || !_overrides.IsEmpty ? AirOver(direction, altitude, time, GroundAt(direction), isGusty: false).Mean : default;
+
+    /// <summary>What the Body Map knows of the ground at a place that matters to the wind.</summary>
+    /// <param name="direction">The unit direction.</param>
+    [HotPath]
+    public WindGround GroundAt(double3 direction) => _tables.Relief?.At(direction) ?? new WindGround();
 
     private static double3 Level(double3 wind, double3 direction) => wind - (direction * double3.Dot(wind, direction));
 
@@ -139,7 +141,18 @@ public sealed class BodyWeather
         var rain = 0.0;
         if (_tables.Ground is { } ground)
         {
-            Blow(ground, direction, DetMath.Cos(season), DetMath.Sin(season), time, hasSystems, isWindOnly: false, ref sum);
+            Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
+            chances = chances[.._tables.Rings.Length];
+            var prevailing = ground.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances) * _tables.WindFactor;
+            if (hasSystems)
+            {
+                Blow(MomentOf(direction, time), prevailing, chances, isWindOnly: false, ref sum);
+            }
+            else
+            {
+                sum.Wind = prevailing;
+            }
+
             temperature = Math.Max(BodyClimate.Least, temperature + sum.Warmer);
             rain = sum.Rain * _tables.Climate.RainAt(direction) / RainStage.Year;
         }
@@ -173,16 +186,61 @@ public sealed class BodyWeather
         };
     }
 
-    private void Blow(WeatherGround ground, double3 direction, double cosine, double sine, UniverseTime time, bool hasSystems, bool isWindOnly, ref WeatherSum sum)
+    private AirSample AirOver(double3 direction, double altitude, UniverseTime time, in WindGround ground, bool isGusty)
     {
-        Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
-        chances = chances[.._tables.Rings.Length];
-        sum.Wind = ground.Read(direction, cosine, sine, chances) * _tables.WindFactor;
-        if (!hasSystems)
+        var (old, next) = WindGusts.CarriedFrom(time);
+        var (now, before, after) = (default(WeatherSum), default(WeatherSum), default(WeatherSum));
+        now.Gusts = PlainGusts;
+        if (_tables.Ground is { } climate)
         {
-            return;
+            // One look at the Climate does for all three: a season doesn't change in a minute.
+            var season = _tables.SeasonAt(time);
+            Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
+            chances = chances[.._tables.Rings.Length];
+            var prevailing = climate.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances) * _tables.WindFactor;
+            var moment = MomentOf(direction, time);
+            Blow(moment, prevailing, chances, isWindOnly: true, ref now);
+            if (isGusty)
+            {
+                Blow(moment with { Time = old }, prevailing, chances, isWindOnly: true, ref before);
+                Blow(moment with { Time = next }, prevailing, chances, isWindOnly: true, ref after);
+            }
         }
 
+        now.Gusts = Math.Min(1, now.Gusts);
+        foreach (ref readonly var over in _overrides.AsSpan())
+        {
+            var weight = over.WeightAt(direction, _tables.Radius, time);
+            now.Gusts += over.Gusts is { } gust ? (gust - now.Gusts) * weight : 0;
+            if (over.Wind is { } wind)
+            {
+                wind = Level(wind, direction);
+                now.Wind += (wind - now.Wind) * weight;
+                before.Wind += (wind - before.Wind) * over.WeightAt(direction, _tables.Radius, old);
+                after.Wind += (wind - after.Wind) * over.WeightAt(direction, _tables.Radius, next);
+            }
+        }
+
+        var mean = GroundWind.At(now.Wind, direction, altitude, ground, out var spread);
+        if (!isGusty)
+        {
+            return new(mean, default);
+        }
+
+        // The weather's gusts, 0 to 1, as times those that open land makes by itself.
+        spread *= _tables.Gustiness * (now.Gusts < PlainGusts ? now.Gusts / PlainGusts : 1 + ((GustiestTimes - 1) * (now.Gusts - PlainGusts) / (1 - PlainGusts)));
+        return new(mean, WindGusts.At(_tables.GustSeed, direction, _tables.Radius, Math.Max(0, altitude), time, GroundWind.CarriesAt(before.Wind, ground), GroundWind.CarriesAt(after.Wind, ground), spread));
+    }
+
+    private static WeatherMoment MomentOf(double3 direction, UniverseTime time) => new(
+        direction,
+        Math.Sqrt((direction.X * direction.X) + (direction.Y * direction.Y)),
+        DetMath.Asin(Math.Clamp(direction.Z, -1, 1)),
+        DetMath.Atan2(direction.Y, direction.X) / (2 * Math.PI),
+        time);
+
+    private void Blow(in WeatherMoment moment, double3 prevailing, ReadOnlySpan<WeatherChance> chances, bool isWindOnly, ref WeatherSum sum)
+    {
         var shares = 0.0;
         for (var kind = 0; kind < chances.Length; kind++)
         {
@@ -190,19 +248,13 @@ public sealed class BodyWeather
         }
 
         var added = default(WeatherSum);
-        var moment = new WeatherMoment(
-            direction,
-            Math.Sqrt((direction.X * direction.X) + (direction.Y * direction.Y)),
-            DetMath.Asin(Math.Clamp(direction.Z, -1, 1)),
-            DetMath.Atan2(direction.Y, direction.X) / (2 * Math.PI),
-            time);
         for (var kind = 0; kind < chances.Length; kind++)
         {
             var chance = chances[kind];
             _tables.Rings[kind].Add(moment, chance with { RainShare = isWindOnly || shares <= 0 ? 0 : chance.RainShare / shares }, ref added);
         }
 
-        sum.Wind += Level(added.Wind, direction) * _tables.Storminess;
+        sum.Wind = prevailing + (Level(added.Wind, moment.Place) * _tables.Storminess);
         sum.Warmer = added.Warmer * _tables.Storminess;
         sum.Gusts += added.Gusts * _tables.Storminess;
         sum.Rain = added.Rain;
@@ -240,6 +292,8 @@ public sealed class BodyWeather
             Radius = body.Radius;
             Storminess = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Storminess), weather.Storminess, 0, 5);
             WindFactor = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.WindFactor), weather.WindFactor, 0, 5);
+            Gustiness = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Gustiness), weather.Gustiness, 0, 3);
+            GustSeed = body.Seed.Derive("gusts");
             _around = weather.AroundStar;
             _year = (long)(nature.Orbit.Year * 1e6);
             if (nature.Pressure < LeastAir)
@@ -249,6 +303,7 @@ public sealed class BodyWeather
 
             var ground = new WeatherGround(map, body, Climate, kinds, new GenContext(new GenScratch(0)));
             Ground = ground;
+            Relief = new WindRelief(map, body, weather.Roughness);
             var size = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Size), weather.Size, 0.01, 3);
             var belt = 90 / ground.Belts * (Math.PI / 180) * Radius / EarthsBelt;
             var seed = body.Seed.Derive("weather");
@@ -275,8 +330,12 @@ public sealed class BodyWeather
 
         public WeatherRings[] Rings { get; } = [];
 
-        // 1 over the logarithm of the height at which wind is measured.
-        public double PerLog { get; } = 1 / DetMath.Log(1 + (Measured / Roughness));
+        public double Gustiness { get; }
+
+        public Seed GustSeed { get; }
+
+        // Null without air.
+        public WindRelief? Relief { get; }
 
         public double SeasonAt(UniverseTime time) =>
             _around is { } orbit ? BodyClimate.SeasonAt(orbit, time) : time.PhaseOf(_year, UniverseTime.Epoch) * (2 * Math.PI / _year);

@@ -36,7 +36,6 @@ public sealed class WeatherTests
             for (var k = 0; k < places.Length; k++)
             {
                 alone[k] = Earths.At(places[k], 100, TimeOf(k));
-                _ = Earths.Wind(places[k], 10, TimeOf(k));
             }
 
             allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
@@ -126,7 +125,7 @@ public sealed class WeatherTests
         var pole = new double3(0, 0, 1);
         var weather = Earths.With(new WeatherOverride { Direction = pole, Radius = 900_000, Wind = new double3(20, 0, 0), Precipitation = 10 / Millimetres, Temperature = 250 });
         var random = Places(80, 3);
-        var (most, where) = (new double3(0, 0, 0), new string[3]);
+        var (most, where, blown) = (new double3(0, 0, 0), new string[3], (Most: 0.0, Last: default(double3)));
         for (var walk = 0; walk < 40; walk++)
         {
             // Every 22.5 degrees over the poles, 45 among them: there the cube's edges run.
@@ -140,6 +139,8 @@ public sealed class WeatherTests
                 // 10 km a step, and then on the spot 5 minutes a step.
                 var angle = Math.Min(step, 2_000) * 10_000 / Earthlike.Radius;
                 var now = weather.At((from * Math.Cos(angle)) + (to * Math.Sin(angle)), 0, new UniverseTime((walk * 977L * Hour) + (Math.Max(0, step - 2_000) * Hour / 12)));
+                var spot = weather.MeanWind((from * Math.Cos(angle)) + (to * Math.Sin(angle)), 10, new UniverseTime((walk * 977L * Hour) + (Math.Max(0, step - 2_000) * Hour / 12)));
+                blown = (step > 0 ? Math.Max(blown.Most, Length(spot - blown.Last)) : blown.Most, spot);
                 if (step > 0)
                 {
                     var turn = now.Wind - last.Wind;
@@ -162,6 +163,7 @@ public sealed class WeatherTests
         }
 
         Assert.True(most.X < 4 && most.Y < 3 && most.Z < 1.5, $"Wind {where[0]}, temperature {where[1]}, rain {where[2]}.");
+        Assert.True(blown.Most < 8, $"Over the ground the wind changes by {blown.Most:F1} m/s in a step.");
     }
 
     [Fact]
@@ -189,7 +191,7 @@ public sealed class WeatherTests
             moved += Math.Abs(both.At(places[k], 0, time).Precipitation - lows.At(places[k], 0, time).Precipitation) * Millimetres > 1e-9 ? 1 : 0;
             Assert.Equal(none.MeanAt(places[k], 0, time).Wind, none.At(places[k], 0, time).Wind);
             rained += none.At(places[k], 0, time).Precipitation > 0 ? 1 : 0;
-            Assert.Equal((default(double3), 0.0, 0.0), (airless.Wind(places[k], 10, time), airless.At(places[k], 0, time).Precipitation, airless.At(places[k], 0, time).Gusts));
+            Assert.Equal((default(double3), 0.0, 0.0), (airless.Air(places[k], 10, time).Wind, airless.At(places[k], 0, time).Precipitation, airless.At(places[k], 0, time).Gusts));
         }
 
         Assert.InRange(windy, 0.02 * places.Length, 0.5 * places.Length);
@@ -216,10 +218,9 @@ public sealed class WeatherTests
         Assert.Equal(Earths.At(Direction(40.1, 20), 300, start + Hour), weather.At(Direction(40.1, 20), 300, start + Hour));
         Assert.InRange(weather.At(Direction(40.036, 20), 300, start + Hour).Gusts, 0.4, 0.95);
 
-        // The seam's wind is the same air: at 10 m to the bit, none on the ground, more higher up.
-        Assert.Equal(0, Length(air.Wind(tower, 10, start + Hour) - during.Wind), 1e-9);
-        Assert.Equal(default, air.Wind(tower, 0, start + Hour));
-        Assert.InRange(Length(air.Wind(tower, 200, start + Hour)) / Length(during.Wind), 1.4, 1.7);
+        // The air at a spot is the same storm: over open land its mean at 10 m is the weather's, and the seam adds the gust.
+        Assert.Equal(0, Length(weather.Air(tower, 10, start + Hour, new WindGround { Roughness = 0.05 }).Mean - during.Wind), 1e-9);
+        Assert.Equal(weather.Air(tower, 10, start + Hour).Wind, air.Wind(tower, 10, start + Hour));
         Assert.Equal((new Plain().Density(10), default(double3)), (air.Density(10), ((IAtmosphere)new Plain()).Wind(tower, 10, start)));
     }
 
