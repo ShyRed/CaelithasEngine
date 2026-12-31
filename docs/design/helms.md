@@ -45,5 +45,4 @@ Outline, neck, rolled edge and rivets are after an Italian barbute of about 1470
 - No visor that opens, no plume, no crest, no chain mail below it.
 - Where cloth stands out from under the rim, one triangle of it may reach up to 4.5 cm above.
 - By day it looks bluer than under a real sky with clouds: what the renderer reflects on meshes is the clear sky ([sky-ambient.md](sky-ambient.md)).
-- At Low a standing fire casts a person's shadow with the coarsest level, whose collar stands further off, so a dark patch may lie on the collar.
 - Behind the slit it is dark: there are no eyes in a closed helm.

@@ -2,7 +2,9 @@ using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Humans;
+using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Structures;
 
 namespace CaelithasKingdoms.Tests;
@@ -69,6 +71,35 @@ public sealed class HomeGuardTests
         {
             var from = point - site.Origin;
             return new Vector3((float)double3.Dot(from, site.X), (float)double3.Dot(from, site.Y), (float)double3.Dot(from, site.Z));
+        }
+    }
+
+    // Cloth at the throat faces outwards in every Detail Level, or a fire before the guard leaves a black patch on it: a coarse level stands further off than the hollow under a chin is wide.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Their_collar_faces_outwards_at_the_throat_in_every_level()
+    {
+        var human = new HumanGenerator().Generate(HomeGuard.Person, new GenContext(new GenScratch(0)));
+        var neck = human.Skeleton.Bones[human.Names.IndexOf(HumanoidBones.Neck)].Position;
+        var mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(HomeGuard.Person, HomeGuard.Look(human)), new GenContext(new GenScratch(64 << 20)));
+        for (var n = 0; n < MeshBundle.LevelCount; n++)
+        {
+            var (all, away) = (0f, 0f);
+            var level = mesh.Levels[n];
+            for (var i = 0; i < level.Indices.Length; i += 3)
+            {
+                var (a, b, c) = (level.Vertices[(int)level.Indices[i]], level.Vertices[(int)level.Indices[i + 1]], level.Vertices[(int)level.Indices[i + 2]]);
+                var middle = ((a.Position + b.Position + c.Position) / 3) - neck;
+                if (MathF.Abs(middle.X) < 0.15f && middle.Y is > -0.18f and < 0.02f && middle.Z > 0.03f)
+                {
+                    var face = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+                    var area = face.Length();
+                    all += area;
+                    away += Math.Min(Vector3.Dot(face, a.Normal), Math.Min(Vector3.Dot(face, b.Normal), Vector3.Dot(face, c.Normal))) < -0.1f * area ? area : 0;
+                }
+            }
+
+            Assert.True(all > 0 && away < 0.1f * all, $"level {n}: {away / all:P0} of the cloth at the throat looks inwards");
         }
     }
 }
