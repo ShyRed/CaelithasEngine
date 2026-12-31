@@ -172,6 +172,8 @@ public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Secti
             writer.Write(joint.Up);
             writer.Write(joint.Side);
             writer.Write(joint.Along);
+            writer.Write(joint.Bend);
+            writer.Write(joint.Later);
         }
 
         writer.Write(Onto);
@@ -243,7 +245,15 @@ public readonly record struct AnimalSection(float UpperAhead, float UpperUp, flo
 /// <param name="Side">How far to the left.</param>
 /// <param name="Along">Where on the skin the bone takes over from the one before, counted in <see cref="AnimalPart.Sections"/>: 2.5 is halfway from the third to the fourth.</param>
 [GameplayOutput]
-public readonly record struct AnimalJoint(float Ahead, float Up, float Side, float Along);
+public readonly record struct AnimalJoint(float Ahead, float Up, float Side, float Along)
+{
+    /// <summary>Over how many sections to each side of that the skin goes over from the one bone to the other. More than the default bends a fleshy joint, such as a stifle, without a crease;
+    /// less keeps a bony one, such as a hock, in shape.</summary>
+    public float Bend { get; init; } = 0.8f;
+
+    /// <summary>How many sections later than in front, or above, the bone takes over behind, or below, as the back of a thigh goes with the pelvis for longer than its front. Below 0 is earlier.</summary>
+    public float Later { get; init; }
+}
 
 /// <summary>How a part walks. Its last joints are hip, knee, hock and ankle, or without a hock; one before them is a shoulder blade, and one after them a <see cref="Hoof"/>'s.</summary>
 /// <param name="Phase">When in a stride the left one's foot lands, from 0 to 1. The right one's lands half a stride later, unless <see cref="Right"/> says otherwise.</param>

@@ -5,12 +5,6 @@ namespace CaelithasEngine.Cook.Clips;
 /// <summary>Which bone of a file is which of ours: a table of names, one for each program or recording such files come from, or a game's own.</summary>
 internal static class BoneMap
 {
-    // Without these nothing says how high the hips are, which way the body faces and where its feet are.
-    private static readonly string[] Needed =
-    [
-        HumanoidBones.Hips, HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg, HumanoidBones.LeftLowerLeg, HumanoidBones.RightLowerLeg, HumanoidBones.LeftFoot, HumanoidBones.RightFoot,
-    ];
-
     // Our names, in the order each table lists its own. An empty one is missing there.
     private static readonly string[] Trunk =
         [HumanoidBones.Hips, HumanoidBones.Spine, HumanoidBones.Chest, HumanoidBones.UpperChest, HumanoidBones.Neck, HumanoidBones.Head];
@@ -48,13 +42,17 @@ internal static class BoneMap
     /// <summary>The names of the tables.</summary>
     public static IEnumerable<string> Names => Tables.Select(static table => table.Name);
 
+    /// <summary>The name of the map for a file whose bones are called as ours are, with '_' for a space.</summary>
+    public const string Same = "same";
+
     /// <summary>Which of a file's bones each of ours is.</summary>
     /// <param name="bones">The file's bones.</param>
     /// <param name="table">A table by its name; null for the one that fits the most of them.</param>
     /// <param name="own">A game's own: the file's name for each of ours. Then nothing but it is asked.</param>
+    /// <param name="body">Whose bones have to be among them.</param>
     /// <returns>Our name and the file's bone, in the file's order.</returns>
     /// <exception cref="InvalidDataException">No table fits, or the map names a bone the file hasn't got.</exception>
-    public static IReadOnlyList<(string Ours, int Bone)> Find(string[] bones, string? table, IReadOnlyDictionary<string, string>? own)
+    public static IReadOnlyList<(string Ours, int Bone)> Find(string[] bones, string? table, IReadOnlyDictionary<string, string>? own, ClipBody body)
     {
         var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var twice = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -66,6 +64,17 @@ internal static class BoneMap
             {
                 twice.Add(name);
             }
+        }
+
+        if (own is null && table == Same)
+        {
+            var same = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var name in bones.Where(name => !twice.Contains(name) && !name.EndsWith(" end", StringComparison.Ordinal)))
+            {
+                same.TryAdd(name.Replace('_', ' '), name);
+            }
+
+            own = same;
         }
 
         if (own is not null)
@@ -122,9 +131,13 @@ internal static class BoneMap
         Check(best, table is null ? $"None of the bone maps ({string.Join(", ", Names)}) fits, the best" : $"The bone map '{table}'");
         return Sorted(best);
 
+        // The hips, then every leg's first bone, every leg's second, and so on.
+        IEnumerable<string> Needed() => Enumerable.Range(0, body.Legs!.Max(static leg => leg.Length)).SelectMany(at => body.Legs!.Where(leg => at < leg.Length).Select(leg => leg[at])).Prepend(body.Hips!);
+
         void Check(List<(string Ours, int Bone)> map, string what)
         {
-            var missing = Needed.Where(name => !map.Exists(pair => pair.Ours == name)).ToArray();
+            // Without these nothing says how high the hips are, which way the body faces and where its feet are.
+            var missing = Needed().Where(name => !map.Exists(pair => pair.Ours == name)).ToArray();
             if (missing.Length > 0)
             {
                 throw new InvalidDataException($"{what} lacks {string.Join(", ", missing)}. The file has the bones {List(bones)}. Name them with 'boneMap'.");

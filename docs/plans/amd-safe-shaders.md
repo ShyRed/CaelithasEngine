@@ -32,11 +32,11 @@ Rules 1, 3 and 5 are checked by a test. 2, 4 and 6 are for the review.
 | **Machine code:** every pipeline the engine can make, compiled by AMD's driver for null devices of RDNA 1 and 2, read by `AmdMachineCode` | By hand on a development machine before a first draw; on CI only if the licence allows it | AMD's `amdvlk64.dll`, no chip |
 | **First draw** | One scene in one process on the real chip | The procedure below |
 
-The forms test (`ShaderFormTests`) starts with a list of today's places, which may only get shorter. `AmdMachineCode` knows two faults by their look. It gets the general question: does every address in a load or store come from both halves of one 64-bit address? What it can't follow counts as a finding.
+The forms test (`ShaderFormTests`) starts with a list of today's places, which may only get shorter. `AmdMachineCode` asks of every address whether both its halves belong together ([step 5](#step-5-machine-code-for-all-pipelines)).
 
 ## Steps
 
-**Before them:** [the proof](amd-safe-shaders-proof.md), one short compile-only job. If it refutes step 1, steps 6 to 9 move ahead of any draw.
+**Before them:** [the proof](amd-safe-shaders-proof.md), one short compile-only job. It showed the fault in three of our shaders, and none in them with one entry point per module, so the order stands.
 
 Each step is one pull request. S is up to a day of a session's work, M two or three, L more.
 
@@ -46,7 +46,7 @@ Each step is one pull request. S is up to a day of a session's work, M two or th
 | 2 | **A hang stays small** (below): built, see [device-and-swapchain.md](../design/device-and-swapchain.md#when-the-gpu-hangs) and [gpu-tests.md](../design/gpu-tests.md#after-a-lost-gpu) | `GpuTestLock.cs`, `Swapchain.cs`, `GpuDevice.cs`, `RenderingFeature.cs` | M | Low |
 | 3 | **No null addresses** | `GrassDraw.cs`, `InteractionField.cs`, `GpuScatter.cs`, `ViewPass.Cull.cs` (a cascade's View), their shaders' tests for null | S | Low |
 | 4 | **Forms test** with its shrinking list | `tests/CaelithasEngine.Rendering.Tests/Shaders/` | S | None |
-| 5 | **Machine code for all pipelines, without the chip** | `ShaderCode.cs`, `ShaderCodeTests`, `AmdMachineCode`, each pass's pipelines reachable from the test | M | The test's run starts AMD's compiler, on a named start signal only |
+| 5 | **Machine code for all pipelines, without the chip** ([below](#step-5-machine-code-for-all-pipelines)); every entry point is made in a test already | `ShaderCode.cs`, `ShaderCodeTests`, `AmdMachineCode`, `gpu-tests.yml` | M | Its run starts AMD's compiler, on a named start signal only |
 | 6 | **No whole load of a struct with addresses:** `Sky`, `GrassNode`, `CanopyNode` and `CoverNode` are read through their pointers, field by field. 12 entry points; the forms list then shows 0 for all | `sky-objects.slang`, `grass.slang`, `canopy.slang`, `ground-cover.slang` | S | Low: the same arithmetic |
 | 7 | **Water and ground:** the three river buffers, the terrain's row, the casts | `water.slang`, `terrain.slang`, `TerrainDraw*.cs` | M | Medium: the largest shaders |
 | 8 | **Grass, sky and canopy:** their records hold numbers instead of addresses, the gusts come from bindings | `grass.slang`, `ground-cover.slang`, `sky-objects.slang`, `canopy.slang`, their passes | M | Medium: hot code |
@@ -78,9 +78,31 @@ Today every pass of a Frame goes in one submit, two Frames may be on their way, 
 
 **What it can't do:** shorter submits don't stop a shader that reads a wrong address: that one read is enough. They only keep more work from piling up behind it. So careful mode is for checks, and splitting a player's Frame gains too little for its cost.
 
+## Step 5: machine code for all pipelines
+
+The proof showed that a null device compiles as the chip's driver does, and that `AmdMachineCode` missed a fault. The engine can't start on a null device: it has no surface and can't present [R, PAL]. So its pipelines are recorded elsewhere and made again there.
+
+| Part | What it does | Needs |
+| --- | --- | --- |
+| **a. A reader that follows the addresses:** built | Walks every path of the machine code, across labels and branches. Each address of a load or store must come from both halves of one 64-bit address on **every** path that reaches it. Else it is a finding: "0 on one path", "half of another", or "can't follow" | Nothing. Its test cases are short pieces in the driver's form |
+| **b. The recording:** built (`PipelineRecording`) | `ShaderCode` stands before Vulkan's functions already. It writes down each pipeline as Vulkan gets it: modules, layouts, constants, formats, samples. The PR tier's `Gpu` tests do it on the software renderer and keep the file with its commit | Nothing. No pipeline depends on the GPU's vendor, only on formats and samples |
+| **c. The replay:** built (`NullDeviceTests`), not run yet | An explicit test makes every recorded pipeline on a null device and hands the machine code to the reader. It refuses a recording of other shaders than the checkout's, any device but the one named, and a stage that gave no machine code | AMD's driver: the maintainer's yes, and a start signal for each run |
+
+**Rules for a and c:**
+
+- **The reader was tried on the proof first:** A, C and E of P, H and S and H's D had to have findings, and every B, every F, S's D and all of N none. It is so. Then each of the 656 accesses of the clean texts was broken in turn, by a 0 and by another pointer's half, and the 89 where each thread has an address of its own also by a 0 for some threads only: it found every one. Scalar loads are checked too; only the driver's own tables may take their high half from the program counter.
+- **A 0 isn't always a fault:** the compiler may fill a register for threads that never use it. The reader follows a single thread and its masks, and so tells most of these apart. A finding means a person reads that place, and a false one goes on a list with its reason. The list is bound to the machine code's hash, so a changed shader is read again.
+- **Every form a Graphics Quality uses is recorded:** the mist's and the clouds' levels, the scatter with and without its probe, each Shading Preset, one and four samples. A constant that only ever has one value fails the test. It found the scatter's probing form, which nothing had checked before.
+- **Two null devices:** `RAPHAEL:gfx1036` for RDNA 2, whose code was that of `NAVI21:gfx1030` in all 20 texts, and `NAVI10:gfx1010` for RDNA 1, not tried yet.
+- **The driver's own cache** goes to a folder of the run (`AMD_VK_PIPELINE_CACHE_PATH`, by the Linux source), so nothing old answers and nothing is left on the system drive. Whether Windows' driver obeys is looked at in the first run.
+
+**Order:** a, then b, each a pull request that needs no AMD driver. Then one run of c on main, which is the check that the first draw waits for. Findings are mended, or their place is reached another way, before anything draws.
+
+**Later runs:** the same check for the very commit that will be drawn, whenever a new or changed shader first draws on an AMD GPU.
+
 ## First run on the AMD chip
 
-Only once steps 1 to 6 are in main, and with the maintainer's yes for that day. **That includes the whole of step 5:** the stricter reading of AMD's machine code, not only that all pipelines are made. That reading is built after the proof, by what the proof shows. Step 6 is among them since the forms test showed those loads in the grass: AMD itself reproduced a hang with a struct of addresses taken whole (AMD-Gfx-Drivers#131).
+Only once steps 1 to 6 are in main, and with the maintainer's yes for that day. **That includes the whole of step 5:** the stricter reading of AMD's machine code, not only that all pipelines are made. Step 6 is among them since the forms test showed those loads in the grass: AMD itself reproduced a hang with a struct of addresses taken whole (AMD-Gfx-Drivers#131).
 
 1. Nobody else uses the computer, all files are saved, and no other GPU job runs or waits.
 2. The machine code check is clean for the very commit that will be drawn.
@@ -91,14 +113,14 @@ Only once steps 1 to 6 are in main, and with the maintainer's yes for that day. 
 
 ## Decided by the maintainer, 2026-12-31
 
-1. The order stands, with step 1 for every GPU. If the proof refutes step 1, the order changes, and step 1 is still built.
+1. The order stands, with step 1 for every GPU.
 2. AMD's compiler may run on a development machine for the proof, compile only, with a null device: files saved, nobody playing. Its later runs for step 5 are asked for again.
 3. CI doesn't fetch AMD's driver. The [licence](../research/amd-shader-compiler-spirv.md#the-licence) covers a machine with an AMD processor and leaves GitHub's machines unclear.
 
 ## What would prove the approach wrong
 
 - A shader that keeps all rules and shows clean machine code still hangs the chip.
-- The proof shows the fault with one entry point per module too.
+- AMD's machine code for main, with one entry point per module, still shows lost addresses.
 - The bound buffers cost so much that Low misses its 33.3 ms on the AMD integrated GPU.
 
 ## Left out on purpose

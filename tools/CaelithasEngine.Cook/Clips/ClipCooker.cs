@@ -23,6 +23,13 @@ internal static class ClipCooker
     // How often a second footfalls are looked for.
     private const double Looks = 60;
 
+    // As many times as often for a body that is no person: a horse's hoof is down for a quarter of a second, and an eighth of that too long pulls a leg straight that already folds.
+    private const int Finer = 4;
+
+    // How many keys a second a clip has, and as many times as many for such a body: a horse's pastern turns by a right angle within a 30th of a second.
+    private const int KeysPerSecond = 30;
+    private const int FinerKeys = 3;
+
     // A foot stands while a point of it is no higher than this above where it is at rest, and no faster than this share of the body's speed and a little more.
     private const double Low = 0.055;
     private const double StillShare = 0.35;
@@ -47,10 +54,11 @@ internal static class ClipCooker
     /// <param name="rest">How its bones are when the body simply stands.</param>
     /// <param name="entry">What to make of it.</param>
     /// <param name="scale">How many metres one of the file's units is; null for 1, or 0.01 where the hips would be more than 10 m up.</param>
+    /// <param name="who">Which of our bones are its hips and legs; null for a person.</param>
     /// <exception cref="InvalidDataException">The movement isn't what the list asks for; the message says why.</exception>
-    public static ClipFile Cook(SourceMovement movement, IReadOnlyList<(string Ours, int Bone)> map, SourceBone[] rest, ClipEntry entry, double? scale)
+    public static ClipFile Cook(SourceMovement movement, IReadOnlyList<(string Ours, int Bone)> map, SourceBone[] rest, ClipEntry entry, double? scale, ClipBody? who = null)
     {
-        var body = new Body(movement, map, rest);
+        var body = new Body(movement, map, rest, who);
         var metres = scale ?? (body.Height > 10 ? 0.01 : 1);
         var (start, end) = (entry.Start ?? 0, entry.End ?? movement.Seconds);
         if (!(end <= movement.Seconds + 1e-3) || !(end - start >= 2.0 / 30))
@@ -78,7 +86,7 @@ internal static class ClipCooker
     private static ClipFile Keys(Body body, Way way, double3[] places, double[] headings, bool isLoop, double metres, string[]? tags)
     {
         var looks = way.Count - 1;
-        var count = Math.Max(2, (int)Math.Round(way.Seconds * 30) + 1);
+        var count = Math.Max(2, (int)Math.Round(way.Seconds * KeysPerSecond * (body.Fine > 1 ? FinerKeys : 1)) + 1);
         var bones = body.Names.Length;
         var turns = new Turn[count * bones];
         var hips = new double3[count];
@@ -105,12 +113,12 @@ internal static class ClipCooker
             Close(body.Names, turns, hips);
         }
 
-        var contacts = Contacts(body.Names, way, isLoop);
+        var contacts = Contacts(body, way, isLoop);
         return new ClipFile(
             body.Names,
             [.. turns.Select(static turn => new Quaternion((float)turn.X, (float)turn.Y, (float)turn.Z, (float)turn.W))],
             [.. roots.Select((root, key) => root with { Hips = new Vector3((float)hips[key].X, (float)hips[key].Y, (float)hips[key].Z) })],
-            (float)way.Seconds, isLoop, (float)(body.Height * metres), contacts, [.. tags ?? []]);
+            (float)way.Seconds, isLoop, (float)(body.Height * metres), contacts, [.. tags ?? []], body.Stance);
     }
 
     // What is left between the end and the start is spread over the whole loop.
@@ -143,7 +151,7 @@ internal static class ClipCooker
     // The straightest stride that ends most as it began, from one landing of the left foot to its next.
     private static (double Start, double End) BestStride(Way way, double start)
     {
-        var landings = way.Down(left: true, isLoop: false).Select(static down => down.From).Where(static at => at > 0).ToArray();
+        var landings = way.Down(leg: 0, isLoop: false).Select(static down => down.From).Where(static at => at > 0).ToArray();
         var best = (Score: double.MaxValue, From: 0, To: 0);
         for (var i = 0; i + 1 < landings.Length; i++)
         {
@@ -177,16 +185,16 @@ internal static class ClipCooker
 
         return best.To > 0
             ? (start + (best.From * way.Step), start + (best.To * way.Step))
-            : throw new InvalidDataException(Say($"there is no whole stride between {start:F2} and {start + way.Seconds:F2} s: the left foot lands {landings.Length} times, and 0.4 to 2 s must lie between two landings."));
+            : throw new InvalidDataException(Say($"there is no whole stride between {start:F2} and {start + way.Seconds:F2} s: the first leg's foot lands {landings.Length} times, and 0.4 to 2 s must lie between two landings."));
     }
 
-    private static ImmutableArray<ClipContact> Contacts(ImmutableArray<string> names, Way way, bool isLoop)
+    private static ImmutableArray<ClipContact> Contacts(Body body, Way way, bool isLoop)
     {
         var contacts = new List<ClipContact>();
-        foreach (var isLeft in (bool[])[true, false])
+        for (var leg = 0; leg < body.Feet.Length; leg++)
         {
-            var foot = names.IndexOf(isLeft ? HumanoidBones.LeftFoot : HumanoidBones.RightFoot);
-            foreach (var (from, to) in way.Down(isLeft, isLoop))
+            var foot = body.Names.IndexOf(body.Feet[leg]);
+            foreach (var (from, to) in way.Down(leg, isLoop))
             {
                 var (lands, lifts) = ((float)(from * way.Step), (float)(to * way.Step));
                 contacts.Add(new ClipContact(foot, Math.Min(lands, (float)way.Seconds), isLoop ? Math.Min(lifts, lands + (float)way.Seconds) : Math.Min(lifts, (float)way.Seconds)));
@@ -230,8 +238,11 @@ internal static class ClipCooker
         private readonly SourceBone[] _now;
         private readonly int _hips;
 
-        public Body(SourceMovement movement, IReadOnlyList<(string Ours, int Bone)> map, SourceBone[] rest)
+        public Body(SourceMovement movement, IReadOnlyList<(string Ours, int Bone)> map, SourceBone[] rest, ClipBody? who)
         {
+            var legs = (who ?? ClipBody.Person).Legs!;
+            Feet = [.. legs.Select(static leg => leg[^1])];
+            (Fine, Low) = (who is null ? 1 : Finer, who?.Low ?? ClipCooker.Low);
             _movement = movement;
             _now = new SourceBone[movement.Bones.Length];
 
@@ -239,9 +250,9 @@ internal static class ClipCooker
             var names = map.Select(static pair => pair.Ours).ToArray();
             Names = [.. names.Where(name => !HumanoidStance.IsKnuckleOnly(name, names))];
             _bones = [.. map.Where(pair => Names.Contains(pair.Ours)).Select(static pair => pair.Bone)];
-            var (left, right) = (Rest(HumanoidBones.LeftUpperLeg), Rest(HumanoidBones.RightUpperLeg));
+            var (left, right) = (Rest(legs[0][0]), Rest(legs[1][0]));
             var across = left - right;
-            var down = Rest(HumanoidBones.LeftFoot) - left;
+            var down = Rest(Feet[0]) - left;
             if (!(-down.Y > 0.7 * down.Length()) || !(across.Length() > 1e-6 * down.Length()))
             {
                 throw new InvalidDataException("the legs don't hang down along -Y while the body stands, one beside the other: the file has another axis up, or its rest is no stance. Name one that stands with 'rest'.");
@@ -250,12 +261,12 @@ internal static class ClipCooker
             _front = Turn.About(new double3(0, 1, 0), DetMath.Atan2(across.Z, across.X));
 
             // The ground is where the lowest point of the feet is, toes and tips of toes with them.
-            var feet = new[] { Bone(HumanoidBones.LeftFoot), Bone(HumanoidBones.RightFoot) };
-            var ground = Math.Min(rest[feet[0]].Position.Y, rest[feet[1]].Position.Y);
-            var tips = new[] { feet[0], feet[1] };
+            var feet = Feet.Select(Bone).ToArray();
+            var ground = feet.Min(foot => rest[foot].Position.Y);
+            var tips = feet.ToArray();
             for (var i = 0; i < rest.Length; i++)
             {
-                for (var side = 0; side < 2; side++)
+                for (var side = 0; side < feet.Length; side++)
                 {
                     if (HangsOn(i, feet[side]))
                     {
@@ -265,19 +276,43 @@ internal static class ClipCooker
                 }
             }
 
-            Height = ((left.Y + right.Y) / 2) - ground;
-            _hips = Bone(HumanoidBones.Hips);
+            Height = (legs.Sum(leg => Rest(leg[0]).Y) / legs.Length) - ground;
+            _hips = Bone((who ?? ClipBody.Person).Hips!);
+            Hips = Names.IndexOf((who ?? ClipBody.Person).Hips!);
             _ground = new double3(0, ground, 0);
             HipsAtRest = Scaled(rest[_hips].Position).Y;
 
             // Each foot by its ankle, its toes and their tip, or by whatever hangs on it: it rolls over them, and the tip is what leaves the ground last.
-            var (leftToes, rightToes) = (Toes(HumanoidBones.LeftToes, tips[0]), Toes(HumanoidBones.RightToes, tips[1]));
-            Points = [feet[0], leftToes, Tip(leftToes), feet[1], rightToes, Tip(rightToes)];
+            Points = [.. feet.SelectMany((foot, side) =>
+            {
+                var toes = who is not null ? tips[side] : Toes(side == 0 ? HumanoidBones.LeftToes : HumanoidBones.RightToes, tips[side]);
+                return (int[])[foot, toes, Tip(toes)];
+            })];
             PointsAtRest = [.. Points.Select(point => Scaled(rest[point].Position).Y)];
 
-            // From the stance to how its bones point at rest; how their own axes lie there means nothing outside the file.
+            // A person turns from the stance that all people share. Whoever else it is turns from how they stand themselves; how their legs point then goes along, for a body whose legs are bent otherwise.
+            Stance = who is null ? [] : [.. Names.Select((name, i) =>
+            {
+                var leg = Array.Find(legs, leg => Array.IndexOf(leg, name) is >= 0 and var at && at < leg.Length - 1);
+                if (leg is null)
+                {
+                    return ClipStance.AtRest;
+                }
+
+                var next = Names.IndexOf(leg[Array.IndexOf(leg, name) + 1]);
+                var way = _front.Apply(rest[_bones[next]].Position - rest[_bones[i]].Position);
+                if (!(way.Length() > 1e-9))
+                {
+                    return ClipStance.AtRest;
+                }
+
+                way /= way.Length();
+                return new ClipStance(new Vector3((float)way.X, (float)way.Y, (float)way.Z), next);
+            })];
+
+            // From the people's stance to how its bones point at rest; how their own axes lie there means nothing outside the file.
             var toStance = HumanoidStance.TurnsFrom([.. names], [.. map.Select(pair => On(pair.Bone))], [.. map.Select(pair => _front.Apply(rest[pair.Bone].Position))]);
-            _fromStance = [.. Names.Select(name => toStance[Array.IndexOf(names, name)]).Select(static turn => new Turn(-turn.X, -turn.Y, -turn.Z, turn.W))];
+            _fromStance = [.. Names.Select(name => who is null ? toStance[Array.IndexOf(names, name)] : new doubleQuat(0, 0, 0, 1)).Select(static turn => new Turn(-turn.X, -turn.Y, -turn.Z, turn.W))];
 
             _atRest = [.. _bones.Select(bone => (rest[bone].Rotation.Back * _front.Back).Unit())];
 
@@ -324,12 +359,25 @@ internal static class ClipCooker
 
         public ImmutableArray<string> Names { get; }
 
+        // Each leg's foot, by our name.
+        public string[] Feet { get; }
+
+        // How many times as often as a person it is looked at, and how high a point of a foot that stands may be.
+        public int Fine { get; }
+
+        public double Low { get; }
+
+        // Which of the names the hips are.
+        public int Hips { get; }
+
+        public ImmutableArray<ClipStance> Stance { get; }
+
         // In the file's units.
         public double Height { get; }
 
         public double HipsAtRest { get; }
 
-        // Left ankle, toes and their tip, then the right ones.
+        // Of each leg the ankle, the toes and their tip.
         public int[] Points { get; }
 
         public double[] PointsAtRest { get; }
@@ -368,7 +416,7 @@ internal static class ClipCooker
             (_body, Start, Seconds, _moments) = (body, start, seconds, moments);
             Step = seconds / (moments.Length - 1);
             Facing = new double[moments.Length];
-            var hips = body.Names.IndexOf(HumanoidBones.Hips);
+            var hips = body.Hips;
             for (var i = 0; i < moments.Length; i++)
             {
                 var ahead = moments[i].Turns[hips].Apply(new double3(0, 0, 1));
@@ -395,7 +443,7 @@ internal static class ClipCooker
 
         public static Way Look(Body body, double start, double end)
         {
-            var count = Math.Max(4, (int)Math.Round((end - start) * Looks)) + 1;
+            var count = Math.Max(4, (int)Math.Round((end - start) * Looks * body.Fine)) + 1;
             var moments = new Moment[count];
             for (var i = 0; i < count; i++)
             {
@@ -499,11 +547,11 @@ internal static class ClipCooker
         }
 
         // When a foot is down, from which look to which; past the last one in a loop that goes on into its next round.
-        public List<(int From, int To)> Down(bool left, bool isLoop)
+        public List<(int From, int To)> Down(int leg, bool isLoop)
         {
             var round = Round();
             var looks = isLoop ? Count - 1 : Count;
-            var first = left ? 0 : 3;
+            var first = 3 * leg;
             var lows = new[] { Lows(first), Lows(first + 1), Lows(first + 2) };
             var down = new bool[looks];
             for (var i = 0; i < looks; i++)
@@ -511,7 +559,7 @@ internal static class ClipCooker
                 var most = (StillShare * Speed(i, -1)) + Still;
                 for (var point = 0; point < lows.Length; point++)
                 {
-                    down[i] |= Height(i, first + point) - lows[point] < Low && Speed(i, first + point) < most;
+                    down[i] |= Height(i, first + point) - lows[point] < _body.Low && Speed(i, first + point) < most;
                 }
             }
 
@@ -540,7 +588,7 @@ internal static class ClipCooker
                     i++;
                 }
 
-                if (found.Count > 0 && from - found[^1].To <= Blink)
+                if (found.Count > 0 && from - found[^1].To <= Blink * _body.Fine)
                 {
                     found[^1] = (found[^1].From, i + 1);
                 }
@@ -551,13 +599,13 @@ internal static class ClipCooker
             }
 
             // The same across the seam of a loop.
-            if (isLoop && found.Count > 1 && looks - found[^1].To + found[0].From <= Blink)
+            if (isLoop && found.Count > 1 && looks - found[^1].To + found[0].From <= Blink * _body.Fine)
             {
                 found[^1] = (found[^1].From, looks + found[0].To);
                 found.RemoveAt(0);
             }
 
-            return [.. found.Where(static time => time.To - time.From >= Touch)
+            return [.. found.Where(time => time.To - time.From >= Touch * _body.Fine)
                 .Select(time => (From: (begin + time.From) % looks, Long: time.To - time.From)).Select(time => (time.From, isLoop ? time.From + time.Long : Math.Min(time.From + time.Long, Count - 1)))
                 .OrderBy(static time => time.From)];
 
