@@ -584,7 +584,7 @@ internal sealed class RiverNetwork
             }
 
             var reach = Reach(node);
-            arms.AddTo(all, reach, seeds.At((ulong)_cells[node]), (reach.WithoutBends(1) - reach.WithoutBends(0)).Length() * _shape.Radius, slopeOf(node));
+            arms.AddTo(all, reach, seeds.At((ulong)_cells[node]), (reach.WithoutBends(1) - reach.WithoutBends(0)).Length() * _shape.Radius, slopeOf(node), _shape.LivelyAt(_grid.Direction(_cells[node])));
         }
 
         (_arms, _armsFrom, _armReaches) = ([.. all], all.Count > 0 ? from : null, new RiverReach[all.Count]);

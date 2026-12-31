@@ -27,6 +27,10 @@ internal sealed class RiverShape
     private const double NearShare = 1.8;
     private const double OwnShare = 1.4;
 
+    // Over how many cells it changes how readily a river splits, and how much.
+    private const double LivelyCells = 5;
+    private const double LivelySpread = 2.2;
+
     // The same for how much banks stray, as a power of e, and the most that comes to.
     private const double UnevenSpread = 0.7;
     private const double MostUneven = 2.5;
@@ -46,6 +50,7 @@ internal sealed class RiverShape
     private readonly NoiseKey _broad;
     private readonly NoiseKey _near;
     private readonly NoiseKey _unevenBroad;
+    private readonly NoiseKey _lively;
     private readonly NoiseKey _unevenNear;
     private readonly Seed _banks;
     private readonly BodyField _strength;
@@ -62,6 +67,7 @@ internal sealed class RiverShape
         (Scale, Waterfall) = (scale, Falls * scale);
         (Seed, Radius) = (seed.Derive("rivers"), radius);
         (_broad, _near) = (NoiseKey.From(Seed.Derive("winding-broad")), NoiseKey.From(Seed.Derive("winding")));
+        _lively = NoiseKey.From(Seed.Derive("lively"));
         (_unevenBroad, _unevenNear) = (NoiseKey.From(Seed.Derive("uneven-broad")), NoiseKey.From(Seed.Derive("uneven")));
         (_banks, Unevenness) = (Seed.Derive("banks"), unevenness);
         _cells = size * (2 / Math.PI);
@@ -143,6 +149,11 @@ internal sealed class RiverShape
         var own = (2 * _banks.At((ulong)cell).At(ulong.MaxValue).ToUnitDouble()) - 1;
         return Unevenness * Math.Min(DetMath.Exp(UnevenSpread * ((BroadShare * broad) + (NearShare * near) + (OwnShare * own))), MostUneven);
     }
+
+    /// <summary>How readily a large river splits at a place, 0 to 1. Real ones have calm and lively parts of some tens of kilometres, so this changes over some
+    /// cells.</summary>
+    /// <param name="place">A unit direction.</param>
+    public double LivelyAt(double3 place) => Math.Clamp(0.5 + (LivelySpread * GradientNoise.Sample(_lively, place * (_cells / LivelyCells))), 0, 1);
 
     /// <summary>How far bends swing out to either side at a place, in lengths of a bend. Straight and winding parts of a river are
     /// longer than a cell, so this changes slowly over the body.</summary>
