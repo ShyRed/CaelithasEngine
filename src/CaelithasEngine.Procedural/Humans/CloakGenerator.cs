@@ -31,8 +31,8 @@ public sealed class CloakGenerator : Generator<CloakRecipe, CloakBundle>
 
     private static ReadOnlySpan<int> Rim => [16, 12, 8, 5];
 
-    // The third has three columns a fold, which leaves little of one: not before the cloth is less than about a twelfth of the screen high.
-    private static ReadOnlySpan<float> Switches => [0.35f, 0.07f, 0.03f, 0];
+    // The third has three columns a fold, which leaves little of one: so late that it isn't drawn at Low, which switches four times as early, as far as a camera stands behind its player.
+    private static ReadOnlySpan<float> Switches => [0.35f, 0.04f, 0.02f, 0];
 
     /// <inheritdoc/>
     public override string Id => "cloak";
