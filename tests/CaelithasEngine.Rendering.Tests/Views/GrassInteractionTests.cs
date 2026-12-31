@@ -1,5 +1,4 @@
 using Brutal.Numerics;
-using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
@@ -247,7 +246,7 @@ public sealed class GrassInteractionTests : IDisposable
 
     private static (float Press, double3 Lay) Read(Renderer renderer, InteractionField field, double3 point)
     {
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var (press, lay) = field.ReadProbe(Foot(point));
         return (press, (field.Lattice.East * lay.X) + (field.Lattice.North * lay.Y));
     }

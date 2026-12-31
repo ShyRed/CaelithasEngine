@@ -28,7 +28,7 @@ internal sealed unsafe class UiPass : IUiRecorder, IDisposable
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private readonly IUiSource _source;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkSampler _sampler;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
@@ -83,13 +83,7 @@ internal sealed unsafe class UiPass : IUiRecorder, IDisposable
             _freeSlots.Push(i);
         }
 
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-            _module = module;
-        }
+        _module = new PipelineShader(_device, shader);
 
         // Bilinear, as Dear ImGui's backends must sample (BACKENDS.md).
         var samplerInfo = new VkSamplerCreateInfo
@@ -413,7 +407,6 @@ internal sealed unsafe class UiPass : IUiRecorder, IDisposable
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
         table.vkDestroySampler.Invoke(handle, _sampler, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
     [HotPath]
@@ -597,8 +590,8 @@ internal sealed unsafe class UiPass : IUiRecorder, IDisposable
         fixed (byte* fragment = fragmentName)
         {
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _module, Name = fragment };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment };
             var vertexBinding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)sizeof(UiVertex), InputRate = VkVertexInputRate.Vertex };
             var attributes = stackalloc VkVertexInputAttributeDescription[3];
             attributes[0] = new VkVertexInputAttributeDescription { Location = 0, Binding = 0, Format = VkFormat.R32G32SFloat, Offset = (Brutal.ByteSize32)0 };
@@ -652,9 +645,7 @@ internal sealed unsafe class UiPass : IUiRecorder, IDisposable
                 DynamicState = &dynamic,
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return _module.CreateGraphics(cache, info);
         }
     }
 

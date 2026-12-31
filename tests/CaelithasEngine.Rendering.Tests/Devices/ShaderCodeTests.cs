@@ -1,11 +1,15 @@
+using System.Security.Cryptography;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Tests.Shaders;
+using CaelithasEngine.Rendering.Ui;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 
 namespace CaelithasEngine.Rendering.Tests.Devices;
 
@@ -60,6 +64,30 @@ public sealed class ShaderCodeTests
         Assert.StartsWith(fault ?? "", found.FirstOrDefault() ?? "", StringComparison.Ordinal);
     }
 
+    // AMD's compiler loses device addresses in a module that holds other entry points too (docs/research/amd-shader-compiler.md). Every GPU gets the same modules.
+    [Fact]
+    [Trait("Category", "Gpu")]
+    public void Every_entry_point_of_the_engine_reaches_Vulkan_in_a_module_of_its_own()
+    {
+        var code = new ShaderCode { CompilesOnly = true };
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder, code);
+        MakePipelines(host);
+
+        Assert.All(code.Modules, module => Assert.Equal(1, module.EntryPoints));
+
+        // So the test below reads the machine code of all of them on an AMD GPU. What is missing here: let Renderer.MakeEveryPipeline make it. A shader
+        // linked with each Shading Preset counts once: what doesn't depend on the preset is made from the first one's alone.
+        var made = code.Modules.Select(module => module.Hash).ToHashSet();
+        var missing = EngineShaders.Compile(folder.Combine("cache"))
+            .SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader, entry))
+            .GroupBy(s => $"{s.shader.Request.Module} {s.entry.Name} {string.Join(' ', s.shader.Request.Defines)}".TrimEnd())
+            .Where(entry => !entry.Any(s => made.Contains(Convert.ToHexString(SHA256.HashData(EngineShaders.Alone(s.shader, s.entry).Span)))))
+            .Select(entry => entry.Key)
+            .ToList();
+        Assert.True(missing.Count == 0, $"No pipeline used:\n{string.Join('\n', missing)}");
+    }
+
     // Run it on an AMD GPU before a new or changed shader draws there for the first time: the GPU does no work here, so nothing can lose the device.
     // SHADER_CODE names a folder for the machine code. LocalGpu: only AMD's driver tells it.
     [Fact]
@@ -69,24 +97,11 @@ public sealed class ShaderCodeTests
     {
         var code = new ShaderCode { CompilesOnly = true };
         using var folder = new TemporaryFolder();
-        using var host = TestHost.Start(builder => builder
-            .UseClient()
-            .UsePlatform()
-            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
-            .UseRendering(new RenderingOptions
-            {
-                NoBrutalSplash = "Engine test, not distributed",
-                MainWindow = new WindowOptions { Title = nameof(ShaderCodeTests), Size = new int2(64, 48) },
-                ShaderCode = code,
-            }));
+        using var host = Start(folder, code);
         var renderer = host.Game.Rendering;
         Assert.SkipUnless(code.IsSupported, $"{renderer.Gpu.Info.Name} has no {ShaderCode.Extension}: hide the other drivers with VK_LOADER_DRIVERS_SELECT=\"*amd*\".");
 
-        renderer.MakeTerrainPipelines();
-        var place = new UniversePosition(new ReferenceFrames().Root, default);
-        renderer.AddView(new Camera { Position = place });
-        renderer.AddEffect(EffectRecipes.Torch, place);
-
+        MakePipelines(host);
         var stages = code.Stages;
         if (Environment.GetEnvironmentVariable("SHADER_CODE") is { Length: > 0 } output)
         {
@@ -104,5 +119,39 @@ public sealed class ShaderCodeTests
         Assert.True(faults.Length == 0, string.Join('\n', faults));
         Assert.Contains(stages, stage => stage.Name.StartsWith("texturedFragment 0=1 1=1 2=1 3=1 4=1", StringComparison.Ordinal));
         Assert.Contains(stages, stage => stage.Name.StartsWith("placeParticles", StringComparison.Ordinal));
+    }
+
+    private static TestHost Start(TemporaryFolder folder, ShaderCode code) => TestHost.Start(builder => builder
+        .UseClient()
+        .UsePlatform()
+        .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+        .UseRendering(new RenderingOptions
+        {
+            NoBrutalSplash = "Engine test, not distributed",
+            MainWindow = new WindowOptions { Title = nameof(ShaderCodeTests), Size = new int2(64, 48) },
+            ShaderCode = code,
+        }));
+
+    // Every pipeline of the engine; a renderer's start makes the rest.
+    private static void MakePipelines(TestHost host)
+    {
+        var renderer = host.Game.Rendering;
+        var place = new UniversePosition(new ReferenceFrames().Root, default);
+        renderer.AddView(new Camera { Position = place });
+        renderer.AddAtmosphere(AtmosphereDesc.Earth, place);
+        renderer.AddGrass(place);
+        renderer.AddEffect(EffectRecipes.Torch, place);
+        renderer.AddUi(new NoUi());
+        renderer.AutoExposure = new AutoExposure();
+        renderer.PostEffects = renderer.PostEffects with { LocalExposureHighlights = 0.5f };
+        renderer.Settings = renderer.Settings with { TemporalAa = true, LocalExposure = true, Mist = MistQuality.High };
+        renderer.MakeEveryPipeline();
+    }
+
+    private sealed class NoUi : IUiSource
+    {
+        public void Build(IUiRecorder recorder)
+        {
+        }
     }
 }

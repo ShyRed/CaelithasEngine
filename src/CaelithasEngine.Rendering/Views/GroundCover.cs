@@ -69,7 +69,7 @@ internal sealed unsafe class GroundCover : IDisposable
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private TimeProvider _time = TimeProvider.System;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
     private readonly VkDescriptorPool _pool;
@@ -131,13 +131,7 @@ internal sealed unsafe class GroundCover : IDisposable
         _device = gpu.Device;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-            _module = module;
-        }
+        _module = new PipelineShader(_device, shader);
 
         var bindings = stackalloc VkDescriptorSetLayoutBinding[2];
         for (var b = 0; b < 2; b++)
@@ -617,6 +611,7 @@ internal sealed unsafe class GroundCover : IDisposable
                 Ground = node.Ground,
                 Offset = new float4((float)offset.X, (float)offset.Y, (float)offset.Z, node.Offset.W),
             };
+            _gpu.CheckAddresses(records[splatted - 1]);
         }
 
         push.Nodes = ring.Address + ((ulong)used * (ulong)sizeof(NodeRecord));
@@ -651,6 +646,7 @@ internal sealed unsafe class GroundCover : IDisposable
             push.BandA = a;
             fixed (Push* constants = &push)
             {
+                _gpu.CheckAddresses(push);
                 table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), constants);
             }
 
@@ -711,6 +707,7 @@ internal sealed unsafe class GroundCover : IDisposable
         ref var table = ref _device.PInvoke;
         fixed (Push* constants = &push)
         {
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), constants);
         }
 
@@ -814,7 +811,6 @@ internal sealed unsafe class GroundCover : IDisposable
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
     /// <summary>
@@ -1054,12 +1050,10 @@ internal sealed unsafe class GroundCover : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return _module.CreateCompute(cache, info);
         }
     }
 
@@ -1094,16 +1088,20 @@ internal sealed unsafe class GroundCover : IDisposable
 
     // ground-cover.slang's CoverNode.
     [StructLayout(LayoutKind.Sequential)]
-    private struct NodeRecord
+    private struct NodeRecord : IAddressRecord
     {
         public ulong Field;
         public ulong Ground;
         public float4 Offset;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Field) ? nameof(Field) :
+            GpuDevice.IsNull(Ground) ? nameof(Ground) : null;
     }
 
     // ground-cover.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong Nodes;
         public ulong Sums;
@@ -1118,5 +1116,9 @@ internal sealed unsafe class GroundCover : IDisposable
         private readonly float _pad0;
         private readonly float _pad1;
         private readonly float _pad2;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Nodes) ? nameof(Nodes) :
+            GpuDevice.IsNull(Sums) || Sums == zeros ? nameof(Sums) : null;
     }
 }

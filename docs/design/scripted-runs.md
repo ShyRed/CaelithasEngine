@@ -22,7 +22,9 @@ A run hears its own steps and nothing else: the machine's keyboard, mouse and ga
 
 ## Exit codes
 
-`EngineApp.Run()` returns them, so `Main` ends with `return app.Run();`. 0 pass (also any normal stop), 1 a step failed or the run stopped before its steps finished, 2 timeout, 3 crash. With steps or a timeout on the command line, a Frame or Tick exception is logged and returns 3 instead of being rethrown. A Frame that never returns is not caught; the caller's own timeout is the backstop.
+`EngineApp.Run()` returns them, so `Main` ends with `return app.Run();`. 0 pass (also any normal stop), 1 a step failed or the run stopped before its steps finished, 2 timeout, 3 crash. With steps or a timeout on the command line, a Frame or Tick exception is logged and returns 3 instead of being rethrown. A Frame that never returns is not caught, unless it waits for the GPU; the caller's own timeout is the backstop.
+
+**For a new shader's first draw** `--careful-submits` sends one pass at a time and names each in the log first ([device-and-swapchain.md](device-and-swapchain.md#when-the-gpu-hangs)).
 
 ## Screenshots
 
@@ -39,4 +41,4 @@ Screenshots come from the renderer's own frames: the encoded swapchain image aft
 
 ## Open questions
 
-- Should a watchdog end a run whose Frame hangs, past `--timeout`?
+- Should a watchdog end a run whose Frame hangs, past `--timeout`? A Frame that waits for the GPU ends by itself ([device-and-swapchain.md](device-and-swapchain.md#when-the-gpu-hangs)).

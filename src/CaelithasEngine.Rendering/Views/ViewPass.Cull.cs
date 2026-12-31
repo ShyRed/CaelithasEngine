@@ -33,14 +33,14 @@ internal sealed unsafe partial class ViewPass
     // bucket is Solid or Masked by its material; its fading instances draw in FadedBucket. ImpostorBucket follows them.
     internal const int Buckets = MeshBuckets + 1;
 
-    private VkShaderModule _cullModule;
+    private PipelineShader _cullModule = null!;
     private VkDescriptorSetLayout _cullSetLayout;
 
     // The cull's pyramid set, which the grass's tile pass binds too.
     internal VkDescriptorSetLayout CullSetLayout => _cullSetLayout;
     private VkPipelineLayout _cullLayout;
     private readonly VkPipeline[] _cullPipelines = new VkPipeline[(int)CullMode.Cached + 1];
-    private VkShaderModule _compactModule;
+    private PipelineShader _compactModule = null!;
     private VkPipelineLayout _compactLayout;
     private VkPipeline _compactPipeline;
     private readonly Ring[] _rings = new Ring[Swapchain.FramesInFlight];
@@ -131,8 +131,24 @@ internal sealed unsafe partial class ViewPass
             Materials = _materials.Address,
             Dfg = _materials.Address,
             Meshes = ring + (ulong)_ringLayout.Rows,
+
+            // Each bucket's own once it draws.
+            DrawMaterials = _gpu.Zeros,
         };
     }
+
+    // The sky's fill reads nothing but its View.
+    private DrawPush SkyPushFor(ulong view) => new()
+    {
+        View = view,
+        Instances = _gpu.Zeros,
+        Groups = _gpu.Zeros,
+        Visible = _gpu.Zeros,
+        Materials = _gpu.Zeros,
+        Dfg = _gpu.Zeros,
+        DrawMaterials = _gpu.Zeros,
+        Meshes = _gpu.Zeros,
+    };
 
     // The work buffer, the offsets of a View's compact commands for a phase and their per-bucket counts in it, and the
     // address of their material rows.
@@ -191,7 +207,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         var tableSlices = PrepareCascadeSlices(sliceCount);
-        _ringLayout = new RingLayout(cullViews, views, _preparedGroups, _content.Terrain?.TerrainCount ?? 0, _content.Terrain is { HasWater: true }, rows, tableSlices, commandCount, PreparedCasters);
+        _ringLayout = new RingLayout(cullViews, views, _preparedGroups, _content.Terrain?.TerrainCount ?? 0, rows, tableSlices, commandCount, PreparedCasters);
         _workLayout = new WorkLayout(commandCount, visibleCount);
 
         // The slot's previous Frame has finished (its fence was waited on before acquire), so its buffers are free.
@@ -202,12 +218,12 @@ internal sealed unsafe partial class ViewPass
             ring = CreateRing(Math.Max(_ringLayout.Bytes, ring.Bytes * 2));
         }
 
-        // Every View's and cascade's part, then the Views' placements. Before the ring, whose View constants name them.
+        // Every View's and cascade's part, then the Views' placements. Before the ring, whose View constants name them, also where nothing is drawn from it.
         _placementsStart = cullViews * _workLayout.Stride;
         _placements = Math.Min(_foliage, PlacementLimit);
         var workBytes = _placementsStart + (views * PlacementsStride);
         ref var work = ref _works[pass.Slot];
-        if (commandCount > 0 && work.Bytes < workBytes)
+        if (work.Bytes < workBytes)
         {
             DestroyWork(work);
             work = CreateWork(Math.Max(workBytes, work.Bytes * 2));
@@ -331,6 +347,7 @@ internal sealed unsafe partial class ViewPass
 
         ref var table = ref _device.PInvoke;
         var push = CullPushFor(_rings[slot].Address, _works[slot].Address, view, first, end);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
         var slices = end - first;
         table.vkCmdDispatch.Invoke(commands, Math.Min(slices, SliceRow), (slices + SliceRow - 1) / SliceRow, 1);
@@ -357,6 +374,7 @@ internal sealed unsafe partial class ViewPass
             CommandCount = (uint)_commandCount,
             Outlines = view < _preparedViews && _content.Views[view].ShadingPreset.Outlines ? 1u : 0u,
         };
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _compactLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CompactPush), &push);
         table.vkCmdDispatch.Invoke(commands, (_commandCount + GroupSize - 1) / GroupSize, 1, 1);
     }
@@ -694,6 +712,7 @@ internal sealed unsafe partial class ViewPass
         var light = _content.Light;
         var atmosphere = _content.Atmosphere;
         var views = _content.Views;
+        var firstView = default(ViewConstants);
         for (var v = 0; v < _preparedViews; v++)
         {
             var view = views[v];
@@ -760,9 +779,12 @@ internal sealed unsafe partial class ViewPass
                 v, ref constants, ring.Address + (ulong)(layout.PreviousGroups + (v * _preparedGroups * (long)sizeof(GroupView))),
                 ring.Address + (ulong)(layout.TerrainMotion + (v * layout.TerrainsPerView * (long)sizeof(TerrainMotion))));
             constants.TerrainLooks = ring.Address + (ulong)(layout.TerrainLooks + (v * layout.TerrainsPerView * (long)sizeof(TerrainLook)));
-            if (layout.Rows > layout.TerrainWaters)
+            constants.Clouds.TerrainWater = ring.Address + (ulong)(layout.TerrainWaters + (v * layout.TerrainsPerView * (long)sizeof(TerrainWater)));
+
+            // Where no clouds cast shadows; their Fade says so.
+            if (constants.Clouds.SunThrough == 0)
             {
-                constants.Clouds.TerrainWater = ring.Address + (ulong)(layout.TerrainWaters + (v * layout.TerrainsPerView * (long)sizeof(TerrainWater)));
+                constants.Clouds.SunThrough = _gpu.Zeros;
             }
 
             constants.MeshData = _meshes.Address;
@@ -771,7 +793,13 @@ internal sealed unsafe partial class ViewPass
             WriteTemporal(v, ref constants, camera, view.Area, offset, size);
             constants.LocalLights = _lights.Write(slot, v, camera, _content, _localFrame, _localShadows.Settings.Taps, _localMaps.Size);
             constants.LocalLook = new float4(_content.HoldColorStart, 0, 0, 0);
+            _gpu.CheckAddresses(constants);
             ((ViewConstants*)ring.Mapped)[v] = constants;
+            if (v == 0)
+            {
+                firstView = constants;
+            }
+
             _cullViews[v] = new CullView(camera, _content.DetailScale);
         }
 
@@ -780,6 +808,8 @@ internal sealed unsafe partial class ViewPass
         {
             var constants = k < _preparedCascades ? CascadeConstants(_cascadeOf[k]) : FaceConstants(k - _preparedCascades);
             WriteNoPrevious(ref constants, ring.Address + (ulong)(layout.Groups + ((_preparedViews + k) * _preparedGroups * (long)sizeof(GroupView))));
+            WriteUnusedAddresses(ref constants, firstView);
+            _gpu.CheckAddresses(constants);
             ((ViewConstants*)ring.Mapped)[_preparedViews + k] = constants;
         }
 
@@ -793,11 +823,8 @@ internal sealed unsafe partial class ViewPass
             motion.CopyTo(new Span<TerrainMotion>(ring.Mapped + layout.TerrainMotion, motion.Length));
             var looks = _content.Terrain.Looks;
             looks.CopyTo(new Span<TerrainLook>(ring.Mapped + layout.TerrainLooks, looks.Length));
-            if (layout.Rows > layout.TerrainWaters)
-            {
-                var waters = _content.Terrain.Waters;
-                waters.CopyTo(new Span<TerrainWater>(ring.Mapped + layout.TerrainWaters, waters.Length));
-            }
+            var waters = _content.Terrain.Waters;
+            waters.CopyTo(new Span<TerrainWater>(ring.Mapped + layout.TerrainWaters, waters.Length));
         }
 
         RecordedViews();
@@ -850,9 +877,9 @@ internal sealed unsafe partial class ViewPass
         VkDescriptorSetLayout setLayout;
         GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(handle, &setInfo, null, &setLayout), "vkCreateDescriptorSetLayout");
         _cullSetLayout = setLayout;
-        _cullModule = CreateModule(shader);
+        _cullModule = new PipelineShader(_device, shader);
         _cullLayout = CreateComputeLayout(&setLayout, 1, sizeof(CullPush));
-        _compactModule = CreateModule(compactShader);
+        _compactModule = new PipelineShader(_device, compactShader);
         _compactLayout = CreateComputeLayout(null, 0, sizeof(CompactPush));
 
         // The cull's mode is a specialisation constant, so each phase compiles to its own pipeline with no branches on it.
@@ -891,18 +918,16 @@ internal sealed unsafe partial class ViewPass
     }
 
     // A module with one entry point names it "main".
-    private VkPipeline CreateComputePipeline(VkPipelineCache cache, VkShaderModule module, VkPipelineLayout layout, ReadOnlySpan<byte> entryPoint, VkSpecializationInfo* specialization)
+    private VkPipeline CreateComputePipeline(VkPipelineCache cache, PipelineShader module, VkPipelineLayout layout, ReadOnlySpan<byte> entryPoint, VkSpecializationInfo* specialization)
     {
         fixed (byte* name = entryPoint)
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = name, SpecializationInfo = specialization },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name, SpecializationInfo = specialization },
                 Layout = layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return module.CreateCompute(cache, info);
         }
     }
 
@@ -941,8 +966,6 @@ internal sealed unsafe partial class ViewPass
         table.vkDestroyPipelineLayout.Invoke(handle, _compactLayout, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _cullLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _cullSetLayout, null);
-        table.vkDestroyShaderModule.Invoke(handle, _compactModule, null);
-        table.vkDestroyShaderModule.Invoke(handle, _cullModule, null);
     }
 
     // The draw counts of the slot's last Frame, which has finished: the Views' sum and the cascades' sum.
@@ -1078,7 +1101,7 @@ internal sealed unsafe partial class ViewPass
 
     // cull.slang's push constants, cbuffer Cull.
     [StructLayout(LayoutKind.Sequential, Size = 112)]
-    private struct CullPush
+    private struct CullPush : IAddressRecord
     {
         public ulong Instances;
         public ulong Meshes;
@@ -1094,11 +1117,22 @@ internal sealed unsafe partial class ViewPass
         public uint SliceCount;
         public uint Levels;
         public uint FirstSlice;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Instances) ? nameof(Instances) :
+            GpuDevice.IsNull(Meshes) ? nameof(Meshes) :
+            GpuDevice.IsNull(Groups) ? nameof(Groups) :
+            GpuDevice.IsNull(Slices) ? nameof(Slices) :
+            GpuDevice.IsNull(Commands) || Commands == zeros ? nameof(Commands) :
+            GpuDevice.IsNull(Visible) || Visible == zeros ? nameof(Visible) :
+            GpuDevice.IsNull(View) ? nameof(View) :
+            GpuDevice.IsNull(Visibility) || Visibility == zeros ? nameof(Visibility) :
+            GpuDevice.IsNull(Faded) || Faded == zeros ? nameof(Faded) : null;
     }
 
     // compact.slang's push constants, cbuffer Compact.
     [StructLayout(LayoutKind.Sequential, Size = 80)]
-    private struct CompactPush
+    private struct CompactPush : IAddressRecord
     {
         public ulong Commands;
         public ulong Base;
@@ -1111,6 +1145,17 @@ internal sealed unsafe partial class ViewPass
         public ulong Stats;
         public uint CommandCount;
         public uint Outlines;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Commands) ? nameof(Commands) :
+            GpuDevice.IsNull(Base) || Base == zeros ? nameof(Base) :
+            GpuDevice.IsNull(Faded) ? nameof(Faded) :
+            GpuDevice.IsNull(Compact) || Compact == zeros ? nameof(Compact) :
+            GpuDevice.IsNull(DrawCount) || DrawCount == zeros ? nameof(DrawCount) :
+            GpuDevice.IsNull(Infos) ? nameof(Infos) :
+            GpuDevice.IsNull(BucketStarts) ? nameof(BucketStarts) :
+            GpuDevice.IsNull(DrawMaterials) || DrawMaterials == zeros ? nameof(DrawMaterials) :
+            GpuDevice.IsNull(Stats) || Stats == zeros ? nameof(Stats) : null;
     }
 
     // The slot's host-visible tables, in this order, each from a 16-byte boundary: every View's and cascade's
@@ -1120,7 +1165,7 @@ internal sealed unsafe partial class ViewPass
     private readonly struct RingLayout
     {
         // views: the Views' and cascades' constants; cameras: the Views alone, which write motion.
-        public RingLayout(int views, int cameras, int groups, int terrains, bool water, int rows, int slices, int commands, int cascades = 0)
+        public RingLayout(int views, int cameras, int groups, int terrains, int rows, int slices, int commands, int cascades = 0)
         {
             Groups = Align16(views * (long)sizeof(ViewConstants));
             PreviousGroups = Groups + Align16(views * (long)groups * sizeof(GroupView));
@@ -1128,7 +1173,7 @@ internal sealed unsafe partial class ViewPass
             TerrainsPerView = terrains;
             TerrainLooks = TerrainMotion + Align16(cameras * (long)terrains * sizeof(TerrainMotion));
             TerrainWaters = TerrainLooks + Align16(cameras * (long)terrains * sizeof(TerrainLook));
-            Rows = TerrainWaters + (water ? Align16(cameras * (long)terrains * sizeof(TerrainWater)) : 0);
+            Rows = TerrainWaters + Align16(cameras * (long)terrains * sizeof(TerrainWater));
             Slices = Rows + Align16(rows * (long)sizeof(MeshRow));
             Commands = Slices + Align16(slices * (long)sizeof(CullSlice));
             Infos = Commands + Align16((commands + 1) * (long)sizeof(DrawCommand));
@@ -1152,7 +1197,7 @@ internal sealed unsafe partial class ViewPass
 
         public long TerrainLooks { get; }
 
-        // Nothing until a terrain that may have liquid is added.
+        // A dry terrain's too: its row says that it is dry, and an address is never one of nothing.
         public long TerrainWaters { get; }
 
         // The terrains each View's constants name a TerrainMotion and a TerrainLook for.
