@@ -28,8 +28,8 @@ internal sealed unsafe class UpscalerInputs : IDisposable
     private readonly Device _device;
     private readonly ViewPass _views;
     private readonly UpscalerTargets _targets;
-    private readonly VkShaderModule _module;
-    private readonly VkShaderModule _fleetingModule;
+    private readonly PipelineShader _module;
+    private readonly PipelineShader _fleetingModule;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
     private readonly VkDescriptorPool _pool;
@@ -63,8 +63,8 @@ internal sealed unsafe class UpscalerInputs : IDisposable
         {
             ref var table = ref _device.PInvoke;
             var handle = _device.Handle;
-            _module = CreateModule(shader);
-            _fleetingModule = CreateModule(fleetingShader);
+            _module = new PipelineShader(_device, shader);
+            _fleetingModule = new PipelineShader(_device, fleetingShader);
 
             // 0, 1: depth and materials, loaded; 2, 3: motion and reactive, written; 4: the Fleeting Mask, loaded.
             var bindings = stackalloc VkDescriptorSetLayoutBinding[Bindings];
@@ -157,8 +157,6 @@ internal sealed unsafe class UpscalerInputs : IDisposable
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
-        table.vkDestroyShaderModule.Invoke(handle, _fleetingModule, null);
     }
 
     [HotPath]
@@ -190,29 +188,16 @@ internal sealed unsafe class UpscalerInputs : IDisposable
 
     private static VkDescriptorType TypeOf(int binding) => binding is < Sampled or Fleeting ? VkDescriptorType.SampledImage : VkDescriptorType.StorageImage;
 
-    private VkShaderModule CreateModule(CompiledShader shader)
-    {
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(_device.PInvoke.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
-            return module;
-        }
-    }
-
-    private VkPipeline CreatePipeline(VkShaderModule module, VkPipelineCache cache)
+    private VkPipeline CreatePipeline(PipelineShader module, VkPipelineCache cache)
     {
         fixed (byte* name = "main\0"u8)
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return module.CreateCompute(cache, info);
         }
     }
 

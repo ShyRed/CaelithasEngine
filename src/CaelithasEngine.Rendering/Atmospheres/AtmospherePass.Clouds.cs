@@ -114,8 +114,8 @@ internal sealed unsafe partial class AtmospherePass
     private VkDescriptorSetLayout _cloudSetLayout;
     private VkDescriptorPool _cloudPool;
     private readonly VkDescriptorSet[] _cloudSets = new VkDescriptorSet[2];
-    private VkShaderModule _cloudsModule;
-    private VkShaderModule _cloudsNoiseModule;
+    private PipelineShader _cloudsModule = null!;
+    private PipelineShader _cloudsNoiseModule = null!;
     private VkPipeline _cloudShape;
     private VkPipeline _cloudDetail;
     private VkPipeline _cloudWeather;
@@ -228,8 +228,8 @@ internal sealed unsafe partial class AtmospherePass
         RequireFormat(_gpu, CloudDistanceFormat, VkFormatFeatureFlags.StorageImageBit | VkFormatFeatureFlags.SampledImageFilterLinearBit, "its cloud distances");
         RequireFormat(_gpu, VkFormat.R8UNorm, VkFormatFeatureFlags.StorageImageBit | VkFormatFeatureFlags.SampledImageFilterLinearBit, "its cloud noise");
         RequireFormat(_gpu, VkFormat.R8G8UNorm, VkFormatFeatureFlags.StorageImageBit | VkFormatFeatureFlags.SampledImageFilterLinearBit, "its cloud weather");
-        _cloudsModule = CreateModule(clouds);
-        _cloudsNoiseModule = CreateModule(noise);
+        _cloudsModule = new PipelineShader(_device, clouds);
+        _cloudsNoiseModule = new PipelineShader(_device, noise);
         _repeat = CreateSampler(VkFilter.Linear, VkSamplerAddressMode.Repeat);
         _shape = CreateImage(VkFormat.R8UNorm, ShapeSize, ShapeSize, ShapeSize);
         _detail = CreateImage(VkFormat.R8UNorm, DetailSize, DetailSize, DetailSize);
@@ -515,7 +515,8 @@ internal sealed unsafe partial class AtmospherePass
         var stages = VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
         if (seed is { } s && s != _bakedSeed)
         {
-            var bake = new Push { Mip = (uint)s, Pad = (uint)(s >> 32) };
+            var bake = _noPush with { Mip = (uint)s, Pad = (uint)(s >> 32) };
+            _gpu.CheckAddresses(bake);
             table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &bake);
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _cloudShape);
             table.vkCmdDispatch.Invoke(commands, ShapeSize / 4, ShapeSize / 4, ShapeSize / 4);
@@ -576,12 +577,13 @@ internal sealed unsafe partial class AtmospherePass
                     bound = _bodyOf[v];
                 }
 
-                var push = new Push
+                var push = _noPush with
                 {
                     Atmosphere = ring + (ulong)(v * sizeof(Record)), Views = ring, View = (uint)v, ViewCount = (uint)views,
                     AmbientOut = _ambient[pass.Slot].Address, Clouds = cloudRing,
                     Mip = _skyEvery[v] ? 0 : skyLane, Pad = _skyEvery[v] ? 1u : SkyCycle,
                 };
+                _gpu.CheckAddresses(push);
                 table.vkCmdPushConstants.Invoke(commands, _layout, stages, 0, sizeof(Push), &push);
                 var area = record.Area;
                 switch (phase)
@@ -990,8 +992,6 @@ internal sealed unsafe partial class AtmospherePass
         table.vkDestroyDescriptorPool.Invoke(handle, _cloudPool, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _cloudSetLayout, null);
         table.vkDestroySampler.Invoke(handle, _repeat, null);
-        table.vkDestroyShaderModule.Invoke(handle, _cloudsModule, null);
-        table.vkDestroyShaderModule.Invoke(handle, _cloudsNoiseModule, null);
     }
 
     private readonly struct CloudRing(VkBuffer buffer, VmaAllocation memory, byte* mapped, ulong address)

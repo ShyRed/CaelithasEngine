@@ -1,5 +1,4 @@
 using Brutal.Numerics;
-using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
@@ -92,7 +91,7 @@ public sealed class ImpostorTests : IDisposable
         using var readback = new ViewTests.ShadowReadback(renderer.Gpu, renderer.ViewPass.ShadowMaps, layer: 2);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ViewTests.ShadowReadback.Record, readback).KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var blended = readback.Read();
         CastFar(host, plain: true);
         var plain = readback.Read();
@@ -295,7 +294,7 @@ public sealed class ImpostorTests : IDisposable
         {
             // One at a time, so no two readbacks are in flight together.
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
         }
     }
 

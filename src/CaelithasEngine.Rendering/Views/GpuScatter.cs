@@ -163,10 +163,14 @@ internal sealed unsafe class GpuScatter : IDisposable
     private readonly Device _device;
     private readonly InstancePool _pool;
     private readonly ViewContent _content;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _candidatesPipeline;
     private readonly VkPipeline _placePipeline;
+    private readonly VkPipelineCache _cache;
+
+    // The same with the probe's writes, once a test asks for them: the other has no code for them at all.
+    private VkPipeline _probedPipeline;
     private readonly List<Placement> _queue = [];
     private readonly List<Placement> _inFlight = [];
     private readonly List<Placement> _recording = [];
@@ -203,13 +207,7 @@ internal sealed unsafe class GpuScatter : IDisposable
         var handle = _device.Handle;
         try
         {
-            fixed (byte* code = shader.Spirv.Span)
-            {
-                var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-                VkShaderModule module;
-                GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                _module = module;
-            }
+            _module = new PipelineShader(_device, shader);
 
             var range = new VkPushConstantRange { StageFlags = VkShaderStageFlags.ComputeBit, Size = (Brutal.ByteSize32)sizeof(PlacePush) };
             var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
@@ -218,6 +216,7 @@ internal sealed unsafe class GpuScatter : IDisposable
             _layout = layout;
             _candidatesPipeline = CreatePipeline(cache, "scatterCandidates\0"u8);
             _placePipeline = CreatePipeline(cache, "scatterPlace\0"u8);
+            _cache = cache;
             _counts = CreateBuffer(Regions * CountWords * sizeof(uint), host: true, random: true);
             _deviceCounts = CreateBuffer(Regions * CountWords * sizeof(uint), host: false, random: false);
             for (var r = Regions - 1; r >= 0; r--)
@@ -416,7 +415,7 @@ internal sealed unsafe class GpuScatter : IDisposable
                 Candidates = _candidates.Address + (ulong)((long)p * windowCells * CandidateBytes),
                 Instances = _pool.Address + (ulong)(placement.Start * InstancePool.RecordBytes),
                 Counts = _deviceCounts.Address + (ulong)(placement.Region * CountWords * sizeof(uint)),
-                Probe = layer.Probing ? EnsureProbe(placement) : 0,
+                Probe = layer.Probing ? EnsureProbe(placement) : _gpu.Scratch,
                 Rows = device.Address + (ulong)rowsAt,
                 Base = BaseOf(input.East, input.Up),
             };
@@ -438,6 +437,7 @@ internal sealed unsafe class GpuScatter : IDisposable
         for (var p = 0; p < _recording.Count; p++)
         {
             var push = pushes[p];
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(PlacePush), &push);
             table.vkCmdDispatch.Invoke(commands, (_recording[p].Input!.WindowCells + GroupSize - 1) / GroupSize, 1, 1);
         }
@@ -445,10 +445,16 @@ internal sealed unsafe class GpuScatter : IDisposable
         GpuArena.Barrier(
             _device, commands, VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageWriteBit,
             VkPipelineStageFlags2.ComputeShaderBit, VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit);
-        table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _placePipeline);
         for (var p = 0; p < _recording.Count; p++)
         {
             var push = pushes[p];
+            if (push.Probe != _gpu.Scratch && _probedPipeline.IsNull())
+            {
+                _probedPipeline = CreatePipeline(_cache, "scatterPlace\0"u8, probes: true);
+            }
+
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, push.Probe != _gpu.Scratch ? _probedPipeline : _placePipeline);
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(PlacePush), &push);
             table.vkCmdDispatch.Invoke(commands, (_recording[p].Capacity + GroupSize - 1) / GroupSize, 1, 1);
             _recording[p].State = PlacementState.Recorded;
@@ -621,18 +627,19 @@ internal sealed unsafe class GpuScatter : IDisposable
 
     private static long Align16(long bytes) => (bytes + 15) & ~15L;
 
-    private VkPipeline CreatePipeline(VkPipelineCache cache, ReadOnlySpan<byte> entryPoint)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, ReadOnlySpan<byte> entryPoint, bool probes = false)
     {
         fixed (byte* name = entryPoint)
         {
+            var value = probes ? 1u : 0u;
+            var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
+            var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &value };
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name, SpecializationInfo = probes ? &specialization : null },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return _module.CreateCompute(cache, info);
         }
     }
 
@@ -710,9 +717,9 @@ internal sealed unsafe class GpuScatter : IDisposable
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
         table.vkDestroyPipeline.Invoke(handle, _placePipeline, null);
+        table.vkDestroyPipeline.Invoke(handle, _probedPipeline, null);
         table.vkDestroyPipeline.Invoke(handle, _candidatesPipeline, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
     internal enum PlacementState
@@ -769,7 +776,7 @@ internal sealed unsafe class GpuScatter : IDisposable
 
     // scatter.slang's push constants, cbuffer Place.
     [StructLayout(LayoutKind.Sequential, Size = 80)]
-    private struct PlacePush
+    private struct PlacePush : IAddressRecord
     {
         public ulong Words;
         public ulong Heights;
@@ -780,5 +787,15 @@ internal sealed unsafe class GpuScatter : IDisposable
         public ulong Probe;
         public ulong Rows;
         public float4 Base;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Words) ? nameof(Words) :
+            GpuDevice.IsNull(Heights) ? nameof(Heights) :
+            GpuDevice.IsNull(Points) ? nameof(Points) :
+            GpuDevice.IsNull(Candidates) || Candidates == zeros ? nameof(Candidates) :
+            GpuDevice.IsNull(Instances) || Instances == zeros ? nameof(Instances) :
+            GpuDevice.IsNull(Counts) || Counts == zeros ? nameof(Counts) :
+            GpuDevice.IsNull(Probe) || Probe == zeros ? nameof(Probe) :
+            GpuDevice.IsNull(Rows) ? nameof(Rows) : null;
     }
 }
