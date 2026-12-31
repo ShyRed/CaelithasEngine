@@ -304,6 +304,40 @@ public sealed class OtherWorldTests
         }
     }
 
+    // How long a world took to load, a few seconds more or less, doesn't choose where the player lands.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void The_player_lands_at_the_same_place_all_through_a_quarter_of_an_hour()
+    {
+        using var host = TestHost.Start(builder => builder.UseBodies());
+        var frames = new ReferenceFrames();
+        var system = frames.Add(FrameKind.StarSystem, frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default)), FramePlacement.InSector(default, default));
+        var worlds = new OtherWorlds(host.Game, World, frames, system, frames.Add(FrameKind.BodyInertial, system, FramePlacement.At(World.Sky.Orbit.PositionAt(World.Start))));
+        var places = new List<double3>();
+        foreach (var seconds in (int[])[0, 890])
+        {
+            var time = new UniverseTime(World.Start.Microseconds + (seconds * UniverseTime.MicrosecondsPerSecond));
+            worlds.MoveTo(time);
+            frames.Update(time);
+            var world = worlds.Ask(new BodyChoice("a planet", BodyRecipe.Temperate with { Seed = 3 }));
+            Lookout? landing = null;
+            Eventually.Until(
+                () =>
+                {
+                    worlds.Want(null, null);
+                    host.Advance(TimeSpan.FromMilliseconds(50));
+                    worlds.TryLand(world, out landing);
+                    return landing is not null;
+                },
+                "a place to land");
+            places.Add(landing!.Value.Place);
+            worlds.Clear();
+            frames.Update(time);
+        }
+
+        Assert.All(places, place => Assert.Equal(places[0], place));
+    }
+
     // A planet may have classes of its own. One whose name WorldGrounds doesn't know would be bare grey ground, without a word; regolith is that.
     [Fact]
     public void Every_class_of_the_menus_planets_has_a_ground_of_its_own()
