@@ -54,11 +54,19 @@ public sealed class GarmentTailor
     /// <summary>Adds it to a draft.</summary>
     /// <param name="mesh">A draft with bones or an empty one.</param>
     /// <param name="level">0 to 3: every coarser one has fewer rows and columns in the same places.</param>
-    public void Lay(ref MeshDraft mesh, int level)
+    public void Lay(ref MeshDraft mesh, int level) => Lay(ref mesh, level, material: null);
+
+    // Only the pieces of one material.
+    internal void Lay(ref MeshDraft mesh, int level, uint? material)
     {
         for (var i = 0; i < _skins.Length; i++)
         {
             var (wrap, skin) = (_garment.Wraps[i], _skins[i]);
+            if (material is not null && material != MaterialOf(wrap))
+            {
+                continue;
+            }
+
             skin.Spare = wrap.IsOnTop ? 1.5f * Spares[level] : Spares[level];
             var sheet = SheetOf(wrap, level) with { Start = skin.Start, End = skin.End };
             Lay(ref mesh, sheet, wrap, skin, isInner: false);
@@ -83,10 +91,15 @@ public sealed class GarmentTailor
             var at = vertex.Position;
             var light = isInner ? 0.4f : skin.Light(along, around);
             var colour = Vector3.Clamp((wrap.Colour ?? _garment.Colour) * light * (1 + (_garment.Mottle * (float)_mottle.Sample(new double3(at.X, at.Y, at.Z)))), Vector3.Zero, Vector3.One) * 255;
-            vertex = vertex with { Color = (uint)(colour.X + 0.5f) | ((uint)(colour.Y + 0.5f) << 8) | ((uint)(colour.Z + 0.5f) << 16) | 0xFF000000, TexCoord1 = default };
+            vertex = vertex with { Color = (uint)(colour.X + 0.5f) | ((uint)(colour.Y + 0.5f) << 8) | ((uint)(colour.Z + 0.5f) << 16) | 0xFF000000, TexCoord1 = default, TexCoord0 = vertex.TexCoord0 / HumanMeshGenerator.TileMetres, Tangent = skin.Tangent(along, around, vertex.Normal, turn) };
             mesh.Weigh(v, skin.Weigh(along, around, at));
         }
     }
+
+    // What its pieces are made of.
+    internal IEnumerable<uint> Materials => _garment.Wraps.Select(MaterialOf);
+
+    private uint MaterialOf(GarmentWrap wrap) => wrap.Material ?? _garment.Material;
 
     // The form with the pieces it wears already.
     private static GarmentForm Clothed(GarmentForm form, ReadOnlySpan<WrapSkin> pieces)
@@ -257,6 +270,16 @@ public sealed class GarmentTailor
             return Middle(along) + (((ahead * MathF.Cos(around)) + (side * MathF.Sin(around))) * Skin(along, around));
         }
 
+        // The way u runs, round the cloth, laid onto its surface, and on which side of it v does.
+        public Vector4 Tangent(float along, float around, Vector3 normal, int turn)
+        {
+            const float Hair = 0.01f;
+            var round = (At(along, around + Hair) - At(along, around - Hair)) * turn;
+            var down = At(along + Hair, around) - At(along - Hair, around);
+            var tangent = BoxCharts.OnSurface(round, normal);
+            return new Vector4(tangent, Vector3.Dot(Vector3.Cross(normal, tangent), down) > 0 ? -1 : 1);
+        }
+
         // Darker in the depth of a fold.
         public float Light(float along, float around) => Math.Max(1 - Relief(along, around, StopAt(along)).Shade, 0.3f);
 
@@ -388,7 +411,8 @@ public sealed class GarmentTailor
                 Beside(Math.Min, 0, rows);
             }
 
-            for (var time = 0; time < 6; time++)
+            // What lies on other cloth is drawn tight, and spans its folds.
+            for (var time = 0; time < (_wrap.IsOnTop ? 24 : 6); time++)
             {
                 var old = (float[])_skin.Clone();
                 for (var row = 0; row <= Rows; row++)

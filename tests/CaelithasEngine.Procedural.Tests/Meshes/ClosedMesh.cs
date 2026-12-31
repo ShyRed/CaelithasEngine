@@ -77,4 +77,22 @@ internal static class ClosedMesh
         Assert.True(volume > 0, $"{what}: the surface faces inwards");
         return volume / 6;
     }
+
+    // The same for a mesh whose vertices are split where two pieces of a texture meet, and whose sheets may touch: nowhere open, as each edge is used as often one way as
+    // the other. Whether each sheet is manifold it can't tell. Patches that lie on the skin, by their colour, are left out: they are open.
+    public static void CheckSeams(DetailLevel level, string what, uint patches)
+    {
+        var edges = new Dictionary<(Vector3, Vector3), int>();
+        for (var t = 0; t < level.Indices.Length; t += 3)
+        {
+            for (var k = 0; k < 3 && level.Vertices[(int)level.Indices[t]].Color != patches; k++)
+            {
+                var (from, to) = (level.Vertices[(int)level.Indices[t + k]].Position, level.Vertices[(int)level.Indices[t + ((k + 1) % 3)]].Position);
+                edges[(from, to)] = edges.GetValueOrDefault((from, to)) + 1;
+                edges[(to, from)] = edges.GetValueOrDefault((to, from)) - 1;
+            }
+        }
+
+        Assert.All(edges, edge => Assert.True(edge.Value == 0, $"{what}: the surface is open at {edge.Key.Item1} to {edge.Key.Item2}"));
+    }
 }

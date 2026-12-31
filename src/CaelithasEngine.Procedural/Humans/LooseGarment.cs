@@ -28,8 +28,10 @@ public sealed record LooseGarment : Garment
             throw new ArgumentException($"The {Name} has no pieces: give it at least one wrap.", nameof(Wraps));
         }
 
+        CheckMaterial(Name, Material);
         foreach (var wrap in Wraps)
         {
+            CheckMaterial(Name, wrap.Material);
             wrap.Check(Name);
         }
     }
@@ -116,6 +118,9 @@ public sealed record GarmentWrap
     /// <summary>A colour of its own in place of the Garment's, such as a belt's.</summary>
     public System.Numerics.Vector3? Colour { get; init; }
 
+    /// <summary>A material slot of its own in place of the Garment's, as a belt's.</summary>
+    public uint? Material { get; init; }
+
     internal void Check(string name)
     {
         if (Axis.IsDefault || Axis.Length < 2 || Over.IsDefaultOrEmpty || Stops.IsDefaultOrEmpty || !(From < To) || !(Level is >= 0 and <= 1) || !(Spanning is >= 0 and <= 1) || !(Slack.Share is >= 0 and <= 1) || Grid.Rows < 2 || Grid.Columns < 6)
@@ -195,6 +200,8 @@ public sealed record GarmentWrap
         writer.Write(Colour?.X ?? 0);
         writer.Write(Colour?.Y ?? 0);
         writer.Write(Colour?.Z ?? 0);
+        writer.Write(Material is not null);
+        writer.Write((long)(Material ?? 0));
     }
 }
 
