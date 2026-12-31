@@ -34,7 +34,7 @@ A request's `Floats` (`ShaderFloats`) asks for precise floats, for kernels the C
 
 A request compiles to one SPIR-V module with all its entry points, and so it is cached. Vulkan never gets that module. `PipelineShader` makes each pipeline and gives every stage a module of its own, cut down by `SpirvEntryPoint`: the other entry points and their execution modes are left out, and every other word stays. So no shader's result changes on any GPU, the cache keeps its size, and Slang compiles once.
 
-- **Why:** AMD's compiler for RDNA 1 and 2 is reported to lose the base of a device address when another entry point stands in the module ([research](../research/amd-shader-compiler.md)). Whether that was the cause of our own cases isn't shown yet ([the proof](../plans/amd-safe-shaders-proof.md)).
+- **Why:** AMD's compiler for RDNA 1 and 2 loses the base of a device address when another entry point stands before the shader's own ([research](../research/amd-shader-compiler.md)). Three shaders of ours lost addresses that way and none of the three does alone ([the proof](../plans/amd-safe-shaders-proof.md#the-result)).
 - **For passes:** keep a `PipelineShader` for each compiled shader, name the entry points in the stages and leave `Module` unset. There is nothing to dispose, and any thread may make pipelines from one. `PipelineShader` is the only place that calls `vkCreateShaderModule`.
 - **Cost:** the modules live only while their pipeline is made. The driver's pipeline cache misses once, as the modules are new to it. How long pipelines take on real GPUs isn't measured yet.
 
