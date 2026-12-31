@@ -111,6 +111,9 @@ public sealed class Clip
             : Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI);
     }
 
+    // How a bone is turned at a key.
+    internal Quaternion TurnAtKey(int bone, int key) => _turns[(key * Bones.Length) + bone];
+
     /// <summary>How a bone is turned at a time.</summary>
     /// <param name="bone">Which of <see cref="Bones"/>.</param>
     /// <param name="seconds">When. A loop goes on before its beginning and after its end, any other clip holds still there.</param>
