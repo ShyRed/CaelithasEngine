@@ -1,6 +1,6 @@
 # B9: a horse, a Seat and riding
 
-Status: **accepted** on 2026-12-31, the trial done, nothing built yet · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-31, the trial and the body (piece 1, [animals.md](../design/animals.md#a-horse-and-what-it-brought)) built · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
 
 **At the end:** a sturdy chestnut horse with a light mane grazes by the tower. You get on, walk, trot and canter over the meadow, get off, and sit down on the bench by the fire.
 
@@ -65,7 +65,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 | 0 | **Trial, thrown away,** done on 2026-12-31: a walk and a canter traced, on the hind's plan with a horse's lengths, beside the calculated gait and a real horse | The maintainer looks | 1.5 |
 | 1 | **Body:** plan, hoof, trunk, coat | Weight within 15%; bones' lengths; golden hashes; the hind as before, to the bit | 3 |
 | 2 | **Clips for any body:** stance and footfalls of four legs in Cook, uneven gaits, three clips | A hoof on the ground moves under 1 cm; hips within 1 cm of the clip; no jump between gaits | 2 |
-| 3 | **Mane and tail;** it grazes in the meadow | No hair inside the neck; no allocation | 1.5 |
+| 3 | **Mane, tail and fetlock hair, and the head near by:** eyelids, open nostrils and ears, as at 2 m the head is what a rider sees; it grazes in the meadow | No hair inside the neck; no allocation; a sheet at 2 m | 2.5 |
 | 4 | **A long body,** steered | Never a trunk inside it; the same at 30 and 240 Frames a second | 2 |
 | 5 | **Seat,** proven on the bench | Hips within 1 cm of the seat; off beside a wall | 2.5 |
 | 6 | **Saddle, bridle, reins** that fit any plan; chains held at both ends | On horse and donkey, nothing cuts in | 1.5 |
@@ -73,7 +73,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 **Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent.
 
-16 days, 13 to 20 possible. **Order:** 0, then 1 to 3. Pieces 4 and 5 can go beside them. What pieces 2 and 7 waited for is on main since 2026-12-31: gaits that go over into one another (#660), movements at rest (#665), an upright walk (#670), feet under any pose (#677), clips by stride, blended by speed (#682, [m4-people-clips.md](m4-people-clips.md)), and the traveller by clips (#688).
+17 days, 13 to 20 possible: the head near by was added to piece 3 after the first sheet. **Order:** 0, then 1 to 3. Pieces 4 and 5 can go beside them. What pieces 2 and 7 waited for is on main since 2026-12-31: gaits that go over into one another (#660), movements at rest (#665), an upright walk (#670), feet under any pose (#677), clips by stride, blended by speed (#682, [m4-people-clips.md](m4-people-clips.md)), and the traveller by clips (#688).
 
 ## Budget
 

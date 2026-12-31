@@ -108,7 +108,8 @@ public sealed class FeetOnGround
             ref readonly var foot = ref bones[leg.Foot];
 
             // Where the sole is over the floor of the pose, and what the ground is there.
-            var sole = foot.Position + Vector3.Transform(leg.Sole - _skeleton.Bones[leg.Foot].Position, foot.Rotation);
+            var bearing = leg.Hoof < 0 ? leg.Foot : leg.Hoof;
+            var sole = bones[bearing].Position + Vector3.Transform(leg.Sole - _skeleton.Bones[bearing].Position, bones[bearing].Rotation);
             var (height, normal) = Under(pose, ground, sole);
             var length = _legs.Length(i);
             var stands = 1 - Smooth(Math.Clamp(sole.Y / (Lifted * length), 0, 1));

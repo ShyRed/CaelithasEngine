@@ -11,13 +11,13 @@ namespace CaelithasEngine.Procedural.Creatures;
 
 /// <summary>
 /// The mesh of an <see cref="AnimalMeshRecipe"/>'s animal: one closed mesh that bends on the bones of the <see cref="AnimalGenerator"/>'s, in
-/// four Detail Levels (docs/design/creatures.md). It takes two or three seconds of a worker. Visual Output: nothing of it decides a game's rules.
+/// four Detail Levels (docs/design/animals.md). It takes two or three seconds of a worker. Visual Output: nothing of it decides a game's rules.
 /// </summary>
 /// <remarks>Which bones a place on the skin hangs on follows from which part made it and where along it that is, so no weights are painted.</remarks>
 [Deterministic]
 public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle>
 {
-    // A cell of the grid it is meshed on, as a share of the height: a lower leg is four across.
+    // A cell of the grid it is meshed on, as a share of the height: a lower leg is four across. A finer mesh has smaller ones (AnimalMeshRecipe.Fineness).
     private const double Cell = 0.0095;
 
     // How far from a joint, in sections, the skin bends.
@@ -26,8 +26,16 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     // How far from the middle, as a share of the height, a left limb still has a say on the right, and the other way round.
     private const double Middle = 0.03;
 
-    /// <summary>The most triangles of an animal's Detail Levels.</summary>
+    /// <summary>The most triangles of an animal's Detail Levels, at a <see cref="AnimalMeshRecipe.Fineness"/> of 1.</summary>
     public static DetailBudgets Budgets => new(8_000, 3_000, 1_000, 400);
+
+    /// <summary>The most triangles of the Detail Levels of a finer mesh: they grow with the square of its fineness, and the coarsest, which is only seen far off, with the fineness alone.</summary>
+    /// <param name="fineness">The recipe's <see cref="AnimalMeshRecipe.Fineness"/>.</param>
+    public static DetailBudgets BudgetsAt(float fineness)
+    {
+        var more = (double)fineness * fineness;
+        return new((int)(Budgets.Level0 * more), (int)(Budgets.Level1 * more), (int)(Budgets.Level2 * more), (int)(Budgets.Level3 * (double)fineness));
+    }
 
     /// <inheritdoc/>
     public override string Id => "animal-mesh";
@@ -40,9 +48,14 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The plan is broken, a part is too thin to mesh, or the coat names a part the plan hasn't.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The height, the girth, the variety or gravity is out of range.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The height, the girth, the variety, gravity or the fineness is out of range.</exception>
     public override MeshBundle Generate(in AnimalMeshRecipe recipe, in GenContext context)
     {
+        if (!(recipe.Fineness is >= 1 and <= 2.5f))
+        {
+            throw new ArgumentOutOfRangeException(nameof(recipe), recipe.Fineness, "An animal's mesh is 1 to 2.5 times as fine as usual.");
+        }
+
         // First, so that a broken plan is refused before the mesh is made.
         var animal = recipe.Animal;
         var joints = new AnimalGenerator().Generate(animal, context).Skeleton.Joints;
@@ -51,7 +64,8 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
         var body = ShapeOf(animal, layout);
         var (height, _) = animal.Own();
         var paint = recipe.Coat is { } coat ? new Paint(coat, animal, height) : null;
-        var level0 = body.ToMesh(new ShapeMeshing { Cell = (float)(Cell * height), MaxTriangles = Budgets.Of(0) }, context);
+        var budgets = BudgetsAt(recipe.Fineness);
+        var level0 = body.ToMesh(new ShapeMeshing { Cell = (float)(Cell * height / recipe.Fineness), MaxTriangles = budgets.Of(0) }, context);
         Span<PartShare> shares = stackalloc PartShare[ShapeDraft.MaxParts];
         Span<double> weights = stackalloc double[Skeleton.MaxBones];
         Span<(int Bone, float Weight)> carried = stackalloc (int Bone, float Weight)[Skeleton.MaxBones];
@@ -79,7 +93,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
             }
         }
 
-        var bundle = SolidMesh.Levels(ref level0, Budgets, PhysicsDescription.None, context, joints: joints);
+        var bundle = SolidMesh.Levels(ref level0, budgets, PhysicsDescription.None, context, joints: joints);
         return recipe.Coat is { MetresPerTile: not 0 } hair ? bundle.WithUvsAlong(body, hair.MetresPerTile) : bundle;
     }
 
@@ -140,11 +154,19 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
             }
 
             var limb = layout.Limbs[share.Part];
+            double along = share.Along;
+            if (plan.Parts[limb.Part] is { Crest: { } crest } part)
+            {
+                // It has no bones: it hangs on those of what it lies along.
+                along = crest.From + ((crest.To - crest.From) * Math.Clamp(along / (part.Sections.Length - 1), 0, 1));
+                limb = layout.Limbs[limb.Onto];
+            }
+
             var joints = plan.Parts[limb.Part].Joints;
             var bone = limb.Parent;
             foreach (var joint in joints)
             {
-                var past = Smooth((share.Along - joint.Along + Bend) / (2 * Bend));
+                var past = Smooth((along - joint.Along + Bend) / (2 * Bend));
                 if (bone >= 0)
                 {
                     weights[bone] += own * (1 - past);

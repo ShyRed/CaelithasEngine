@@ -46,6 +46,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
 | [design/creatures.md](design/creatures.md) | Creatures: the stone walker, how it walks, and how entities get from a Tick to the picture |
+| [design/animals.md](design/animals.md) | Animals from a Body Plan: bones, skin and coat of a deer and a horse, and what to keep to in a plan of one's own |
 | [design/herds.md](design/herds.md) | Steering over open ground, herds of anything that keep together, members that come and go, the reach that brings a muzzle to the grass |
 | [design/characters.md](design/characters.md) | Characters and the ground, things and water they meet: what is built, and what stays a game's own rule |
 | [design/humans.md](design/humans.md) | Humans: the base data, the Generators, Skeleton and Garments, stage by stage, and the content notice |

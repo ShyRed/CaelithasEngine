@@ -71,6 +71,11 @@ internal static class GroundWind
             : DetMath.Log(1 + (Math.Min(at, Unfelt) / Open)) * PerMeasured;
     }
 
+    /// <summary>What is left of the weather's wind at a height, if so much of it is near the ground: evenly more upwards, and all of it from where no ground is
+    /// felt.</summary>
+    [HotPath]
+    public static double LeftAt(double near, double altitude) => near + ((1 - near) * WeatherCurves.Rise(altitude / Unfelt));
+
     /// <summary>The wind that carries the eddies over a spot.</summary>
     [HotPath]
     public static double3 CarriesAt(double3 open, in WindGround ground) => Around(open, ground, Measured, out _) * Carries;

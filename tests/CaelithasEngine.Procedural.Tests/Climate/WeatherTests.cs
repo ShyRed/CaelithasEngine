@@ -26,19 +26,21 @@ public sealed class WeatherTests
     private static readonly BodyWeather Earths = new(Map, Earthlike);
 
     // The hash is a Golden Test of Gameplay Output: other weather for the same body raises BodyWeather.Version. A game that leaves a part out has
-    // the very bits it had before there was that part; with all three out they are those of the systems alone but for the year's angle, whose last bits
+    // the very bits it had before there was that part; with all of them out they are those of the systems alone but for the year's angle, whose last bits
     // come from the orbit since there is a day.
     [Theory]
-    [InlineData("all", "2138402c2c4a0b7d7de2ee14eec45b0d")]
-    [InlineData("no showers", "5b69cd702fa603d841c00df745927fd3")]
-    [InlineData("no showers, day or seasons", "c3984f0c9d4bda4ad30e2bca74a682a4")]
+    [InlineData("all", "c1b58363edf1202c7e47f75519ad724b")]
+    [InlineData("no drag", "2138402c2c4a0b7d7de2ee14eec45b0d")]
+    [InlineData("no drag or showers", "5b69cd702fa603d841c00df745927fd3")]
+    [InlineData("no drag, showers, day or seasons", "c3984f0c9d4bda4ad30e2bca74a682a4")]
     public void Weather_OfAPlaceAndTime_HasTheSameBitsInAnyOrderOnAnyThread(string parts, string golden)
     {
         var recipe = parts switch
         {
             "all" => new WeatherRecipe(),
-            "no showers" => new WeatherRecipe { Showers = null },
-            _ => new WeatherRecipe { Showers = null, DaySwing = 0, RainSeasons = 0 },
+            "no drag" => new WeatherRecipe { GroundDrag = 0 },
+            "no drag or showers" => new WeatherRecipe { GroundDrag = 0, Showers = null },
+            _ => new WeatherRecipe { GroundDrag = 0, Showers = null, DaySwing = 0, RainSeasons = 0 },
         };
         var weather = new BodyWeather(Map, Earthlike, recipe);
         var places = Places(2_000, 5);

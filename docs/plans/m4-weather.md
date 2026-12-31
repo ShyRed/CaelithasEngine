@@ -1,6 +1,6 @@
 # M4's second half: weather, wind, water and vehicles
 
-Status: accepted, B10a built, B10c, B10d and B10b1 to B10b3 in review · Slice B10 of [m4-bodies-in-motion.md](m4-bodies-in-motion.md), cut into pull requests. Design: [weather.md](../design/weather.md), [ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md). Research: [procedural-weather.md](../research/procedural-weather.md) and its [check of 2026-12-31](../research/procedural-weather-sources.md#6-checked-again-2026-12-31). [M] marks measured numbers, [calc] reckoned ones, [A] judgement.
+Status: accepted, B10a built, B10c, B10d and B10b1 to B10b4 in review · Slice B10 of [m4-bodies-in-motion.md](m4-bodies-in-motion.md), cut into pull requests. Design: [weather.md](../design/weather.md), [ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md). Research: [procedural-weather.md](../research/procedural-weather.md) and its [check of 2026-12-31](../research/procedural-weather-sources.md#6-checked-again-2026-12-31). [M] marks measured numbers, [calc] reckoned ones, [A] judgement.
 
 **At the end:** one air. The same front that bends the grass fills the sail, lifts the glider, raises the sea and can be read in a forecast.
 
@@ -14,6 +14,7 @@ Days are nominal [A]. **Look:** OK needs the maintainer's approval on pictures; 
 | B10b1 | The day and the year in the weather | Warm afternoons and cool nights, [rain by season](../design/weather.md#the-day-and-the-year), from the star's place over the body | A day of 60 hours; a body that keeps one face to its star | 1 | B10a | same |
 | B10b2 | Showers and lightning | Showers inside the areas of rain, most in the afternoon on land; times and places of strikes as a list for an area and a span | A farm with showers and no lightning; a haunted moor with lightning and no rain | 2 | B10b1 | same |
 | B10b3 | Air that the sun moves | Thermals, sea breeze and slope winds, in `Air` alone and back under 5 µs a read | A glider over a hot plain; a coast at night | 2 | B10b1, B10c | same |
+| B10b4 | Land brakes its wind | A mean as measured over land, the sea's as it was, no step between | A bare moon-grey desert and a forest; a game with 0 | 0.5 | B10c | same |
 | B10c | Wind near the ground | Gusts anybody can read on the processor, roughness of sea, grass and forest, valleys and ridges from the Body Map, lift along slopes for a glider | A sail at 10 m and a glider at 1,000 m over the same place | 3 | B10a | same |
 | B10d | The GPU wind map | [One map of the gusts around each camera](../design/gust-map.md) that shaders read; `Renderer.Wind` stays as the override for tests | Grass at the player's feet and clouds at 2 km from one map | 2 | B10c | same, by override |
 | B10e | The readers move over, one pull request each | See [below](#who-reads-the-wind) | – | 3 | B10d | OK each |

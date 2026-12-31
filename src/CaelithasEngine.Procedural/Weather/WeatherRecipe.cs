@@ -48,6 +48,10 @@ public sealed record WeatherRecipe
         ["rock"] = 0.1, ["wet rock"] = 0.1, ["ochre rock"] = 0.1, ["dry rock"] = 0.1, ["cold rock"] = 0.1, ["volcano rock"] = 0.1, ["lava rock"] = 0.1,
     }.AsReadOnly();
 
+    /// <summary>Times how much the ground slows the air above it, not only the lowest metres, 0 to 3: 0 for the same weather's wind over land and sea.
+    /// By the <see cref="Roughness"/> of the land some 150 km around, so a coast lies between the two.</summary>
+    public double GroundDrag { get; init; } = 1;
+
     /// <summary>How well each Surface Class warms the air in the sun, by its name (<see cref="WindGround.Heats"/>); <c>open</c> for those that aren't named.</summary>
     public IReadOnlyDictionary<string, double> Heating { get; init; } = DefaultHeating;
 
