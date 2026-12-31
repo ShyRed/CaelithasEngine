@@ -23,7 +23,7 @@ namespace CaelithasKingdoms.Game;
 internal sealed partial class PlayerFigure(GameContext game, PersonClothes clothes) : IDisposable
 {
     // How quickly they turn: a quarter turn takes about a third of a second. At once, the feet left behind would pull the body down.
-    private const double TurnPull = 10;
+    public const double TurnPull = 10;
 
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
@@ -149,7 +149,8 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
 
         // A spring that doesn't swing past. A long Frame counts as a short one, or it would.
         var step = Math.Min(seconds, 0.05);
-        _turning += ((TurnPull * TurnPull * left) - (2 * TurnPull * _turning)) * step;
+        var pull = bench?.TurnPull ?? TurnPull;
+        _turning += ((pull * pull * left) - (2 * pull * _turning)) * step;
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);

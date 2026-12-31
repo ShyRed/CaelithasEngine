@@ -124,6 +124,6 @@ public sealed class TravellerMovesTests
         double Height() => ground.Sample(up).Height + (Math.Atan2(up.Z, up.Y) * Radius < speed * 2.004 ? ledge : 0);
     }
 
-    private static ClipFile Clip(string folder, string name) =>
+    internal static ClipFile Clip(string folder, string name) =>
         ClipFile.TryRead(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", folder, name + ".clip")), out var clip, out var problem) ? clip : throw new InvalidDataException(problem);
 }

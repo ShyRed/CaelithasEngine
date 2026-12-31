@@ -21,9 +21,9 @@ internal sealed class BenchSeat
     // From how far off they slow down.
     private const double Slows = 0.45;
 
-    // How far they may still be turned from the way they face on the bench, as a cosine, and how long they stand so until the feet are side by side.
+    // How far they may still be turned from the way they face on the bench, as a cosine, and for how long their feet have to be still first: they take a last step to be side by side.
     private const double Turned = 0.9995;
-    private const double Stands = 0.35;
+    private const double Stands = 0.5;
 
     // Off the plank's middle, away from the guard's hat, and on it a little behind its middle.
     private const float Aside = -0.2f;
@@ -54,6 +54,7 @@ internal sealed class BenchSeat
     private Doing _doing;
     private double _time;
     private double3 _stands;
+    private readonly double3[] _feet = new double3[2];
     private double3 _faces;
 
     public BenchSeat(HomeBench bench, ISurface ground, ExitRoom hasRoom)
@@ -94,6 +95,9 @@ internal sealed class BenchSeat
 
     // Which way their figure is to face; null for where they walk.
     public double3? Faces => _doing is Doing.Turns or Doing.Sits ? _faces : null;
+
+    // How quickly they turn, as PlayerFigure has it: calmly round before the bench, in about a second.
+    public double TurnPull => Faces is null ? PlayerFigure.TurnPull : 4.5;
 
     // How far they are on their way down, from 0 to 1.
     public float Share => _seated?.Share ?? 0;
@@ -210,5 +214,14 @@ internal sealed class BenchSeat
 
     // Puts their pose on the bench, once their gait and breath are in it.
     [HotPath]
-    public void Apply(Pose pose, double seconds) => _seated?.Apply(pose, _place, _axes, seconds, _ground);
+    public void Apply(Pose pose, double seconds)
+    {
+        for (var i = 0; i < _feet.Length && _doing == Doing.Turns; i++)
+        {
+            var foot = pose.Place(pose.Skeleton.Legs[i].Foot, default, Quaternion.Identity).Position;
+            (_time, _feet[i]) = ((foot - _feet[i]).Length() < 0.001 ? _time : 0, foot);
+        }
+
+        _seated?.Apply(pose, _place, _axes, seconds, _ground);
+    }
 }
