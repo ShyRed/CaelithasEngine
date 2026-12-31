@@ -38,6 +38,7 @@ internal sealed class HumanFigure
     private readonly Vector3[] _joints;
     private readonly float[] _weights;
     private readonly Seed _seed;
+    private byte[] _alphas = [];
     private readonly Fbm _creases;
     private readonly Fbm _mottle;
 
@@ -65,6 +66,18 @@ internal sealed class HumanFigure
 
     // What hangs loose round it, to be laid for each Detail Level by itself.
     public List<GarmentTailor> Loose { get; private set; } = [];
+
+    // What each layer of the body is made of, skin and brows first.
+    public uint[] Materials { get; private set; } = [];
+
+    // The same by a vertex's colour, whose alpha names its layer.
+    public uint MaterialOf(uint colour) => Materials[Array.IndexOf(_alphas, (byte)(colour >> 24))];
+
+    // The colour of the skin, without its unevenness.
+    public uint Skin => ColourOf(_look.Skin, layer: 0);
+
+    // Whether a vertex is of a brow.
+    public bool IsBrow(uint colour) => (byte)(colour >> 24) == AlphaOf(Brows);
 
     // Where in the indices the eyes begin.
     public int FirstEye { get; private set; }
@@ -139,6 +152,8 @@ internal sealed class HumanFigure
     private void AddBody()
     {
         TightGarment[] worn = [Garment.Underwear, .. _look.Wears.OfType<TightGarment>()];
+        Materials = [HumanMeshGenerator.Leather, HumanMeshGenerator.Leather, .. worn.Select(static garment => garment.Material)];
+        _alphas = [.. Enumerable.Range(0, Materials.Length).Select(AlphaOf)];
         var quads = _body.Base.Part(HumanPart.Body).Quads;
         var count = quads.Max() + 1;
         var surface = new Surface(quads, _points.AsSpan(0, count));
@@ -254,10 +269,18 @@ internal sealed class HumanFigure
             }
 
             var c = Vector3.Clamp(colour(own) * (own.LipOver >= 0 ? UnderHem : 1), Vector3.Zero, Vector3.One) * 255;
-            Vertices.Add((skin.Place(own), normals[vertex], (uint)(c.X + 0.5f) | ((uint)(c.Y + 0.5f) << 8) | ((uint)(c.Z + 0.5f) << 16) | ((uint)(byte)(own.Layer * 97) << 24), BoneWeights.Of(carried), skin.Extra(own.Point)[Hidden] > 0.99f));
+            Vertices.Add((skin.Place(own), normals[vertex], ColourOf(c / 255, own.Layer), BoneWeights.Of(carried), skin.Extra(own.Point)[Hidden] > 0.99f));
         }
 
         Indices.AddRange(skin.Indices.Select(index => first + index));
+    }
+
+    private static byte AlphaOf(int layer) => (byte)(layer * 97);
+
+    private static uint ColourOf(Vector3 colour, int layer)
+    {
+        var c = colour * 255;
+        return (uint)(c.X + 0.5f) | ((uint)(c.Y + 0.5f) << 8) | ((uint)(c.Z + 0.5f) << 16) | ((uint)AlphaOf(layer) << 24);
     }
 
     // For each point how surely a Garment covers it: 0 is its edge.
