@@ -64,7 +64,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
             .Use(readback.Aerial, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
 
         var transmittance = new double3[AtmosphereReference.TransmittanceWidth * AtmosphereReference.TransmittanceHeight];
         var multiScattering = new double3[AtmosphereReference.MultiScatteringSize * AtmosphereReference.MultiScatteringSize];
@@ -200,6 +200,27 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "sky-dawn");
         Assert.Equal(["scene clear", "atmosphere", "clouds", "ground cover", "grass interaction", "cull", "shadows", "views", "sky", "sky objects", "scene copy", "glare", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+
+        // Sent one pass at a time, each named before it goes, the Frame shows the same.
+        renderer.CarefulSubmits = true;
+        var carefulPath = folder.Combine("out", "sky-dawn-careful.png");
+        var careful = renderer.TakeScreenshot(carefulPath);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return careful.IsFinished;
+            },
+            "the careful screenshot");
+        renderer.CarefulSubmits = false;
+        Assert.True(careful.IsWritten, careful.Failure);
+        Goldens.AssertAlike(carefulPath, path, "careful submits against one submit");
+        var sent = _log.Entries.Select(e => e.Message).Where(m => m.StartsWith("Careful submits: sending ", StringComparison.Ordinal)).ToArray();
+        var frame = sent[^1][sent[^1].LastIndexOf(" of Frame ", StringComparison.Ordinal)..];
+        Assert.Equal(
+            ["uploads", .. renderer.Plan.Passes.Select(p => "pass " + p.Pass.Name), "the barriers after the last pass"],
+            sent.Where(m => m.EndsWith(frame, StringComparison.Ordinal)).Select(m => m["Careful submits: sending ".Length..^frame.Length]));
+
         // A splitscreen player joining and leaving keeps the pass set, so the graph is not rebuilt.
         var version = renderer.Graph.Version;
         renderer.RemoveView(renderer.AddView(new Camera { Position = front.Position }, new ViewArea(0, 0, 0.25f, 0.25f)));
@@ -612,7 +633,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
                 .Use(tables.Aerial, ResourceAccess.TransferSource)
                 .KeepAlive();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             renderer.Graph.Remove(pass);
             return tables.Harmonics();
         }
@@ -1756,7 +1777,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
             var pass = _renderer.Graph.AddPass("scene readback", RenderPhase.Capture, Record, this).Use(Scene, ResourceAccess.TransferSource).KeepAlive();
             host.Client.RunFrame();
-            _renderer.Gpu.Device.WaitIdle();
+            _renderer.Gpu.WaitIdle();
             _renderer.Graph.Remove(pass);
             _buffer.Invalidate();
         }
@@ -1842,7 +1863,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         {
             var pass = _renderer.Graph.AddPass("cloud readback", RenderPhase.Capture, Record, this).KeepAlive();
             host.Client.RunFrame();
-            _renderer.Gpu.Device.WaitIdle();
+            _renderer.Gpu.WaitIdle();
             _renderer.Graph.Remove(pass);
             _buffer.Invalidate();
         }
