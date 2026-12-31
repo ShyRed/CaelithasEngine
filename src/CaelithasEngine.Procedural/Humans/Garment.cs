@@ -20,6 +20,11 @@ public abstract record Garment
     /// <summary>How uneven its colour is, as a share of it.</summary>
     public float Mottle { get; init; } = 0.12f;
 
+    /// <summary>What it is made of: the material slot its triangles are drawn with, <see cref="HumanMeshGenerator.Cloth"/> by default, <see cref="HumanMeshGenerator.Leather"/>,
+    /// or a game's own from 3 on.</summary>
+    /// <remarks>Its colour comes with the mesh, so the material's texture is grey, as <c>MaterialTemplate.Wool</c> and <c>MaterialTemplate.Leather</c> are.</remarks>
+    public uint Material { get; init; } = HumanMeshGenerator.Cloth;
+
     /// <summary>A shirt of linen or wool to the wrists and over the hips. Put on before the hose it is tucked in.</summary>
     public static TightGarment Shirt { get; } = new()
     {
@@ -41,14 +46,14 @@ public abstract record Garment
     /// <summary>Boots to below the calf.</summary>
     public static TightGarment Boots { get; } = new()
     {
-        Name = "boots", Colour = new(0.05f, 0.028f, 0.016f), Thickness = 0.009f, Folds = 0.004f, FoldSize = 0.04f, Bridging = 0.05f,
+        Name = "boots", Material = HumanMeshGenerator.Leather, Colour = new(0.05f, 0.028f, 0.016f), Thickness = 0.009f, Folds = 0.004f, FoldSize = 0.04f, Bridging = 0.05f,
         Covers = [.. Both("LowerLeg", from: 0.52f), .. Both("Foot"), .. Both("Toes")],
     };
 
     /// <summary>Gloves over the wrist.</summary>
     public static TightGarment Gloves { get; } = new()
     {
-        Name = "gloves", Colour = new(0.05f, 0.028f, 0.017f), Thickness = 0.002f,
+        Name = "gloves", Material = HumanMeshGenerator.Leather, Colour = new(0.05f, 0.028f, 0.017f), Thickness = 0.002f,
         Covers =
         [
             .. Both("LowerArm", from: 0.86f), .. Both("Hand"),
@@ -112,9 +117,47 @@ public abstract record Garment
             new()
             {
                 Axis = [[HumanoidBones.Neck], [HumanoidBones.UpperChest], [HumanoidBones.Chest], [HumanoidBones.Hips], [HumanoidBones.LeftLowerLeg, HumanoidBones.RightLowerLeg]],
-                Over = [HumanoidBones.Chest, HumanoidBones.Spine, HumanoidBones.Hips, HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg], Colour = new(0.035f, 0.018f, 0.010f),
+                Over = [HumanoidBones.Chest, HumanoidBones.Spine, HumanoidBones.Hips, HumanoidBones.LeftUpperLeg, HumanoidBones.RightUpperLeg], Colour = new(0.035f, 0.018f, 0.010f), Material = HumanMeshGenerator.Leather,
                 IsOnTop = true,
-                From = 2.42f, To = 2.72f, Stops = [new(2.42f, -0.004f), new(2.45f, 0.005f), new(2.69f, 0.005f), new(2.72f, -0.004f)], Grid = (4, 48),
+                From = 2.42f, To = 2.72f, Stops = [new(2.42f, 0.001f), new(2.44f, 0.005f), new(2.7f, 0.005f), new(2.72f, 0.001f)], Grid = (4, 48),
+            },
+        ],
+    };
+
+    /// <summary>A short cape over the shoulders, to the middle of the upper arms.</summary>
+    public static LooseGarment Cape { get; } = new()
+    {
+        Name = "cape", IsOuter = true, Colour = new(0.055f, 0.075f, 0.05f),
+        Wraps =
+        [
+            new()
+            {
+                Axis = [[HumanoidBones.Neck], [HumanoidBones.UpperChest], [HumanoidBones.Chest]],
+                Over =
+                [
+                    HumanoidBones.Neck, HumanoidBones.UpperChest, HumanoidBones.Chest, HumanoidBones.LeftShoulder, HumanoidBones.RightShoulder,
+                    HumanoidBones.LeftUpperArm, HumanoidBones.RightUpperArm,
+                ],
+                Bared = [HumanoidBones.Neck, HumanoidBones.LeftShoulder, HumanoidBones.RightShoulder, HumanoidBones.LeftUpperArm, HumanoidBones.RightUpperArm],
+                From = -0.12f, To = 1.08f, HangsFrom = 0.5f, FoldCount = 4, Uneven = 0.01f, LinedFrom = 0.65f, Grid = (14, 56),
+                Stops = [new(-0.12f, 0.004f), new(0.1f, 0.010f, 0, 0.004f), new(0.5f, 0.018f, 0.002f), new(0.75f, 0.022f, 0.008f), new(1.08f, 0.030f, 0.020f)],
+            },
+        ],
+    };
+
+    /// <summary>A hood with its cape: the peak behind the crown, open in front from the forehead to the chin.</summary>
+    public static LooseGarment Hood { get; } = Cape with
+    {
+        Name = "hood",
+        Wraps =
+        [
+            .. Cape.Wraps,
+            new()
+            {
+                Axis = [[HumanoidBones.Head], [HumanoidBones.Neck], [HumanoidBones.UpperChest]], Over = [HumanoidBones.Head, HumanoidBones.Neck],
+                Bared = [HumanoidBones.Neck],
+                From = -1.12f, To = 1.05f, Level = 0.75f, Spanning = 0.12f, Peak = 0.15f, Opening = (-0.55f, 0.8f, 1), Slack = (MathF.PI, 0.45f), LinedFrom = -0.7f, FoldCount = 3, Grid = (18, 36),
+                Stops = [new(-1.12f, 0.002f), new(-0.8f, 0.018f), new(-0.3f, 0.022f, 0.004f), new(0.3f, 0.024f, 0.006f, 0.008f), new(0.75f, 0.018f, 0.004f, 0.014f), new(1.05f, 0.002f)],
             },
         ],
     };
@@ -128,6 +171,16 @@ public abstract record Garment
         writer.Write(Colour.Y);
         writer.Write(Colour.Z);
         writer.Write(Mottle);
+        writer.Write((long)Material);
+    }
+
+    // The eyes' slot is only theirs: a coarse Detail Level takes all of it from a finer one.
+    private protected static void CheckMaterial(string name, uint? material)
+    {
+        if (material == HumanMeshGenerator.Eyes)
+        {
+            throw new ArgumentException($"The {name} can't have the material of the eyes ({nameof(HumanMeshGenerator)}.{nameof(HumanMeshGenerator.Eyes)}): take {nameof(HumanMeshGenerator.Cloth)}, {nameof(HumanMeshGenerator.Leather)} or a slot of the game's own from 3 on ({nameof(Material)}).", nameof(name));
+        }
     }
 
     private static GarmentWrap Sleeve(string side) => new()
@@ -184,6 +237,7 @@ public sealed record TightGarment : Garment
 
     internal override void Check()
     {
+        CheckMaterial(Name, Material);
         if (Covers.IsDefaultOrEmpty)
         {
             throw new ArgumentException($"The {Name} covers nothing: name at least one bone.", nameof(Covers));

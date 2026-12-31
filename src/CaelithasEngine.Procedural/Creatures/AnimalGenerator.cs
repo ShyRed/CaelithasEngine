@@ -17,7 +17,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
     public override string Id => "animal";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => 4;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The plan is broken: a part grows from a later one, has too few sections, or a leg too few joints.</exception>
@@ -26,6 +26,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
     {
         var plan = recipe.Plan;
         var (height, girth) = recipe.Own();
+        var gravity = recipe.Gravity;
         var layout = new AnimalLayout(plan);
         var bones = ImmutableArray.CreateBuilder<Bone>();
         var names = ImmutableArray.CreateBuilder<string>();
@@ -61,7 +62,7 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
             var (upper, count) = (limb.FirstBone + (leg.Blade > 0 ? 1 : 0), part.Joints.Length - (leg.Blade > 0 ? 1 : 0));
             legs.Add(new Leg(
                 upper, upper + 1, upper + count - 1, Metres(side * part.Joints[^1].Side, 0, leg.Sole), leg.KneeAhead ? Vector3.UnitZ : -Vector3.UnitZ,
-                count == 4 ? upper + 2 : -1, (float)(leg.Toe * height), leg.Blade, (float)(leg.Heel * height)));
+                count == 4 ? upper + 2 : -1, (float)(leg.Toe * height), leg.Blade, (float)(leg.Heel * height), leg.Fold));
             phases.Add((leg.Phase + (side > 0 ? 0 : 0.5f)) % 1);
             hips = Math.Max(hips, part.Joints[^count].Up);
         }
@@ -72,14 +73,45 @@ public sealed class AnimalGenerator : Generator<AnimalRecipe, Animal>
             Phases = phases.ToImmutable(),
             Duty = plan.Duty,
             Stride = (float)(plan.Stride * height),
-            Speed = (float)Math.Sqrt(plan.Pace * recipe.Gravity * hips * height),
+            Speed = Speed(plan.Pace),
             Lift = (float)(plan.Lift * height),
             Bob = (float)(0.01 * height),
             Sway = (float)(0.01 * height),
             Roll = plan.Roll,
             Strike = plan.Strike,
+            Longest = plan.Longest,
+            Until = plan.Faster.IsEmpty ? float.PositiveInfinity : Speed(plan.Faster[0].From),
         };
-        return new Animal(new Skeleton(bones.ToImmutable(), legs.ToImmutable(), head), new BoneNames(names.ToImmutable()), gait, Trunk(), (float)height, loose.ToImmutable());
+        var faster = ImmutableArray.CreateBuilder<Gait>();
+        for (var i = 0; i < plan.Faster.Length; i++)
+        {
+            var next = plan.Faster[i];
+            if (next.Phases.IsDefault || next.Phases.Length != plan.Parts.Count(static part => part.Leg is not null))
+            {
+                throw new ArgumentException($"The plan's faster gait {i} needs one phase for each of its leg parts.", nameof(recipe));
+            }
+
+            faster.Add(new Gait
+            {
+                Phases = [.. layout.Limbs.Where(limb => plan.Parts[limb.Part].Leg is not null).Select(limb => (next.Phases[LegsBefore(limb.Part)] + (limb.Side > 0 ? 0 : 0.5f)) % 1)],
+                Duty = next.Duty,
+                Stride = (float)(next.Stride * height),
+                Speed = Speed(next.Pace),
+                Least = Speed(next.Least),
+                Lift = (float)(next.Lift * height),
+                Bob = (float)(next.Bob * height),
+                Sway = 0,
+                Roll = next.Roll,
+                Strike = next.Strike,
+                Until = i + 1 < plan.Faster.Length ? Speed(plan.Faster[i + 1].From) : float.PositiveInfinity,
+            });
+        }
+
+        return new Animal(new Skeleton(bones.ToImmutable(), legs.ToImmutable(), head), new BoneNames(names.ToImmutable()), gait, Trunk(), (float)height, loose.ToImmutable(), faster.ToImmutable());
+
+        float Speed(float froude) => (float)Math.Sqrt(froude * gravity * hips * height);
+
+        int LegsBefore(int part) => plan.Parts.Take(part).Count(static before => before.Leg is not null);
 
         Vector3 Metres(double left, double up, double ahead) => new((float)(left * height), (float)(up * height), (float)(ahead * height));
 

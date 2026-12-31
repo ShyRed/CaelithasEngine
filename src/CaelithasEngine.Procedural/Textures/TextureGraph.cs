@@ -32,6 +32,10 @@ public enum WorleyKind
 
     /// <summary>F2 − F1: zero along the cell edges, for cracks and veins.</summary>
     Edge,
+
+    /// <summary>How far the nearest edge is: for lines of one width. <see cref="Edge"/> widens where two feature points lie close together. Its cells aren't those
+    /// of the other kinds.</summary>
+    Border,
 }
 
 /// <summary>The shape of a Gradient op, wrapped so it tiles.</summary>
@@ -76,6 +80,12 @@ public enum SplatShape
     /// down). A smaller one is lower as well, so gravel lies on gravel.
     /// </summary>
     Stone,
+
+    /// <summary>
+    /// A lobe of something that crept and set, such as lava, mud or snow: it rises from its far end to a round, steep front, so that one lies over
+    /// the next and its edge runs out behind. A smaller one is lower as well.
+    /// </summary>
+    Lobe,
 }
 
 /// <summary>What a Splat op writes where a stamp is the highest.</summary>
@@ -86,6 +96,54 @@ public enum SplatOutput
 
     /// <summary>A number from 0 to 1 of the stamp's own, the same all over it: a shade or a kind for each stone. 0 where none lies.</summary>
     Number,
+
+    /// <summary>
+    /// How far along the stamp, from its far end, in tile widths, bowed as the front of a <see cref="SplatShape.Lobe"/> is: with
+    /// <see cref="TextureGraphBuilder.Waves"/> folds or growth rings of one width on stamps of any size. 0 where none lies.
+    /// </summary>
+    Along,
+}
+
+/// <summary>What a Pack op lays: stones of many sizes, one beside the other. Lengths are in tile widths.</summary>
+/// <example>
+/// <code>
+/// // A pavement of flat stones, a tenth of the tile wide and less, that leaves a third of the ground free.
+/// var options = new PackOptions { Largest = 0.1, Smallest = 0.02, Cover = 0.66, Rounded = 0.2 };
+/// var height = graph.Pack(options);
+/// var shade = graph.Pack(options with { Output = SplatOutput.Number });
+/// </code>
+/// </example>
+public sealed record PackOptions
+{
+    /// <summary>The width of the largest, up to 0.25.</summary>
+    public double Largest { get; init; } = 0.05;
+
+    /// <summary>The width of the smallest, from 0.002.</summary>
+    public double Smallest { get; init; } = 0.01;
+
+    /// <summary>How much of the ground they cover, from 0 to 0.75. Near the end little more finds room, and it may stay a few hundredths under.</summary>
+    public double Cover { get; init; } = 0.6;
+
+    /// <summary>How fast large ones grow rare, from 0.2 to 5: of the ground covered, stones wider than a width have their share by the width to the power of minus this.</summary>
+    public double Falloff { get; init; } = 1.5;
+
+    /// <summary>How much longer than wide they are on average, from 1 to 3.</summary>
+    public double Stretch { get; init; } = 1.35;
+
+    /// <summary>How round they are worn, from 0, broken, to 1.</summary>
+    public double Rounded { get; init; }
+
+    /// <summary>How much lower the lowest is than the highest of its size, from 0, all alike, to 1: 0.3 by default. Stones that stand out alike have rims alike.</summary>
+    public double HeightJitter { get; init; } = 0.3;
+
+    /// <summary>How many may lie a little on others, leaning on them, from 0, none, to 1: 0.3 by default.</summary>
+    public double Leaning { get; init; } = 0.3;
+
+    /// <summary>Which child of the Recipe's Seed lays them.</summary>
+    public uint Seed { get; init; }
+
+    /// <summary>Their height, or a number of each one's own.</summary>
+    public SplatOutput Output { get; init; }
 }
 
 /// <summary>How a Blend op combines its inputs.</summary>
@@ -283,6 +341,9 @@ public readonly record struct MaterialChannels(
 /// </example>
 public sealed class TextureGraph
 {
+    // Bump it when Blur comes out differently: only the graphs that blur get a new key.
+    private const int BlurLookRevision = 1;
+
     private readonly GraphNode[] _nodes;
     private readonly ColourStop[] _stops;
     private readonly LeafRecipe[] _leaves;
@@ -379,6 +440,12 @@ public sealed class TextureGraph
         writer.Write(Outputs.Metallic.Index);
         writer.Write(Outputs.Alpha?.Index ?? -1);
 
+        // Only a graph that blurs writes how: until revision 1 rows and columns were blurred in turn, which depended on where the tile began.
+        if (_nodes.Any(node => node.Op == TextureOp.Blur))
+        {
+            writer.Write(BlurLookRevision);
+        }
+
         // Only a graph that draws leaves writes them, with the Leaf Generator's Version and Look Revision, so a change
         // in the leaves changes the material's key and every other graph keeps its key.
         if (_leaves.Length > 0)
@@ -456,6 +523,8 @@ internal enum TextureOp : byte
     Twig,
     FlowerHead,
     Waves,
+    Ripples,
+    Pack,
 }
 
 /// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>

@@ -39,6 +39,7 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Climate.BodyClimate",
         "CaelithasEngine.Procedural.Climate.BodyReport",
         "CaelithasEngine.Procedural.Creatures.Animal",
+        "CaelithasEngine.Procedural.Creatures.AnimalGait",
         "CaelithasEngine.Procedural.Creatures.AnimalJoint",
         "CaelithasEngine.Procedural.Creatures.AnimalLeg",
         "CaelithasEngine.Procedural.Creatures.AnimalLoose",
@@ -59,9 +60,13 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Humans.HumanBody",
         "CaelithasEngine.Procedural.Humans.HumanRecipe",
         "CaelithasEngine.Procedural.Terrain.TerrainSurface",
+        "CaelithasEngine.Procedural.Weather.BodyWeather",
+        "CaelithasEngine.Procedural.Weather.WeatherAtmosphere",
+        "CaelithasEngine.Procedural.Weather.WeatherSample",
         "CaelithasEngine.Procedural.Wood.WoodPile",
         "CaelithasEngine.Universe.Galaxy.GalaxySector",
         "CaelithasEngine.Universe.Surfaces.SurfaceClass",
+        "CaelithasEngine.Universe.Surfaces.SurfaceHollow",
         "CaelithasEngine.Universe.Systems.StarSystem",
     ];
 

@@ -12,13 +12,14 @@ public sealed class HumanGeneratorTests
     // Skin that nothing worn looks like, so that a test sees where it is bare.
     private static readonly Vector3 Red = new(1, 0, 0);
     private static readonly Vector3 Blue = new(0, 0, 1);
+    private static readonly Vector3 Yellow = new(1, 1, 0);
 
     // A person's bones and gait are Gameplay Output, the same bits on every OS (ADR 0029).
     [Theory]
-    [InlineData("slim", "803da8558dc8dfbe2cf42c74323faab4")]
-    [InlineData("broad", "ef1b939c0cafa37770dcf549ef76a8d9")]
+    [InlineData("slim", "e90b28306e6d854b31759aa2f5325600")]
+    [InlineData("broad", "1681db208a6c82e2aaabcd60881c2f89")]
     public void Bones_and_gait_are_pinned(string who, string hash) =>
-        GoldenTest.Check(new HumanGenerator(), Person(who) with { Variety = 0.05f }, version: 1, hash, static (human, golden) =>
+        GoldenTest.Check(new HumanGenerator(), Person(who) with { Variety = 0.05f }, version: 3, hash, static (human, golden) =>
         {
             foreach (var bone in human.Skeleton.Bones)
             {
@@ -30,8 +31,14 @@ public sealed class HumanGeneratorTests
                 golden.Add(leg.Upper).Add(leg.Lower).Add(leg.Foot).Add<Vector3>([leg.Sole, leg.Pole]).Add<float>([leg.Toe, leg.Heel]);
             }
 
+            golden.Add(human.Skeleton.Head).Add<float>([human.Height, human.EyeHeight]);
             var gait = human.Gait;
-            golden.Add(human.Skeleton.Head).Add<float>(gait.Phases.AsSpan()).Add<float>([gait.Duty, gait.Stride, gait.Speed, gait.Lift, gait.Sway, gait.Roll, gait.Strike, human.Height, human.EyeHeight]);
+            golden.Add<float>(gait.Phases.AsSpan())
+                .Add<float>([gait.Duty, gait.Stride, gait.Speed, gait.Lift, gait.Trail, gait.Leans, gait.Upright, gait.Bob, gait.Sway, gait.Roll, gait.Strike, gait.Until, gait.Least]).Add<double>([gait.Longest]);
+            foreach (var swing in gait.Swings)
+            {
+                golden.Add(swing.Bone).Add<float>([swing.Phase, swing.Angle]);
+            }
         });
 
     // Two unlike people are built as people are, by the shares of the height that Drillis and Contini measured
@@ -63,7 +70,7 @@ public sealed class HumanGeneratorTests
     }
 
     // Whoever it is and whatever they wear, the mesh is within its budget in every Detail Level and closed where no loose cloth hides a part of it, no
-    // place on the left hangs on a bone of the right, the eyes keep their iris down to what Low draws near, and hips and chest are covered
+    // place on the left hangs on a bone of the right, the eyes keep their iris down to what Low draws from 3 m on, and hips and chest are covered
     // (ADR 0027), under nothing but a tunic too. A bandage of a game's own, on nobody's list, lies where it says and nowhere else.
     [Theory]
     [Trait("Category", "Slow")]
@@ -72,13 +79,14 @@ public sealed class HumanGeneratorTests
     [InlineData("broad", "a bandage")]
     [InlineData("slim", "a tunic")]
     [InlineData("broad", "a tunic and all else")]
+    [InlineData("slim", "a tunic, a hood and all else")]
     public void A_person_is_one_closed_body_that_is_always_dressed(string who, string wears)
     {
         var (isTraveller, isBandaged, isLoose) = (wears == "a traveller's clothes", wears == "a bandage", wears.StartsWith("a tunic", StringComparison.Ordinal));
         var recipe = Person(who);
         var human = Make(recipe);
         var bandage = new TightGarment { Name = "bandage", Colour = Blue, Mottle = 0, Covers = [new(HumanoidBones.LeftLowerArm, 0.3f, 0.6f)] };
-        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Wears = isTraveller ? [.. HumanLook.Traveller.Wears.Where(static garment => garment is TightGarment)] : wears == "a tunic" ? [Garment.Tunic] : isLoose ? HumanLook.InTunic.Wears : [bandage] };
+        var look = HumanLook.Traveller with { Skin = Red, Eyes = new(0, 1, 0), Brows = Yellow, Wears = isTraveller ? [.. HumanLook.Traveller.Wears.Where(static garment => garment is TightGarment)] : wears == "a tunic" ? [Garment.Tunic] : isLoose ? wears.Contains("hood", StringComparison.Ordinal) ? HumanLook.InHood.Wears : HumanLook.InTunic.Wears : [bandage] };
         var bundle = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, look), new GenContext(new GenScratch(64 << 20)));
         Assert.Equal(human.Skeleton.Joints, bundle.Joints);
         var (elbow, wrist) = (At(human, HumanoidBones.LeftLowerArm), At(human, HumanoidBones.LeftHand));
@@ -88,9 +96,13 @@ public sealed class HumanGeneratorTests
             var mesh = bundle.Levels[level];
 
             // Between the toes in a boot and the lips under a scarf, cloth was drawn together and may touch itself.
-            if (!isLoose)
+            if (isTraveller || (isBandaged && level > 1))
             {
-                ClosedMesh.Check(mesh, $"{who}, level {level}", mayTouch: isTraveller || level > 1);
+                ClosedMesh.CheckSeams(mesh, $"{who}, level {level}", patches: level == 2 ? 0xFF00FFFF : 0);
+            }
+            else if (isBandaged)
+            {
+                ClosedMesh.Check(mesh, $"{who}, level {level}");
             }
 
             Assert.InRange(mesh.Triangles, 1, HumanMeshGenerator.Budgets.Of(level));
@@ -117,13 +129,13 @@ public sealed class HumanGeneratorTests
                 }
             }
 
-            Assert.True(level > 1 || irises is > 1_000 && irises % 1_000 > 0, $"{who}, level {level}: an iris is gone");
+            Assert.True(level > 2 || irises is > 1_000 && irises % 1_000 > 0, $"{who}, level {level}: an iris is gone");
             Assert.Equal(isBandaged, bandaged > 0);
         }
 
-        // As tall as asked, but for what is worn on the head, and standing on the ground.
+        // As tall as asked, but for what is worn on the head, most of all a hood's peak, and standing on the ground.
         Assert.InRange(bundle.BoundsMin.Y, -0.002f, 0.004f);
-        Assert.InRange(bundle.BoundsMax.Y, recipe.Height - 0.002f, recipe.Height + 0.04f);
+        Assert.InRange(bundle.BoundsMax.Y, recipe.Height - 0.002f, recipe.Height + (wears.Contains("hood", StringComparison.Ordinal) ? 0.1f : 0.04f));
     }
 
     private static HumanRecipe Person(string who) => who == "slim"

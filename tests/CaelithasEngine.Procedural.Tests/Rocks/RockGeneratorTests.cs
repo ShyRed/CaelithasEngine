@@ -96,21 +96,26 @@ public sealed class RockGeneratorTests
     private static float Winding(Vector2 u, Vector2 v) => Math.Sign((u.X * v.Y) - (u.Y * v.X));
 
     // Every level of any rock is one closed, oriented, manifold surface: each edge has exactly two triangles, in opposite
-    // directions, the triangles around each vertex form one fan, and the enclosed volume is positive. The first recipe
-    // is a low-poly Pebble whose 4-triangle Level 3 the simplifier turned inside out.
+    // directions, the triangles around each vertex form one fan, and the enclosed volume is positive and no mere rounding.
+    // The first recipes are low-poly Pebbles whose 4-triangle Level 3 the simplifier turned inside out and pressed flat.
     [Fact]
     public void AnyRecipe_EveryLevelIsClosedAndManifold()
     {
         var pebble = RockRecipe.From(RockShape.Pebble, Seed.From(0x1a825ba)) with { Strata = 5, Roughness = 0 };
         Closed(pebble with { Details = pebble.Details with { LowPoly = true } });
+        var flat = RockRecipe.From(RockShape.Pebble, Seed.From(0x7825223fe)) with { Strata = 2, Roughness = 0 };
+        Closed(flat with { Details = flat.Details with { LowPoly = true } });
         Recipes.Sample(Closed, iter: 24);
 
         static void Closed(RockRecipe recipe)
         {
             var bundle = new RockGenerator().Generate(recipe, new GenContext(new GenScratch(Scratch)));
+            var whole = 0.0;
             for (var n = 0; n < MeshBundle.LevelCount; n++)
             {
-                ClosedMesh.Check(bundle.Levels[n], $"{recipe.Shape} seed {recipe.Seed} level {n}");
+                var volume = ClosedMesh.Check(bundle.Levels[n], $"{recipe.Shape} seed {recipe.Seed} level {n}");
+                whole = n == 0 ? volume : whole;
+                Assert.True(volume > 1e-7 * whole, $"{recipe.Shape} seed {recipe.Seed} level {n} is flat: {volume} of {whole} m³");
             }
         }
     }

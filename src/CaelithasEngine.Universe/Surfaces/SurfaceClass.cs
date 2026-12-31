@@ -26,7 +26,7 @@ public enum SurfaceLiquid
 /// Each range asks for one thing, and a place has to fit all of them. A range goes from its first number up to its second, without
 /// that one; null leaves an end open, and a range nobody sets asks for nothing. A place is passed over by a row that asks for what
 /// isn't known there: a body's map, whose cells are 40 km wide, knows no <see cref="Slope"/>,
-/// no <see cref="OverWater"/>, no <see cref="FromWater"/>, no <see cref="OverSea"/>, no <see cref="Cone"/>, no <see cref="Below"/> and no <see cref="Beside"/>.
+/// no <see cref="OverWater"/>, no <see cref="FromWater"/>, no <see cref="OverSea"/>, no <see cref="Cone"/>, no <see cref="Below"/>, no <see cref="Beside"/> and no <see cref="Hollow"/>.
 /// </para>
 /// <para>Temperatures are in kelvin and those of the ground at its own height, or of the water's surface.</para>
 /// </remarks>
@@ -89,6 +89,18 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// map.</summary>
     public (double? From, double? To) Cone { get; init; }
 
+    /// <summary>How far inside a lake's bed a place is: 0 at its edge, 1 from some 15 km inside on (less on a small body), less than 0 outside it, where a
+    /// shore can ask for its reeds. Any lake has one: under the water of one that is full, and in a dry basin as far as water once stood, where it is
+    /// salt or mud with nothing on it. Known where a lake with water in the ground, or such a bed, is near
+    /// (<see cref="LiquidSample.LakeBed"/>), not on a lake's islands; on a body's map a bed is 1 all over.</summary>
+    /// <example>
+    /// <code>
+    /// var reeds = new SurfaceClass("reeds") { LakeBed = (-0.02, 0.03), Wetness = (1.3, null) };   // both sides of a shore
+    /// var clear = new SurfaceClass("clear shallows") { LakeBed = (0, 0.05), Liquid = SurfaceLiquid.Lake };
+    /// </code>
+    /// </example>
+    public (double? From, double? To) LakeBed { get; init; }
+
     /// <summary>The foot of steeper ground: a place has some of at least <c>Steeper</c> degrees above it, within <c>Reach</c> metres; null for
     /// anywhere. Known on ground, not on a body's map.</summary>
     /// <remarks>The class covers all of the ground right below, and evenly less down to none at the reach, as stones lie there that follow
@@ -102,6 +114,10 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// <see cref="Below"/> is.</summary>
     /// <remarks>The class covers all of the ground up to a ragged edge in the last third of it.</remarks>
     public double? Beside { get; init; }
+
+    /// <summary>A hollow or a ridge: how far the place lies below the mean of the ground around it; null for anywhere. Known where <see cref="Below"/> is.</summary>
+    /// <remarks>For what wind and water carry there, or leave bare: sand, snow, damp ground. Seen from near and far the same places have it.</remarks>
+    public SurfaceHollow? Hollow { get; init; }
 
     /// <summary>What covers it; null for whatever there is.</summary>
     public SurfaceLiquid? Liquid { get; init; }
@@ -126,6 +142,7 @@ public sealed record SurfaceClass(string Name) : IRecipe
         WriteRange(ref writer, "from-water", FromWater);
         WriteRange(ref writer, "over-sea", OverSea);
         WriteRange(ref writer, "cone", Cone);
+        WriteRange(ref writer, "lake-bed", LakeBed);
         if (Below is { } below)
         {
             writer.Write("below");
@@ -137,6 +154,14 @@ public sealed record SurfaceClass(string Name) : IRecipe
         {
             writer.Write("beside");
             writer.Write(beside);
+        }
+
+        if (Hollow is { } hollow)
+        {
+            writer.Write("hollow");
+            writer.Write(hollow.Depth);
+            writer.Write(hollow.Reach);
+            writer.Write(hollow.Usual);
         }
 
         if (Liquid is { } liquid)
@@ -155,4 +180,22 @@ public sealed record SurfaceClass(string Name) : IRecipe
             }
         }
     }
+}
+
+/// <summary>How a <see cref="SurfaceClass"/> asks for hollows, or for ridges.</summary>
+/// <example>
+/// <code>
+/// var sand = new SurfaceClass("sand") { Wetness = (null, 0.5), Hollow = new SurfaceHollow(1, 150) };
+/// var windswept = new SurfaceClass("bare ridge") { Hollow = new SurfaceHollow(-2, 100) };
+/// </code>
+/// </example>
+/// <param name="Depth">Metres a place lies below the mean of the ground around it, or above it for less than 0. The class begins at half of that and covers all
+/// from one and a half times it on; where the ground slopes that takes 35 m at least. A single place (<see cref="ISurface.SampleClass"/>) has it from <c>Depth</c> on. From 0.01 to 1,000 either way.</param>
+/// <param name="Reach">How far around that mean goes, in metres, from 10 to 200: hollows some two to four times as wide are found.</param>
+[GameplayOutput]
+public readonly record struct SurfaceHollow(double Depth, double Reach)
+{
+    /// <summary>How much of the ground counts as such a hollow where it is drawn by points too far apart to show one, from 0 to 1: 0.2 by default. As much
+    /// as it covers near by keeps the ground's colour the same from afar.</summary>
+    public double Usual { get; init; } = 0.2;
 }

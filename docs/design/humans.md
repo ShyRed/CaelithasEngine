@@ -1,6 +1,6 @@
 # Humans
 
-Status: body, Skeleton, tight and loose Garments and Detail Levels built, a traveller in a tunic seen from behind in the sample ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
+Status: body, Skeleton, tight and loose Garments and Detail Levels built, a traveller in tunic and hood seen from behind in the sample ([ADR 0026](../adr/0026-human-generator.md), [ADR 0027](../adr/0027-human-content-rule.md)); the first stage is M4's slice B8 ([plan](../plans/m4-person.md)) · Packages: `CaelithasEngine.Procedural`, the import in `tools/CaelithasEngine.Cook`
 
 A **Human** is a person from the human **Generator**: a real body from sliders, on a Skeleton, dressed in Garments. How it moves is [animation.md](animation.md)'s, how it bends [posed-meshes.md](posed-meshes.md)'s, what stops it [characters.md](characters.md)'s.
 
@@ -38,17 +38,17 @@ Human guard = new HumanGenerator().Generate(recipe, context);
 MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, HumanLook.Traveller), context);
 ```
 
-- **Two, as for animals:** `HumanGenerator` makes bones, names and gait in milliseconds. They are Gameplay Output, exact, with golden hashes. `HumanMeshGenerator` makes the Posed Mesh in four Detail Levels, look only, so an Authority never waits for it.
+- **Two, as for animals:** `HumanGenerator` makes bones, names and gait in milliseconds. They are Gameplay Output, exact, with golden hashes. A person has one calculated gait, a walk ([gaits.md](gaits.md#a-body-that-goes-over-its-standing-leg)); a run comes from recorded strides ([gaits.md](gaits.md#going-by-clips)). `HumanMeshGenerator` makes the Posed Mesh in four Detail Levels, look only, so an Authority never waits for it.
 - **What a game sets:** height, female to male, muscle, weight, length of legs and arms, width of shoulders and hips, size of the head, gravity, and how much people with the same numbers differ. No number does nothing: there is no age, as everybody is about 25.
 - **46 bones** with VRM's names, plus two lids for each eye. Middle, ring and little finger share three. More are added at the end.
 - **At rest the arms hang down.** MakeHuman's stand out; they are turned down about its own 163 bones, and so are fingers and legs.
-- **20,000 triangles, then 8,000, 2,500 and 900.** Low starts at 8,000 and goes on to 2,500 from about 3 m, as it takes coarser levels earlier everywhere; eyes and brows are gone there. What a border between two Garments, an iris or a brow is worth to the simplifier is said in the vertices' alpha ([posed-meshes.md](posed-meshes.md#decisions)); the eyes are a part and a material of their own, or their few triangles would go first.
+- **20,000 triangles, then 8,000, 2,500 and 900.** Low starts at 8,000 and goes on to 2,500 from about 3 m, as it takes coarser levels earlier everywhere. Eyes and brows would be lost there, so that level borrows them from the finer one: some 100 triangles, laid 2 mm in front of its own face. What a border between two Garments, an iris or a brow is worth to the simplifier is said in the vertices' alpha ([posed-meshes.md](posed-meshes.md#decisions)); the eyes are a part and a material of their own, or their few triangles would go first.
 
 ## Garments
 
 - **Everybody is dressed.** Where nothing worn covers hips or chest, the Generator puts plain underwear on. There is no switch for it.
 
-- **Loose ones** (`LooseGarment`: a tunic with its belt, a scarf, or a game's own coat) are sewn of pieces. Each (`GarmentWrap`) is a sheet round a line of bones, at the skin's distance and some room, with folds that a game sets along it. The pieces are pushed into one another and not joined. Loose ones lie over all tight ones.
+- **Loose ones** (`LooseGarment`: a tunic with its belt, a scarf, a hood with its cape, or a game's own coat) are sewn of pieces. Each (`GarmentWrap`) is a sheet round a line of bones, at the skin's distance and some room, with folds that a game sets along it. The pieces are pushed into one another and not joined. Loose ones lie over all tight ones.
 - **How a piece finds the skin:** ring by ring it takes the outline that a string pulled round the body would have, evened out from ring to ring, so it spans the armpit, the small of the back and the gap between the legs by itself.
 - **Folds come in kinds a game sets apart:** long folds, gathers as a belt draws them, creases round an arm on the side where it bends (`Creased`), and folds that run out from a place that holds the cloth, such as an armpit (`GarmentPull`). They stand out in the shape, and it is darker between them. What is narrower than 3 cm belongs in the material.
 - **Hollows along it** are spanned on demand (`Spanning`): a scarf hangs from the nose over the chin to the collar, so no mouth shows.
@@ -56,7 +56,12 @@ MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, 
 - **What loose cloth hides isn't built:** a point of the body that lies well under it is dropped after the body was reduced as a whole. Cloth is laid first in every Detail Level and counted, and the body gets the rest of the budget.
 - **Tight ones** (`Garment`: shirt, hose, boots, gloves, cap, or a game's own, such as a bandage) are the body's own skin, moved out by their thickness. A Garment names stretches of bones; its edge is cut there through the triangles and gets a hem, so the whole stays one closed mesh. Each lies on what is under it.
 - **Bridging** says how wide a hollow a tight one spans. Without it a boot shows every toe. A hollow is drawn onto its rim, and the rest evened out over that width, as if a ball of that size had rolled over it.
-- **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A skirt that swings later would need its own bones, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
+- **Worn over others** (`LooseGarment.IsOuter`): a cape or a coat lies on the loose clothes before it, and what it hides of them isn't built. A scarf and a tunic aren't: they are pushed into each other at the neck.
+- **A hood** is a wrap with an opening in front (`Opening`) and a peak drawn back (`Peak`), over the same cape that can be worn alone (`Garment.Hood`, `Garment.Cape`). Close to limbs a cape gives way to them, so an arm that swings back takes its edge along.
+- **What moves out from under a Garment is built all the same** (`Bared`): the arms under a cape, and whatever lies under a part of it that they move.
+- **What a Garment is made of** (`Garment.Material`, or a piece's own) is a material slot: cloth, leather, or a game's own from 3 on. All of one material is one draw, so a traveller takes three: cloth, leather with the skin, eyes. The colour comes with the mesh, and the textures are grey (`MaterialTemplate.Wool`, `MaterialTemplate.Leather`), so any number of people in clothes of any colour share them.
+- **The threads follow the cloth:** a loose Garment's texture runs round it and along it, a tight one's is laid from six sides, as a tight one has no way of its own.
+- **A skirt** hangs on the hips and both thighs, each side on its own by up to 0.82, and has no bones of its own. Cloth isn't simulated. A [cloak](cloaks.md) hangs on bones of its own. A skirt that swings later would need some too, added at the end of the Skeleton, moved by [swinging chains](swinging-chains.md) that keep off the thighs.
 - **A loose Garment asks only for points on a skin and what each hangs on** (`GarmentForm`), so one without a body works too: a scarecrow of two sticks wears the same tunic.
 
 ### Next to MakeClothes
@@ -70,11 +75,10 @@ MeshBundle mesh = new HumanMeshGenerator().Generate(new HumanMeshRecipe(recipe, 
 
 ## Cost
 
-One person seen from 3 m behind, walking through the meadow at Low on an AMD integrated GPU (RDNA 2), 1280 × 720, with against without in one launch (2026-12-30): +0.17, −0.17 and +0.16 ms of GPU a Frame on 26.2, shadow included [M]. That is no more than the rounds differ by themselves. At that distance Low most likely drew the level of 2,500 triangles, not that of 8,000. The shadow pass took +0.10, −0.02 and +0.05 ms, the shading of solid things 0.01 to 0.04 more and that of grass, which the person hides, 0.04 less. Making the first person's bones takes about 0.1 s, as the base body is unpacked, and 1.5 ms after that; the mesh takes 1.5 to 2.5 s of a worker. So ask for both on a worker. That was without loose clothes. The tunic adds no triangles, as the budget is for all together, and the mesh with it takes 2.3 to 2.7 s; what it costs on the GPU isn't measured yet.
+One person seen from 3 m behind, walking through the meadow at Low on an AMD integrated GPU (RDNA 2), 1280 × 720, with against without in one launch (2026-12-30): +0.17, −0.17 and +0.16 ms of GPU a Frame on 26.2, shadow included [M]. That is no more than the rounds differ by themselves. At that distance Low most likely drew the level of 2,500 triangles, not that of 8,000. The shadow pass took +0.10, −0.02 and +0.05 ms, the shading of solid things 0.01 to 0.04 more and that of grass, which the person hides, 0.04 less. Making the first person's bones takes about 0.1 s, as the base body is unpacked, and 1.5 ms after that; the mesh takes 1.5 to 2.5 s of a worker. So ask for both on a worker. That was without loose clothes. Measured again with them, in the same place and way (2026-12-31, three rounds each): in the tunic −0.10, +0.05 and +0.07 ms, in wool and leather −0.05, 0.00 and +0.10, with hood and cape +0.14, +0.24 and +0.25 on 25.7 [M]. Clothes add no triangles, as the budget is for all together; the mesh with them takes 2.3 to 3.7 s.
 
 ## Known limits
 
-- **Cloth is plain:** one colour with a little variation, no weave and no material of its own yet. Wool and leather come next.
 - **A skirt doesn't lag or swing,** and its folds stay where they are while it moves.
 - **A wide foot's boot** has a small notch at the toe tip.
 - **Shoulders** have been looked at with the arms down, swinging and one raised for a torch. A raised arm leaves a small fold standing on top of the shoulder.

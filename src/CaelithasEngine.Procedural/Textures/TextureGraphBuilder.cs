@@ -47,7 +47,7 @@ public sealed class TextureGraphBuilder
     }
 
     /// <summary>Periodic Worley (cellular) noise: a distance in lattice cells, 0 to about 1.5.</summary>
-    /// <param name="kind">F1, F2 or F2 − F1.</param>
+    /// <param name="kind">F1, F2, F2 − F1 or the way to the nearest edge.</param>
     /// <param name="cells">Lattice cells across the tile, 1 to 4096.</param>
     /// <param name="seed">Which child of the Recipe's Seed places the feature points.</param>
     public TextureNode Worley(WorleyKind kind, int cells, uint seed = 0)
@@ -81,6 +81,60 @@ public sealed class TextureGraphBuilder
         }
 
         return Add(new GraphNode(TextureOp.Waves, 1, by?.Index ?? -1, -1, -1, across, down, 0, Finite(count, nameof(count)), 0, 0, 0, 0, 0));
+    }
+
+    /// <summary>Ripples as wind lays them in sand: stripes across the tile that run on for a long way, wander, and fork or end one at a time, 0 to 1.</summary>
+    /// <remarks>They are a narrow band of waves of nearly one length, all as high as each other, and level where two of them part. <see cref="Waves"/> gives stripes that
+    /// never end.</remarks>
+    /// <param name="by">What bends them, or null: a rise by 1 moves them on by one stripe, down the tile.</param>
+    /// <param name="down">Stripes down the tile, 2 to 1024.</param>
+    /// <param name="spread">How far their widths and directions differ, from 0 to 0.3: 0.03 forks about every tenth stripe within some twenty stripes' length.</param>
+    /// <param name="lean">How much shorter and steeper the side is that faces up the tile, from 0, alike, to 1.</param>
+    /// <param name="seed">Which child of the Recipe's Seed picks the waves.</param>
+    /// <example>
+    /// <code>
+    /// var bend = graph.Blend(BlendMode.Multiply, graph.Noise(NoiseKind.Fbm, cells: 2, octaves: 3), graph.Constant(4));
+    /// var ripples = graph.Ripples(bend, down: 40, lean: 0.8);
+    /// </code>
+    /// </example>
+    public TextureNode Ripples(TextureNode? by, int down, double spread = 0.03, double lean = 0, uint seed = 0)
+    {
+        if (by is { } input)
+        {
+            Grey(input, nameof(by));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfLessThan(down, 2);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(down, 1024);
+        Within(spread, 0, 0.3, nameof(spread));
+        Within(lean, 0, 1, nameof(lean));
+        return Add(new GraphNode(TextureOp.Ripples, 1, by?.Index ?? -1, -1, -1, down, 0, 0, seed, spread, lean, 0, 0, 0));
+    }
+
+    /// <summary>Stones laid one by one, the largest first, each where there is room, some leaning on others: a pavement, scattered pebbles, scales. 0 to 1, and 0 between them.</summary>
+    /// <remarks><see cref="Splat"/> lets stamps lie over one another, for heaps and gravel on gravel.</remarks>
+    public TextureNode Pack(PackOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Within(options.Largest, 0.002, 0.25, "Largest");
+        Within(options.Smallest, 0.002, options.Largest, "Smallest");
+        Within(options.Cover, 0, 0.75, "Cover");
+        Within(options.Falloff, 0.2, 5, "Falloff");
+        Within(options.Stretch, 1, 3, "Stretch");
+        Within(options.Rounded, 0, 1, "Rounded");
+        Within(options.Leaning, 0, 1, "Leaning");
+        Within(options.HeightJitter, 0, 1, "HeightJitter");
+        return Add(new GraphNode(
+            TextureOp.Pack, 1, -1, -1, -1, ((int)Math.Round(options.Rounded * 255) << 8) | ((int)options.Output << 24), (int)Math.Round(options.Leaning * 255), (int)Math.Round(options.HeightJitter * 255),
+            options.Seed, options.Largest, options.Smallest, options.Cover, options.Falloff, options.Stretch));
+    }
+
+    private static void Within(double value, double least, double most, string name)
+    {
+        if (!(value >= least && value <= most))
+        {
+            throw new ArgumentOutOfRangeException(name, value, $"{name} is from {least} to {most}.");
+        }
     }
 
     /// <summary>A ramp from 1 at a centre to 0 at a distance, wrapped across the tile's edges.</summary>

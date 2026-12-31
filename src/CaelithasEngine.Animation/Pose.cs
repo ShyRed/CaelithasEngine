@@ -33,13 +33,19 @@ public sealed class Pose
     public ReadOnlySpan<BoneTransform> Bones => _bones;
 
     /// <summary>Where the creature's own origin is, from the body's centre in the body-fixed frame, in metres.</summary>
-    /// <remarks>A <see cref="GaitDriver"/> sets it each Frame. For what no gait moves, such as a rope on a crane, the game does.</remarks>
+    /// <remarks>A <see cref="GaitDriver"/> sets it each Frame. For what no gait moves, such as a rope on a crane or somebody who falls, the game does (<see cref="PutAt"/>).</remarks>
     public double3 Origin { get; set; }
 
     /// <summary>The turn from the creature's axes to the body-fixed frame's.</summary>
     public doubleQuat Axes { get; set; } = doubleQuat.Identity;
 
     internal Span<BoneTransform> Writable => _bones;
+
+    /// <summary>Puts the creature somewhere, upright.</summary>
+    /// <param name="place">Where its origin is, from the body's centre in the body-fixed frame, in metres: where its feet would stand.</param>
+    /// <param name="heading">Which way it faces, about at right angles to <paramref name="place"/>.</param>
+    [HotPath]
+    public void PutAt(double3 place, double3 heading) => (Origin, Axes) = (place, GaitDriver.Upright(place, heading));
 
     /// <summary>Where something that hangs on a bone is.</summary>
     /// <param name="bone">The bone.</param>

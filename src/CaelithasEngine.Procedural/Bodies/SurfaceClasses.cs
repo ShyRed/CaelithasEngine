@@ -73,6 +73,11 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
             {
                 yield return new GroundNear(null, beside);
             }
+
+            if (row.Hollow is { } hollow)
+            {
+                yield return new GroundNear(null, hollow.Reach) { Hollow = hollow };
+            }
         }
     }
 
@@ -84,7 +89,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Earth's Biomes where there is air and rain, and ice, lava and regolith for other worlds.</summary>
     /// <remarks>
-    /// "shallows", "sea", "lake", "river bed", "lava scree", "volcano scree", "scree", "lava rock", "volcano rock", "rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "river bank", "regolith", "polar desert", "tundra", "hot desert", "cold desert", "savanna", "tropical seasonal
+    /// "shallows", "sea", "lake", "river bed", "lava scree", "volcano scree", "scree", "lava rock", "volcano rock", "rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "mud flat", "salt flat", "river bank", "regolith", "polar desert", "tundra", "sand", "hot desert", "cold desert", "savanna", "tropical seasonal
     /// forest", "tropical rain forest", "boreal forest", "steppe", "woodland", "temperate rain forest", "temperate forest".
     /// Another version of the engine may have other rows or borders here, and says so with the stage's version. A game whose classes must
     /// stay as they are stores the rows with its save.
@@ -126,10 +131,18 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("lava") { Young = (0.95, null) },
         new("old lava") { Young = (Grown, null), Wetness = (null, 0.5) },
         new("ash") { Cone = (0.5, null) },
+
+        // A dry basin's floor, wherever it is: what salt came with the water stays in its middle, and around that is mud that the last water reached.
+        new("mud flat") { LakeBed = (0, 0.1) },
+        new("salt flat") { LakeBed = (0.1, null) },
         new("river bank") { OverWater = (null, 3), FromWater = (null, 0.2) },
         new("regolith") { Pressure = (null, BodyNature.LeastAir) },
         new("polar desert") { Warmest = (null, Freezing + 3) },
         new("tundra") { Warmest = (null, Freezing + 10), Wetness = (0.5, null) },
+
+        // Wind and floods leave sand in the hollows of dry land, about a fifth of it, and blow the backs between them bare. Most of a plain is so level that
+        // half a step is a hollow; in hills only the bottoms are gentle enough.
+        new("sand") { Wetness = (null, 0.5), Slope = (null, 10), Hollow = new SurfaceHollow(0.4, 200) },
         new("hot desert") { Wetness = (null, 0.5), Mean = (Freezing + 18, null) },
         new("cold desert") { Wetness = (null, 0.5) },
         new("savanna") { Coldest = (Freezing + 15.5, null), Wetness = (null, 2) },
@@ -232,7 +245,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>What the rows ask for by <see cref="SurfaceClass.Below"/> and <see cref="SurfaceClass.Beside"/>, each once.</summary>
+    /// <summary>What the rows ask for by <see cref="SurfaceClass.Below"/>, <see cref="SurfaceClass.Beside"/> and <see cref="SurfaceClass.Hollow"/>, each once.</summary>
     internal GroundNear[] Rules { get; }
 
     /// <summary>The number of the first row that fits; −1 for none.</summary>
@@ -266,7 +279,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     internal bool FitsClimate(int row, in SurfacePlace place)
     {
         var asks = _rows[row];
-        return Holds(asks.OverSea, place.OverSea) && Holds(asks.Cone, place.Cone)
+        return Holds(asks.OverSea, place.OverSea) && Holds(asks.Cone, place.Cone) && Holds(asks.LakeBed, place.LakeBed)
             && Holds(asks.Warmest, place.Warmest) && Holds(asks.Coldest, place.Coldest) && Holds(asks.Mean, place.Mean)
             && Holds(asks.Wetness, place.Wetness) && Holds(asks.Rain, place.Rain) && Holds(asks.Snow, place.Snow)
             && Holds(asks.Height, place.Height) && Holds(asks.Pressure, place.Pressure) && Holds(asks.Young, place.Young);
@@ -282,7 +295,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         {
             var asks = _rows[k];
             var ground = Judge(asks.Slope, places.Slope) & Judge(asks.OverWater, places.OverWater) & Judge(asks.FromWater, places.FromWater);
-            var climate = Judge(asks.OverSea, places.OverSea) & Judge(asks.Cone, places.Cone)
+            var climate = Judge(asks.OverSea, places.OverSea) & Judge(asks.Cone, places.Cone) & Judge(asks.LakeBed, places.LakeBed)
                 & Judge(asks.Warmest, places.Warmest) & Judge(asks.Coldest, places.Coldest) & Judge(asks.Mean, places.Mean)
                 & Judge(asks.Wetness, places.Wetness) & Judge(asks.Rain, places.Rain) & Judge(asks.Snow, places.Snow)
                 & Judge(asks.Height, places.Height) & Judge(asks.Pressure, places.Pressure) & Judge(asks.Young, places.Young);
@@ -305,6 +318,19 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Whether a row asks nothing of the ground itself, so that where its climate fits it takes all.</summary>
     internal bool TakesAll(int row) => _rules[row] == 0 && _rows[row] is { Liquid: null, Slope: (null, null), OverWater: (null, null), FromWater: (null, null) };
+
+    /// <summary>Some rows without those that ask for any of these rules.</summary>
+    internal SurfaceRows Without(SurfaceRows rows, ulong rules)
+    {
+        var possible = rows.Possible;
+        for (var left = possible; left != 0; left &= left - 1)
+        {
+            var row = BitOperations.TrailingZeroCount(left);
+            possible &= (_rules[row] & rules) != 0 ? ~(1UL << row) : ulong.MaxValue;
+        }
+
+        return new SurfaceRows(possible, rows.Sure & possible);
+    }
 
     /// <summary>What some rows ask for of <see cref="Rules"/>.</summary>
     internal ulong RulesOf(SurfaceRows rows)
@@ -382,6 +408,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         ThrowIfEmpty(nameof(row.FromWater), row.FromWater);
         ThrowIfEmpty(nameof(row.OverSea), row.OverSea);
         ThrowIfEmpty(nameof(row.Cone), row.Cone);
+        ThrowIfEmpty(nameof(row.LakeBed), row.LakeBed);
         if (row.Beside is { } beside && !(beside >= 1 && beside <= UphillGround.MaxReach))
         {
             throw new ArgumentException($"Surface Class '{row.Name}' lies within {beside} m of the sea: expected 1 to {UphillGround.MaxReach} m.", name);
@@ -390,6 +417,11 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         if (row.Below is { } below && !(below.Steeper > 0 && below.Steeper < 90 && below.Reach >= 1 && below.Reach <= UphillGround.MaxReach))
         {
             throw new ArgumentException($"Surface Class '{row.Name}' lies below ground of {below.Steeper} degrees within {below.Reach} m: expected a slope above 0 and below 90 degrees, and a reach from 1 to {UphillGround.MaxReach} m.", name);
+        }
+
+        if (row.Hollow is { } hollow && !(Math.Abs(hollow.Depth) is >= 0.01 and <= 1_000 && hollow.Reach is >= 10 and <= UphillGround.MaxReach && hollow.Usual is >= 0 and <= 1))
+        {
+            throw new ArgumentException($"Surface Class '{row.Name}' lies {hollow.Depth} m below the ground within {hollow.Reach} m, usually {hollow.Usual} of it: expected 0.01 to 1,000 m either way, a reach from 10 to {UphillGround.MaxReach} m and a share from 0 to 1.", name);
         }
 
         // NaN is in no range and before none, so it is found here too.
@@ -403,8 +435,12 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     }
 }
 
-/// <summary>Ground nearby that a row asks for: of at least <see cref="Steeper"/> degrees and higher, or under the sea's level where that is null.</summary>
-internal readonly record struct GroundNear(double? Steeper, double Reach);
+/// <summary>Ground nearby that a row asks for: of at least <see cref="Steeper"/> degrees and higher, or under the sea's level where that is null. With a
+/// <see cref="Hollow"/> it is all of the ground around.</summary>
+internal readonly record struct GroundNear(double? Steeper, double Reach)
+{
+    public SurfaceHollow? Hollow { get; init; }
+}
 
 /// <summary>Some rows of a table, a bit for each.</summary>
 /// <param name="Possible">The rows of which one is the first to fit.</param>
@@ -456,6 +492,8 @@ internal readonly record struct SurfacePlaces
 
     public (double Least, double Most) Cone { get; init; }
 
+    public (double Least, double Most) LakeBed { get; init; }
+
     public (double Least, double Most) OverSea { get; init; }
 }
 
@@ -476,13 +514,14 @@ internal readonly record struct SurfacePlace
     /// <param name="cone">0 to 1.</param>
     /// <param name="overSea">In metres above the sea's level.</param>
     /// <param name="fromWater">In widths of the river nearby.</param>
+    /// <param name="lakeBed">0 at its edge, 1 inside.</param>
     public SurfacePlace(
         double mean, double swing, double rain, double height, double pressure, double young, SurfaceLiquid liquid, double slope = double.NaN, double overWater = double.NaN, double cone = double.NaN,
-        double overSea = double.NaN, double fromWater = double.NaN)
+        double overSea = double.NaN, double fromWater = double.NaN, double lakeBed = double.NaN)
     {
         (Mean, Coldest, Warmest) = (mean, Math.Max(BodyClimate.Least, mean - swing), mean + swing);
         (Rain, Height, Pressure, Young, Liquid) = (rain, height, pressure, young, liquid);
-        (Slope, OverWater, FromWater, Cone, OverSea) = (slope, overWater, fromWater, cone, overSea);
+        (Slope, OverWater, FromWater, Cone, OverSea, LakeBed) = (slope, overWater, fromWater, cone, overSea, lakeBed);
 
         // Köppen's border for rain without a season is 20 mm for each degree above −7 °C (Peel et al. 2007). It would be none in the
         // cold, where even frozen ground needs a little to be more than dry.
@@ -519,6 +558,8 @@ internal readonly record struct SurfacePlace
     public double Cone { get; }
 
     public double OverSea { get; }
+
+    public double LakeBed { get; }
 
     // The mean of a wave's highest quarter against its crest: three months of summer.
     private const double SummerShare = 0.9;

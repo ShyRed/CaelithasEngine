@@ -1,6 +1,6 @@
 # Lakes, dry basins and salt flats
 
-Status: the balance (W5g, first part) and water and shores of the lakes every region holds (second part) built, for bodies that ask for them; a region's small lakes (third part) built too; salt flats and drawn ice designed ([plan](../plans/worlds-slices-later.md#rivers-and-lakes)) · Package: `CaelithasEngine.Procedural` (`Lakes`, `LakeStage`, `LakeBalance`, `DryBasins`, `LakeField`, `Lake`), `CaelithasEngine.Universe` (`LiquidSample.IsLake`, `FrozenShare`) · Extends [planet-drainage.md](planet-drainage.md)
+Status: the balance (W5g, first part) and water and shores of the lakes every region holds (second part) built, for bodies that ask for them; a region's small lakes (third part) and the flat beds of dry basins built too; steep shores and drawn ice designed ([plan](../plans/worlds-slices-later.md#rivers-and-lakes)) · Package: `CaelithasEngine.Procedural` (`Lakes`, `LakeStage`, `LakeBalance`, `DryBasins`, `LakeField`, `Lake`), `CaelithasEngine.Universe` (`LiquidSample.IsLake`, `FrozenShare`, `LakeBed`, `SurfaceClass.LakeBed`) · Extends [planet-drainage.md](planet-drainage.md)
 
 Standing water on a generated body: how much each hollow holds, and how the ground lies around it. All of it is Gameplay Output.
 
@@ -55,7 +55,23 @@ The hollows of a Bake Region's solve, of four cells of 10 km and more (`RegionRi
 | **Until its home is there** its cells count as unknown | A part of a lake would stand behind a dam |
 | **Its water is in coarse Nodes too,** which leave small rivers out | From afar a lake would go out |
 
-**Limits:** nothing smaller than four cells is a lake, so no ponds and no mountain lakes of a few kilometres. No water in lakes of a body with `Valleys` at 0. Ground below the sea's level without a lake is still drawn as sea, also inland. A shore up to 3 m over a lake has the class `river bank`. A lake of one or two cells of 10 km is smaller than its cells.
+## Dry beds
+
+As far as `Lakes.WetTimes` as much water reached, the floor of a basin that doesn't run over is flat, of [salt and mud](body-surface-classes.md). It is laid as a lake is, in a field of its own beside the lakes' (`LakeField.Beds`), and lakes lie in it.
+
+| Decision | Why |
+| --- | --- |
+| **The floor stands half a metre over today's water,** or over where the rivers end if there is none, level to a third of a metre. A lake's shore in it is a gentle slope, over some hundred metres to each side | On photographs such floors are level to the horizon. A lake that rises by half a metre covers all of it, as they do after rain. The little unevenness makes its shore run in bays |
+| **Its cells are the lowest of 10 km,** found by the same rule as the water's (`DryBasins`, `LakeBalance.Spread`), with more of it | So the water always lies in its bed |
+| **A bed has a level as a lake has,** just under its floor, and its ground is salt or mud below the sea's level too, on the map as well | The Dead Sea's shore and Death Valley lie below it. All ground there without a level of its own is drawn as sea, and has the sea's floor |
+| **What hangs together below 0 m has one water** (`LowGround`). A basin that the sea reaches is sea: it has no bed and no lake, and its rivers end at 0 m. All low ground about another is dry, on to where the land stands 40 m over the sea all round | The map has land between, but its cells are 39 km wide, and the ground dips below 0 m there. A bed's own level ended some kilometres off, and from inside the sea hung in the air over its bank. The 40 m are for what regions still take away |
+| **A river has come down at the bed's edge,** and crosses the floor at the level it ends at | Laid by the ground from before, it ran over the flat on a dam |
+| **From the edge the land rises one in sixty and more,** as at a lake | The fans of gravel that rivers leave around such basins |
+| **A lake in a bed is a tenth as deep as others** | Water that spreads over a level floor is shallow |
+| **No small lake and no small bed lies in one of the body's beds,** nor does a bed's cell touch another lake or bed | Each has a floor or water of its own height, and a wall would stand between |
+| **`LiquidSample.LakeBed`** says how far inside a bed a place is, for any lake: under a full one's water it is that lake's floor | So reeds, mud or clear shallows can ask for it as salt does. The ground's class asks it only for a table with such a row |
+
+**Limits:** nothing smaller than four cells is a lake, so no ponds and no mountain lakes of a few kilometres. No water in lakes of a body with `Valleys` at 0. Low ground inland without a basin near it is drawn as sea, as a pond at 0 m. A hollow right at the edge of dry low ground, deeper than was known when that was laid, holds a pond whose water sinks by some metres towards one shore. A shore up to 3 m over a lake has the class `river bank`. A lake of one or two cells of 10 km is smaller than its cells.
 
 ## Sources
 

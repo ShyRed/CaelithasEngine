@@ -18,6 +18,12 @@ namespace CaelithasEngine.Procedural.Humans;
 [VisualOutput]
 public sealed record LooseGarment : Garment
 {
+    /// <summary>
+    /// Whether it lies on the loose Garments worn before it, as a coat or a cape does. If not, it lies on what is tight and is pushed into the others: a scarf into a
+    /// tunic's neckline.
+    /// </summary>
+    public bool IsOuter { get; init; }
+
     /// <summary>Its pieces.</summary>
     public required ImmutableArray<GarmentWrap> Wraps { get; init; }
 
@@ -28,8 +34,10 @@ public sealed record LooseGarment : Garment
             throw new ArgumentException($"The {Name} has no pieces: give it at least one wrap.", nameof(Wraps));
         }
 
+        CheckMaterial(Name, Material);
         foreach (var wrap in Wraps)
         {
+            CheckMaterial(Name, wrap.Material);
             wrap.Check(Name);
         }
     }
@@ -39,6 +47,7 @@ public sealed record LooseGarment : Garment
         Check();
         writer.Write("loose");
         base.Write(ref writer);
+        writer.Write(IsOuter);
         writer.Write(Wraps.Length);
         foreach (var wrap in Wraps)
         {
@@ -56,6 +65,9 @@ public sealed record GarmentWrap
 
     /// <summary>The bones whose skin it lies on, and whose movement it follows. An arm isn't among those of a trunk, or the cloth would go round both.</summary>
     public required ImmutableArray<string> Over { get; init; }
+
+    /// <summary>Those of them that move out from under it, so that their skin is built all the same: the arms under a cape. None by default.</summary>
+    public ImmutableArray<string> Bared { get; init; } = [];
 
     /// <summary>Where along the axis it begins.</summary>
     public required float From { get; init; }
@@ -95,7 +107,7 @@ public sealed record GarmentWrap
     /// <summary>How level its rings lie, from 0, square to the axis, to 1: a scarf round a neck that leans.</summary>
     public float Level { get; init; }
 
-    /// <summary>The two bones, left and right, that move what hangs free, each the side it is on; the rest follows the last bones it lies on.</summary>
+    /// <summary>The two bones, left and right, that move what hangs free, each the side it is on; the rest follows the last bones it lies on. Without them, what hangs free follows what it lies on and what is beside that.</summary>
     public (string Left, string Right) Swings { get; init; } = ("", "");
 
     /// <summary>How much deeper it begins in front than behind, along the axis: a round neckline.</summary>
@@ -110,17 +122,48 @@ public sealed record GarmentWrap
     /// <summary>From where along it is slit in front, and how wide at its end, in radians to either side. None by default.</summary>
     public (float From, float Width) Slit { get; init; } = (float.PositiveInfinity, 0);
 
+    /// <summary>A hole in front from one place along it to another, and how wide in its middle, in radians to either side: a hood's. None by default.</summary>
+    public (float From, float To, float Width) Opening { get; init; }
+
+    /// <summary>How far its beginning is drawn back, in metres, where it runs out into a peak above what it lies on, as a hood's does. None by default.</summary>
+    public float Peak { get; init; }
+
     /// <summary>Its rows and columns at Detail Level 0; every coarser one has fewer.</summary>
     public (int Rows, int Columns) Grid { get; init; } = (24, 48);
 
     /// <summary>A colour of its own in place of the Garment's, such as a belt's.</summary>
     public System.Numerics.Vector3? Colour { get; init; }
 
+    /// <summary>A material slot of its own in place of the Garment's, as a belt's.</summary>
+    public uint? Material { get; init; }
+
+    // Whether it has an edge in front anywhere, and how far round it that is on either side, in radians: that of a slit or of an opening.
+    internal bool IsOpen => Slit.Width > 0 || Opening.Width > 0;
+
+    internal float EdgeAt(float along)
+    {
+        var slit = Slit.Width > 0 ? Slit.Width * Math.Clamp((along - Slit.From) / (To - Slit.From), 0, 1) : 0;
+        var part = Opening.Width > 0 ? Math.Clamp(((along - Opening.From) / (Opening.To - Opening.From) * 2) - 1, -1, 1) : 1;
+
+        // Soon as wide as in its middle, and round at both ends.
+        return Math.Max(slit, Opening.Width * MathF.Sqrt(1 - (part * part * part * part)));
+    }
+
     internal void Check(string name)
     {
-        if (Axis.IsDefault || Axis.Length < 2 || Over.IsDefaultOrEmpty || Stops.IsDefaultOrEmpty || !(From < To) || !(Level is >= 0 and <= 1) || !(Spanning is >= 0 and <= 1) || !(Slack.Share is >= 0 and <= 1) || Grid.Rows < 2 || Grid.Columns < 6)
+        if (Axis.IsDefault || Axis.Length < 2 || Over.IsDefaultOrEmpty || Bared.IsDefault || Stops.IsDefaultOrEmpty || !(From < To) || !(Level is >= 0 and <= 1) || !(Spanning is >= 0 and <= 1) || !(Slack.Share is >= 0 and <= 1) || Grid.Rows < 2 || Grid.Columns < 6)
         {
             throw new ArgumentException($"A piece of the {name} needs an axis of two places at least, bones to lie on, a stop, an end after its beginning, a Level, a Spanning and a share of Slack of 0 to 1, 2 rows and 6 columns.", nameof(name));
+        }
+
+        if (Opening.Width != 0 && !(Opening.Width is > 0 and < 3 && Opening.From >= From && Opening.To > Opening.From && Opening.To <= To))
+        {
+            throw new ArgumentException($"The {nameof(Opening)} of a piece of the {name} lies within it, ends after it begins and is up to 3 radians wide to either side, not {Opening}.", nameof(name));
+        }
+
+        if (!(Peak is >= 0 and <= 1))
+        {
+            throw new ArgumentException($"The {nameof(Peak)} of a piece of the {name} is drawn back by 0 to 1 m, not {Peak}.", nameof(name));
         }
 
         if (!(Creased.Reach > 0))
@@ -151,6 +194,7 @@ public sealed record GarmentWrap
         }
 
         writer.Write(string.Join('+', Over));
+        writer.Write(string.Join('+', Bared));
         writer.Write(From);
         writer.Write(To);
         writer.Write(Stops.Length);
@@ -189,12 +233,18 @@ public sealed record GarmentWrap
         writer.Write(Uneven);
         writer.Write(Slit.From);
         writer.Write(Slit.Width);
+        writer.Write(Opening.From);
+        writer.Write(Opening.To);
+        writer.Write(Opening.Width);
+        writer.Write(Peak);
         writer.Write(Grid.Rows);
         writer.Write(Grid.Columns);
         writer.Write(Colour is not null);
         writer.Write(Colour?.X ?? 0);
         writer.Write(Colour?.Y ?? 0);
         writer.Write(Colour?.Z ?? 0);
+        writer.Write(Material is not null);
+        writer.Write((long)(Material ?? 0));
     }
 }
 

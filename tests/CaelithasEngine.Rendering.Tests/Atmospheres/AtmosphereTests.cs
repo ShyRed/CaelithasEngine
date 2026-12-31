@@ -1000,6 +1000,42 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         Assert.Equal(dark, Shown(), 1e-9);
 
+        // An Effect's light that shines upwards alone, as coals do, leaves the ground beneath it dark.
+        foreach (var cone in (float[])[0, 1.5f])
+        {
+            var recipe = new EffectRecipe
+            {
+                Parts = [new("unseen") { Births = Births.Lasting(1) }],
+                Lights = [new(Candela: 10, Reach: 20) { Height = 1, Cone = cone, CastsShadows = false }],
+            };
+            var coals = renderer.AddEffect(recipe, new UniversePosition(zone, new double3(0, 0, 0)));
+            coals.Up = new double3(0, 1, 0);
+            Assert.InRange((Shown() - dark) / (0.5 / Math.PI * 10), cone > 0 ? -1e-6 : 0.9, cone > 0 ? 1e-6 : 1.1);
+            Assert.True(renderer.RemoveEffect(coals));
+        }
+
+        Assert.Equal(dark, Shown(), 1e-9);
+
+        // A plate that glows by itself shows its cd/m² where the picture is exposed for it, and what it is changed to while it is drawn.
+        // Seen from a night it is held as a flame is, so ten times the glow shows hardly brighter and stays red:
+        // unheld it would run to white.
+        var embers = new Material { BaseColor = new float4(0, 0, 0, 1), Metallic = 1, Emissive = Red(1) };
+        var plate = renderer.AddMesh(renderer.CreateMesh(vertices, indices, [], embers), new UniversePosition(zone, new double3(0, 0, 0)));
+        Assert.Equal(1, Shown(), 0.03);
+        embers.Emissive = Red(0.5f);
+        Assert.Equal(0.5, Shown(), 0.015);
+        renderer.Exposure = new Exposure(-6);
+        embers.Emissive = Red(10);
+        var ten = Shown();
+        embers.Emissive = Red(100);
+        var hundred = Shown();
+        TestContext.Current.TestOutputHelper?.WriteLine($"10 and 100 cd/m² from the dark: held to {ten:E3} and {hundred:E3}");
+        Assert.InRange(hundred / ten, 1.1, 1.5);
+        embers.Emissive = default;
+        Assert.InRange(Shown(), 0, dark);
+        Assert.True(renderer.RemoveMesh(plate));
+        renderer.Exposure = new Exposure(4);
+
         // A lamp on the other side of the planet, or one that is out, doesn't touch the exposure of the night here, though
         // it is the darkest a night can be; the torch does.
         renderer.AutoExposure = new AutoExposure { MinEv100 = -30, LightAdaptationSpeed = 1e6, DarkAdaptationSpeed = 1e6 };
@@ -1032,6 +1068,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
             readback.Capture(host);
             return AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
         }
+
+        // The colour of coals, this many cd/m² bright.
+        static float3 Red(float luminance) => new float3(1, 0.15f, 0) * (luminance / (0.2126f + (0.7152f * 0.15f)));
     }
 
     // An Effect in the picture: what glows shows its cd/m² in the middle and adds to what is behind it; what hides does; a wall before
@@ -1249,9 +1288,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.All(rows, row => Assert.Equal(1, row.Light / row.ExpectedLight, 0.05));
         Assert.All(rows, row => Assert.Equal(row.ExpectedThrough, row.Through, 0.02));
 
-        // From orbit: two patches 400 m across with their tops on the ground, 600 m apart, the second giving its own light. A black metal reflects nothing.
+        // From orbit: two patches 400 m across with their tops on the ground, 600 m apart, the second giving its own light, too
+        // little for its colour to be held. A black metal reflects nothing.
         const double Height = 400_000;
-        const double Glow = 5_000;
+        const double Glow = 500;
         for (var s = 0; s < 2; s++)
         {
             var glowing = new Material { BaseColor = new float4(0, 0, 0, 1), Metallic = 1, Emissive = new float3((float)(s * Glow)) };

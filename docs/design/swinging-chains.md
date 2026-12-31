@@ -1,6 +1,6 @@
 # Swinging chains
 
-Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners, an animal's loose parts (`ChainPlan.Of`) and shapes to bump against built; the cloak [planned](../plans/m4-swinging-chains.md) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
+Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners, an animal's loose parts (`ChainPlan.Of`) and shapes to bump against built; the cloak has a page of its own ([cloaks.md](cloaks.md)) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
 
 What hangs swings: a rope, a lantern on a belt, a tail, a mane, a banner. A **Chain** is bones that hang one on another. Each lags behind what it hangs on, falls, takes the wind, and is pulled back to its place in the pose if the game wants it.
 
@@ -77,7 +77,7 @@ A joint takes 0.06 µs a step in a tail that is pulled back on a moving body, an
 
 **Shapes**, for a cloak of 25 joints and 6 of them: 16 to 118 exact tests a step and 115 to 145 comparisons of boxes, the most with the wind from behind, when it lies on the legs (counted, 12 s each of 11 cases). Testing every bone against every shape in every round took 900. What that is in time: not measured yet (`Animation.ChainJointOnShapes`).
 
-**Linked chains take more** than that, for their threads and six rounds a step: not measured yet (`Animation.ChainJointInWind` is linked now).
+**Linked chains take more** than that, for their threads and six rounds a step: 0.39 µs a joint and step for a banner (`Animation.ChainJointInWind`), 0.43 µs for a cloak that the wind presses on six shapes (`Animation.ChainJointOnShapes`), on the same core [M, 2026-12-31].
 
 **The sample's banner** in wind, its bending and its shadow included, on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, from the tower's foot, with and without it by turns, three rounds of 8 s in one launch [M, 2026-12-30]: −0.002, +0.059 and +0.059 ms on a GPU Frame of 17.3 ms at the median, up to +0.12 at p95. The main thread took 0.03 to 0.06 ms more, before the slanting threads and with three rounds a step instead of six.
 
@@ -86,6 +86,7 @@ A joint takes 0.06 µs a step in a tail that is pulled back on a moving body, an
 `ChainPlan.IsLinked` makes chains side by side one piece of cloth, as they are listed:
 
 - **Threads across,** from each joint to the one beside it, may slacken but not stretch: by half their length for a cloak that falls in folds, by a tenth for a banner with a rod in its hem (`ChainPlan.Slack`). A step ties them and straightens the chains by turns, six times, from the one side and from the other; the bones' lengths have the last word. Three times let threads stretch by 9% in a storm of 25 m/s along the cloth, six by less than 5%.
+- **Spare cloth:** `ChainPlan.Fullness` lets them go farther apart than at rest, as folds open. 0 by default, for cloth that hangs flat; 0.15 for a [cloak](cloaks.md).
 - **Slanting threads** too, from each joint to the one above the one beside, 2% longer than at rest at most. Without them nothing kept the cloth square: in gusts a banner leaned over sideways like a rack of loose slats, up to nearly level (seen in a clip, 2026-12-30; no still showed it).
 - **The air pushes by how squarely the cloth faces it,** worked out from the joints around. Of what blows along it only 4% counts. So a banner edge-on to the wind hangs and flutters, and one that faces it lifts.
 
@@ -102,11 +103,12 @@ Shapes = [new ChainShape("leftUpperLeg", From: Vector3.Zero, To: new Vector3(0, 
 - **The search comes first.** Boxes about whole chains are held against boxes about shapes, then single bones; only what is left takes the exact test, the nearest places of two lines. So a chain at the back never meets the front of a calf.
 - **Pushed twice a step,** in the second and the fifth of its six rounds, so that the threads have a round left each time to pull even again. In the last two rounds, at the same price, threads were stretched by 16%.
 - **A bone is pushed, not a joint:** both its ends by their share, so no leg slips through between two joints.
+- **Shapes are met as they will be a step on.** What is drawn of a chain is a step old, and the body is drawn as it is now. In a sharp turn at a run a knee goes by 5 cm in a step, and a cloak's edge was drawn 2.6 cm inside the thigh that had pushed it out in full; now by 0.2 cm at most. Each chain counts from where it will hang then: in a turn a shoulder goes 1 cm farther in a step than the body does.
 - **A push leaves no speed behind.** What lies on a shape goes along with it and slides on it, slowed by a tenth a step. With the speed left in, cloth hopped on a leg.
 - **Shapes move evenly within a Frame,** as what a chain hangs on does: at 30 Frames a second a thigh doesn't jump into the cloth.
 - **Where a chain hangs nearer to a shape than its `Radius`,** its first bone keeps only as far as it hangs, and a push does less the nearer it is to there. Pushed out all the way, the cloak's top flew 2 cm to and fro from Frame to Frame. Hang a chain where no shape comes: a lantern on a belt 6 cm above the hip joint hung inside the thigh whenever a sharp turn threw it up.
 - **Few and large ones.** Between two that overlap a joint has nowhere to go.
-- **For a cloak** [trial, headless, 2026-12-30]: a spine, hips, thighs down to the tunic's hem and calves, with 3 cm of `Radius` and a `Slack` of 0.2. Without shapes the cloak of a person at 3 m/s with 7 m/s of wind behind gets 16 cm into the legs. With them nothing gets in by more than 0.3 cm in any of 11 cases: walk, run, turns, stops, leaps, wind from every side, at 60 and at 30 Frames a second. With 1.5 cm it was up to 2.2 cm. Without the calves a run got 3.4 cm in.
+- **For a cloak** they are measured from the clothes beneath: [cloaks.md](cloaks.md).
 
 ## Banners
 
@@ -131,8 +133,8 @@ var plan = new ChainPlan { Chains = [.. banner.Strips.Select(strip => new Chain(
 
 - Chains bump against the body they hang on, and not against walls, the ground, another body or each other. A banner is hung where it has room to swing.
 - Shapes can stretch a single thread between linked chains for a moment, by up to 7% as somebody turns right about, where cloth alone gives 5%.
-- What is wedged between two shapes in a steady wind never quite rests: the middle of a cloak's hem, between the calves of somebody who stands, moves by up to 4 mm a Frame.
-- Between two chains the cloth itself is tested against nothing: over a thigh it may lie up to 2 cm lower than they do [calc]. The room of 3 cm covers it.
+- What is wedged between two shapes in a steady wind never quite rests: a hem between two calves moved by up to 4 mm a Frame. A cloak's third capsule fills that gap.
+- Between two chains the cloth itself is tested against nothing: over a thigh it may lie up to 2 cm lower than they do [calc]. So chains hang where something sticks out, and keep some room.
 - No chain hangs on another one, and none has branches.
 - A rope doesn't wind up: a bone turns the shortest way.
 - A bone's mass counts half at either end, so a single short bone swings a little slower than a stick would.

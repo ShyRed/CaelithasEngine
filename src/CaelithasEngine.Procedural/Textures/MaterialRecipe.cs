@@ -69,6 +69,28 @@ public enum MaterialTemplate
     /// Wood gone grey outdoors: fine fibres along v, some washed out and pale, and a few short dark cracks. One repeat is 40 cm.
     /// </summary>
     GreyWood,
+
+    /// <summary>
+    /// Woven and fulled wool, such as a tunic's or a cloak's: a twill of threads 2.5 mm wide with dark gaps between them, some thicker and some thinner, and worn
+    /// and felted patches a few centimetres wide, which show from farther off. A grey of about 0.45 on average that the cloth's own colour, such as a mesh's vertex
+    /// colours, is multiplied by. One repeat is half a metre.
+    /// </summary>
+    Wool,
+
+    /// <summary>
+    /// Tanned leather, such as a boot's or a belt's: a grain of 3 mm, fine creases, and worn places that are paler and rougher. A grey of about 0.6 on average that
+    /// the leather's own colour is multiplied by. One repeat is half a metre.
+    /// </summary>
+    Leather,
+
+    /// <summary>Wood ash: pale grey flakes and crumbs with dark gaps between them, and bits of coal. One repeat is about 30 cm.</summary>
+    Ash,
+
+    /// <summary><see cref="Charcoal"/> of the same Seed under a coat of grey ash: black in its cracks and where the coat fell off.</summary>
+    AshenCoal,
+
+    /// <summary>What glows on <see cref="Charcoal"/> of the same Seed, in the albedo: orange cracks, dull red around them, nothing where it cooled.</summary>
+    Embers,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

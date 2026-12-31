@@ -440,7 +440,7 @@ void placeParticles(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
             float start = view->localLook.x;
             float own = max(brightnessOf(glow), 1e-9);
             float whole = own * most * view->sky.w;
-            float shows = whole > start ? start * pow(whole / start, 0.0625) * pow(max(whole / (4000.0 * start), 1.0), 0.1875) : min(start, 8.0 * whole);
+            float shows = whole > start ? holdGlow(whole, start) : min(start, 8.0 * whole);
 
             // Fewer sheets shine more each, but not all of what is left out, or they would be white.
             o.glow.rgb = glow * (shows / own * lerp(1.0, 0.52, o.directed.x) * beside * draw.beat * before.a * thin * sqrt(draw.dense));
