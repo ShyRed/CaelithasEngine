@@ -48,7 +48,8 @@ public readonly record struct SheetOpening(float AroundFrom, float AroundTo, flo
 /// <para>
 /// Columns are spread from one edge to the other and rows from one end to the other, so an edge or a hem lies in the same place in every Detail
 /// Level; only what is between gets coarser. Make a level by the same Sheet <c>with</c> fewer <see cref="Rows"/> and <see cref="Columns"/>.
-/// Normals come from the surface, so every level is shaded alike.
+/// Normals come from the surface, so every level is shaded alike; where a level is too coarse for what the surface does between two rows, take
+/// them from the quads instead (<see cref="HasQuadNormals"/>).
 /// </para>
 /// <para>
 /// The outer side is the one that <c>around × along</c> points to, by the right hand: outwards for a <see cref="Loft"/>'s skin and for a
@@ -84,6 +85,12 @@ public sealed record Sheet
     /// follow the surface. Several that touch make one with more corners. They lie inside the <see cref="Part"/>, off its edges.
     /// </summary>
     public ImmutableArray<SheetOpening> Openings { get; init; } = [];
+
+    /// <summary>
+    /// Whether its normals come from the quads as they are laid, each as much as it is large, and not from the surface. For a level whose quads are
+    /// wider than the surface's folds: a normal from inside a crease that the quads cut across would darken all of them. Off by default.
+    /// </summary>
+    public bool HasQuadNormals { get; init; }
 
     /// <summary>How thick it is, in metres: with an inner side and a hem along every edge. 0 leaves the outer side alone, open at its edges.</summary>
     public float Thickness { get; init; }

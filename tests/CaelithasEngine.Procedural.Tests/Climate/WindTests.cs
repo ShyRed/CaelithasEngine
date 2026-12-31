@@ -18,13 +18,15 @@ public sealed class WindTests
     private static readonly BodyRecipe Earthlike = BodyRecipe.Temperate with { Seed = 47 };
     private static readonly BodyWeather Earths = new(SharedBodies.Bake(Earthlike, 32), Earthlike);
 
-    // The hash is a Golden Test of Gameplay Output, as WeatherTests' is of the weather. Without what the sun moves the bits are those from before there was any.
+    // The hash is a Golden Test of Gameplay Output, as WeatherTests' is of the weather. Without the ground's drag, and without what the sun moves, the bits are
+    // those from before there was any.
     [Theory]
-    [InlineData(1, "b34cf0817d398925d45e8bacb55c8628")]
-    [InlineData(0, "369e1bed2f21fd53d0553852b69aa510")]
-    public void Air_AtASpotAndTime_IsOneForEveryReader(double sun, string golden)
+    [InlineData(1, 1, "7ff13b7686f8f1c346fcc6e8ae638eaa")]
+    [InlineData(0, 1, "b34cf0817d398925d45e8bacb55c8628")]
+    [InlineData(0, 0, "369e1bed2f21fd53d0553852b69aa510")]
+    public void Air_AtASpotAndTime_IsOneForEveryReader(double drag, double sun, string golden)
     {
-        var weather = new BodyWeather(SharedBodies.Bake(Earthlike, 32), Earthlike, new WeatherRecipe { Breezes = sun, SlopeWinds = sun, Thermals = sun });
+        var weather = new BodyWeather(SharedBodies.Bake(Earthlike, 32), Earthlike, new WeatherRecipe { GroundDrag = drag, Breezes = sun, SlopeWinds = sun, Thermals = sun });
         var random = new Random(4);
         var spots = Enumerable.Range(0, 800).Select(k => (Place: Direction(DetMath.Asin((2 * random.NextDouble()) - 1) / Degree, 360 * random.NextDouble()), Altitude: (double)(k % 40 * (k % 40)), Time: WindTime.AtRealPace(new((k - 400) * 987_654_321_987L)))).ToArray();
         var steady = new SteadyWind(new Plain()) { Mean = new double3(4, -7, 3), Seed = 9 };
@@ -172,6 +174,39 @@ public sealed class WindTests
         var flat = BodyRecipe.Ocean with { Seed = 2 };
         var ocean = new BodyWeather(SharedBodies.Bake(flat, 16), flat);
         Assert.All((double3[])[place, Direction(40, 70), Direction(-80, 10)], at => Assert.Equal((default(double3), 0.0), (ocean.GroundAt(at).Slope, ocean.GroundAt(at).Above)));
+    }
+
+    // Measured: 3.3 m/s at Earth's land stations, which among crops and trees is 3.9 to 4.3 over open grass, and 6.6 at buoys.
+    [Fact]
+    public void Drag_SlowsTheAirOverLand_WithoutAStepAtACoastOrUpwards()
+    {
+        var height = new BodyField(SharedBodies.Bake(Earthlike, 32), "height");
+        var random = new Random(8);
+        var (land, sea, lands, seas) = (0.0, 0.0, 0, 0);
+        for (var k = 0; k < 40_000; k++)
+        {
+            var place = Direction(DetMath.Asin((2 * random.NextDouble()) - 1) / Degree, 360 * random.NextDouble());
+            var time = WindTime.AtRealPace(new((long)(random.NextDouble() * 365 * 86_400 * Second)));
+            var isLand = height.Sample(place) > 0;
+            var wind = Length(Earths.Air(place, 10, time, new WindGround { Roughness = isLand ? 0.03 : 0.0002 }).Mean);
+            (land, lands, sea, seas) = isLand ? (land + wind, lands + 1, sea, seas) : (land, lands, sea + wind, seas + 1);
+        }
+
+        Assert.InRange(land / lands, 4, 4.5);
+        Assert.InRange(sea / seas, 6.4, 7.2);
+
+        // A glider climbs out of it: more of the wind is left with every metre, and all of it from where no ground is felt.
+        var still = new WeatherRecipe { Breezes = 0, SlopeWinds = 0 };
+        var (braked, free) = (new BodyWeather(SharedBodies.Bake(Earthlike, 32), Earthlike, still), new BodyWeather(SharedBodies.Bake(Earthlike, 32), Earthlike, still with { GroundDrag = 0 }));
+        var noon = WindTime.AtRealPace(new(50_000 * Second));
+        double Left(double3 place, double altitude) => Length(braked.MeanWind(place, altitude, noon)) / Length(free.MeanWind(place, altitude, noon));
+        var inland = Enumerable.Range(0, 200).Select(k => Direction(50, 1.8 * k)).MinBy(place => Left(place, 10));
+        Assert.InRange(Left(inland, 10), 0.6, 0.8);
+        Assert.All(Enumerable.Range(1, 120), k => Assert.InRange(Left(inland, 10 + (10 * k)) - Left(inland, 10 * k), -1e-9, 0.01));
+        Assert.Equal(1, Left(inland, 1_000), 1e-9);
+
+        // And whoever walks round the body on the parallel of 50 degrees, over every coast there, meets no step in 5 km.
+        Assert.All(Enumerable.Range(0, 5_000), k => Assert.InRange(Math.Abs(Left(Direction(50, k * 0.072), 10) - Left(Direction(50, (k + 1) * 0.072), 10)), 0, 0.02));
     }
 
     private static double Length(double3 v) => Math.Sqrt(double3.Dot(v, v));

@@ -143,7 +143,7 @@ public sealed class SwingingChains
         foreach (var leg in skeleton.Legs)
         {
             (isLeg[leg.Upper], isLeg[leg.Lower], isLeg[leg.Foot]) = (true, true, true);
-            isLeg[leg.Cannon < 0 ? leg.Foot : leg.Cannon] = true;
+            isLeg[leg.Cannon < 0 ? leg.Foot : leg.Cannon] = isLeg[leg.Hoof < 0 ? leg.Foot : leg.Hoof] = true;
         }
 
         var swings = new bool[bones.Length];

@@ -66,7 +66,7 @@ public sealed class BodyRegionsTests : IDisposable
             ISurface Exact(NodeId node) => ground.TryGround(node, out var surface) ? surface : throw new InvalidOperationException($"{node} isn't there");
         }
 
-        Assert.All(hashes, hash => Assert.Equal("1fca7891bd6362343d09ce3369d68a5e", hash));
+        Assert.All(hashes, hash => Assert.Equal("1b83e0f4aa14d10f51e7e06a413b6eb8", hash));
     }
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,

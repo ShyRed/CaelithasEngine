@@ -38,7 +38,7 @@ internal sealed unsafe class MistPass : IDisposable
     private readonly ViewPass _views;
     private readonly GraphResource _scene;
     private readonly GraphResource _depth;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkSampler _nearest;
     private readonly VkSampler _linear;
     private readonly VkDescriptorSetLayout _setLayout;
@@ -70,13 +70,7 @@ internal sealed unsafe class MistPass : IDisposable
         (_gpu, Grid) = (gpu, grid);
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-            _module = module;
-        }
+        _module = new PipelineShader(_device, shader);
 
         _nearest = CreateSampler(VkFilter.Nearest);
         _linear = CreateSampler(VkFilter.Linear);
@@ -184,7 +178,6 @@ internal sealed unsafe class MistPass : IDisposable
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
         table.vkDestroySampler.Invoke(handle, _nearest, null);
         table.vkDestroySampler.Invoke(handle, _linear, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
     // What View v's mist takes, or false where there is none to draw.
@@ -450,12 +443,10 @@ internal sealed unsafe class MistPass : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = entry },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = entry },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return _module.CreateCompute(cache, info);
         }
     }
 
@@ -466,8 +457,8 @@ internal sealed unsafe class MistPass : IDisposable
         fixed (byte* fragment = "mistFragment\0"u8)
         {
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _module, Name = fragment };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -507,9 +498,7 @@ internal sealed unsafe class MistPass : IDisposable
                 DynamicState = &dynamic,
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return _module.CreateGraphics(cache, info);
         }
     }
 

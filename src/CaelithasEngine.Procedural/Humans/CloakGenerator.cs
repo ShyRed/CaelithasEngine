@@ -23,21 +23,25 @@ public sealed class CloakGenerator : Generator<CloakRecipe, CloakBundle>
     /// <summary>The material slot of the brooch.</summary>
     public const uint Clasp = 1;
 
-    private static readonly DetailBudgets Budgets = new(6_000, 2_000, 700, 260);
+    private static readonly DetailBudgets Budgets = new(7_000, 2_400, 800, 260);
 
-    private static ReadOnlySpan<int> Rows => [44, 24, 14, 8];
+    private static ReadOnlySpan<int> Rows => [32, 20, 12, 8];
 
-    private static ReadOnlySpan<int> Columns => [64, 36, 20, 12];
+    private static ReadOnlySpan<int> Columns => [100, 54, 28, 12];
 
     private static ReadOnlySpan<int> Rim => [16, 12, 8, 5];
 
-    private static ReadOnlySpan<float> Switches => [0.35f, 0.14f, 0.05f, 0];
+    // The third has three columns a fold, which leaves little of one: so late that it isn't drawn at Low, which switches four times as early, as far as a camera stands behind its player.
+    private static ReadOnlySpan<float> Switches => [0.35f, 0.04f, 0.02f, 0];
 
     /// <inheritdoc/>
     public override string Id => "cloak";
 
     /// <inheritdoc/>
     public override int Version => 1;
+
+    /// <inheritdoc/>
+    public override int LookRevision => 1;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">A value is out of its range.</exception>
@@ -82,12 +86,14 @@ public sealed class CloakGenerator : Generator<CloakRecipe, CloakBundle>
             var mesh = MeshDraft.Take(scratch, 2 * Budgets.Of(0), 3 * Budgets.Of(0));
             var spots = new SheetSpot[2 * Budgets.Of(0)];
             mesh.StartPart(Cloth);
-            var sheet = new Sheet { Rows = Rows[level], Columns = Columns[level], Part = static _ => (0, 1), Keep = [CloakDrape.Roll, CloakDrape.Free] };
+
+            // A coarse level's quads cut across the folds. Normals from inside those would look away from who sees them, and mirror the sky as pale lines.
+            var sheet = new Sheet { Rows = Rows[level], Columns = Columns[level], Part = static _ => (0, 1), Keep = [CloakDrape.Roll, CloakDrape.Free], HasQuadNormals = level > 0 };
             var first = mesh.Lay(sheet, drape.At, spots);
             for (var v = first; v < mesh.VertexCount; v++)
             {
                 var (along, around) = (spots[v - first].Along, spots[v - first].Around);
-                mesh.Vertices[v] = mesh.Vertices[v] with { Color = Rgba(cloak.Colour * drape.Light(along, around)) };
+                mesh.Vertices[v] = mesh.Vertices[v] with { Color = Rgba(cloak.Colour * drape.Light(along, around)), TexCoord0 = drape.Cut(along, around) / HumanMeshGenerator.TileMetres };
                 mesh.Weigh(v, drape.Weigh(along, around));
             }
 

@@ -94,7 +94,7 @@ Built (B10b, part 2).
 
 ## Wind near the ground
 
-What blows at a spot, with its gusts, and what height, forest, slope and summit make of it: [wind.md](wind.md). `At` tells the wind of an area only, as a station on open level land measures it at 10 m.
+What blows at a spot, with its gusts, and what height, forest, slope and summit make of it: [wind.md](wind.md). `At` tells the wind of an area only, as a station on open level land there would measure it at 10 m.
 
 ## Gameplay fields and accumulated state
 

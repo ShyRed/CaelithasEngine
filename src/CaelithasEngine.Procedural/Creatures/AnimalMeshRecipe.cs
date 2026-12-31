@@ -9,11 +9,16 @@ namespace CaelithasEngine.Procedural.Creatures;
 [VisualOutput]
 public readonly record struct AnimalMeshRecipe(AnimalRecipe Animal, AnimalCoat? Coat = null) : IRecipe
 {
+    /// <summary>How much finer the mesh is than usual, from 1, the default, to 2.5. At 1 it has cells of a 105th of the height and 8,000 triangles near by. A large animal one stands beside, such as a horse, wants more.
+    /// Triangles grow with its square (<see cref="AnimalMeshGenerator.BudgetsAt"/>), and so do the seconds it takes.</summary>
+    public float Fineness { get; init; } = 1;
+
     /// <inheritdoc/>
     public void Write(ref RecipeWriter writer)
     {
         Animal.Write(ref writer);
         writer.Write(Coat is not null);
         Coat?.Write(ref writer);
+        writer.Write(Fineness);
     }
 }

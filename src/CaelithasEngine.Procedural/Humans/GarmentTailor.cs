@@ -159,7 +159,11 @@ public sealed class GarmentTailor
         {
             // An opening is round at both ends only if there are rows close to them. Instead of the stops: the two may lie too near each other.
             var (from, reach) = (wrap.Opening.From, wrap.Opening.To - wrap.Opening.From);
-            keep = level < 2 ? [from, from + (0.03f * reach), from + (0.12f * reach), from + (0.88f * reach), from + (0.97f * reach), from + reach] : [from, from + (0.1f * reach), from + (0.9f * reach), from + reach];
+
+            // The coarsest two have one more halfway to the peak: straight from there to the brow they would cut through the round of a head, and what lies under it would show.
+            keep = level < 2
+                ? [from, from + (0.03f * reach), from + (0.12f * reach), from + (0.88f * reach), from + (0.97f * reach), from + reach]
+                : [(wrap.From + from) / 2, from, from + (0.1f * reach), from + (0.9f * reach), from + reach];
         }
 
         return new Sheet
