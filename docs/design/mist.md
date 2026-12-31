@@ -1,6 +1,6 @@
 # Mist with light shafts
 
-Status: **built**, on by default at Ultra in the sample (maintainer, 2026-12-28) · A layer of mist over an Atmosphere's ground, lit by the sun or moon and by fires and lamps through their shadow maps, so crowns, walls and trunks throw shafts. A part of [the sky](atmosphere-and-sky.md).
+Status: **built**, on by default at Ultra in the sample (maintainer, 2026-12-28; with the glow of fires, 2026-12-31) · A layer of mist over an Atmosphere's ground, lit by the sun or moon and by fires and lamps through their shadow maps, so crowns, walls and trunks throw shafts. A part of [the sky](atmosphere-and-sky.md).
 
 ## Why
 
