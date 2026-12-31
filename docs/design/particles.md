@@ -39,7 +39,7 @@ What must hit real things, such as leaves that settle, uses a dead list and an a
 
 ## Gameplay boundary
 
-The test is [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md): does anything the simulation reads, saves or sends depend on the particle? Rain, snow, mist, dust, spray, leaves, fireflies, splashes and ripples are Visual Output, on the GPU, client only. Hail and lava bombs that hurt are not particles: they are Gameplay Output, replicated events (kind, position, normal, Seed, Universe Time) that each client expands into its own look by hash. A GPU readback belongs to the frame thread and may feed audio or camera effects, never the simulation. Lightning is no particle either: a `LightningStrike` event drives a flash light, a bolt ribbon and sparks ([climate-and-weather.md](climate-and-weather.md)).
+The test is [ADR 0029](../adr/0029-exact-determinism-covers-gameplay-output.md): does anything the simulation reads, saves or sends depend on the particle? Rain, snow, mist, dust, spray, leaves, fireflies, splashes and ripples are Visual Output, on the GPU, client only. Hail and lava bombs that hurt are not particles: they are Gameplay Output, replicated events (kind, position, normal, Seed, Universe Time) that each client expands into its own look by hash. A GPU readback belongs to the frame thread and may feed audio or camera effects, never the simulation. Lightning is no particle either: a `LightningStrike` event drives a flash light, a bolt ribbon and sparks ([weather.md](weather.md)).
 
 ## Authoring
 

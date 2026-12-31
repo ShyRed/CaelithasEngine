@@ -34,7 +34,7 @@ About 33 days for the 26 planned: moving each reader over by itself (B10e, 3 day
 
 **Seams.** A `WeatherKind` says how large, how long, how many, where, and what it does at a point of itself. The engine places it, moves it, fades it in and out, and holds its mean. A `WeatherOverride` is laid on top with `BodyWeather.With(...)`, which gives a new weather that shares all tables; so forecasts, wind and rain see the same overrides.
 
-**Tests:** the same bits in any order and on eight threads; no allocation; as many systems asked on day 9000 as on day 1; rain, wind and warmth against the Climate; the largest step along walks over poles, cube edges and ring borders; a Kind of the game's own, leaving one out, overrides, no air. **Budget:** the aim was 2 µs a read and 20 ms to make. Built: 2.6 µs and 0.3 s [M], so 100 reads a Tick take 0.3 ms. The making belongs on a worker; B10b, which touches the Climate's winds anyway, can keep them in the Bake.
+**Tests:** the same bits in any order and on eight threads; no allocation; as many systems asked on day 9000 as on day 1; rain, wind and warmth against the Climate; the largest step along walks over poles, cube edges and ring borders; a Kind of the game's own, leaving one out, overrides, no air. **Budget:** the aim was 2 µs a read and 20 ms to make. Built: 2.5 µs and 0.3 s [M], so 100 reads a Tick take 0.3 ms. The making belongs on a worker; B10b, which touches the Climate's winds anyway, can keep them in the Bake.
 
 ## B10c: the wind, in detail
 

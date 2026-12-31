@@ -38,6 +38,7 @@ internal static class BenchmarkCatalog
         .. BodyMapReads.All(),
         .. BodyBakeWhole.All(),
         .. BodyGroundChunk.All(),
+        .. WeatherRead.All(),
         new ScatterForestNode(corner: false),
         new ScatterForestNode(corner: true),
         new PhysicsInForest(arrives: false),
