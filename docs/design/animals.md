@@ -1,6 +1,6 @@
 # Animals
 
-Status: a red deer hind and her coat (M4 slice B5) and a horse's body and strides (B9, pieces 1 and 2) are built; its mane and tail follow ([m4-horse.md](../plans/m4-horse.md)) · Package: `CaelithasEngine.Procedural` (`Creatures`) · Part of [creatures.md](creatures.md)
+Status: a red deer hind and her coat (M4 slice B5) and a horse's body and strides (B9, pieces 1 and 2) are built; long hair has a page of its own ([hair.md](hair.md)) · Package: `CaelithasEngine.Procedural` (`Creatures`) · Part of [creatures.md](creatures.md)
 
 How an animal's bones, skin and coat come from a Body Plan. How it walks is in [gaits.md](gaits.md), and what grazes together in [herds.md](herds.md).
 
@@ -44,4 +44,4 @@ All of it is data, off by default: the hind's and the barrel's bones, poses and 
 
 **The foreleg decides whether it can walk.** It is nearly straight at rest, so a blade that turned about its top, as the hind's does, lifted the shoulder as the leg reached ahead, and the body sank by 8 cm at every step. A blade turns about a point in its upper third. With that, and the elbow further back, it is under 3 cm.
 
-**Two coats,** as the breed has both: `AnimalCoat.ChestnutPaleLegs`, which the maintainer chose for the sample (2026-12-31), and `AnimalCoat.ChestnutDarkLegs`. The mane's and the tail's shapes are plain ones until they get hair.
+**Two coats,** as the breed has both: `AnimalCoat.ChestnutPaleLegs`, which the maintainer chose for the sample (2026-12-31), and `AnimalCoat.ChestnutDarkLegs`. The mane's and the tail's shapes are plain ones for an animal without a [Hair Plan](hair.md).

@@ -868,6 +868,10 @@ _Avoid_: skin (a Skin is a UI theme), pelt, livery
 A part of a Body Plan without bones that lies along another part and bends with it, such as a cropped mane on a neck. `AnimalCrest` says from where to where.
 _Avoid_: ridge (a landform), comb
 
+**Hair Plan**:
+Where long hair grows on an animal, how it lies and how it swings, tuft by tuft: a mane, a forelock, a tail, a fringe over a hoof. Look only and optional; the short hair all over is the Coat's. `HairPlan` holds it.
+_Avoid_: fur (that is the Coat), groom, hair card, wig
+
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
 _Avoid_: rig, armature

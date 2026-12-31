@@ -55,6 +55,37 @@ public sealed record ChainPlan
         };
     }
 
+    /// <summary>An animal's hair: its own chains, each about the way it lies, kept off neck, trunk and legs, and with them what hangs loose by the animal's plan, such as its tail.</summary>
+    /// <param name="animal">The animal.</param>
+    /// <param name="hair">Its hair, on whose skeleton the chains are.</param>
+    /// <returns>The plan, for the hair's skeleton; null if nothing swings.</returns>
+    public static ChainPlan? Of(Animal animal, HairBundle hair)
+    {
+        ArgumentNullException.ThrowIfNull(hair);
+        var loose = Of(animal);
+        if (loose is null && hair.Chains.IsEmpty)
+        {
+            return null;
+        }
+
+        return new ChainPlan
+        {
+            Chains =
+            [
+                // A tail with long hair is thick, keeps off the thighs and flies in the wind.
+                .. loose?.Chains.Select(chain => !hair.Loose.Contains(chain.Bones[0]) ? chain : chain with { Joints = [.. chain.Joints.Select(static joint => joint with { Air = 0.7f, Flutter = 0.2f, Radius = 0.08f })] }) ?? [],
+                .. hair.Chains.Select(static chain => new Chain(chain.Bones, chain.Tip, [.. chain.Bones.Select((_, at) => new ChainJoint
+                {
+                    // Held at its root and free at its end.
+                    PullBack = chain.How.PullBack * (1 + (1.5f * (1 - (at / (float)chain.Bones.Length)))), Drag = chain.How.Drag, Weight = 0, Air = chain.How.Air, Flutter = 0.2f, Radius = 0.012f,
+                })])),
+            ],
+            Shapes = Capsules(hair.Body),
+        };
+    }
+
+    private static ImmutableArray<ChainShape> Capsules(ImmutableArray<BodyCapsule> body) => [.. body.Select(static part => new ChainShape(part.Bone, part.From, part.To, part.FromRadius, part.ToRadius))];
+
     /// <summary>A cloak of wool: its strips linked, held to their place at the shoulders and free below, off the body and the clothes beneath.</summary>
     /// <param name="cloak">The cloak.</param>
     public static ChainPlan Of(CloakBundle cloak)
@@ -68,7 +99,7 @@ public sealed record ChainPlan
         {
             Chains = [.. cloak.Strips.Select((strip, at) => new Chain(strip.Bones, strip.Tip, Hangs(at == 0 || at == cloak.Strips.Length - 1 ? braid : wool, strip.Bones.Length)))],
             IsLinked = true, Slack = 0.2f, Fullness = 0.15f, Joint = wool,
-            Shapes = [.. cloak.Body.Select(static part => new ChainShape(part.Bone, part.From, part.To, part.FromRadius, part.ToRadius))],
+            Shapes = Capsules(cloak.Body),
         };
 
         static ImmutableArray<ChainJoint> Hangs(ChainJoint cloth, int bones) => [cloth with { PullBack = 3, Drag = 3 }, .. Enumerable.Repeat(cloth, bones - 1)];
