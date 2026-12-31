@@ -20,7 +20,8 @@ public sealed class ShaderCodeTests
     // What the start-up noise probe spills, in bytes. It has since it was made, and works.
     private const long NoiseProbeScratch = 48_896;
 
-    // The faults as the driver wrote them (26.12.1), and a read as it has to be.
+    // The faults as the driver wrote them (26.12.1), and a read as it has to be. Those without the instructions' bits are written by hand in its form: a 0 on
+    // one path of an if, right on both, a 0 that no thread reads through, two pointers' halves, a half as an offset, a loop, and numbers.
     [Theory]
     [InlineData(
         """
@@ -53,9 +54,90 @@ public sealed class ShaderCodeTests
         	v_add_co_u32 v13, vcc_lo, v44, s2       ;  d70f6a0d 0000052c
         	v_add_co_ci_u32_e64 v14, vcc_lo, 0, s3, vcc_lo ;  d5286a0e 01a80680
         	global_load_dword v12, v[13:14], off    ;  dc308000 0c7d000d
-        	global_load_dword v4, v13, s[2:3] offset:144 ;  dc308090 0402000d
+        	global_load_dword v4, v44, s[2:3] offset:144 ;  dc308090 0402002c
         """,
         null)]
+    [InlineData(
+        """
+        	v_cmp_gt_f32_e32 vcc_lo, 0, v2
+        	s_and_saveexec_b32 s13, vcc_lo
+        	s_cbranch_execz _L18
+        	v_mov_b32_e32 v32, 0
+        	v_mov_b32_e32 v33, 0
+        _L18:
+        	s_andn2_b32 exec_lo, s13, exec_lo
+        	v_mov_b32_e32 v32, s10
+        	v_mov_b32_e32 v33, s11
+        	s_mov_b32 exec_lo, s13
+        	global_load_dwordx4 v[37:40], v[32:33], off offset:112
+        """,
+        "11: global_load_dwordx4 v[37:40], v[32:33], off offset:112 reads near address 0 on one path")]
+    [InlineData(
+        """
+        	v_cmp_gt_f32_e32 vcc_lo, 0, v2
+        	s_and_saveexec_b32 s13, vcc_lo
+        	s_cbranch_execz _L18
+        	v_mov_b32_e32 v32, s4
+        	v_mov_b32_e32 v33, s5
+        _L18:
+        	s_andn2_b32 exec_lo, s13, exec_lo
+        	v_mov_b32_e32 v32, s10
+        	v_mov_b32_e32 v33, s11
+        	s_mov_b32 exec_lo, s13
+        	global_load_dwordx4 v[37:40], v[32:33], off offset:112
+        """,
+        null)]
+    [InlineData(
+        """
+        	s_mov_b64 s[12:13], exec
+        	v_mov_b32_e32 v33, 0
+        	v_cmpx_gt_f32_e32 0, v2
+        	s_cbranch_execz _L20
+        	global_load_dwordx2 v[32:33], v1, s[10:11] offset:96
+        	global_load_dword v5, v[32:33], off
+        _L20:
+        	s_mov_b64 exec, s[12:13]
+        	v_mov_b32_e32 v7, v33
+        """,
+        null)]
+    [InlineData(
+        """
+        	s_load_dwordx4 s[4:7], s[0:1], 0x10
+        	v_mov_b32_e32 v8, s4
+        	v_mov_b32_e32 v9, s7
+        	global_store_dword v[8:9], v3, off
+        """,
+        "4: global_store_dword v[8:9], v3, off reads or writes through half of another pointer")]
+    [InlineData(
+        """
+        	s_load_dwordx2 s[2:3], s[0:1], 0x7c
+        	v_mov_b32_e32 v13, s2
+        	global_load_dword v4, v13, s[2:3] offset:144
+        """,
+        "3: global_load_dword v4, v13, s[2:3] offset:144 reads or writes through half of another pointer")]
+    [InlineData(
+        """
+        	s_load_dwordx2 s[2:3], s[0:1], 0x7c
+        	v_mov_b32_e32 v8, s2
+        	v_mov_b32_e32 v9, s3
+        	s_mov_b32 s12, exec_lo
+        _L10:
+        	v_readfirstlane_b32 s4, v8
+        	v_readfirstlane_b32 s5, v9
+        	v_cmpx_eq_u32_e64 s4, v8
+        	global_load_dwordx2 v[8:9], v1, s[4:5] offset:8
+        	s_andn2_wrexec_b32 s12, s12
+        	s_cbranch_execnz _L10
+        	s_endpgm
+        """,
+        null)]
+    [InlineData(
+        """
+        	v_mul_f32_e32 v8, v1, v2
+        	v_mul_f32_e32 v9, v1, v3
+        	global_load_dword v4, v[8:9], off
+        """,
+        "3: global_load_dword v4, v[8:9], off can't be followed")]
     public void A_wrong_device_address_is_found_in_the_machine_code_and_a_right_one_is_not(string code, string? fault)
     {
         var found = AmdMachineCode.Faults(code);

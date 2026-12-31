@@ -32,7 +32,7 @@ Rules 1, 3 and 5 are checked by a test. 2, 4 and 6 are for the review.
 | **Machine code:** every pipeline the engine can make, compiled by AMD's driver for null devices of RDNA 1 and 2, read by `AmdMachineCode` | By hand on a development machine before a first draw; on CI only if the licence allows it | AMD's `amdvlk64.dll`, no chip |
 | **First draw** | One scene in one process on the real chip | The procedure below |
 
-The forms test (`ShaderFormTests`) starts with a list of today's places, which may only get shorter. `AmdMachineCode` knows two faults by their look and [gets the general question](#step-5-machine-code-for-all-pipelines).
+The forms test (`ShaderFormTests`) starts with a list of today's places, which may only get shorter. `AmdMachineCode` asks of every address whether both its halves belong together ([step 5](#step-5-machine-code-for-all-pipelines)).
 
 ## Steps
 
@@ -80,18 +80,18 @@ Today every pass of a Frame goes in one submit, two Frames may be on their way, 
 
 ## Step 5: machine code for all pipelines
 
-The proof showed that a null device compiles as the chip's driver does, and that `AmdMachineCode` misses a fault. The engine can't start on a null device: it has no surface and can't present [R, PAL]. So its pipelines are recorded elsewhere and made again there.
+The proof showed that a null device compiles as the chip's driver does, and that `AmdMachineCode` missed a fault. The engine can't start on a null device: it has no surface and can't present [R, PAL]. So its pipelines are recorded elsewhere and made again there.
 
 | Part | What it does | Needs |
 | --- | --- | --- |
-| **a. A reader that follows the addresses** | Walks every path of the machine code, across labels and branches. Each address of a load or store must come from both halves of one 64-bit address on **every** path that reaches it. Else it is a finding: "0 on one path", "half of another", or "can't follow" | Nothing. Pieces of the proof's machine code are its test cases |
+| **a. A reader that follows the addresses:** built | Walks every path of the machine code, across labels and branches. Each address of a load or store must come from both halves of one 64-bit address on **every** path that reaches it. Else it is a finding: "0 on one path", "half of another", or "can't follow" | Nothing. Its test cases are short pieces in the driver's form |
 | **b. The recording** | `ShaderCode` stands before Vulkan's functions already. It writes down each pipeline as Vulkan gets it: modules, layouts, constants, formats, samples. The PR tier's `Gpu` tests do it on the software renderer and keep the file with its commit | Nothing. No pipeline depends on the GPU's vendor, only on formats and samples |
 | **c. The replay** | A headless test makes every recorded pipeline on a null device and hands the machine code to the reader. It refuses a file of another commit, any device but the one named, and a pipeline that gave no machine code | AMD's driver: the maintainer's yes, and a start signal for each run |
 
 **Rules for a and c:**
 
-- **The reader is tried on the proof first:** A, C and E of P, H and S and H's D must each have a finding; every B, every F, S's D and all of N none. If it can't tell them apart, it isn't used.
-- **A 0 isn't always a fault:** the compiler may fill a register for threads that never use it. A finding means a person reads that place, and a false one goes on a list with its reason. The list is bound to the machine code's hash, so a changed shader is read again.
+- **The reader was tried on the proof first:** A, C and E of P, H and S and H's D had to have findings, and every B, every F, S's D and all of N none. It is so. Then 509 accesses of the clean texts were broken one at a time, by a 0, by another pointer's half and, where each thread has an address of its own, by a 0 for some threads only: it found every one.
+- **A 0 isn't always a fault:** the compiler may fill a register for threads that never use it. The reader follows a single thread and its masks, and so tells most of these apart. A finding means a person reads that place, and a false one goes on a list with its reason. The list is bound to the machine code's hash, so a changed shader is read again.
 - **Every form a Graphics Quality uses is recorded:** the mist's and the clouds' levels, the scatter with and without its probe, each Shading Preset, one and four samples. A form that a shader's constants allow and nobody recorded fails the test.
 - **Two null devices:** `RAPHAEL:gfx1036` for RDNA 2, whose code was that of `NAVI21:gfx1030` in all 20 texts, and `NAVI10:gfx1010` for RDNA 1, not tried yet.
 - **The driver's own cache** goes to a folder of the run (`AMD_VK_PIPELINE_CACHE_PATH`, by the Linux source), so nothing old answers and nothing is left on the system drive. Whether Windows' driver obeys is looked at in the first run.
