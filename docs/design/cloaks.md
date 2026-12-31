@@ -37,7 +37,7 @@ A game sets length, flare, folds, colours and where the strips hang (`Cloak`). U
 | Front edges | 1.6 times as heavy, as by a braid, and pulled back a little all the way down | Without it an edge thrown behind the arm in a sharp turn stayed there |
 | 3.5 cm of room, `Slack` 0.2 | Between cloth and capsules; how much closer strips may come | With 1.5 cm the hem got 2 cm in; with a `Slack` of 0.5 a cloak fell together to half its width |
 
-**In the sample** the cloak takes half of the wind, as the banner does. A Scripted Run leaves it off with `--cloak off`.
+**In the sample** it is of the same wool as the clothes beneath (`MaterialTemplate.Wool`), so it brings no texture of its own. It takes half of the wind, as the banner does. A Scripted Run leaves it off with `--cloak off`.
 
 ## Cost
 
@@ -46,7 +46,6 @@ About 190 exact tests a step at most and 230 to 260 comparisons of boxes, for 35
 ## Known limits
 
 - **Folds are part of its shape at rest.** They swing with the chains, but none comes or goes as the cloth moves.
-- **One plain colour,** no weave. Wool comes with the clothes beneath.
 - **It goes through walls,** and the ground if it is long enough.
 - **Nothing lies on an arm that lifts it:** cloth can't be thrown over an arm or a shoulder.
 - **Sitting and riding** haven't been tried.

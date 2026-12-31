@@ -199,18 +199,18 @@ internal sealed partial class PlayerFigure(GameContext game) : IDisposable
             // By HumanMeshGenerator's slots: cloth, eyes, leather.
             _materials ??= [Of(_wool, WoolBrightness), new Material { Roughness = 0.12f }, Of(_leather, LeatherBrightness)];
             (_mesh, _level) = (game.Rendering.CreateMesh(bundle, _materials, finestLevel: level), level);
-            _cloakMaterials ??= [new Material { Roughness = 0.92f, DoubleSided = true }, new Material { Roughness = 0.35f, Metallic = 1, DoubleSided = true }];
+            _cloakMaterials ??= [Of(_wool, WoolBrightness, isDoubleSided: true), new Material { Roughness = 0.35f, Metallic = 1, DoubleSided = true }];
             _cloakMesh = game.Rendering.CreateMesh(cloak.Mesh, _cloakMaterials, finestLevel: level);
         }
     }
 
-    private Material Of(MaterialTextures maps, float brightness)
+    private Material Of(MaterialTextures maps, float brightness, bool isDoubleSided = false)
     {
         var orm = game.Rendering.CreateTexture(maps.OcclusionRoughnessMetallic);
         return new Material
         {
             BaseColor = new(brightness, brightness, brightness, 1), BaseColorTexture = game.Rendering.CreateTexture(maps.Albedo), NormalTexture = game.Rendering.CreateTexture(maps.Normal),
-            MetallicRoughnessTexture = orm, OcclusionTexture = orm, HeightScale = 0,
+            MetallicRoughnessTexture = orm, OcclusionTexture = orm, HeightScale = 0, DoubleSided = isDoubleSided,
         };
     }
 
