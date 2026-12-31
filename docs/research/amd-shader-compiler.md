@@ -2,6 +2,8 @@
 
 Date: 2026-12-31. Why shaders of ours hang RDNA 2 GPUs, and what avoids the whole class instead of one case at a time. The steps are in [amd-safe-shaders.md](../plans/amd-safe-shaders.md), every source with what it says in [amd-shader-compiler-sources.md](amd-shader-compiler-sources.md).
 
+**Issue numbers:** #142, #144, #402, #494, #533 and #597 are ours; #35, #108, #115, #131, #133, #134, #137, #140, #141 and #153 are on AMD's tracker, `GPUOpen-Drivers/AMD-Gfx-Drivers`.
+
 **Legend:** [R] read in the source named. [O] measured by the reporter named, not by us. [W] measured by us before. [G] our guess. Nothing was run for this write-up: no GPU, no driver, no build.
 
 ## In short
