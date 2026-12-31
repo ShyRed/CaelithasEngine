@@ -80,13 +80,13 @@ About 3 min on an AMD integrated GPU (RDNA 2).
 
 ## New shaders on an AMD GPU
 
-Before a new or changed terrain, water or Effects shader **draws on an AMD GPU for the first time**, let its driver compile it and read the machine code. The GPU does no work in this test, as every submit is refused, so nothing can lose the device:
+Before a new or changed shader, of any pass, **draws on an AMD GPU for the first time**, let its driver compile it and read the machine code. The GPU does no work in this test, as every submit is refused, so nothing can lose the device:
 
 ```bash
 VK_LOADER_DRIVERS_SELECT="*amd*" dotnet test -c Release --project tests/CaelithasEngine.Rendering.Tests --filter-class "*.ShaderCodeTests"
 ```
 
-- **What it covers:** every form of the terrain's and the water's pipelines, what the Views draw meshes with, the Effects', and what a renderer makes at its start. Another pass is covered once the test makes it (`ShaderCode` sees every pipeline of the device).
+- **What it covers:** every entry point of the engine's shaders, in every form of the terrain's and the water's pipelines, and with one and four samples per pixel for the Views' meshes. `Renderer.MakeEveryPipeline` makes them, and CI fails when an entry point is left out. A game's own shaders aren't covered.
 - **What it finds:** the two address faults in [gpu-workarounds.md](gpu-workarounds.md) that lost the device or drew nonsense, and registers spilled to scratch memory. `AmdMachineCode` says what they look like. Nothing found is no proof: the first draw is still one process and one scene, with [careful submits](device-and-swapchain.md#when-the-gpu-hangs): `--careful-submits` for a Scripted Run, `CAELITHAS_CAREFUL_GPU=1` for tests. Prefer the Scripted Run: its Run Log has the pass on the disk even if the computer goes down, and tests keep no Run Log.
 - **`SHADER_CODE=<folder>`** keeps the machine code, one file a stage.
 - **When it finds something:** the line is the driver's fault, not the shader's. Change how the shader comes to that address until the machine code is right, and note it in gpu-workarounds.md.
