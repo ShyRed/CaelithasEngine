@@ -77,7 +77,7 @@ A joint takes 0.06 µs a step in a tail that is pulled back on a moving body, an
 
 **Shapes**, for a cloak of 25 joints and 6 of them: 16 to 118 exact tests a step and 115 to 145 comparisons of boxes, the most with the wind from behind, when it lies on the legs (counted, 12 s each of 11 cases). Testing every bone against every shape in every round took 900. What that is in time: not measured yet (`Animation.ChainJointOnShapes`).
 
-**Linked chains take more** than that, for their threads and six rounds a step: not measured yet (`Animation.ChainJointInWind` is linked now).
+**Linked chains take more** than that, for their threads and six rounds a step: 0.39 µs a joint and step for a banner (`Animation.ChainJointInWind`), 0.43 µs for a cloak that the wind presses on six shapes (`Animation.ChainJointOnShapes`), on the same core [M, 2026-12-31].
 
 **The sample's banner** in wind, its bending and its shadow included, on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, from the tower's foot, with and without it by turns, three rounds of 8 s in one launch [M, 2026-12-30]: −0.002, +0.059 and +0.059 ms on a GPU Frame of 17.3 ms at the median, up to +0.12 at p95. The main thread took 0.03 to 0.06 ms more, before the slanting threads and with three rounds a step instead of six.
 

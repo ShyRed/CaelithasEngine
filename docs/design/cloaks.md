@@ -39,7 +39,7 @@ A game sets length, flare, folds, colours and where the strips hang (`Cloak`). U
 
 ## Cost
 
-About 190 exact tests a step at most and 230 to 260 comparisons of boxes, for 35 joints and 10 shapes (counted, 2026-12-30). What that is in time: not measured yet. The mesh has 5,700 triangles near by, then 1,800, 600 and 200. Making it takes 1.5 to 2 s of a worker, most of it for the person's mesh, which it makes a second time to measure it.
+About 190 exact tests a step at most and 230 to 260 comparisons of boxes, for 35 joints and 10 shapes (counted, 2026-12-30). In time, on somebody who stands in the meadow in the wind, 3 m from the camera, on an AMD integrated GPU (RDNA 2) at Low, 1280 × 720, with and without it by turns, three rounds of 8 s in one launch [M, 2026-12-31]: −0.25, −0.42 and −0.04 ms of a GPU Frame of 25 ms, −0.09, −0.12 and +0.03 ms of the main thread. So it costs less than these scatter; it hides about as much grass as it takes to draw. Its chains take 0.43 µs a joint and step on one core of the desktop (`Animation.ChainJointOnShapes`, 25 joints and 6 shapes), so about 0.03 ms a Frame at 60 a second for 35 joints [calc]. Not measured: somebody who runs, and more than one cloak. The mesh has 5,700 triangles near by, then 1,800, 600 and 200. Making it takes 1.5 to 2 s of a worker, most of it for the person's mesh, which it makes a second time to measure it.
 
 ## Known limits
 
