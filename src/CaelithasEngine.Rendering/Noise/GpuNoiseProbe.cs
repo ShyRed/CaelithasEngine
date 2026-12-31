@@ -167,7 +167,7 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
         {
             // A run outlasted its timeout. Destroying what the GPU may still use is worse than leaking it.
             var fence = _fence;
-            if (table.vkWaitForFences.Invoke(handle, 1, &fence, true, (nint)DisposeWaitNanoseconds) != VkResult.Success)
+            if (_gpu.IsLost || table.vkWaitForFences.Invoke(handle, 1, &fence, true, (nint)DisposeWaitNanoseconds) != VkResult.Success)
             {
                 return;
             }

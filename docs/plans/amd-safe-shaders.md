@@ -32,7 +32,7 @@ Rules 1, 3 and 5 are checked by a test. 2, 4 and 6 are for the review.
 | **Machine code:** every pipeline the engine can make, compiled by AMD's driver for null devices of RDNA 1 and 2, read by `AmdMachineCode` | By hand on a development machine before a first draw; on CI only if the licence allows it | AMD's `amdvlk64.dll`, no chip |
 | **First draw** | One scene in one process on the real chip | The procedure below |
 
-The forms test starts with a list of today's places, which may only get shorter. `AmdMachineCode` knows two faults by their look. It gets the general question: does every address in a load or store come from both halves of one 64-bit address? What it can't follow counts as a finding.
+The forms test (`ShaderFormTests`) starts with a list of today's places, which may only get shorter. `AmdMachineCode` knows two faults by their look. It gets the general question: does every address in a load or store come from both halves of one 64-bit address? What it can't follow counts as a finding.
 
 ## Steps
 
@@ -43,7 +43,7 @@ Each step is one pull request. S is up to a day of a session's work, M two or th
 | # | Step | Files | Size | Risk |
 | --- | --- | --- | --- | --- |
 | 1 | **One entry point per module.** Cut the compiled module down for each use, as `SpirvFloats` and `SpirvInvariance` edit it today. Bodies keep every bit; the cache and Slang's work stay as they are | New `Shaders/SpirvEntryPoint.cs`; one helper that makes modules, for the 28 places that do it now | M | Low. Goldens must not change |
-| 2 | **A hang stays small** (below) | `GpuTestLock.cs`, `Swapchain.cs`, `GpuDevice.cs`, `RenderingFeature.cs` | M | Low |
+| 2 | **A hang stays small** (below): built, see [device-and-swapchain.md](../design/device-and-swapchain.md#when-the-gpu-hangs) and [gpu-tests.md](../design/gpu-tests.md#after-a-lost-gpu) | `GpuTestLock.cs`, `Swapchain.cs`, `GpuDevice.cs`, `RenderingFeature.cs` | M | Low |
 | 3 | **No null addresses** | `GrassDraw.cs`, `InteractionField.cs`, `GpuScatter.cs`, `ViewPass.Cull.cs` (a cascade's View), their shaders' tests for null | S | Low |
 | 4 | **Forms test** with its shrinking list | `tests/CaelithasEngine.Rendering.Tests/Shaders/` | S | None |
 | 5 | **Machine code for all pipelines, without the chip** | `ShaderCode.cs`, `ShaderCodeTests`, `AmdMachineCode`, each pass's pipelines reachable from the test | M | The test's run starts AMD's compiler, on a named start signal only |
@@ -55,10 +55,10 @@ Each step is one pull request. S is up to a day of a session's work, M two or th
 
 **Most at risk in main today** ([counts](../research/amd-shader-compiler-spirv.md#main-today)):
 
-1. `starVertex` and `skyObjectsFragment`: the only load of a whole struct with addresses, behind other entry points, and lost before.
+1. `starVertex` and `skyObjectsFragment`: a load of a whole struct with addresses, and lost before.
 2. The water: `waterPrepassVertex` takes 17 addresses out of buffers, `waterFragment` 13 and follows them 172 times.
 3. The ground: `prepassVertex` 11, `texturedFragment` 9, with several casts, and lost or wrong twice before.
-4. The grass: two or three addresses in each of its large shaders, and a null one while nothing presses it.
+4. The grass: eight of its entry points load `GrassNode` whole, with two addresses, and it gets a null address while nothing presses it.
 
 They draw today, so main's form works by its present register assignment, not by a rule. Any change to them is a new shader.
 

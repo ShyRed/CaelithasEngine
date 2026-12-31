@@ -335,6 +335,6 @@ internal sealed unsafe class ExposurePass : IDisposable
         public uint SkyWeight;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Open == 0 ? nameof(Open) : null;
+            GpuDevice.IsNull(Open) ? nameof(Open) : null;
     }
 }

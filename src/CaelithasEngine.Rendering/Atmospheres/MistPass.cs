@@ -521,6 +521,6 @@ internal sealed unsafe class MistPass : IDisposable
         public float4 LastView;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            View == 0 ? nameof(View) : null;
+            GpuDevice.IsNull(View) ? nameof(View) : null;
     }
 }

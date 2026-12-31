@@ -789,13 +789,13 @@ internal sealed unsafe class GpuScatter : IDisposable
         public float4 Base;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Words == 0 ? nameof(Words) :
-            Heights == 0 ? nameof(Heights) :
-            Points == 0 ? nameof(Points) :
-            Candidates == 0 || Candidates == zeros ? nameof(Candidates) :
-            Instances == 0 || Instances == zeros ? nameof(Instances) :
-            Counts == 0 || Counts == zeros ? nameof(Counts) :
-            Probe == 0 || Probe == zeros ? nameof(Probe) :
-            Rows == 0 ? nameof(Rows) : null;
+            GpuDevice.IsNull(Words) ? nameof(Words) :
+            GpuDevice.IsNull(Heights) ? nameof(Heights) :
+            GpuDevice.IsNull(Points) ? nameof(Points) :
+            GpuDevice.IsNull(Candidates) || Candidates == zeros ? nameof(Candidates) :
+            GpuDevice.IsNull(Instances) || Instances == zeros ? nameof(Instances) :
+            GpuDevice.IsNull(Counts) || Counts == zeros ? nameof(Counts) :
+            GpuDevice.IsNull(Probe) || Probe == zeros ? nameof(Probe) :
+            GpuDevice.IsNull(Rows) ? nameof(Rows) : null;
     }
 }

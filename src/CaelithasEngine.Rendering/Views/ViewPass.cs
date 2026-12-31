@@ -1594,16 +1594,16 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public float4 LocalLook;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Materials == 0 ? nameof(Materials) :
-            Ambient == 0 ? nameof(Ambient) :
-            PreviousGroups == 0 ? nameof(PreviousGroups) :
-            TerrainMotion == 0 ? nameof(TerrainMotion) :
-            TerrainLooks == 0 ? nameof(TerrainLooks) :
-            MeshData == 0 ? nameof(MeshData) :
-            Placements == 0 || Placements == zeros ? nameof(Placements) :
-            PlacementsLeft == 0 || PlacementsLeft == zeros ? nameof(PlacementsLeft) :
-            Clouds.SunThrough == 0 ? "Clouds.SunThrough" :
-            Clouds.TerrainWater == 0 ? "Clouds.TerrainWater" : null;
+            GpuDevice.IsNull(Materials) ? nameof(Materials) :
+            GpuDevice.IsNull(Ambient) ? nameof(Ambient) :
+            GpuDevice.IsNull(PreviousGroups) ? nameof(PreviousGroups) :
+            GpuDevice.IsNull(TerrainMotion) ? nameof(TerrainMotion) :
+            GpuDevice.IsNull(TerrainLooks) ? nameof(TerrainLooks) :
+            GpuDevice.IsNull(MeshData) ? nameof(MeshData) :
+            GpuDevice.IsNull(Placements) || Placements == zeros ? nameof(Placements) :
+            GpuDevice.IsNull(PlacementsLeft) || PlacementsLeft == zeros ? nameof(PlacementsLeft) :
+            GpuDevice.IsNull(Clouds.SunThrough) ? "Clouds.SunThrough" :
+            GpuDevice.IsNull(Clouds.TerrainWater) ? "Clouds.TerrainWater" : null;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
@@ -1682,14 +1682,14 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong Meshes;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            View == 0 ? nameof(View) :
-            Instances == 0 ? nameof(Instances) :
-            Groups == 0 ? nameof(Groups) :
-            Visible == 0 ? nameof(Visible) :
-            Materials == 0 ? nameof(Materials) :
-            Dfg == 0 ? nameof(Dfg) :
-            DrawMaterials == 0 ? nameof(DrawMaterials) :
-            Meshes == 0 ? nameof(Meshes) : null;
+            GpuDevice.IsNull(View) ? nameof(View) :
+            GpuDevice.IsNull(Instances) ? nameof(Instances) :
+            GpuDevice.IsNull(Groups) ? nameof(Groups) :
+            GpuDevice.IsNull(Visible) ? nameof(Visible) :
+            GpuDevice.IsNull(Materials) ? nameof(Materials) :
+            GpuDevice.IsNull(Dfg) ? nameof(Dfg) :
+            GpuDevice.IsNull(DrawMaterials) ? nameof(DrawMaterials) :
+            GpuDevice.IsNull(Meshes) ? nameof(Meshes) : null;
     }
 }
 

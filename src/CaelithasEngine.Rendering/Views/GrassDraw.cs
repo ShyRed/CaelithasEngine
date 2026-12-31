@@ -1192,8 +1192,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         public float4 East;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            Field == 0 ? nameof(Field) :
-            Ground == 0 ? nameof(Ground) : null;
+            GpuDevice.IsNull(Field) ? nameof(Field) :
+            GpuDevice.IsNull(Ground) ? nameof(Ground) : null;
     }
 
     // grass.slang's GrassView, 224 bytes.
@@ -1217,8 +1217,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         public ulong LayBefore;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            LayNow == 0 ? nameof(LayNow) :
-            LayBefore == 0 ? nameof(LayBefore) : null;
+            GpuDevice.IsNull(LayNow) ? nameof(LayNow) :
+            GpuDevice.IsNull(LayBefore) ? nameof(LayBefore) : null;
     }
 
     // grass.slang's push constants.
@@ -1245,13 +1245,13 @@ internal sealed unsafe class GrassDraw : IDisposable
         public uint QuadFirst;
 
         public readonly string? WrongAddress(ulong zeros) =>
-            View == 0 ? nameof(View) :
-            Groups == 0 ? nameof(Groups) :
-            Nodes == 0 ? nameof(Nodes) :
-            Items == 0 || Items == zeros ? nameof(Items) :
-            Blades == 0 || Blades == zeros ? nameof(Blades) :
-            Counts == 0 || Counts == zeros ? nameof(Counts) :
-            Settings == 0 ? nameof(Settings) : null;
+            GpuDevice.IsNull(View) ? nameof(View) :
+            GpuDevice.IsNull(Groups) ? nameof(Groups) :
+            GpuDevice.IsNull(Nodes) ? nameof(Nodes) :
+            GpuDevice.IsNull(Items) || Items == zeros ? nameof(Items) :
+            GpuDevice.IsNull(Blades) || Blades == zeros ? nameof(Blades) :
+            GpuDevice.IsNull(Counts) || Counts == zeros ? nameof(Counts) :
+            GpuDevice.IsNull(Settings) ? nameof(Settings) : null;
     }
 }
 
