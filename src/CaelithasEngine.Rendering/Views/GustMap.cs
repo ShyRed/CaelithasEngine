@@ -51,8 +51,8 @@ internal sealed class GustMap
     // Whether all that is in view is there.
     public bool IsWhole { get; private set; }
 
-    // Everything is worked out anew: for another source or body.
-    public void Forget()
+    // Everything is worked out anew: after a jump.
+    private void Forget()
     {
         foreach (var pattern in _patterns)
         {

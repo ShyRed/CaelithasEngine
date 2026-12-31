@@ -27,22 +27,26 @@ public sealed class WeatherTests
 
     // The hash is a Golden Test of Gameplay Output: other weather for the same body raises BodyWeather.Version. A game that leaves a part out has
     // the very bits it had before there was that part; with all of them out they are those of the systems alone but for the year's angle, whose last bits
-    // come from the orbit since there is a day.
+    // come from the orbit since there is a day. A body without a Body Map has the bits that a map of its own as small would give; the last row is a body unlike
+    // Earth in all: small, cold, thin-aired, with a day of 8 hours.
     [Theory]
     [InlineData("all", "c1b58363edf1202c7e47f75519ad724b")]
     [InlineData("no drag", "2138402c2c4a0b7d7de2ee14eec45b0d")]
     [InlineData("no drag or showers", "5b69cd702fa603d841c00df745927fd3")]
     [InlineData("no drag, showers, day or seasons", "c3984f0c9d4bda4ad30e2bca74a682a4")]
+    [InlineData("no map", "c1b58363edf1202c7e47f75519ad724b")]
+    [InlineData("no map, cold, fast and thin-aired", "647b153f5d82cd8f7fa13917f6de633e")]
     public void Weather_OfAPlaceAndTime_HasTheSameBitsInAnyOrderOnAnyThread(string parts, string golden)
     {
         var recipe = parts switch
         {
-            "all" => new WeatherRecipe(),
+            "all" or "no map" or "no map, cold, fast and thin-aired" => new WeatherRecipe(),
             "no drag" => new WeatherRecipe { GroundDrag = 0 },
             "no drag or showers" => new WeatherRecipe { GroundDrag = 0, Showers = null },
             _ => new WeatherRecipe { GroundDrag = 0, Showers = null, DaySwing = 0, RainSeasons = 0 },
         };
-        var weather = new BodyWeather(Map, Earthlike, recipe);
+        var unlike = new BodyRecipe { Seed = 6, Radius = 3_400_000, MeanTemperature = 225, Pressure = 0.02, OceanShare = 0.2, Orbit = new BodyOrbit { Light = 590, Day = 8 * 3_600, Tilt = 0.6 } };
+        var weather = Make();
         var places = Places(2_000, 5);
         var alone = new WeatherSample[places.Length];
         var allocated = ParallelAllocations.EachTime(() =>
@@ -53,7 +57,7 @@ public sealed class WeatherTests
             }
         });
 
-        var (other, together) = (new BodyWeather(Map, Earthlike, recipe), new WeatherSample[places.Length]);
+        var (other, together) = (Make(), new WeatherSample[places.Length]);
         Parallel.For(0, places.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, k => together[places.Length - 1 - k] = other.At(places[^(k + 1)], 100, TimeOf(places.Length - 1 - k)));
 
         Assert.Equal(alone, together);
@@ -65,6 +69,13 @@ public sealed class WeatherTests
         }
 
         Assert.Equal(golden, hash.ToString());
+
+        BodyWeather Make() => parts switch
+        {
+            "no map" => BodyWeather.WithoutMap(Earthlike),
+            "no map, cold, fast and thin-aired" => BodyWeather.WithoutMap(unlike, cells: 16),
+            _ => new BodyWeather(Map, Earthlike, recipe),
+        };
 
         // From 100 years before the epoch to 100 years after it.
         static UniverseTime TimeOf(int k) => new((k - 1_000) * 877L * Hour + (k * 1_234_567L));

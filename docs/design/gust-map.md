@@ -16,7 +16,8 @@ Grass, trees and particles bend by thousands, and none of them can ask the [air]
 
 ## How it goes
 
-- **`Renderer.Air`** takes the body's frame, the weather or a `SteadyWind`, and the Frame's `WindTime`. Without it nothing is made. With it the grass bends by the map, and `Renderer.WindAt` answers what hangs with the same air at its own place. Trees, clouds and Effects still go by `Renderer.Wind` until they move over, so a game sets both to one wind.
+- **`Renderer.Air`** takes the body's frame, the weather or a `SteadyWind`, and the Frame's `WindTime`. Without it nothing is made. With it the grass bends by the map, and `Renderer.WindAt` answers what hangs with the same air at its own place. Trees, clouds and Effects still go by `Renderer.Wind` until they move over, so a game sets both to one wind; `Wind.Towards` eases that one, so that no tree jerks.
+- **Another source,** such as a weather with one more `WeatherOverride`, starts nothing anew: a pattern's numbers hang on its Seed and the place alone. A `SteadyWind` with `BodyWeather.GustSeedOf` goes over into a body's weather without a trace.
 - **A pattern lasts two minutes** and has no strength when it comes in, so its texels are filled while it grows and none is made ahead.
 - **After a jump,** as on landing, all is missing at once. 256 texels a Frame are filled for all Views together, nearest first, and the gusts reach out from the camera by half a texel a Frame, so they grow in and never pop.
 - **No Frame in flight reads a texel that is being written.** Gusts end 6 texels inside the window's edge, and only what left the window is written over. That holds up to near 2 km/s, or 72 m within the Frames in flight; a faster camera may see a far gust of another place for a Frame. Every write is flushed, as the memory needn't be coherent.
