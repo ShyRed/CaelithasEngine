@@ -68,12 +68,14 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     private Material[]? _cloakMaterials;
     private MeshInstance? _cloakShown;
     private int _bones;
+    private BoneNames? _names;
     private PoseLayer? _fingers;
     private Clip? _hands;
     private double _fist;
     private PoseLayer? _arm;
     private TorchHand? _hand;
     private bool _holdsTorch;
+    private RestMovements? _sits;
     private PoseLayers? _layers;
     private GenerationScheduler? _scheduler;
     private MeshBundle? _made;
@@ -87,6 +89,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
 
     // Whether they wear their cloak: without it nothing of it is moved or drawn.
     public bool WearsCloak { get; set; } = true;
+
+    // Which way they face.
+    public double3 Heading => _heading;
 
     // Whether they can be seen.
     public bool IsMade => _moves is not null && _cloak is not null && (_mesh is not null || (_made is not null && !_isDrawn));
@@ -118,8 +123,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     public (double3 Flame, double3 Way)? Torch => _shown is null || _moves is null ? null : _hand!.Hold(_moves.Pose);
 
     // walker: where the player is. ground: exact, for the feet. feet: where their body stands or flies, and on what. velocity: how they move, in m/s, with a leap or a fall in it. isInAir: whether nothing carries them.
+    // bench: where they sit down or walk to do so; null for nowhere. isSeen: false while one looks from their own eyes.
     [HotPath]
-    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds)
+    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, BenchSeat? bench = null, bool isSeen = true)
     {
         Make();
         if (_moves is not { } moves)
@@ -127,11 +133,16 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
             return;
         }
 
+        if (bench is { IsFitted: false })
+        {
+            bench.Fit(moves.Pose.Skeleton, _names!);
+        }
+
         var up = walker.Direction;
         // Only its level part says where to: what is left of a leap on the spot is rounding, and points anywhere.
         var along = velocity - (up * double3.Dot(velocity, up));
         var speed = along.Length();
-        var wanted = speed > 0.1 ? along * (1 / speed) : _heading;
+        var wanted = bench?.Faces ?? (speed > 0.1 ? along * (1 / speed) : _heading);
         _heading -= up * double3.Dot(_heading, up);
         _heading = _heading.Length() > 0.1 ? _heading * (1 / _heading.Length()) : walker.Heading;
         var left = wanted == default ? 0 : Math.Atan2(double3.Dot(double3.Cross(_heading, wanted), up), double3.Dot(_heading, wanted));
@@ -143,14 +154,30 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
         moves.Frame(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), feet, double3.Dot(velocity, up), isInAir, seconds);
+        if (bench is { IsBusy: true })
+        {
+            var (often, pose) = (bench.IsSitting ? 1 : 0, moves.Pose);
+            _sits!.Stand(pose, seconds * bench.Share, often);
+            _sits.Apply(pose, seconds, often);
+            bench.Apply(pose, seconds);
+        }
+
         CloseHands(moves, speed, seconds);
         _layers!.Apply(moves.Pose, seconds);
         if (WearsCloak)
         {
+            BenchSeat.Lay(_hangs!, bench);
             _hangs!.Apply(moves.Pose, up * -Gravity, game.Rendering.WindAt(new UniversePosition(frame, moves.Pose.Origin)) * Sheltered, seconds);
         }
 
-        Show(moves, frame);
+        if (isSeen)
+        {
+            Show(moves, frame);
+        }
+        else
+        {
+            Hide();
+        }
     }
 
     // The faster they go, the more their hands close. A leap, a fall and a landing bend the fingers themselves, so these give way to them.
@@ -349,9 +376,10 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     private void Take(Human human, CloakBundle cloak, TravellerMoves moves)
     {
         _bones = human.Skeleton.Bones.Length;
-        _moves = moves;
+        (_moves, _names) = (moves, cloak.Names);
+        _sits = new RestMovements(cloak.Skeleton, cloak.Names, BenchSeat.AtEase, Traveller.Seed) { IsStanding = false };
         _layers = new PoseLayers(cloak.Skeleton, cloak.Names);
-        _hangs = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak), Traveller.Seed);
+        _hangs = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak) with { Things = BenchSeat.Things }, Traveller.Seed);
         _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
         _fingers = _layers.Add(HandPose.Fingers);
         _fingers.Play(_hands = Hands(human), fade: 0);
