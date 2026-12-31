@@ -22,12 +22,20 @@ public sealed partial class RunLogTests : IDisposable
         {
             app.Context.RunLog.SetFact("Graphics Quality", "High");
             Say(app, "Loaded " + Path.Combine(home, "saves", "one.save"));
+
+            // Said right before something that may take the computer down, a line is in the file at once.
+            app.Context.RunLog.FlushToDisk();
+            using (var file = new StreamReader(new FileStream(app.Context.RunLog.Path!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+            {
+                Assert.Contains("one.save", file.ReadToEnd(), StringComparison.Ordinal);
+            }
+
             Assert.Equal(0, app.Run());
         }
 
-        var file = Assert.Single(Directory.GetFiles(_folder.Path));
-        var log = File.ReadAllText(file);
-        Assert.EndsWith(".log", file, StringComparison.Ordinal);
+        var path = Assert.Single(Directory.GetFiles(_folder.Path));
+        var log = File.ReadAllText(path);
+        Assert.EndsWith(".log", path, StringComparison.Ordinal);
         Assert.Contains("Engine: CaelithasEngine ", log, StringComparison.Ordinal);
         Assert.Contains("Flags: --ticks --password --token" + Environment.NewLine, log, StringComparison.Ordinal);
         Assert.Contains("Graphics Quality: High", log, StringComparison.Ordinal);
