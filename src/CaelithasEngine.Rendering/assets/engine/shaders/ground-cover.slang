@@ -66,7 +66,9 @@ uint physical(int2 at, int side)
 [numthreads(64, 1, 1)]
 void groundCoverSplat(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
 {
-    CoverNode node = nodes[group.z];
+    CoverNode* node = &nodes[group.z]; // never by value: AMD's compiler gets a whole struct with addresses wrong (docs/plans/amd-safe-shaders.md, rule 3)
+    float4* ground = node->ground;
+    uint2* field = node->field;
     uint i = min((group.x * 64u) + thread.x, FieldSide - 1u);
     uint j = group.y;
     bool inside = (group.x * 64u) + thread.x < FieldSide;
@@ -74,14 +76,14 @@ void groundCoverSplat(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     uint qj = min(j / FieldPerQuad, Quads - 1u);
     float tx = float(i - (qi * FieldPerQuad)) / float(FieldPerQuad);
     float ty = float(j - (qj * FieldPerQuad)) / float(FieldPerQuad);
-    float3 p00 = node.ground[(qj * Samples) + qi].xyz;
-    float3 p10 = node.ground[(qj * Samples) + qi + 1u].xyz;
-    float3 p01 = node.ground[((qj + 1u) * Samples) + qi].xyz;
-    float3 p11 = node.ground[((qj + 1u) * Samples) + qi + 1u].xyz;
+    float3 p00 = ground[(qj * Samples) + qi].xyz;
+    float3 p10 = ground[(qj * Samples) + qi + 1u].xyz;
+    float3 p01 = ground[((qj + 1u) * Samples) + qi].xyz;
+    float3 p11 = ground[((qj + 1u) * Samples) + qi + 1u].xyz;
     float3 p = tx >= ty
         ? p00 + ((p10 - p00) * tx) + ((p11 - p10) * ty)
         : p00 + ((p11 - p01) * tx) + ((p01 - p00) * ty);
-    float3 q = p + node.offset.xyz;
+    float3 q = p + node->offset.xyz;
     float texel = east.w;
     float side = north.w;
     // Its texel on the lattice of a map centred on the anchor, which never moves while the camera walks, then on this map.
@@ -91,7 +93,7 @@ void groundCoverSplat(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     uint t = onMap ? physical(at, int(side)) : 0u;
     uint plane = uint(side) * uint(side);
 
-    uint2 word = node.field[(j * FieldSide) + i];
+    uint2 word = field[(j * FieldSide) + i];
     float density = float(word.x & 0xFFu);
     float height = float((word.x >> 8u) & 0xFFu);
     float w0 = float(word.y & 0xFFu);
@@ -102,7 +104,7 @@ void groundCoverSplat(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
     float3 colour = ((CoverKinds[0] * w0) + (CoverKinds[1] * w1) + (CoverKinds[2] * w2) + (CoverKinds[3] * w3)) / 255.0;
     float flowers = float((word.x >> 16u) & 0xFFu) * (flowerCover / 255.0);
     colour = lerp(colour, CoverFlowers[min(word.x >> 24u, 3u)], saturate(flowers));
-    float a = node.offset.w;
+    float a = node->offset.w;
     if (onMap)
     {
         InterlockedAdd(sums[t], uint((colour.r * a * ColourScale) + 0.5));
