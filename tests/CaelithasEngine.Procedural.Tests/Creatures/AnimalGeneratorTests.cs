@@ -116,7 +116,8 @@ public sealed class AnimalGeneratorTests
             var isMiddle = Math.Abs(at.X) < 0.03f * height && Math.Abs(at.Z) < 0.1f * height;
             Assert.True(!isMiddle || (at.Y > 0.8f * height ? red < 60 : red > 180), $"The coat at {at} is {red}, {green}, {blue}");
             var shank = Math.Abs(at.X) - (hock * height);
-            var isShank = at.Z < 0 && at.Y > 0.12f * height && at.Y < 0.25f * height && Math.Abs(shank) > 0.012f * height;
+            // Not a tail that hangs as low as that.
+            var isShank = names[weights[0].Bone].Contains("leg", StringComparison.Ordinal) && at.Z < 0 && at.Y > 0.12f * height && at.Y < 0.25f * height && Math.Abs(shank) > 0.012f * height;
             Assert.True(!isShank || (shank < 0 ? red > 2 * blue : blue > 2 * red), $"The coat of a leg at {at} is {red}, {green}, {blue}");
             Assert.True(at.Y > 0.03f * height || (weights[0].Share == BoneWeights.Whole && feet.Contains(weights[0].Bone)), $"The hoof at {at} moves with {names[weights[0].Bone]} by {weights[0].Share} of 255 only");
         }
