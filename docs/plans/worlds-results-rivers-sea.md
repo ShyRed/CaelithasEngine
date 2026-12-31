@@ -28,7 +28,7 @@ The coarse map sent all of a river's water on below a bay. A river that had ende
 | Such strips in any low ground | 492, 5,551 km | 438, 4,906 km |
 | Rivers that end on land or in under 4 m of water | 175 of 4,052 | 76 of 2,537 |
 
-- **The mouths that are gone** were mostly rivers that began in a bay with another one's water.
+- **1,441 mouths are gone,** 1,366 of them of rivers one cell of 10 km long that began before the coast with another one's water. Among the rest are 13 real rivers with 50 km and more on land: three are still large on other cells, four end in the sea sooner, six are small rivers of their region now.
 - **What still begins wide:** 84 leave a lake with water, all on Salt Lakes. 171 lie at hollows that are full only on the map, and 7 elsewhere.
 - **Rivers get shorter:** one that ran on past an inlet ends in it. 100 are shorter by 50 km and more, the longest by some 100 km; none of them ends on land. Ten short pieces inland, 101 to 157 m wide, fell under the size of a large river.
 - **Low ground alone isn't sea.** Said to be sea all the way below a river's first contact, ponds between mountains counted too, and rivers fell by up to 1,067 m. It has to hang together with the sea, over finished ground.
