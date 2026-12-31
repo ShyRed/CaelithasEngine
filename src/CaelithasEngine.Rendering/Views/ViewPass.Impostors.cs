@@ -29,7 +29,7 @@ internal sealed unsafe partial class ViewPass
     internal const int MeshBuckets = 18;
     internal const int ImpostorBucket = MeshBuckets;
 
-    private readonly VkShaderModule[] _impostorModules = new VkShaderModule[ShadingPreset.All.Length];
+    private readonly PipelineShader[] _impostorModules = new PipelineShader[ShadingPreset.All.Length];
     // Per Shading Preset, by its Index: the cards' shading draws and their pre-pass.
     private readonly VkPipeline[] _impostorPipelines = new VkPipeline[ShadingPreset.All.Length];
     private readonly VkPipeline[] _impostorPrepassPipelines = new VkPipeline[ShadingPreset.All.Length];
@@ -64,7 +64,7 @@ internal sealed unsafe partial class ViewPass
         {
             var shader = parts.Shaders[i];
             CheckShader(shader, "impostor", sizeof(DrawPush), "DrawPush");
-            _impostorModules[i] = CreateModule(shader);
+            _impostorModules[i] = new PipelineShader(_device, shader);
         }
 
         CreateImpostorPipelines();
@@ -108,12 +108,6 @@ internal sealed unsafe partial class ViewPass
         ref var table = ref _device.PInvoke;
         DestroyImpostorPipelines();
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _impostorLayout, null);
-        foreach (var module in _impostorModules)
-        {
-            table.vkDestroyShaderModule.Invoke(_device.Handle, module, null);
-        }
-    }
-
     // The cards' pipelines for the Views' samples per pixel.
     private void CreateImpostorPipelines()
     {
@@ -140,7 +134,7 @@ internal sealed unsafe partial class ViewPass
 
     // The card's pipeline: the corner as its one vertex attribute. Its pre-pass tests and writes reversed-Z depth early,
     // as a mesh's, and discards what its frames do not cover; its shading draw tests depth EQUAL and writes neither.
-    private VkPipeline CreateImpostorPipeline(VkPipelineCache cache, VkShaderModule module, int preset, bool prepass)
+    private VkPipeline CreateImpostorPipeline(VkPipelineCache cache, PipelineShader module, int preset, bool prepass)
     {
         fixed (byte* vertex = Entry(prepass, "impostorPrepassVertex\0"u8, "impostorVertex\0"u8, "impostorPlainPrepassVertex\0"u8, "impostorPlainVertex\0"u8))
         fixed (byte* fragment = Entry(prepass, "impostorPrepass\0"u8, "impostorFragment\0"u8, "impostorPlainPrepass\0"u8, "impostorPlainFragment\0"u8))
@@ -149,8 +143,8 @@ internal sealed unsafe partial class ViewPass
             var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &presetValue };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment, SpecializationInfo = &specialization };
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)PackedVertex.Bytes, InputRate = VkVertexInputRate.Vertex };
             var attribute = new VkVertexInputAttributeDescription { Location = 0, Binding = 0, Format = VkFormat.R32G32B32SFloat, Offset = (Brutal.ByteSize32)0 };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo
@@ -218,9 +212,7 @@ internal sealed unsafe partial class ViewPass
                 DynamicState = &dynamic,
                 Layout = _impostorLayout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return module.CreateGraphics(cache, info);
         }
     }
 }

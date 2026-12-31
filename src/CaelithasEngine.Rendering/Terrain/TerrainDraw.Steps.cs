@@ -169,7 +169,7 @@ internal sealed unsafe partial class TerrainDraw
     {
         private readonly TerrainDraw _draw;
         private readonly VkPipelineCache _cache;
-        private readonly VkShaderModule[] _water;
+        private readonly PipelineShader[] _water;
         private Thread[] _threads = [];
         private Action[] _parts = [];
         private int _next = -1;

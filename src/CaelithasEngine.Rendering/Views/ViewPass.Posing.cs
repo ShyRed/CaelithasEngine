@@ -25,7 +25,7 @@ internal sealed unsafe partial class ViewPass
     private const float LevelMargin = 0.98f;
 
     private readonly Ring[] _boneRings = new Ring[Swapchain.FramesInFlight];
-    private VkShaderModule _posingModule;
+    private PipelineShader _posingModule = null!;
     private VkPipelineLayout _posingLayout;
     private VkPipeline _posingPipeline;
 
@@ -46,7 +46,7 @@ internal sealed unsafe partial class ViewPass
         }
 
         CheckShader(shader, "posing", sizeof(PosingPush), nameof(PosingPush));
-        _posingModule = CreateModule(shader);
+        _posingModule = new PipelineShader(_device, shader);
         _posingLayout = CreateComputeLayout(null, 0, sizeof(PosingPush));
         _posingPipeline = CreateComputePipeline(_cache, _posingModule, _posingLayout, "main\0"u8, null);
         _hasPosing = true;
@@ -179,7 +179,6 @@ internal sealed unsafe partial class ViewPass
         ref var table = ref _device.PInvoke;
         table.vkDestroyPipeline.Invoke(_device.Handle, _posingPipeline, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _posingLayout, null);
-        table.vkDestroyShaderModule.Invoke(_device.Handle, _posingModule, null);
         foreach (var ring in _boneRings)
         {
             DestroyRing(ring);

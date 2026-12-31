@@ -249,7 +249,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly GraphResource _gbufferMaterials;
     private readonly GraphResource _gbufferMotion;
     // One per Shading Preset, by its Index.
-    private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
+    private readonly PipelineShader[] _modules = new PipelineShader[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
     // The mesh module's SPIR-V, whose vertex entry points say which attributes each pipeline gives (SpirvInterface).
     private readonly ReadOnlyMemory<byte> _meshSpirv;
@@ -340,7 +340,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             for (var i = 0; i < _modules.Length; i++)
             {
-                _modules[i] = CreateModule(shaders[i]);
+                _modules[i] = new PipelineShader(_device, shaders[i]);
             }
 
             // Set 0 the material table, set 1 the receivers' set: the shadow maps and the ambient's images.
@@ -797,12 +797,6 @@ internal sealed unsafe partial class ViewPass : IDisposable
         DestroyDrawPipelines();
         DestroyMultisampled();
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
-        foreach (var module in _modules)
-        {
-            table.vkDestroyShaderModule.Invoke(_device.Handle, module, null);
-        }
-    }
-
     [HotPath]
     private void RecordInto(in PassContext pass)
     {
@@ -1305,17 +1299,6 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _mayCast = new bool[_groupViews.Length];
     }
 
-    private VkShaderModule CreateModule(CompiledShader shader)
-    {
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(_device.PInvoke.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
-            return module;
-        }
-    }
-
     // Every pipeline that draws into the Views' targets but the Impostors' and terrain's: the meshes' and the hulls',
     // pre-pass and shading, and the sky's, for the current samples per pixel.
     private void CreateDrawPipelines()
@@ -1426,8 +1409,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
             var specialization = new VkSpecializationInfo { MapEntryCount = 3, MapEntries = entries, DataSize = (Brutal.ByteSize64)(3 * sizeof(uint)), Data = values };
             var module = _modules[sky ? 0 : preset];
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertexEntry, SpecializationInfo = &specialization };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragmentEntry, SpecializationInfo = &specialization };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertexEntry, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragmentEntry, SpecializationInfo = &specialization };
 
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)PackedVertex.Bytes, InputRate = VkVertexInputRate.Vertex };
             var attributes = stackalloc VkVertexInputAttributeDescription[5];
@@ -1517,9 +1500,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 DynamicState = &dynamic,
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return module.CreateGraphics(cache, info);
         }
     }
 
