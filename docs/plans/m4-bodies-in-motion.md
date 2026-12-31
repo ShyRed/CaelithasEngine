@@ -45,7 +45,7 @@ Days are nominal [A]. **Look:** Ref needs a Reference Set, OK the maintainer's a
 | B6 | [A herd](m4-herd.md), optional: grazing, keeping together, fleeing | Gameplay, Animation, sample | 8 | B5 | OK |
 | B7 | A ruined tower: openings, mortar, stepped footing, trees kept away. In two parts: the [Generator for stone buildings](../design/structures.md#stone-buildings), whole or as ruins, then the [tower in the sample](../design/structures.md#in-the-sample) | Procedural, sample | 5 | B1 | Ref, OK |
 | B8 | A person in hood or helm, a real Human; clips and blending; a camera behind them: [m4-person.md](m4-person.md) | several | 17 to 18 | B3, B4 | Ref, OK |
-| B9 | Horse, Seat, riding | Procedural, Physics, sample | 7 | B5, B8, B12 | Ref, OK |
+| B9 | Horse, Seat, riding: [m4-horse.md](m4-horse.md) | Procedural, Animation, Physics, sample | 16 | B5, B8, B12 | Ref, OK |
 | B12 | [Swinging chains](m4-swinging-chains.md): tails, mane, cloak, banner | Animation, sample | 7 | B8's camera | Ref, OK |
 | B11 | Bodies that [fall limp](../design/animation.md#bodies-that-fall-limp), and get up again: optional | Physics, Animation, sample | 5 | B5, B8 | OK |
 | B10 | The second half: weather core and wind, Gameplay waves, the transparent pass and clear water, boat, glider, cart, [cut into pieces](m4-weather.md) | several | about 33 | B3, W6a | Ref, OK |

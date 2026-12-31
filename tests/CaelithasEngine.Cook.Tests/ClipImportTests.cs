@@ -13,6 +13,7 @@ public sealed class ClipImportTests
     [Theory]
     [InlineData("glb", "\"loop\": true, \"end\": 1.1")]
     [InlineData("glb on the spot", "\"loop\": true, \"end\": 1.1")]
+    [InlineData("glb that reaches", "\"loop\": true, \"end\": 1.1")]
     [InlineData("bvh", "\"loop\": true, \"end\": 1.1")]
     [InlineData("bvh", "\"stride\": true")]
     [InlineData("glb", "\"stride\": true, \"start\": 0.3")]
@@ -47,9 +48,11 @@ public sealed class ClipImportTests
     // How far a bone points at most from where the figure's does, as a share of its length, if the clip begins at a time of the figure's.
     private static (float Off, string Worst) Farthest(ClipFile clip, float start)
     {
-        var farthest = (Off: 0f, Worst: "");
+        // A palm that is down with the arm held out faces the thigh with the arm down, and an arm swings about that very way.
+        var palms = ((string, float)[])[("left", 1), ("right", -1)];
+        var farthest = palms.SelectMany(palm => Enumerable.Range(0, clip.Keys).Select(key => (Off: Vector3.Distance(new Vector3(-palm.Item2, 0, 0), Vector3.Transform(-Vector3.UnitY, clip.Turn(clip.Bones.IndexOf(palm.Item1 + "Hand"), key))), Worst: $"the {palm.Item1} palm at key {key}"))).MaxBy(static palm => palm.Off);
         foreach (var (ours, theirs, held) in ((string, string, Vector3)[])
-            [("leftUpperArm", "upperarm_l", Vector3.UnitX), ("rightLowerArm", "lowerarm_r", -Vector3.UnitX), ("leftUpperLeg", "thigh_l", -Vector3.UnitY), ("rightLowerLeg", "calf_r", -Vector3.UnitY), ("chest", "spine_02", Vector3.UnitY)])
+            [("leftHand", "hand_l", Vector3.UnitX), ("rightHand", "hand_r", -Vector3.UnitX), ("leftUpperArm", "upperarm_l", Vector3.UnitX), ("rightLowerArm", "lowerarm_r", -Vector3.UnitX), ("leftUpperLeg", "thigh_l", -Vector3.UnitY), ("rightLowerLeg", "calf_r", -Vector3.UnitY), ("chest", "spine_02", Vector3.UnitY)])
         {
             var hangs = held == Vector3.UnitY ? held : -Vector3.UnitY;
             for (var key = 0; key < clip.Keys; key++)
@@ -132,7 +135,7 @@ public sealed class ClipImportTests
     {
         var isModel = file.StartsWith("glb", StringComparison.Ordinal);
         var name = isModel ? "walk.glb" : "walk.bvh";
-        var content = isModel ? WalkingFigure.Glb(4, file.EndsWith("spot", StringComparison.Ordinal)) : Encoding.UTF8.GetBytes(WalkingFigure.Bvh(4));
+        var content = isModel ? WalkingFigure.Glb(4, file.EndsWith("spot", StringComparison.Ordinal), file.EndsWith("reaches", StringComparison.Ordinal)) : Encoding.UTF8.GetBytes(WalkingFigure.Bvh(4));
         var asset = Assert.Single(Import($"{{ \"source\": \"{name}\", \"clips\": {{ \"walk\": {{ {how} }} }} }}", name, content));
         Assert.Equal("people/moves.walk.clip", asset.Name.Value);
         Assert.True(ClipFile.TryRead(asset.Content, out var clip, out var problem), problem);

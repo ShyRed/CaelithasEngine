@@ -36,6 +36,10 @@ internal sealed class ViewContent
     public Wind Wind;
     public readonly GustDrift Gusts = new();
 
+    // The air whose gusts the maps hold, once a game hands it in; nothing reads them yet but tests.
+    public AirField? Air;
+    public GustMaps? GustMaps;
+
     // Seconds into the wind's period (FoliageWind.Period) to sway at, in place of the clock's: a golden holds it.
     public double? WindSeconds;
     public Exposure Exposure = Exposure.Daylight;
@@ -466,6 +470,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         PrepareBakeOrder(views.Count);
         PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y * _content.DetailScale : 0);
         PrepareInteraction();
+        _content.GustMaps?.Update(_content);
         if (_content.Grass is { } grass)
         {
             var atlas = grass.CardMaterial;

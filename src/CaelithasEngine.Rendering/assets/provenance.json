@@ -215,6 +215,14 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/gust-map.slang",
+      "kind": "shader",
+      "title": "The gusts round a camera, as any shader reads them from the map that the processor fills",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/scatter.slang",
       "kind": "shader",
       "title": "GPU Scatter: Matern II thinning per Node, appending into the instance pool",

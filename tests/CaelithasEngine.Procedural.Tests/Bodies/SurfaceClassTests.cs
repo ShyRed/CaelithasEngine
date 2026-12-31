@@ -38,9 +38,15 @@ public sealed class SurfaceClassTests
     [InlineData("Hokitika", 11.8, 7.5, 16.0, 2731, "temperate rain forest")]
     [InlineData("Moscow", 6.3, -6.2, 19.7, 712, "temperate forest")]
     [InlineData("New York", 13.7, 1.3, 26.2, 1150, "temperate forest")]
-    public void Default_AtAPlaceOnEarth_GivesWhatGrowsThere(string place, double mean, double coldest, double warmest, double rain, string expected)
+    [InlineData("a wall at Cairo", 22.5, 14.4, 29.2, 25, "dry rock", 50)]
+    [InlineData("a wall at Vostok", -54.8, -66.9, -31.6, 22, "dry rock", 50)]
+    [InlineData("a wall at Denver", 10.8, -0.1, 23.8, 390, "ochre rock", 50)]
+    [InlineData("a wall at Moscow", 6.3, -6.2, 19.7, 712, "rock", 50)]
+    [InlineData("a wall at Singapore", 27.8, 26.8, 28.6, 2113, "wet rock", 50)]
+    [InlineData("a wall on the Zugspitze", -3.9, -10.9, 3.8, 2075, "cold rock", 50)]
+    public void Default_AtAPlaceOnEarth_GivesWhatCoversItThere(string place, double mean, double coldest, double warmest, double rain, string expected, double slope = double.NaN)
     {
-        var row = SurfaceClasses.Default.At(new SurfacePlace(mean + 273.15, (warmest - coldest) / 2, rain / 1_000, height: 0, pressure: 1, young: 0, SurfaceLiquid.None));
+        var row = SurfaceClasses.Default.At(new SurfacePlace(mean + 273.15, (warmest - coldest) / 2, rain / 1_000, height: 0, pressure: 1, young: 0, SurfaceLiquid.None, slope));
 
         Assert.True(SurfaceClasses.Default[row].Name == expected, $"{place}: {SurfaceClasses.Default[row].Name}, not {expected}");
     }
@@ -177,9 +183,7 @@ public sealed class SurfaceClassTests
             {
                 own.Build(part, chunk);
                 chunk.BuildLiquid(own);
-                var bytes = GC.GetAllocatedBytesForCurrentThread();
-                chunk.BuildClasses(own);
-                allocated = n < 8 ? 0 : allocated + GC.GetAllocatedBytesForCurrentThread() - bytes;
+                allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(own));
                 for (var k = 0; k < 65 * 65; k += 7)
                 {
                     var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(k % 65, k / 65)]);
@@ -193,13 +197,8 @@ public sealed class SurfaceClassTests
         Assert.True(all > 5_000 && right > 0.97 * all && blended > 50 && allocated == 0, $"{right} of {all} points as asked, {blended} blended, {allocated} bytes.");
 
         // A game asks for every wheel and every step.
-        var (toMiddle, before) = (CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level)), GC.GetAllocatedBytesForCurrentThread());
-        for (var n = 0; n < 100; n++)
-        {
-            surface.SampleClass(toMiddle);
-        }
-
-        Assert.Equal(before, GC.GetAllocatedBytesForCurrentThread());
+        var toMiddle = CubeSphere.Direction(node.Face, (node.X + 0.5) / (1 << node.Level), (node.Y + 0.5) / (1 << node.Level));
+        Assert.Equal(0, ParallelAllocations.EachTime(() => surface.SampleClass(toMiddle)));
         Assert.True(same > 3 * others && count["steep"] > 50 && count["low"] > 50, $"{same} of {same + others} as on the map; {string.Join(", ", count)}");
     }
 
@@ -256,9 +255,7 @@ public sealed class SurfaceClassTests
             var node = CubeSphere.NodeAt(steepest, level);
             ground.Build(node, chunk);
             chunk.BuildClasses(ground);
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            chunk.BuildClasses(ground);
-            allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+            allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(ground));
             for (var k = 0; k < 65 * 65; k += 7)
             {
                 var (i, j) = (k % 65, k / 65);
@@ -318,9 +315,7 @@ public sealed class SurfaceClassTests
                 var up = place.Level - level;
                 ground.Build(new NodeId(place.Face, level, place.X >> up, place.Y >> up), chunk);
                 chunk.BuildClasses(ground);
-                var before = GC.GetAllocatedBytesForCurrentThread();
-                chunk.BuildClasses(ground);
-                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(ground));
                 for (var k = 0; k < 65 * 65; k++)
                 {
                     var at = SurfaceChunk.IndexOf(k % 65, k / 65);
@@ -491,7 +486,7 @@ public sealed class SurfaceClassTests
                 }
                 else if (here.Height < 3 && toSea < 35)
                 {
-                    Assert.True(name is "ice" or "snow" or "river bed" or "scree" or "rock", $"{name} at {here.Height:F1} m on {slope:F1} degrees, {toSea:F0} m from the sea.");
+                    Assert.True(name is "ice" or "snow" or "river bed" || name.EndsWith("scree", StringComparison.Ordinal) || name.EndsWith("rock", StringComparison.Ordinal), $"{name} at {here.Height:F1} m on {slope:F1} degrees, {toSea:F0} m from the sea.");
                 }
 
                 behind += name != "beach" && here.Height < 3.5 && toSea > 95 ? 1 : 0;
@@ -612,6 +607,105 @@ public sealed class SurfaceClassTests
             ground.Build(node, chunk);
             chunk.BuildLiquid(ground);
             chunk.BuildClasses(ground);
+        }
+    }
+
+    // Two kinds of rock that fade are mixed little by little where the rain changes. The mix is the same from both sides of an edge, and at a point that Nodes of
+    // several levels share it differs by no more than the noise the coarser one can't show. Where the rows don't fade most points are of one kind alone.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Fading_MixesTwoKindsLittleByLittle_AlikeFromBothSidesAndAtEveryLevel(bool fades)
+    {
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, Relief = 2, SurfaceClasses = [new SurfaceClass("brown") { Rain = (null, 0.6), Fades = fades }, new SurfaceClass("grey") { Fades = fades }] };
+        var map = SharedBodies.Bake(recipe);
+        var (ground, climate) = (new CoarseSurface(recipe, map), new BodyClimate(map, recipe));
+        var (fine, chunk, next, random) = (new SurfaceChunk(), new SurfaceChunk(), new SurfaceChunk(), new Random(1));
+        var (points, mixed, places, off) = (0, 0, 0, 0.0);
+        while (places < 25)
+        {
+            var node = new NodeId(random.Next(6), 10, random.Next((1 << 10) - 1), random.Next(1 << 10));
+            var rain = climate.RainAt(CubeSphere.LatticeDirection(node, 32, 32, SurfaceChunk.Quads));
+            if (Math.Abs(rain - 0.6) > 0.05)
+            {
+                continue;
+            }
+
+            places++;
+            Build(chunk, node);
+            Build(next, new NodeId(node.Face, node.Level, node.X + 1, node.Y));
+            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            {
+                Assert.Equal(chunk.Classes[SurfaceChunk.IndexOf(SurfaceChunk.Quads, j)], next.Classes[SurfaceChunk.IndexOf(0, j)]);
+            }
+
+            // Its first corner is the first corner of a Node at each finer level.
+            for (var finer = 1; finer <= 6; finer++)
+            {
+                Build(fine, new NodeId(node.Face, node.Level + finer, node.X << finer, node.Y << finer));
+                off = Math.Max(off, Math.Abs(Brown(fine, 0, 0) - Brown(chunk, 0, 0)));
+            }
+
+            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            {
+                points++;
+                mixed += Brown(fine, j, j) is > 0.1 and < 0.9 ? 1 : 0;
+            }
+        }
+
+        Assert.True(fades ? mixed > points / 2 : mixed < points / 4, $"{mixed} of {points} points are of both, at another level by {off:P0} more or less.");
+        Assert.True(!fades || off < 0.35, $"At another level a point is of another mix by {off:P0}.");
+
+        void Build(SurfaceChunk into, NodeId node)
+        {
+            ground.Build(node, into);
+            into.BuildLiquid(ground);
+            into.BuildClasses(ground);
+        }
+
+        static double Brown(SurfaceChunk of, int i, int j) =>
+            SurfaceChunk.UnpackClasses(of.Classes[SurfaceChunk.IndexOf(i, j)]) is var (first, second, share) ? (first == 0 ? 1 - share : 0) + (second == 0 ? share : 0) : 0;
+    }
+
+    // Near a corner where three kinds meet a point holds two of them all the same. Which two changes only where the second is gone, so from one point to the next,
+    // 6 m on, the mix doesn't jump, or an outline would show there. Only where all three weigh the same it must: 98 times here, all in one corner on level ground,
+    // where they stay alike over hundreds of metres. With the shortest simply left out it was 1,054 times.
+    [Fact]
+    public void Fading_WhereThreeKindsMeet_ChangesWithoutAJump()
+    {
+        SurfaceClasses table = [new SurfaceClass("cold") { Mean = (null, 283), Fades = true }, new SurfaceClass("brown") { Rain = (null, 0.6), Fades = true }, new SurfaceClass("grey") { Fades = true }];
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3, Relief = 2, SurfaceClasses = table };
+        var map = SharedBodies.Bake(recipe);
+        var (ground, climate, chunk, random) = (new CoarseSurface(recipe, map), new BodyClimate(map, recipe), new SurfaceChunk(), new Random(1));
+        var (corners, pairs, jumps, most) = (0, 0, 0, 0.0);
+        for (var n = 0; n < 2_000_000 && corners < 25; n++)
+        {
+            var up = SphereWays.Unit(new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5));
+            if (Math.Abs(climate.RainAt(up) - 0.6) > 0.05 || Math.Abs(climate.MeanAt(up, Math.Max(0, ground.Sample(up).Height)) - 283) > 0.6)
+            {
+                continue;
+            }
+
+            corners++;
+            ground.Build(CubeSphere.NodeAt(up, 15), chunk);
+            chunk.BuildLiquid(ground);
+            chunk.BuildClasses(ground);
+            for (var k = 0; k < 64 * 65; k++)
+            {
+                var (one, next) = (Mix(chunk.Classes[SurfaceChunk.IndexOf(k % 64, k / 64)]), Mix(chunk.Classes[SurfaceChunk.IndexOf((k % 64) + 1, k / 64)]));
+                var change = (Math.Abs(one.X - next.X) + Math.Abs(one.Y - next.Y) + Math.Abs(one.Z - next.Z)) / 2;
+                (pairs, jumps, most) = (pairs + 1, jumps + (change > 0.25 ? 1 : 0), Math.Max(most, change));
+            }
+        }
+
+        Assert.True(corners == 25 && jumps < 0.002 * pairs, $"{corners} corners: {jumps} of {pairs} neighbours differ by over a quarter, at most by {most:P0}.");
+
+        static double3 Mix(ushort packed)
+        {
+            var (first, second, share) = SurfaceChunk.UnpackClasses(packed);
+            return Of(first) * (1 - share) + (Of(second) * share);
+
+            static double3 Of(int row) => new(row == 0 ? 1 : 0, row == 1 ? 1 : 0, row == 2 ? 1 : 0);
         }
     }
 

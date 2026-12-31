@@ -2,6 +2,7 @@ using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Helms;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Noise;
@@ -41,6 +42,8 @@ internal sealed class HumanFigure
     private byte[] _alphas = [];
     private readonly Fbm _creases;
     private readonly Fbm _mottle;
+    private readonly HelmForm? _helm;
+    private readonly Vector3 _helmAt;
 
     public HumanFigure(HumanBody body, HumanLook look, Seed seed)
     {
@@ -53,6 +56,12 @@ internal sealed class HumanFigure
         _seed = own.Derive("cloth");
         _creases = new Fbm(own.Derive("creases"), octaves: 2, frequency: 1, amplitude: 1);
         _mottle = new Fbm(own.Derive("mottle"), octaves: 3, frequency: 18, amplitude: 1);
+        if (look.Helm is { } helm)
+        {
+            helm.Validate();
+            (_helm, _helmAt) = (new HelmForm(helm), ((_joints[HumanBones.Index(HumanoidBones.LeftEye)] + _joints[HumanBones.Index(HumanoidBones.RightEye)]) / 2) - new Vector3(0, 0, helm.Eyes));
+        }
+
         AddBody();
         FirstEye = Indices.Count;
         AddEye(HumanPart.LeftEye, HumanoidBones.LeftEye);
@@ -78,6 +87,9 @@ internal sealed class HumanFigure
 
     // Whether a vertex is of a brow.
     public bool IsBrow(uint colour) => (byte)(colour >> 24) == AlphaOf(Brows);
+
+    // Whether a place is inside the helm they wear, where nobody sees it, or so near outside that the helm presses it in, as thick cloth.
+    public bool IsUnderHelm(Vector3 at) => _helm is not null && _helm.Hides(at - _helmAt, beyond: 0.03f);
 
     // Where in the indices the eyes begin.
     public int FirstEye { get; private set; }
@@ -215,6 +227,11 @@ internal sealed class HumanFigure
             }
         }
 
+        for (var point = 0; point < count && _helm is not null; point++)
+        {
+            skin.Extra(point)[Hidden] = IsUnderHelm(surface.At[point]) ? 1 : skin.Extra(point)[Hidden];
+        }
+
         skin.Build();
         Add(skin, vertex => vertex.Layer switch
         {
@@ -251,6 +268,7 @@ internal sealed class HumanFigure
 
             (skin.Cover(point, 1), skin.Cover(point, 2)) = (IrisRadius - aside, PupilRadius - aside);
             at.CopyTo(skin.Extra(point));
+            skin.Extra(point)[Hidden] = IsUnderHelm(at) ? 1 : 0;
             _weights.AsSpan((first + point) * Bones, Bones).CopyTo(skin.Extra(point)[OwnNumbers..]);
         }
 

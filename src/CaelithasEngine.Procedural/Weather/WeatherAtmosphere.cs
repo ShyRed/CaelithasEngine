@@ -1,6 +1,5 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
-using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
 
 namespace CaelithasEngine.Procedural.Weather;
@@ -9,7 +8,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// <example>
 /// <code>
 /// IAtmosphere air = new WeatherAtmosphere(atmosphere, weather);
-/// var push = air.Wind(direction, altitude: 12, clock.Now);    // m/s at the top of the mast
+/// var push = air.Wind(direction, altitude: 12, clock.WindNow);    // m/s at the top of the mast
 /// </code>
 /// </example>
 /// <param name="still">The Atmosphere, such as the Atmosphere Generator's.</param>
@@ -28,5 +27,9 @@ public sealed class WeatherAtmosphere(IAtmosphere still, BodyWeather weather) : 
 
     /// <inheritdoc/>
     [HotPath]
-    public double3 Wind(double3 direction, double altitude, UniverseTime time) => Weather.Wind(direction, altitude, time);
+    public double3 Wind(double3 direction, double altitude, WindTime time) => Weather.Air(direction, altitude, time).Wind;
+
+    /// <inheritdoc/>
+    [HotPath]
+    public double3 MeanWind(double3 direction, double altitude, WindTime time) => Weather.MeanWind(direction, altitude, time);
 }
