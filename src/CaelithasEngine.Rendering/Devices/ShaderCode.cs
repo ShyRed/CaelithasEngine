@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using Brutal.VulkanApi;
 
@@ -24,7 +25,7 @@ internal sealed unsafe class ShaderCode
 
     private readonly Lock _lock = new();
     private readonly List<StageCode> _stages = [];
-    private readonly List<int> _modules = [];
+    private readonly List<(int EntryPoints, string Hash)> _modules = [];
     private VkDevice _device;
     private delegate* unmanaged[Cdecl]<VkDevice, VkPipeline, VkShaderStageFlags, int, nuint*, void*, VkResult> _query;
     private delegate* unmanaged[Cdecl]<VkDevice, VkPipelineCache, int, VkGraphicsPipelineCreateInfo*, VkAllocationCallbacks*, VkPipeline*, VkResult> _createGraphics;
@@ -51,8 +52,8 @@ internal sealed unsafe class ShaderCode
         }
     }
 
-    // How many entry points each shader module held that Vulkan was given, on any device.
-    public int[] EntryPointsOfModules
+    // Each shader module that Vulkan was given, on any device: how many entry points it held, and the SHA-256 of its SPIR-V.
+    public (int EntryPoints, string Hash)[] Modules
     {
         get
         {
@@ -98,7 +99,7 @@ internal sealed unsafe class ShaderCode
 
         lock (_current!._lock)
         {
-            _current._modules.Add(entryPoints);
+            _current._modules.Add((entryPoints, Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(words)))));
         }
 
         return _current._createModule(device, info, allocator, module);

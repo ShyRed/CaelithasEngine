@@ -1,10 +1,5 @@
-using System.Collections.Immutable;
 using System.Globalization;
-using System.Reflection;
 using System.Runtime.InteropServices;
-using CaelithasEngine.Core.Assets;
-using CaelithasEngine.Rendering.Shaders;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaelithasEngine.Rendering.Tests.Shaders;
 
@@ -68,15 +63,9 @@ public sealed class ShaderFormTests : IDisposable
     [Fact]
     public void No_shader_takes_more_addresses_out_of_buffers_than_when_the_rule_came()
     {
-        var requests = Requests();
-        var compiler = new ShaderCompiler(
-            [new EmbeddedAssetSource(typeof(Renderer).Assembly)],
-            new AssetCache(new AssetCacheOptions { Directory = _folder.GpuCache() }, NullLogger.Instance, TimeProvider.System),
-            NullLogger.Instance);
         var found = new SortedDictionary<string, Forms>(StringComparer.Ordinal);
-        foreach (var shader in compiler.CompileAll(requests))
+        foreach (var shader in EngineShaders.Compile(_folder.GpuCache()))
         {
-            Assert.True(shader.Succeeded, shader.Diagnostics);
             foreach (var entry in shader.Layout.EntryPoints)
             {
                 var name = shader.Layout.EntryPoints.Length == 1 ? "main" : entry.Name;
@@ -97,34 +86,6 @@ public sealed class ShaderFormTests : IDisposable
     }
 
     private readonly record struct Forms(int Addresses, int Structs, int Casts, int Narrow);
-
-    // Every request that a pass of the renderer names, and no shader of the engine left out.
-    private static List<ShaderRequest> Requests()
-    {
-        var requests = new List<ShaderRequest>();
-        foreach (var field in typeof(Renderer).Assembly.GetTypes().SelectMany(type => type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)))
-        {
-            if (field.FieldType == typeof(ShaderRequest))
-            {
-                requests.Add((ShaderRequest)field.GetValue(null)!);
-            }
-            else if (field.FieldType == typeof(ImmutableArray<ShaderRequest>))
-            {
-                requests.AddRange((ImmutableArray<ShaderRequest>)field.GetValue(null)!);
-            }
-        }
-
-        // The noise probe asks by what the GPU offers, and takes no address.
-        var source = new EmbeddedAssetSource(typeof(Renderer).Assembly);
-        var named = requests.Select(request => request.Module).Append(AssetName.Parse("engine/shaders/noise-probe.slang")).ToHashSet();
-        foreach (var module in source.List().Where(name => name.Value.EndsWith(".slang", StringComparison.Ordinal) && !named.Contains(name)))
-        {
-            Assert.True(source.TryRead(module, out var bytes));
-            Assert.False(System.Text.Encoding.UTF8.GetString(bytes).Contains("[shader(\"", StringComparison.Ordinal), $"No request names {module}, so its forms go unseen.");
-        }
-
-        return requests;
-    }
 
     // SPIR-V 1.6, section 3.52. An address is a pointer in the storage class PhysicalStorageBuffer.
     private static Forms FormsOf(uint[] words, string entryPoint)
