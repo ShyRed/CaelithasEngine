@@ -29,6 +29,10 @@ internal sealed class PlaceClasses
     // By how much of itself the edges' noise moves a distance from a river: its bank is wide here and narrow there, as beside real ones.
     private const double RaggedBank = 0.5;
 
+    // How far the same moves borders on a lake's bed. Not its edge, as there the floor begins: past it a lake that is full would get a strip of what lies on
+    // dry ones.
+    private const double RaggedBed = 0.02;
+
     // As far from a river's water, in its widths, as a place with no bank lies: a number, as differences are taken of it.
     private const double NoBank = 1e9;
 
@@ -87,6 +91,7 @@ internal sealed class PlaceClasses
     // So many metres over a river some row asks for at most; and whether any asks for volcanoes.
     private readonly double _highestOverWater;
     private readonly bool _asksForCones;
+    private readonly bool _asksForBeds;
 
     private PlaceClasses(in BodyRecipe recipe, BodyMap map, SteepGround? steep)
     {
@@ -108,6 +113,12 @@ internal sealed class PlaceClasses
         _asksForCones = steep is not null && _table.Any(row => row.Cone is not (null, null));
         _highestOverWater = _table.Any(row => row.OverWater is not (null, null)) ? _table.Max(row => Math.Max(row.OverWater.From ?? 0, row.OverWater.To ?? 0)) : double.NegativeInfinity;
         _edges = [.. _table.SelectMany(row => (double?[])[row.Slope.From, row.Slope.To]).OfType<double>().Distinct().Order()];
+        _asksForBeds = _table.Any(row => row.LakeBed is not (null, null));
+
+        // A bed is known by its liquid's level, which on its floor lies under the ground by half a metre and what that is uneven. So levels are also read where
+        // none comes that near to the ground; and as far up as a lake shapes land where a row asks for what lies outside the edge.
+        var overBed = _table.Any(row => row.LakeBed is not (null, null) and not (>= 0, _)) ? LakeField.ReachOf(1).Over : 1;
+        _highestOverWater = _asksForBeds ? Math.Max(_highestOverWater, overBed) : _highestOverWater;
         _rules = [.. _table.Rules.Select(rule => (rule.Steeper is { } steeper ? DetMath.Cos(steeper * (Math.PI / 180)) : double.NaN, rule.Reach))];
         _allRules = _rules.Length == 64 ? ulong.MaxValue : (1UL << _rules.Length) - 1;
         _allRows = (1UL << _table.Count) - 1;
@@ -169,7 +180,7 @@ internal sealed class PlaceClasses
             LiquidAt(sea, direction, height, liquid),
             level > sea.Level ? height - level : double.NaN,
             double.IsFinite(sea.Level) ? height - sea.Level : double.NaN,
-            ConeAt(direction)) { FromWater = level > sea.Level ? FromWaterOf(liquid) : double.NaN };
+            ConeAt(direction)) { FromWater = level > sea.Level ? FromWaterOf(liquid) : double.NaN, LakeBed = BedOf(liquid) };
         var any = new Rows(new SurfaceRows(_allRows, 0), _allRules);
         var noise = 0.0;
         if (_ragged is not null && IsNearABorder(spot, slope, any))
@@ -264,7 +275,7 @@ internal sealed class PlaceClasses
                 var rise = spacing * Math.Sqrt(Math.Max(0, 1 - (cosine * cosine))) / Math.Max(cosine, 0.1);
 
                 // At the foot of a steep wall in the water the next point drawn stands high over it, and the sea's floor would climb the wall half the way.
-                var wall = high < sea.Level ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
+                var wall = high < sea.Level && (levels.IsEmpty || !IsDryUnder(sea, high, levels[at])) ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
                 slopes[k] = Math.Max(slopes[k], wall);
                 if (chunk.GridStep > 1 && slopes[k] > 0)
                 {
@@ -287,6 +298,7 @@ internal sealed class PlaceClasses
                     Rise = rise,
                     FromWater = water > sea.Level ? FromWaterOf(levels[at]) + (step * step / 8) : double.NaN,
                     Step = step,
+                    LakeBed = levels.IsEmpty ? double.NaN : BedOf(levels[at]),
                 };
             }
 
@@ -523,9 +535,16 @@ internal sealed class PlaceClasses
     // Only where water stands at the lake's level. A river's at its last cell counts too, whether or not the lake has water.
     private SurfaceLiquid LiquidAt(in LiquidSample sea, double3 direction, double height, in LiquidSample liquid) =>
         liquid.IsLake && liquid.Level > height ? SurfaceLiquid.Lake
-        : liquid.Level is var water && water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 ? SurfaceLiquid.Lake
-        : sea.DepthAt(height) > 0 ? SurfaceLiquid.Sea
+        : liquid.LakeBed is null && liquid.Level is var water && water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 ? SurfaceLiquid.Lake
+        : sea.DepthAt(height) > 0 && !IsDryUnder(sea, height, liquid) ? SurfaceLiquid.Sea
         : SurfaceLiquid.None;
+
+    // A dry basin's bed or a lake's bank may lie under the sea's level, as around the Dead Sea. The liquid's own level there is lower than the sea's.
+    private static bool IsDryUnder(in LiquidSample sea, double height, in LiquidSample liquid) =>
+        double.IsFinite(liquid.Level) && liquid.Level < sea.Level && liquid.Level <= height;
+
+    // Only for a table that asks, so that for the others all places are alike.
+    private double BedOf(in LiquidSample liquid) => _asksForBeds && liquid.LakeBed is { } bed ? bed : double.NaN;
 
     // How far from a river's water, in its widths (SurfaceClass.FromWater): of those near the one it is nearest to so. 0 beside a lake, which has no width.
     // Past a river's first or last place that is under 0, and there it has no banks, though its level goes on around its spring.
@@ -562,6 +581,7 @@ internal sealed class PlaceClasses
         var rise = 0.0;
         var (mean, swing, rain, young, high, sea, river, cone, slope) = (Between.None, Between.None, Between.None, Between.None, Between.None, Between.None, Between.None, Between.None, Between.None);
         var (dry, from, step) = (0, Between.None, 0.0);
+        var (without, bed) = (0, Between.None);
         for (var k = 0; k < spots.Length; k++)
         {
             ref readonly var spot = ref spots[k];
@@ -574,6 +594,15 @@ internal sealed class PlaceClasses
             cone = cone.With(spot.Cone);
             slope = slope.With(slopes[k]);
             rise = Math.Max(rise, spot.Rise);
+            if (double.IsNaN(spot.LakeBed))
+            {
+                without++;
+            }
+            else
+            {
+                bed = bed.With(spot.LakeBed);
+            }
+
             if (double.IsNaN(spot.OverWater))
             {
                 dry++;
@@ -602,6 +631,7 @@ internal sealed class PlaceClasses
             Cone = Shared(cone, edges.Share),
             OverSea = (Math.Min(sea.Least - rise, sea.Least > edges.Metres ? sea.Least - metres : 0), sea.Most + metres),
             Slope = (slope.Least - Softness, slope.Most + Softness),
+            LakeBed = without == spots.Length ? (double.NaN, double.NaN) : without > 0 ? (double.NegativeInfinity, double.PositiveInfinity) : (bed.Least - RaggedBed, bed.Most + RaggedBed),
             OverWater = dry == spots.Length ? (double.NaN, double.NaN) : dry > 0 ? (double.NegativeInfinity, double.PositiveInfinity) : (river.Least - rise, river.Most + rise),
             FromWater = dry == spots.Length ? (double.NaN, double.NaN) : dry > 0 ? (double.NegativeInfinity, double.PositiveInfinity)
                 : (from.Least - Math.Abs(from.Least * RaggedBank) - step, from.Most + Math.Abs(from.Most * RaggedBank) + step),
@@ -630,6 +660,7 @@ internal sealed class PlaceClasses
             OverWater = spot.OverWater + rise,
             FromWater = (spot.FromWater > 0 && _ragged is not null ? spot.FromWater * (1 + (noise * RaggedBank)) : spot.FromWater) + (next * spot.Step),
             OverSea = spot.OverSea >= 0 ? Math.Max(0, (spot.OverSea > edges.Metres ? spot.OverSea + (noise * edges.Metres) : spot.OverSea) + rise) : Math.Min(-1e-6, spot.OverSea + rise),
+            LakeBed = _ragged is null ? spot.LakeBed : spot.LakeBed >= 0 ? Math.Max(0, spot.LakeBed + (noise * RaggedBed)) : Math.Min(-1e-6, spot.LakeBed + (noise * RaggedBed)),
             Cone = spot.Cone is > 0 and < 1 ? Math.Clamp(spot.Cone + (noise * edges.Share), 0, 1) : spot.Cone,
         };
     }
@@ -667,7 +698,7 @@ internal sealed class PlaceClasses
     }
 
     private SurfacePlace PlaceOf(in Spot spot) => new(
-        MeanAt(spot), SwingOf(spot.Climate), spot.Climate.Rain, spot.Height + spot.Higher, _pressure, spot.Climate.Young, spot.Liquid, cone: spot.Cone, overSea: spot.OverSea);
+        MeanAt(spot), SwingOf(spot.Climate), spot.Climate.Rain, spot.Height + spot.Higher, _pressure, spot.Climate.Young, spot.Liquid, cone: spot.Cone, overSea: spot.OverSea, lakeBed: spot.LakeBed);
 
     private double MeanAt(in Spot spot) => Math.Max(BodyClimate.Least, spot.Climate.Mean - (_lapse * Math.Max(0, spot.Height)));
 
@@ -676,8 +707,8 @@ internal sealed class PlaceClasses
     // The levels of a river near the Node's ground; empty where none is.
     private ReadOnlySpan<LiquidSample> LevelsOf(ISurface ground, in LiquidSample sea, SurfaceChunk chunk)
     {
-        var highest = ground.LiquidBounds(chunk.Node).Max;
-        if (!(highest > sea.Level && highest + _highestOverWater > ground.Bounds(chunk.Node).Min))
+        var (lowest, highest) = ground.LiquidBounds(chunk.Node);
+        if (!(lowest < sea.Level || (highest > sea.Level && highest + _highestOverWater > ground.Bounds(chunk.Node).Min)))
         {
             return [];
         }
@@ -728,6 +759,9 @@ internal sealed class PlaceClasses
         public double FromWater { get; init; }
 
         public double Step { get; init; }
+
+        // SurfaceClass.LakeBed.
+        public double LakeBed { get; init; }
 
         // Metres from it to a point of the Node beside it, up or down.
         public double Rise { get; init; }

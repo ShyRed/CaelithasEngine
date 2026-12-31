@@ -34,12 +34,18 @@ public sealed class GarmentTailor
     /// <param name="garment">The Garment.</param>
     /// <param name="form">What wears it.</param>
     /// <param name="seed">Picks where its folds lie.</param>
+    /// <param name="under">The loose Garments it lies on (<see cref="LooseGarment.IsOuter"/>), innermost first. None by default.</param>
     /// <exception cref="ArgumentException">A piece is broken, or names a bone the form doesn't have.</exception>
-    public GarmentTailor(LooseGarment garment, GarmentForm form, Seed seed)
+    public GarmentTailor(LooseGarment garment, GarmentForm form, Seed seed, params ReadOnlySpan<GarmentTailor> under)
     {
         ArgumentNullException.ThrowIfNull(garment);
         ArgumentNullException.ThrowIfNull(form);
         garment.Check();
+        foreach (var tailor in under)
+        {
+            form = Clothed(form, tailor._skins, down: 48, round: 48);
+        }
+
         (_garment, _form) = (garment, form);
         _skins = new WrapSkin[garment.Wraps.Length];
         for (var i = 0; i < _skins.Length; i++)
@@ -67,14 +73,19 @@ public sealed class GarmentTailor
                 continue;
             }
 
-            skin.Spare = wrap.IsOnTop ? 1.5f * Spares[level] : Spares[level];
+            // What lies over other cloth, further than that does.
+            skin.Spare = (wrap.IsOnTop ? 1.5f : _garment.IsOuter ? 2 : 1) * Spares[level];
             var sheet = SheetOf(wrap, level) with { Start = skin.Start, End = skin.End };
             Lay(ref mesh, sheet, wrap, skin, isInner: false);
             if (wrap.LinedFrom < wrap.To)
             {
                 // Laid the other way round, so that it faces inwards. Half the rows will do: only its folds are seen, and they run along it.
-                var rows = Math.Max((int)(sheet.Rows * (wrap.To - wrap.LinedFrom) / (wrap.To - wrap.From) / 2), 1);
-                Lay(ref mesh, sheet with { Rows = rows, Keep = [], Start = _ => wrap.LinedFrom, End = around => skin.End(-around) }, wrap, skin, isInner: true);
+                // Not beside an opening, where both sides share an edge that bends.
+                // The coarser levels have none above it: large triangles inside a dome would stick out of it.
+                var lined = level > 0 && wrap.Opening.Width > 0 ? Math.Max(wrap.LinedFrom, wrap.Opening.From) : wrap.LinedFrom;
+                ImmutableArray<float> keep = wrap.Opening.Width > 0 ? [.. sheet.Keep.Where(along => along > lined + 0.01f)] : [];
+                var rows = Math.Max((int)(sheet.Rows * (wrap.To - lined) / (wrap.To - wrap.From) / (wrap.Opening.Width > 0 ? 1 : 2)), keep.Length + 1);
+                Lay(ref mesh, sheet with { Rows = rows, Keep = keep, Start = _ => lined, End = around => skin.End(-around) }, wrap, skin, isInner: true);
             }
         }
     }
@@ -102,16 +113,14 @@ public sealed class GarmentTailor
     private uint MaterialOf(GarmentWrap wrap) => wrap.Material ?? _garment.Material;
 
     // The form with the pieces it wears already.
-    private static GarmentForm Clothed(GarmentForm form, ReadOnlySpan<WrapSkin> pieces)
+    private static GarmentForm Clothed(GarmentForm form, ReadOnlySpan<WrapSkin> pieces, int down = 128, int round = 72)
     {
-        const int Down = 128;
-        const int Round = 72;
         var (points, weights) = (form.Points.ToBuilder(), form.Weights.ToBuilder());
         foreach (var piece in pieces)
         {
-            for (var i = 0; i < Down * Round; i++)
+            for (var i = 0; i < down * round; i++)
             {
-                var (along, around) = (piece.Along(i / Round / (Down - 1f)), i % Round * MathF.Tau / Round);
+                var (along, around) = (piece.Along(i / round / (down - 1f)), i % round * MathF.Tau / round);
                 var at = piece.At(along, around);
                 points.Add(at);
                 weights.Add(piece.Weigh(along, around, at));
@@ -120,6 +129,11 @@ public sealed class GarmentTailor
 
         return new GarmentForm(points.ToImmutable(), weights.ToImmutable(), form.Names, form.Joints);
     }
+
+    internal bool IsOuter => _garment.IsOuter;
+
+    // Whether a vertex of a Garment worn under it lies under it, so that nobody sees it: only what hangs on the bones it lies over, as a hand beside a cape isn't under it.
+    internal bool Hides(Vector3 at, BoneWeights weights) => Array.Exists(_skins, skin => skin.Hides(at, weights));
 
     /// <summary>Whether a point of the form lies under it, far enough from every edge that nobody sees it.</summary>
     /// <param name="point">Which of the form's points.</param>
@@ -134,17 +148,22 @@ public sealed class GarmentTailor
         [
             .. Enumerable.Range(0, stops.Length).Where(i => stops[i].Along > wrap.From + wrap.Neckline + 0.01f && stops[i].Along < wrap.To - 0.05f && (level < 2 || IsDrawnIn(i))).Select(i => stops[i].Along),
         ];
+        if (wrap.Opening.Width > 0)
+        {
+            // An opening is round at both ends only if there are rows close to them. Instead of the stops: the two may lie too near each other.
+            var (from, reach) = (wrap.Opening.From, wrap.Opening.To - wrap.Opening.From);
+            keep = level < 2 ? [from, from + (0.03f * reach), from + (0.12f * reach), from + (0.88f * reach), from + (0.97f * reach), from + reach] : [from, from + (0.1f * reach), from + (0.9f * reach), from + reach];
+        }
+
         return new Sheet
         {
             Rows = Math.Max((int)(wrap.Grid.Rows * share), Math.Max(keep.Length + 1, 3)), Columns = Math.Max((int)(wrap.Grid.Columns * share), 6),
             Start = _ => wrap.From, End = _ => wrap.To, Keep = keep,
-            Part = wrap.Slit.Width > 0 ? along => (Slit(along), MathF.Tau - Slit(along)) : null,
+            Part = wrap.IsOpen ? along => (wrap.EdgeAt(along), MathF.Tau - wrap.EdgeAt(along)) : null,
         };
 
         bool IsDrawnIn(int i) =>
             i > 0 && i < stops.Length - 1 && stops[i].Room <= stops[i - 1].Room && stops[i].Room <= stops[i + 1].Room && stops[i].Room < Math.Max(stops[i - 1].Room, stops[i + 1].Room);
-
-        float Slit(float along) => wrap.Slit.Width * Math.Clamp((along - wrap.Slit.From) / (wrap.To - wrap.Slit.From), 0, 1);
     }
 
     // The skin under one piece as a distance from its axis, by along and around, and the cloth on it.
@@ -155,6 +174,9 @@ public sealed class GarmentTailor
 
         // Points this near to a ring's plane belong to it, in metres.
         private const float Near = 0.02f;
+
+        private const int MovedRows = 12;
+        private const int MovedAround = 24;
 
         // And this near for what lies on other cloth: a belt sits in the bulge that it makes, not round it.
         private const float NearCloth = 0.007f;
@@ -168,6 +190,9 @@ public sealed class GarmentTailor
         // How far off the skin it has to lie to hide it, in metres.
         private const float Clear = 0.0065f;
 
+        // Over which length from its beginning a peak is drawn back, in metres.
+        private const float Drawn = 0.09f;
+
         // How far from an edge that is open a point has to lie to be hidden.
         private const float Unseen = 0.05f;
 
@@ -179,6 +204,9 @@ public sealed class GarmentTailor
         // From the axis to the middle of what is measured, ahead and aside, for each ring: a spine lies close under the back, and seen from there
         // a back is only a few columns wide.
         private readonly Vector2[] _middles = new Vector2[Rows + 1];
+        private readonly HashSet<int> _over;
+        private readonly HashSet<int> _bared;
+        private readonly float[] _moved;
         private readonly int[] _points;
         private readonly float[] _shares;
         private readonly bool[] _hides;
@@ -192,7 +220,8 @@ public sealed class GarmentTailor
         {
             (_wrap, _form) = (wrap, form);
             _axis = [.. wrap.Axis.Select(place => place.Aggregate(Vector3.Zero, (sum, bone) => sum + form.Joints[Bone(bone)]) / place.Length)];
-            var over = wrap.Over.Select(Bone).ToHashSet();
+            var over = _over = wrap.Over.Select(Bone).ToHashSet();
+            _bared = wrap.Bared.Select(Bone).ToHashSet();
 
             // What hangs on its bones by a third is its skin too: two pieces overlap where the skin moves with both, as behind a shoulder.
             _shares = [.. form.Weights.Select(weights => Enumerable.Range(0, BoneWeights.MaxBones).Sum(k => over.Contains(weights[k].Bone) ? weights[k].Share : 0) / 255f)];
@@ -210,10 +239,11 @@ public sealed class GarmentTailor
             }
 
             Even();
+            _moved = Moved();
             _hides = new bool[form.Points.Length];
             foreach (var point in _points)
             {
-                _hides[point] = IsHidden(form.Points[point]);
+                _hides[point] = Hides(form.Points[point], form.Weights[point]);
             }
 
             int Bone(string name) => form.Names.IndexOf(name) is >= 0 and var bone ? bone : throw new ArgumentException($"The {garment} goes round \"{name}\", and what wears it has no such bone.", nameof(wrap));
@@ -223,6 +253,26 @@ public sealed class GarmentTailor
         public float Spare { get; set; }
 
         public bool Hides(int point) => _hides[point];
+
+        // Under what a bared limb moves nothing is hidden: it slides away with the limb.
+        public bool Hides(Vector3 at, BoneWeights weights) => _over.Contains(weights[0].Bone) && !_bared.Contains(weights[0].Bone) && IsHidden(at);
+
+        // How much of the cloth hangs on bared limbs, by rows and columns.
+        private float[] Moved()
+        {
+            var moved = new float[(MovedRows + 1) * MovedAround];
+            for (var i = 0; i < moved.Length && _bared.Count > 0; i++)
+            {
+                var (along, around) = (Along(i / MovedAround / (float)MovedRows), i % MovedAround * MathF.Tau / MovedAround);
+                var weights = Weigh(along, around, Under(along, around));
+                for (var k = 0; k < BoneWeights.MaxBones; k++)
+                {
+                    moved[i] += _bared.Contains(weights[k].Bone) ? weights[k].Share / 255f : 0;
+                }
+            }
+
+            return moved;
+        }
 
         public float Start(float around) => _wrap.From + (_wrap.Neckline * Smooth((MathF.Cos(around) - 0.35f) / 0.65f));
 
@@ -235,9 +285,8 @@ public sealed class GarmentTailor
         public Vector3 Inside(float along, float around)
         {
             var open = (End(around) - along) * _length;
-            if (_wrap.Slit.Width > 0 && along > _wrap.Slit.From)
+            if (_wrap.EdgeAt(along) is > 0 and var edge)
             {
-                var edge = _wrap.Slit.Width * Math.Clamp((along - _wrap.Slit.From) / (_wrap.To - _wrap.Slit.From), 0, 1);
                 open = Math.Min(open, (MathF.Abs(MathF.IEEERemainder(around, MathF.Tau)) - edge) * Skin(along, around));
             }
 
@@ -253,6 +302,9 @@ public sealed class GarmentTailor
             var (down, round) = (Under(along + length, around) - Under(along - length, around), Under(along, around + turn) - Under(along, around - turn));
             var way = Vector3.Cross(round, down);
 
+            // At the tip of a peak it has no width: there it faces along the axis.
+            way = way.LengthSquared() > 1e-14f ? way : OnAxis(along - length) - OnAxis(along + length);
+
             // Close to the skin along a neckline, but only there: behind and on the shoulders it lies over everything.
             var start = Start(around);
             var dip = _wrap.Neckline > 0 ? (start - _wrap.From) / _wrap.Neckline : 0;
@@ -267,7 +319,10 @@ public sealed class GarmentTailor
         private Vector3 Under(float along, float around)
         {
             var (ahead, side) = Frame(along);
-            return Middle(along) + (((ahead * MathF.Cos(around)) + (side * MathF.Sin(around))) * Skin(along, around));
+
+            // A peak closes like a dome.
+            var closed = _wrap.Peak > 0 ? 1 - Math.Clamp((along - _wrap.From) * _length / Drawn, 0, 1) : 0;
+            return Middle(along) + (((ahead * MathF.Cos(around)) + (side * MathF.Sin(around))) * Skin(along, around) * MathF.Sqrt(1 - (closed * closed)));
         }
 
         // The way u runs, round the cloth, laid onto its surface, and on which side of it v does.
@@ -276,7 +331,7 @@ public sealed class GarmentTailor
             const float Hair = 0.01f;
             var round = (At(along, around + Hair) - At(along, around - Hair)) * turn;
             var down = At(along + Hair, around) - At(along - Hair, around);
-            var tangent = BoxCharts.OnSurface(round, normal);
+            var tangent = BoxCharts.OnSurface(round.LengthSquared() > 1e-14f ? round : Vector3.UnitX, normal);
             return new Vector4(tangent, Vector3.Dot(Vector3.Cross(normal, tangent), down) > 0 ? -1 : 1);
         }
 
@@ -286,33 +341,20 @@ public sealed class GarmentTailor
         // What the nearest of the skin hangs on, and where it hangs free, the more on the leg of its side the lower it is.
         public BoneWeights Weigh(float along, float around, Vector3 at)
         {
-            var under = Under(along, around);
-            Span<(int Point, float Far)> near = stackalloc (int, float)[6];
-            near.Fill((-1, float.MaxValue));
-            foreach (var point in _points)
-            {
-                var far = Vector3.DistanceSquared(_form.Points[point], under);
-                for (var i = 0; i < near.Length; i++)
-                {
-                    if (far < near[i].Far)
-                    {
-                        near[i..^1].CopyTo(near[(i + 1)..]);
-                        near[i] = (point, far);
-                        break;
-                    }
-                }
-            }
-
             Span<float> all = stackalloc float[_form.Joints.Length];
             all.Clear();
+            AddNearest(Under(along, around), 1, all);
             var hangs = _left >= 0 && along > _wrap.HangsFrom;
             var hang = hangs ? Smooth((along - _wrap.HangsFrom) / 0.35f) : 0;
-            foreach (var (point, far) in near)
+
+            // What hangs free over limbs is pushed by those beside it: a cape's back by an arm that swings back.
+            if (_left < 0 && along > _wrap.HangsFrom)
             {
-                for (var k = 0; point >= 0 && k < BoneWeights.MaxBones; k++)
+                var beside = Smooth((along - _wrap.HangsFrom) / 0.3f);
+                foreach (var (turn, share) in (ReadOnlySpan<(float, float)>)[(0.3f, 0.8f), (0.6f, 0.5f)])
                 {
-                    var (bone, share) = _form.Weights[point][k];
-                    all[bone] += share / (MathF.Sqrt(far) + 0.004f);
+                    AddNearest(Under(along, around + turn), share * beside, all);
+                    AddNearest(Under(along, around - turn), share * beside, all);
                 }
             }
 
@@ -335,6 +377,41 @@ public sealed class GarmentTailor
             }
 
             return BoneWeights.Of(carried);
+        }
+
+        // Adds what the six points nearest to a place hang on, one part in all of them together.
+        private void AddNearest(Vector3 place, float part, Span<float> all)
+        {
+            Span<(int Point, float Far)> near = stackalloc (int, float)[6];
+            near.Fill((-1, float.MaxValue));
+            foreach (var point in _points)
+            {
+                var far = Vector3.DistanceSquared(_form.Points[point], place);
+                for (var i = 0; i < near.Length; i++)
+                {
+                    if (far < near[i].Far)
+                    {
+                        near[i..^1].CopyTo(near[(i + 1)..]);
+                        near[i] = (point, far);
+                        break;
+                    }
+                }
+            }
+
+            var sum = 0f;
+            foreach (var (point, far) in near)
+            {
+                sum += point < 0 ? 0 : 1 / (MathF.Sqrt(far) + 0.004f);
+            }
+
+            foreach (var (point, far) in near)
+            {
+                for (var k = 0; point >= 0 && k < BoneWeights.MaxBones; k++)
+                {
+                    var (bone, share) = _form.Weights[point][k];
+                    all[bone] += part * share / (MathF.Sqrt(far) + 0.004f) / sum;
+                }
+            }
         }
 
         // For each ring the distance of the hull round the points near its plane, as cloth spans a hollow. Then evened out.
@@ -574,6 +651,23 @@ public sealed class GarmentTailor
                 begin += 0.02f;
             }
 
+            // Beside an opening one looks in.
+            var (ahead, side) = Frame(best);
+            var from = at - Middle(best);
+            var around = MathF.Abs(MathF.Atan2(Vector3.Dot(from, side), Vector3.Dot(from, ahead)));
+            var margin = Unseen / _length;
+            if (_wrap.Opening.Width > 0 && best > _wrap.Opening.From - margin && best < _wrap.Opening.To + margin && around < _wrap.Opening.Width + (Unseen / Math.Max(from.Length(), 0.05f)))
+            {
+                return false;
+            }
+
+            var row = (int)MathF.Round(Math.Clamp((best - _wrap.From) / (_wrap.To - _wrap.From), 0, 1) * MovedRows);
+            var column = (int)MathF.Round(MathF.Atan2(Vector3.Dot(from, side), Vector3.Dot(from, ahead)) / MathF.Tau * MovedAround);
+            if (_moved[(row * MovedAround) + ((column + MovedAround) % MovedAround)] > 0.1f)
+            {
+                return false;
+            }
+
             return (best - begin) * _length > Unseen && (end - best) * _length > Unseen;
         }
 
@@ -587,7 +681,8 @@ public sealed class GarmentTailor
                 Cubic(_middles[Math.Max(r - 1, 0)].X, _middles[r].X, _middles[r + 1].X, _middles[Math.Min(r + 2, Rows)].X, row - r),
                 Cubic(_middles[Math.Max(r - 1, 0)].Y, _middles[r].Y, _middles[r + 1].Y, _middles[Math.Min(r + 2, Rows)].Y, row - r));
             var (ahead, side) = Frame(along);
-            return OnAxis(along) + (ahead * off.X) + (side * off.Y);
+            var back = _wrap.Peak * (1 - Smooth((along - _wrap.From) * _length / Drawn));
+            return OnAxis(along) + (ahead * off.X) + (side * off.Y) - (Vector3.UnitZ * back);
         }
 
         private Vector3 OnAxis(float along)

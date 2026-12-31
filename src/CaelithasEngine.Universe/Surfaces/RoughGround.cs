@@ -2,10 +2,14 @@ namespace CaelithasEngine.Universe.Surfaces;
 
 // What a Node has to know of ground rougher than its level's error (ISurface.LevelError), its own and that of the Nodes around
 // it: something deep and narrow such as a channel.
-// Own: the error of the Node's own grid, 0 where that is its level's. Deeper: the largest error of a grid one or two levels finer in
+// Own: the error of the Node's own grid, 0 where that is its level's. Deeper: the largest error of a grid up to three levels finer in
 // the Node and those around it, 0 likewise.
 internal readonly record struct RoughGround(double Own, double Deeper)
 {
+    // How many levels down a Node looks. The next ones may not count as rougher yet where the one below them does, and its Nodes need this one
+    // split. With two, a trench held back showed up to 1.9 times the accepted error; with three 1.3 (#673).
+    private const int Levels = 3;
+
     public bool IsAny => Own > 0 || Deeper > 0;
 
     // On the way through a step (IGroundStep) after is the ground it leads to, and the larger error of the two counts.
@@ -19,12 +23,11 @@ internal readonly record struct RoughGround(double Own, double Deeper)
             return new RoughGround(own, 0);
         }
 
-        // Two levels, as the next one may not count as rougher yet where the one below it does, and its Nodes need this one split.
         Span<NodeId> near = stackalloc NodeId[9];
         near[0] = node;
         near = near[..(node.Around(near[1..]) + 1)];
         var deeper = 0.0;
-        for (var finer = level + 1; finer <= Math.Min(level + 2, NodeId.MaxLevel); finer++)
+        for (var finer = level + 1; finer <= Math.Min(level + Levels, NodeId.MaxLevel); finer++)
         {
             var least = DetailView.Rougher * surface.LevelError(finer);
             foreach (var area in near)

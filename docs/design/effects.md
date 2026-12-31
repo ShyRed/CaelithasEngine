@@ -67,7 +67,7 @@ A photograph's brightest yellow, (251, 205, 106), is out of AgX's reach; the nea
 ## Flicker and light
 
 - **An Effect's light is an ordinary [local light](local-lights.md)** that the Effect moves and dims, one for all its flames.
-- **`Flicker` is a pure function of a Seed and the clock,** asked by the light and the flames alike, so they waver together and a lamp has it without a flame. An Effect pulses through it alone; a light's strength changes slowly or once.
+- **`Flicker` is a pure function of a Seed and the clock,** asked by the light and the flames alike, so they waver together and a lamp has it without a flame. An Effect pulses through it alone; a light's strength changes slowly or once. With a `Cone` it shines upwards alone, as coals that lie flat do.
 - **At most a tenth of the brightness, for every game.** More than three flashes a second of a tenth of the screen's white, over a quarter of the central view, can cause seizures ([WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html)), and a torch flickers faster than that. Worked out through our tone curves, a tenth of the light is at most 2.7% of white in Photoreal and 7.7% in Anime, so there is no room above it. Night vision, local exposure and HDR weren't worked out.
 - **At most 2 cm from its place:** a light that moves farther counts as carried and has its shadow maps drawn anew, and receivers allow for 2 cm.
 

@@ -303,9 +303,14 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         private readonly double? _nudge = value.StartsWith("nudge:", StringComparison.Ordinal)
             && double.TryParse(value.AsSpan(6), NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && Math.Abs(metres) <= 1 ? metres : null;
 
-        private readonly double _ahead = value is "torch" or "off" or "fire:tower" || value.StartsWith("nudge:", StringComparison.Ordinal) ? 0
+        // --light embers:0.7: the campfire's flame goes and leaves its coals this hot, 0 for cold.
+        private readonly double? _embers = !value.StartsWith("embers:", StringComparison.Ordinal) ? null
+            : double.TryParse(value.AsSpan(7), NumberStyles.Float, CultureInfo.InvariantCulture, out var heat) && heat is >= 0 and <= 1 ? heat
+            : throw new ArgumentException($"--light embers needs how hot from 0 to 1, such as --light embers:0.7, not '{value}'.", nameof(value));
+
+        private readonly double _ahead = value is "torch" or "off" or "fire:tower" || value.StartsWith("nudge:", StringComparison.Ordinal) || value.StartsWith("embers:", StringComparison.Ordinal) ? 0
             : value.StartsWith("fire:", StringComparison.Ordinal) && double.TryParse(value.AsSpan(5), NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200 ? ahead
-            : throw new ArgumentException($"--light needs torch, off, fire:tower, or fire and the metres ahead, such as --light fire:4, not '{value}'.", nameof(value));
+            : throw new ArgumentException($"--light needs torch, off, fire:tower, fire and the metres ahead, such as --light fire:4, or embers and how hot, such as --light embers:0.7, not '{value}'.", nameof(value));
 
         public StepStatus Advance()
         {
@@ -317,6 +322,10 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             if (_nudge is { } metres)
             {
                 scene.NudgeCampfire(metres);
+            }
+            else if (_embers is { } hot)
+            {
+                return scene.LeaveEmbers(hot) ? StepStatus.Done : throw new InvalidOperationException("--light embers needs a campfire first, such as --light fire:3.");
             }
             else if (value == "off")
             {

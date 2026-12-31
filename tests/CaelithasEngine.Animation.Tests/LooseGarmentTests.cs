@@ -20,10 +20,22 @@ public sealed class LooseGarmentTests
     [InlineData("broad", "tunic", 0.2)]
     [InlineData("scarecrow", "tunic", 0.2)]
     [InlineData("broad", "scarf", 0.02)]
+    [InlineData("slim", "cape", 0.001)]
+    [InlineData("broad", "cape", 0.001)]
+    [InlineData("scarecrow", "cape", 0.001)]
+    [InlineData("slim", "hood", 0.02)]
+    [InlineData("broad", "hood", 0.02)]
     public void Loose_cloth_keeps_what_it_hides_inside_through_a_walk(string who, string what, double least)
     {
         var (form, human) = who == "scarecrow" ? (Sticks(), null) : Person(who);
-        var tailor = new GarmentTailor(what == "scarf" ? Garment.Scarf : Garment.Tunic, form, Seed.From(5));
+        var tunic = new GarmentTailor(Garment.Tunic, form, Seed.From(5));
+        var tailor = what switch
+        {
+            "scarf" => new GarmentTailor(Garment.Scarf, form, Seed.From(5)),
+            "cape" => new GarmentTailor(Garment.Cape, form, Seed.From(6), tunic),
+            "hood" => new GarmentTailor(Garment.Hood, form, Seed.From(6), tunic),
+            _ => tunic,
+        };
         var cloth = MeshDraft.Take(new GenScratch(32 << 20), 40_000, 120_000);
         tailor.Lay(ref cloth, level: 0);
         var level = cloth.ToDetailLevel();
@@ -67,7 +79,7 @@ public sealed class LooseGarmentTests
     public void A_broken_piece_is_refused_by_name()
     {
         var trunk = Garment.Tunic.Wraps[0];
-        foreach (var (what, broken) in ((string, GarmentWrap)[])[("Pulls", trunk with { Pulls = default }), ("Pulls", trunk with { Pulls = [new(1, 0, Reach: 0, 0.01f)] }), ("Creased", trunk with { Creased = (0, 0) }), ("Material", trunk with { Material = HumanMeshGenerator.Eyes })])
+        foreach (var (what, broken) in ((string, GarmentWrap)[])[("Pulls", trunk with { Pulls = default }), ("Pulls", trunk with { Pulls = [new(1, 0, Reach: 0, 0.01f)] }), ("Creased", trunk with { Creased = (0, 0) }), ("Material", trunk with { Material = HumanMeshGenerator.Eyes }), ("Peak", trunk with { Peak = -0.1f }), ("Peak", trunk with { Peak = float.PositiveInfinity })])
         {
             var look = HumanLook.Traveller with { Wears = [Garment.Tunic with { Wraps = [broken] }] };
             var fault = Assert.Throws<ArgumentException>(() => new HumanMeshGenerator().Key(new HumanMeshRecipe(HumanRecipe.From(1.7f, Seed.From(1)), look)));
