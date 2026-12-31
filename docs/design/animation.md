@@ -72,9 +72,20 @@ layers.Apply(driver.Pose, seconds);
 | `Reach` (built) | A muzzle to the grass, a hand to a door, a crane's hook: two bones as an arm, more in an even arc ([herds.md](herds.md#grazing-and-other-reaches)) |
 | FABRIK, CCD fallback | Spines, tails, tentacles, legs with three or more segments |
 | Look-at | Head, eyes, turrets; angle limits |
-| Foot placement | Probe under each foot, lower the pelvis by the lowest offset, tilt foot to the normal |
+| `FeetOnGround` (built) | Any pose made for level ground, on the ground that is there ([below](#feet-under-any-pose)) |
 
-Foot probes run at most once per foot per frame through a Physics ray query, smoothed (critically damped). Entities beyond 25 m skip IK. Order: animation, root and pelvis, limbs, look-at.
+Later foot probes go through a Physics ray query, for steps and floors that are no Surface. Entities beyond 25 m skip IK. Order: animation, root and pelvis, limbs, look-at.
+
+### Feet under any pose
+
+`FeetOnGround` takes a pose that stands on a level floor and puts its feet on the real ground: somebody who sits by the road or waves on a slope, by a clip. A `GaitDriver` places its feet itself; both bend legs by the same code (`LegIk`).
+
+- **On level ground nothing changes,** to the bit, however straight or lifted a leg is in the pose.
+- **Each foot** goes up or down by what the ground does under it, tilted as the ground is. One that is lifted stays as high over the ground as it was over the floor.
+- **A leg that is too short lifts its heel first,** by 2 cm for a grown person, which nobody sees. Hooves and stones have none.
+- **Only the rest lowers the body,** by what the feet asked for within about a stride, over a spring. Lowered at once by whichever leg was straight, hips bobbed three times as far as they were recorded, which looked abrupt while the feet were perfect.
+- **It never tilts a trunk.** On four legs whoever makes the pose has to, or two legs hang over a slope.
+- **It goes after** all that moves hips or legs, and before an arm's `Reach` and what swings.
 
 ### Procedural locomotion for generated creatures
 
