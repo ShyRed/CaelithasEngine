@@ -896,6 +896,10 @@ _Avoid_: walk cycle (it is no clip), locomotion
 The Clips a body goes by, each one stride at a speed of its own: a walk, a run. The Gait stays the clock and places the feet, everything else is as recorded, mixed by how fast the body goes.
 _Avoid_: blend tree, blend space, locomotion set
 
+**Body State**:
+What a whole body does until a rule of the game's says otherwise: go by its gait, fall, land, sit; a door's is open or shut. One at a time, and no change jumps. `BodyStates` holds a body's.
+_Avoid_: animation state, state machine node
+
 **Reach**:
 A few bones of a body that bend so that their end gets to a place, over what gait and Pose Layers make of them: a muzzle in the grass, a palm on a door, a crane's hook at its load. A `ReachPlan` says which bones and with what.
 _Avoid_: IK target, look-at, effector
