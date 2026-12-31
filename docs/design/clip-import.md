@@ -62,6 +62,8 @@ if (ClipFile.TryRead(bytes, out var file, out var problem))
 
 `people/walk.clips` and `people/run.clips`: one stride each of somebody who walks at 1.39 and runs at 3.19 m/s at their own easy pace, from Riglet and others 2024 (CC0). The traveller goes by them ([sample-player.md](sample-player.md#from-behind)). The data set is markers and segment axes in C3D, turned into `.glb` by a tool outside the repository. The knuckles in it are set on the data set's own axes of the hand, as it has no finger joints: 9 cm from the wrist and 2.2 cm apart, which only the direction of matters. Where the palms then face is where the markers on wrist and hand have them, to within 5 degrees: inward and a little back, as with the 30 people of the set on average (0.27 to 0.41 back of a direction of length 1 as they walk) [M].
 
+`people/jump.clips`: a push off the ground, a fall and a hard landing, from Quaternius' Universal Animation Library (CC0). Of the library's file only the skeleton and these three movements are here.
+
 ## Licences
 
 `Cook` refuses a source whose Provenance entry names no licence. CC BY asks whoever passes a clip on, changed or not, to name author and licence and to say that it was changed: cooking is a change, so its entry has `"modified": true`.

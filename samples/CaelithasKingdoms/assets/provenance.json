@@ -139,6 +139,27 @@
       "licence": "MIT",
       "sha256": "b959bb3616bfef1ddf5bc4b4f09c241f5dcb0d35670543a9c5980fb42e41df6f",
       "modified": false
+    },
+    {
+      "path": "people/quaternius-jump.glb",
+      "kind": "movement",
+      "title": "A person who jumps up, falls and lands, three movements of the library's 43",
+      "author": "Quaternius",
+      "licence": "CC0-1.0",
+      "source": "https://quaternius.itch.io/universal-animation-library",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "version": "Universal Animation Library, Standard",
+      "sha256": "5953637dd7e46cc921ae7fc2445338416aab48598039f8c544c373650dee1e77",
+      "modified": true
+    },
+    {
+      "path": "people/jump.clips",
+      "kind": "movement",
+      "title": "Which clips are cooked of the jump",
+      "author": "CaelithasEngine",
+      "licence": "MIT",
+      "sha256": "fda32476faa77674858507b40150d43914ac43e7f0c73a378445e605a2ddae25",
+      "modified": false
     }
   ]
 }
