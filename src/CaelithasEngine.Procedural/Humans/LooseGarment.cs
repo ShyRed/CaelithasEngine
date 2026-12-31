@@ -161,6 +161,11 @@ public sealed record GarmentWrap
             throw new ArgumentException($"The {nameof(Opening)} of a piece of the {name} lies within it, ends after it begins and is up to 3 radians wide to either side, not {Opening}.", nameof(name));
         }
 
+        if (!(Peak is >= 0 and <= 1))
+        {
+            throw new ArgumentException($"The {nameof(Peak)} of a piece of the {name} is drawn back by 0 to 1 m, not {Peak}.", nameof(name));
+        }
+
         if (!(Creased.Reach > 0))
         {
             throw new ArgumentException($"The creases of a piece of the {name} reach further than 0 radians round it ({nameof(Creased)}), not {Creased.Reach}.", nameof(name));

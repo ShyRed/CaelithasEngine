@@ -79,7 +79,7 @@ public sealed class LooseGarmentTests
     public void A_broken_piece_is_refused_by_name()
     {
         var trunk = Garment.Tunic.Wraps[0];
-        foreach (var (what, broken) in ((string, GarmentWrap)[])[("Pulls", trunk with { Pulls = default }), ("Pulls", trunk with { Pulls = [new(1, 0, Reach: 0, 0.01f)] }), ("Creased", trunk with { Creased = (0, 0) }), ("Material", trunk with { Material = HumanMeshGenerator.Eyes })])
+        foreach (var (what, broken) in ((string, GarmentWrap)[])[("Pulls", trunk with { Pulls = default }), ("Pulls", trunk with { Pulls = [new(1, 0, Reach: 0, 0.01f)] }), ("Creased", trunk with { Creased = (0, 0) }), ("Material", trunk with { Material = HumanMeshGenerator.Eyes }), ("Peak", trunk with { Peak = -0.1f }), ("Peak", trunk with { Peak = float.PositiveInfinity })])
         {
             var look = HumanLook.Traveller with { Wears = [Garment.Tunic with { Wraps = [broken] }] };
             var fault = Assert.Throws<ArgumentException>(() => new HumanMeshGenerator().Key(new HumanMeshRecipe(HumanRecipe.From(1.7f, Seed.From(1)), look)));
