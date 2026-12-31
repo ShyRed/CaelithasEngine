@@ -107,7 +107,7 @@ public sealed class IslandGroundTests
                 {
                     var (first, second, share) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(i, j)]);
                     edges++;
-                    hangs += surface(chunk.Node).Classes[share < 0.5 ? first : second].Name is "rock" or "river bed" ? 0 : 1;
+                    hangs += surface(chunk.Node).Classes[share < 0.5 ? first : second].Name is var cover && (cover == "river bed" || cover.EndsWith("rock", StringComparison.Ordinal)) ? 0 : 1;
                 }
             }
 

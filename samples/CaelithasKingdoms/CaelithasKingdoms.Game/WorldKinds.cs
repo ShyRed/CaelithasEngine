@@ -25,7 +25,7 @@ internal enum WorldKind
 }
 
 // By the world's air, and the mean warmth and rain of its land. What each place looks like goes by its Surface Class (WorldGrounds); this says what
-// is one for a whole world: its cliffs, its stones and how its ground varies from far.
+// is one for a whole world: its stones, how its ground varies from far, and its cliffs where all is frozen or without air.
 internal static class WorldKinds
 {
     // Kelvin: the mean of the land below which snow lies on all of it, as for BodyFamily.Frozen, and from which on none is, high up either:
