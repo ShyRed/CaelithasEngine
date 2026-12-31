@@ -117,7 +117,8 @@ public sealed class RestMovementsTests
             foreach (var leg in skeleton.Legs)
             {
                 Assert.True(Vector3.Distance(first[leg.Foot].Position, bones[leg.Foot].Position) < 2e-4f * size, $"Frame {frame}: a foot moved by {Vector3.Distance(first[leg.Foot].Position, bones[leg.Foot].Position)} m");
-                Assert.True(Vector3.Distance(skeleton.Bones[leg.Lower].Position, skeleton.Bones[leg.Foot].Position) - Vector3.Distance(bones[leg.Lower].Position, bones[leg.Foot].Position) is > -1e-3f and < 1e-3f, $"Frame {frame}: a shin's length");
+                var under = leg.Cannon < 0 ? leg.Foot : leg.Cannon;
+                Assert.True(Vector3.Distance(skeleton.Bones[leg.Lower].Position, skeleton.Bones[under].Position) - Vector3.Distance(bones[leg.Lower].Position, bones[under].Position) is > -1e-3f and < 1e-3f, $"Frame {frame}: a shin's length");
                 if (frame == 0)
                 {
                     var sole = driver.Pose.Place(leg.Foot, leg.Sole - skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position;
@@ -148,14 +149,15 @@ public sealed class RestMovementsTests
         Assert.InRange(shifts, (int)(300 / (every.To + 2) * 0.7), (int)(300 / every.From));
         Assert.Equal(0, rest.Weight);
 
-        // Off for a walk the hips are the gait's again.
+        // Off for a walk the hips are the gait's again, but for a few millimetres where the feet stand further apart than it has them.
+        var off = weight.Feet == default ? 1e-3f : 0.01f;
         rest.IsStanding = false;
         for (var frame = 0; frame < 30; frame++)
         {
             driver.Advance(ground, new CreatureMotion(up, ahead, 0), Step);
             var hips = driver.Pose.Bones[0];
             rest.Stand(driver.Pose, Step);
-            Assert.True(frame < 20 || Vector3.Distance(hips.Position, driver.Pose.Bones[0].Position) < 1e-3f * size, $"the hips are {driver.Pose.Bones[0].Position - hips.Position} off the gait's");
+            Assert.True(frame < 20 || Vector3.Distance(hips.Position, driver.Pose.Bones[0].Position) < off * size, $"the hips are {driver.Pose.Bones[0].Position - hips.Position} off the gait's");
         }
 
         Vector3 Up(Pose pose) => skeleton.Head < 0 ? Vector3.UnitY : Vector3.Transform(Vector3.UnitY, pose.Bones[skeleton.Head].Rotation);
