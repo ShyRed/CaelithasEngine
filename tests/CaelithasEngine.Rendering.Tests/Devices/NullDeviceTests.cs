@@ -28,7 +28,7 @@ public sealed unsafe class NullDeviceTests
 
         // On the processor, before anything of Vulkan is loaded: the recording is of the very shaders that are checked out here.
         using var folder = new TemporaryFolder();
-        var here = EngineShaders.Compile(folder.Combine("cache"))
+        var here = EngineShaders.Compile(folder.Combine("cache")).Concat(EngineShaders.CompileNoiseProbe(folder.Combine("cache")))
             .SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => Convert.ToHexString(SHA256.HashData(EngineShaders.Alone(shader, entry).Span)))
             .ToHashSet();
         var strange = PipelineRecording.ModulesOf(recording).Count(module => !here.Contains(module));

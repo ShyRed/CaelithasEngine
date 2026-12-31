@@ -11,13 +11,22 @@ namespace CaelithasEngine.Rendering.Tests.Shaders;
 internal static class EngineShaders
 {
     // Compiled on the processor, or read from the Asset Cache at a folder.
-    public static IReadOnlyList<CompiledShader> Compile(string cache)
+    public static IReadOnlyList<CompiledShader> Compile(string cache) => Compile(cache, Requests());
+
+    // The noise probe's, which Compile leaves out: it asks by what the GPU offers, and takes no address. In both forms.
+    public static IReadOnlyList<CompiledShader> CompileNoiseProbe(string cache) => Compile(
+        cache,
+        [.. from floats in new[] { ShaderFloats.Precise, ShaderFloats.PreciseKeepDenormals }
+            from entry in new[] { "probeMain", "timeMain" }
+            select new ShaderRequest("engine/shaders/noise-probe.slang", entry) { Floats = floats }]);
+
+    private static IReadOnlyList<CompiledShader> Compile(string cache, List<ShaderRequest> requests)
     {
         var compiler = new ShaderCompiler(
             [new EmbeddedAssetSource(typeof(Renderer).Assembly)],
             new AssetCache(new AssetCacheOptions { Directory = cache }, NullLogger.Instance, TimeProvider.System),
             NullLogger.Instance);
-        var shaders = compiler.CompileAll(Requests());
+        var shaders = compiler.CompileAll(requests);
         Assert.All(shaders, shader => Assert.True(shader.Succeeded, shader.Diagnostics));
         return shaders;
     }
@@ -42,7 +51,7 @@ internal static class EngineShaders
             }
         }
 
-        // The noise probe asks by what the GPU offers, and takes no address.
+        // The noise probe is CompileNoiseProbe's.
         var source = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         var named = requests.Select(request => request.Module).Append(AssetName.Parse("engine/shaders/noise-probe.slang")).ToHashSet();
         foreach (var module in source.List().Where(name => name.Value.EndsWith(".slang", StringComparison.Ordinal) && !named.Contains(name)))

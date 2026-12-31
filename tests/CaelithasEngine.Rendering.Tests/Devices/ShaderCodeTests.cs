@@ -183,7 +183,7 @@ public sealed class ShaderCodeTests
         Assert.Equal(count, pipelines);
 
         // A pass makes another form of its shaders by a constant. One that only ever has one value here is a form that nobody made.
-        var files = shaders.SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader.Request.Module, Spirv: EngineShaders.Alone(shader, entry)))
+        var files = shaders.Concat(EngineShaders.CompileNoiseProbe(folder.Combine("cache"))).SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader.Request.Module, Spirv: EngineShaders.Alone(shader, entry)))
             .DistinctBy(stage => Convert.ToHexString(SHA256.HashData(stage.Spirv.Span)))
             .ToDictionary(stage => Convert.ToHexString(SHA256.HashData(stage.Spirv.Span)));
         var single = PipelineRecording.StagesOf(written)
