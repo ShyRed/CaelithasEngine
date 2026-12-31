@@ -134,25 +134,29 @@ public sealed class CoarseSurfaceTests
     }
 
     // All ground below the sea's level is drawn as sea, so noise must not push the floors of valleys there. Rivers wear them low,
-    // beside high ground that makes the noise strong.
-    [Fact]
-    public void Ground_InLowValleys_HasNoPonds()
+    // beside high ground that makes the noise strong. Nor low land beside a hollow inland: that lies under the sea's level too, but isn't the sea.
+    [Theory]
+    [InlineData(false, 5_000, 0.005)]
+    [InlineData(true, 500, 0.05)]
+    public void Ground_InLowValleysAndBesideHollows_HasNoPonds(bool isBesideHollow, int least, double most)
     {
         var recipe = new BodyRecipe { Seed = 2 };
-        var map = SharedBodies.Ground(recipe);
+        var map = SharedBodies.Bake(recipe);
         var (surface, height, random) = (new CoarseSurface(recipe, map), map.Layer<float>("height"), new Random(5));
+        var (smooth, downstream) = (new BodyField(map, "height"), map.Layer<byte>("downstream"));
         var (inland, wet) = (0, 0);
-        for (var n = 0; n < 40_000; n++)
+        for (var n = 0; n < 400_000 && inland < 20_000; n++)
         {
             var place = Direction(random);
             var cell = map.Grid.CellAt(place);
-            if (Enumerable.Range(0, BodyGrid.Slots).Select(slot => map.Grid.Neighbour(cell, slot)).Append(cell).All(near => near < 0 || height[near] >= 0))
+            var around = Enumerable.Range(0, BodyGrid.Slots).Select(slot => map.Grid.Neighbour(cell, slot)).Where(near => near >= 0).ToArray();
+            if (height[cell] >= 0 && smooth.Sample(place) >= 0 && around.Any(near => height[near] < 0) == isBesideHollow && around.All(near => height[near] >= 0 || downstream[near] != DrainageStage.Ends))
             {
                 (inland, wet) = (inland + 1, wet + (surface.Sample(place).Height < 0 ? 1 : 0));
             }
         }
 
-        Assert.True(inland > 5_000 && wet < 0.005 * inland, $"{wet} of {inland} places inland lie below the sea.");
+        Assert.True(inland > least && wet < most * inland, $"{wet} of {inland} places inland lie below the sea.");
     }
 
     // It has no Generator, so no Version: the map's stages carry theirs, and the exact ground that will use this noise its own.
