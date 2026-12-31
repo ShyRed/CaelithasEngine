@@ -18,10 +18,13 @@ public sealed class WindTests
     private static readonly BodyRecipe Earthlike = BodyRecipe.Temperate with { Seed = 47 };
     private static readonly BodyWeather Earths = new(SharedBodies.Bake(Earthlike, 32), Earthlike);
 
-    // The hash is a Golden Test of Gameplay Output, as WeatherTests' is of the weather.
-    [Fact]
-    public void Air_AtASpotAndTime_IsOneForEveryReader()
+    // The hash is a Golden Test of Gameplay Output, as WeatherTests' is of the weather. Without what the sun moves the bits are those from before there was any.
+    [Theory]
+    [InlineData(1, "b34cf0817d398925d45e8bacb55c8628")]
+    [InlineData(0, "369e1bed2f21fd53d0553852b69aa510")]
+    public void Air_AtASpotAndTime_IsOneForEveryReader(double sun, string golden)
     {
+        var weather = new BodyWeather(SharedBodies.Bake(Earthlike, 32), Earthlike, new WeatherRecipe { Breezes = sun, SlopeWinds = sun, Thermals = sun });
         var random = new Random(4);
         var spots = Enumerable.Range(0, 800).Select(k => (Place: Direction(DetMath.Asin((2 * random.NextDouble()) - 1) / Degree, 360 * random.NextDouble()), Altitude: (double)(k % 40 * (k % 40)), Time: WindTime.AtRealPace(new((k - 400) * 987_654_321_987L)))).ToArray();
         var steady = new SteadyWind(new Plain()) { Mean = new double3(4, -7, 3), Seed = 9 };
@@ -30,11 +33,11 @@ public sealed class WindTests
         {
             for (var k = 0; k < spots.Length; k++)
             {
-                alone[k] = (Earths.Air(spots[k].Place, spots[k].Altitude, spots[k].Time), steady.Wind(spots[k].Place, spots[k].Altitude, spots[k].Time));
+                alone[k] = (weather.Air(spots[k].Place, spots[k].Altitude, spots[k].Time), steady.Wind(spots[k].Place, spots[k].Altitude, spots[k].Time));
             }
         });
 
-        var atmosphere = new WeatherAtmosphere(new Plain(), Earths);
+        var atmosphere = new WeatherAtmosphere(new Plain(), weather);
         var together = new (double3 Air, double3 Steady)[spots.Length];
         Parallel.For(0, spots.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, k =>
         {
@@ -49,9 +52,10 @@ public sealed class WindTests
         foreach (var (air, constant) in alone)
         {
             hash.Add(air.Mean.X).Add(air.Mean.Y).Add(air.Mean.Z).Add(air.Gust.X).Add(air.Gust.Y).Add(air.Gust.Z).Add(constant.X).Add(constant.Y).Add(constant.Z);
+            _ = sun > 0 ? hash.Add(double3.Dot(air.Thermal, air.Thermal)) : hash;
         }
 
-        Assert.Equal("faf2296d0be7d6f5fb2a7fd5ca3c5f7c", hash.ToString());
+        Assert.Equal(golden, hash.ToString());
     }
 
     // Published: along the wind a share of 1 / ln(z / z0) of it, across three quarters and upwards half of that.
@@ -162,7 +166,7 @@ public sealed class WindTests
         Assert.InRange(Length(At(10, meadow with { Above = 0.001 }) - At(10, meadow)) + Length(At(2, meadow with { Above = 0.001 }) - At(2, meadow)), 0, 1e-3);
 
         // No kind of ground of the engine's own is forgotten.
-        Assert.All(SurfaceClasses.Default.Concat(SurfaceClasses.Lifeless), row => Assert.Contains(row.Name, WeatherRecipe.DefaultRoughness));
+        Assert.All(SurfaceClasses.Default.Concat(SurfaceClasses.Lifeless), row => Assert.True(WeatherRecipe.DefaultRoughness.ContainsKey(row.Name) && WeatherRecipe.DefaultHeating.ContainsKey(row.Name), row.Name));
 
         // A body all of one level has the same open ground everywhere, and air over it is the weather's own.
         var flat = BodyRecipe.Ocean with { Seed = 2 };

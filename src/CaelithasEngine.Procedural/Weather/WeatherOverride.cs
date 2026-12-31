@@ -60,6 +60,13 @@ public readonly record struct WeatherOverride
     /// <summary>The temperature it brings, in kelvin. Null leaves it alone.</summary>
     public double? Temperature { get; init; }
 
+    /// <summary>The lightning it brings, in strikes to the ground for each square kilometre and minute: a violent storm on Earth has 0.02, and more than 3
+    /// count as 3. It needs no rain. Null leaves what the showers bring, or none where <see cref="Precipitation"/> is 0.</summary>
+    public double? Lightning { get; init; }
+
+    /// <summary><see cref="Lightning"/>, or none from a sky that it clears.</summary>
+    internal double? Strikes => Lightning ?? (Precipitation <= 0 ? 0 : null);
+
     /// <summary>How much of it there is at a place and time, 0 to 1.</summary>
     /// <param name="direction">The unit direction.</param>
     /// <param name="radius">The body's radius, in metres.</param>
