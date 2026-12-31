@@ -54,6 +54,8 @@ internal sealed class LakeReach
     private readonly Dictionary<int, double> _losses = [];
     private readonly List<LakeWater> _waters = [];
     private readonly Dictionary<int, int> _waterOf = [];
+    private readonly List<LakeBed> _beds = [];
+    private readonly Dictionary<int, int> _bedOf = [];
     private readonly HashSet<int> _bay = [];
     private readonly HashSet<int> _bayBlocks = [];
 
@@ -100,6 +102,12 @@ internal sealed class LakeReach
 
     /// <summary>Which of <see cref="Waters"/> each fine cell has that has any.</summary>
     public IReadOnlyDictionary<int, int> WaterOf => _waterOf;
+
+    /// <summary>The beds of dry basins (<see cref="LayBeds"/>).</summary>
+    public IReadOnlyList<LakeBed> Beds => _beds;
+
+    /// <summary>The bed a fine cell lies in; null for none.</summary>
+    public LakeBed? BedOf(int cell) => _bedOf.TryGetValue(cell, out var bed) ? _beds[bed] : null;
 
     /// <summary>Fine cells under the sea's level that were a lake's on the map, or lie on its way to the sea: they are the sea's.</summary>
     public IReadOnlySet<int> Bay => _bay;
@@ -570,6 +578,120 @@ internal sealed class LakeReach
         return hollow.Bay.Count - first;
     }
 
+    /// <summary>Lays the beds of lakes without a way out, once all lakes are filled: as far as so many times the water that comes would reach, by the same rule
+    /// (<see cref="Step"/>), the lowest ground that hangs together with its floor first.</summary>
+    /// <param name="times">As <see cref="Lakes.WetTimes"/>.</param>
+    /// <param name="filled">How far a bed's brim may lie over its floor, in metres.</param>
+    public void LayBeds(double times, double filled)
+    {
+        _beds.Clear();
+        _bedOf.Clear();
+        foreach (var hollow in _all)
+        {
+            if (hollow.Lake.IsClosed && !hollow.IsTurned && hollow.Bay.Count == 0 && hollow.Blocks.Count > 0)
+            {
+                LayBed(hollow, hollow.Comes * times, filled);
+            }
+        }
+    }
+
+    private void LayBed(Hollow hollow, double comes, double filled)
+    {
+        // From all of its water, which may lie in several hollows, or from its deepest place.
+        var water = hollow.Waters.MaxBy(one => one.Cells.Count);
+        var starts = water is null ? [.. StartsOf(hollow).Take(1)] : water.Cells.OrderBy(cell => (_ground.At(cell), cell)).ToList();
+        if (starts.Count == 0 || comes <= 0 || comes < DryBasins.Least * Loses(starts[0]))
+        {
+            return;
+        }
+
+        var (floor, back) = (_ground.At(starts[0]), new Dictionary<int, bool>());
+        var ends = water?.Level ?? Math.Max(0, floor);
+
+        // Of one under the sea's level no higher than that: the land about it keeps the sea out, and would lie under it as a floor.
+        var (most, enough, loses, brim) = (ends < 0 ? Math.Min(ends + filled, 0) : ends + filled, float.PositiveInfinity, 0.0, double.PositiveInfinity);
+        var (waiting, seen, cells) = (new PriorityQueue<int, (float Way, int Cell)>(), new HashSet<int>(starts), new List<(float Height, int Cell, float Way)>());
+        starts.ForEach(cell => waiting.Enqueue(cell, (_ground.At(cell), cell)));
+        while (waiting.TryDequeue(out var cell, out var place) && place.Way < most && place.Way <= enough)
+        {
+            var (way, height) = (place.Way, _ground.At(cell));
+            if (IsSea(cell) || (height < floor && !ComesHere(cell)))
+            {
+                brim = way;
+                break;
+            }
+
+            // A dry cell stays between it and any other water or bed. Where such water stands lower it would have run out.
+            var (isBeside, isOut) = (IsOther(cell, way, out var runs), runs);
+            for (var slot = 0; slot < BodyGrid.Slots && !isOut; slot++)
+            {
+                if (_fine.Neighbour(cell, slot) is >= 0 and var other)
+                {
+                    isBeside |= IsOther(other, way, out isOut);
+                }
+            }
+
+            if (isOut)
+            {
+                brim = way;
+                break;
+            }
+
+            if (isBeside)
+            {
+                continue;
+            }
+
+            cells.Add((height, cell, way));
+            loses += Loses(cell);
+            enough = loses > comes ? Math.Min(enough, way) : enough;
+            for (var slot = 0; slot < BodyGrid.Slots; slot++)
+            {
+                if (_fine.Neighbour(cell, slot) is >= 0 and var other && seen.Add(other))
+                {
+                    waiting.Enqueue(other, (Math.Max(way, _ground.At(other)), other));
+                }
+            }
+        }
+
+        // Up to a way out all that hangs together below that, and by its area the lowest of all it reached, as for lakes (Hold).
+        var isOver = !double.IsPositiveInfinity(brim);
+        brim = Math.Max(ends, Math.Min(Math.Min(brim, most), loses > comes ? DryBasins.LevelOf([.. cells.Order().Select(one => one.Height)], [.. cells.Order().Select(one => Loses(one.Cell))], comes) : most));
+        var bed = new LakeBed(hollow.Lake.Id, ends, (float)brim, [.. cells.Where(one => (isOver ? one.Way : one.Height) < brim).Select(one => one.Cell)]);
+
+        // What stands in it today is of it too.
+        bed.Cells.AddRange(water?.Cells.Except(bed.Cells).ToArray() ?? []);
+        bed.Cells.ForEach(cell => _bedOf.Add(cell, _beds.Count));
+        if (bed.Cells.Count > 0)
+        {
+            _beds.Add(bed);
+        }
+
+        bool ComesHere(int cell)
+        {
+            var block = HeldWaters.BlockOf(_coarse, _fine, cell);
+            if (!back.TryGetValue(block, out var isBack))
+            {
+                back.Add(block, isBack = ComesTo(block, hollow));
+            }
+
+            return isBack;
+        }
+
+        // Whether a cell has other water or another bed; and whether that water stands so low that this one would run over into it.
+        bool IsOther(int cell, float way, out bool isLower)
+        {
+            isLower = false;
+            if (_waterOf.TryGetValue(cell, out var number) && _waters[number].Lake != hollow.Lake.Id)
+            {
+                isLower = _waters[number].Level < way && !ComesHere(cell);
+                return true;
+            }
+
+            return _bedOf.ContainsKey(cell) || IsSea(cell);
+        }
+    }
+
     private float LevelBy(List<(float Height, int Cell)> cells, long comes)
     {
         cells.Sort();
@@ -810,3 +932,10 @@ internal sealed class LakeWater(int lake, float level, List<int> cells)
     /// <summary>The fine cells under it; none for one that is gone.</summary>
     public List<int> Cells { get; } = cells;
 }
+
+/// <summary>The bed of a basin that doesn't run over: what water covered when there was more.</summary>
+/// <param name="Lake">The lake's number on the map.</param>
+/// <param name="Ends">How high rivers end in it: at today's water, or on its lowest ground.</param>
+/// <param name="Brim">How high water stood when there was most.</param>
+/// <param name="Cells">Its fine cells, by their numbers on the body.</param>
+internal sealed record LakeBed(int Lake, float Ends, float Brim, List<int> Cells);
