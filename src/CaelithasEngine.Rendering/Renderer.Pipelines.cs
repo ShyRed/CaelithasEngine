@@ -11,7 +11,7 @@ public sealed unsafe partial class Renderer
     {
         MakeTerrainPipelines();
         _views!.MakeEveryPipeline(_posingShader);
-        GetScatter();
+        GetScatter().MakeProbing();
         GetUpscalerInputs();
         _output.MakePipeline(MainSwapchain.Format.Format);
     }

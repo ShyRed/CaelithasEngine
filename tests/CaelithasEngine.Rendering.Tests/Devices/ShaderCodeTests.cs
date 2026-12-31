@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Assets;
@@ -162,7 +163,8 @@ public sealed class ShaderCodeTests
         // So the test below reads the machine code of all of them on an AMD GPU. What is missing here: let Renderer.MakeEveryPipeline make it. A shader
         // linked with each Shading Preset counts once: what doesn't depend on the preset is made from the first one's alone.
         var made = code.Modules.Select(module => module.Hash).ToHashSet();
-        var missing = EngineShaders.Compile(folder.Combine("cache"))
+        var shaders = EngineShaders.Compile(folder.Combine("cache"));
+        var missing = shaders
             .SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader, entry))
             .GroupBy(s => $"{s.shader.Request.Module} {s.entry.Name} {string.Join(' ', s.shader.Request.Defines)}".TrimEnd())
             .Where(entry => !entry.Any(s => made.Contains(Convert.ToHexString(SHA256.HashData(EngineShaders.Alone(s.shader, s.entry).Span)))))
@@ -179,6 +181,19 @@ public sealed class ShaderCodeTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{pipelines} pipelines of {stages} stages recorded, {written.Length >> 20} MiB:\n{string.Join('\n', forms)}");
         Assert.Empty(refused);
         Assert.Equal(count, pipelines);
+
+        // A pass makes another form of its shaders by a constant. One that only ever has one value here is a form that nobody made.
+        var files = shaders.SelectMany(shader => shader.Layout.EntryPoints, (shader, entry) => (shader.Request.Module, Spirv: EngineShaders.Alone(shader, entry)))
+            .DistinctBy(stage => Convert.ToHexString(SHA256.HashData(stage.Spirv.Span)))
+            .ToDictionary(stage => Convert.ToHexString(SHA256.HashData(stage.Spirv.Span)));
+        var single = PipelineRecording.StagesOf(written)
+            .SelectMany(stage => SpecializationConstants(files[stage.Module].Spirv.Span), (stage, constant) =>
+                (File: files[stage.Module].Module, constant.Id, Value: stage.Constants.GetValueOrDefault(constant.Id, constant.Default)))
+            .GroupBy(used => (used.File, used.Id), used => used.Value)
+            .Where(values => values.Distinct().Count() < 2)
+            .Select(values => $"{values.Key.File}, constant {values.Key.Id}: only {values.First()}")
+            .ToList();
+        Assert.True(single.Count == 0, $"Let Renderer.MakeEveryPipeline make the other forms too:\n{string.Join('\n', single)}");
     }
 
     // Run it on an AMD GPU before a new or changed shader draws there for the first time: the GPU does no work here, so nothing can lose the device.
@@ -212,6 +227,30 @@ public sealed class ShaderCodeTests
         Assert.True(faults.Length == 0, string.Join('\n', faults));
         Assert.Contains(stages, stage => stage.Name.StartsWith("texturedFragment 0=1 1=1 2=1 3=1 4=1", StringComparison.Ordinal));
         Assert.Contains(stages, stage => stage.Name.StartsWith("placeParticles", StringComparison.Ordinal));
+    }
+
+    // The ids of a module's 32-bit specialization constants and what each is when a pipeline leaves it out.
+    private static List<(int Id, uint Default)> SpecializationConstants(ReadOnlySpan<byte> spirv)
+    {
+        const uint opSpecConstant = 50;
+        const uint opDecorate = 71;
+        const uint specId = 1;
+        var words = MemoryMarshal.Cast<byte, uint>(spirv);
+        var ids = new Dictionary<uint, int>();
+        var found = new List<(int, uint)>();
+        for (var at = 5; at < words.Length; at += (int)(words[at] >> 16))
+        {
+            if ((words[at] & 0xFFFF) == opDecorate && words[at + 2] == specId)
+            {
+                ids.Add(words[at + 1], (int)words[at + 3]);
+            }
+            else if ((words[at] & 0xFFFF) == opSpecConstant && ids.TryGetValue(words[at + 2], out var id))
+            {
+                found.Add((id, words[at + 3]));
+            }
+        }
+
+        return found;
     }
 
     private static string ArtifactsFolder()

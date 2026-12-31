@@ -80,13 +80,22 @@ About 3 min on an AMD integrated GPU (RDNA 2).
 
 ## New shaders on an AMD GPU
 
-Before a new or changed shader, of any pass, **draws on an AMD GPU for the first time**, let its driver compile it and read the machine code. The GPU does no work in this test, as every submit is refused, so nothing can lose the device:
+Before a new or changed shader, of any pass, **draws on an AMD GPU for the first time**, let AMD's driver compile it and read the machine code. That needs no AMD chip: the driver offers a **null device**, which compiles and can't draw. The engine can't start on one, as it has no surface, so its pipelines are recorded on CI and compiled from the recording:
 
-```bash
-VK_LOADER_DRIVERS_SELECT="*amd*" dotnet test -c Release --project tests/CaelithasEngine.Rendering.Tests --filter-class "*.ShaderCodeTests"
-```
+1. **CI records.** `ShaderCodeTests` writes every pipeline down on the software renderer, makes all of them again from the recording alone, and leaves it as the artefact `pipelines-rest` (`pipelines-selected` for a run of chosen classes).
+2. **A machine with AMD's Windows driver compiles it,** with `NullDeviceTests`. It never runs with the other tests, only by name (`-explicit only`), as it loads AMD's driver. These are set before its process starts:
 
-- **What it covers:** every entry point of the engine's shaders, in every form of the terrain's and the water's pipelines, and with one and four samples per pixel for the Views' meshes. `Renderer.MakeEveryPipeline` makes them, and CI fails when an entry point is left out. A game's own shaders aren't covered.
+| Variable | Value |
+| --- | --- |
+| `AMDVLK_NULL_GPU` | `RAPHAEL:gfx1036` for RDNA 2, `NAVI10:gfx1010` for RDNA 1 |
+| `VK_LOADER_DRIVERS_SELECT`, `VK_LOADER_LAYERS_DISABLE` | `*amd*`, `~all~` |
+| `PIPELINES` | The recording |
+| `SHADER_CODE` | A folder for the machine code and `report.txt` |
+| `AMD_VK_PIPELINE_CACHE_PATH` | A folder for the driver's own cache, else it writes to the user's |
+
+It stops before anything of Vulkan is loaded if the recording's shaders aren't those of the checkout, and before a device is made if the driver offers anything but the one named. `PIPELINES_DRY=1` ends it after the first of these.
+
+- **What it covers:** every entry point of the engine's shaders, in every form of the terrain's and the water's pipelines, and with one and four samples per pixel for the Views' meshes. `Renderer.MakeEveryPipeline` makes them. CI fails when an entry point is left out, or when a specialization constant only ever has one value, which is a form that nobody made. A game's own shaders aren't covered.
 - **What it finds:** every load and store whose address isn't both halves of one 64-bit address on every path that leads there, which is what lost the device or drew nonsense in [gpu-workarounds.md](gpu-workarounds.md), and registers spilled to scratch memory. `AmdMachineCode` says how it follows them; what it can't follow it reports too, for a person to read. It doesn't look at indices or offsets. Nothing found is no proof: the first draw is still one process and one scene, with [careful submits](device-and-swapchain.md#when-the-gpu-hangs): `--careful-submits` for a Scripted Run, `CAELITHAS_CAREFUL_GPU=1` for tests. Prefer the Scripted Run: its Run Log has the pass on the disk even if the computer goes down, and tests keep no Run Log.
-- **`SHADER_CODE=<folder>`** keeps the machine code, one file a stage.
+- **On the real chip,** `ShaderCodeTests` does the same reading while a renderer is there, with every submit refused (`VK_LOADER_DRIVERS_SELECT="*amd*"`).
 - **When it finds something:** the line is the driver's fault, not the shader's. Change how the shader comes to that address until the machine code is right, and note it in gpu-workarounds.md.

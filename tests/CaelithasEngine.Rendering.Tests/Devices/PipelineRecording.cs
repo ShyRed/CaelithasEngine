@@ -98,6 +98,52 @@ internal sealed unsafe class PipelineRecording
         return found;
     }
 
+    /// <summary>Each pipeline's stages in a recording: the SHA-256 of the SPIR-V, and the value it gives to each specialization constant, by id.</summary>
+    public static List<(string Module, Dictionary<int, uint> Constants)> StagesOf(byte[] recording)
+    {
+        var found = new List<(string, Dictionary<int, uint>)>();
+        foreach (var (kind, body) in Entries(recording))
+        {
+            using var tape = new Tape(new BinaryReader(new MemoryStream(body)));
+            var modules = new List<string>();
+            if (kind == Compute)
+            {
+                var compute = new VkComputePipelineCreateInfo();
+                Follow(tape, ref compute, _ => default, Seen);
+                found.Add((modules[0], Constants(compute.Stage)));
+            }
+            else if (kind == Graphics)
+            {
+                var graphics = new VkGraphicsPipelineCreateInfo();
+                Follow(tape, ref graphics, _ => default, Seen);
+                for (var s = 0; s < graphics.StageCount; s++)
+                {
+                    found.Add((modules[s], Constants(graphics.Stages[s])));
+                }
+            }
+
+            VkShaderModule Seen(string hash)
+            {
+                modules.Add(hash);
+                return default;
+            }
+        }
+
+        return found;
+
+        static Dictionary<int, uint> Constants(in VkPipelineShaderStageCreateInfo stage)
+        {
+            var values = new Dictionary<int, uint>();
+            for (var i = 0; stage.SpecializationInfo != null && i < stage.SpecializationInfo->MapEntryCount; i++)
+            {
+                var entry = stage.SpecializationInfo->MapEntries[i];
+                values.Add(entry.ConstantID, *(uint*)((byte*)stage.SpecializationInfo->Data + *(int*)&entry.Offset));
+            }
+
+            return values;
+        }
+    }
+
     /// <summary>Makes every pipeline of a recording on a device, one after another, without a pipeline cache.</summary>
     /// <param name="recording">What <see cref="ToArray"/> gave.</param>
     /// <param name="device">The device; it draws nothing.</param>
