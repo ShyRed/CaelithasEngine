@@ -62,7 +62,7 @@ His free hand is `HandPose.Relaxed`.
 ## Limits
 
 - No axe blade or hook that stands out to one side and comes back, as a halberd's: an outline has one width to each side at each height.
-- The end of the little finger is crumpled where it bends: ring and little finger have no bones of their own and go with the middle one.
+- Ring and little finger have no bones of their own and go with the middle one. Where fingertips bend far, the end of the little one crumples, so `HandPose.Pole` bends them by half a radian only.
 - Nobody walks with one yet, and nobody takes it into the other hand.
 - One walks through the guard's spear: only the guard is solid.
 - By day its blade stands out little against a pale wall: what the renderer reflects on meshes is the clear sky ([sky-ambient.md](sky-ambient.md)).
