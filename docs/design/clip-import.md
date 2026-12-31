@@ -73,7 +73,7 @@ if (ClipFile.TryRead(bytes, out var file, out var problem))
 - **Roll, turn and sway** of the pelvis are usual sizes, not traced [A], and the head's nod in the walk is that of a filmed horse, as Hansel on the plate lowers his by 16 cm once.
 - **The walk has four even beats.** Hansel on the plate lands a fore hoof 0.41 of a stride after the hind one of its side, so nearly two at once, crosswise as in a trot, and steps onto it. Horses do so after a quarter: his forelegs, and what the withers do, come that much sooner here.
 - **A leg is set on its hoof last.** Each joint smoothed by itself, a hoof that stands crept by up to 6 cm; the driver holds it still, and pulled open a knee that already folded.
-- **Still off:** the walk's hock is 10 to 13 degrees too bent, as the hip lies some centimetres too low for it already at rest, and in the trot the tips of fore hooves lift by 8 cm, those of hind ones by 19.
+- **Still off:** in the walk the hock's angle is 10 to 13 degrees too small. Most of that is in the stifle, which the thigh hides: with hip and stifle set higher, hock to hoof stay where they are, the walk is half as far off, but the trot 22 degrees instead of 12. In the trot the tips of fore hooves lift by 8 cm, those of hind ones by 19.
 
 ## Licences
 
