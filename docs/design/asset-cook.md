@@ -11,7 +11,7 @@ How a folder of source Assets becomes the Pack a game ships, how CI knows the co
 | Topic | Decision | Why |
 | --- | --- | --- |
 | Sources | Every file in the folder except `provenance*` and `cook.lock.json` files at any depth, as `NoticeTests` skips them, and the licence texts the root `provenance.json` lists; the Pack must be written outside the folder | Licence texts ship as notices beside the game ([ADR 0022](../adr/0022-notices-ship-as-files-beside-the-game.md)), not in a Pack; a Pack inside would become a source |
-| Provenance | A source with no Provenance entry fails both cooking and `--check` | Nothing reaches a Pack without a recorded licence ([assets.md](assets.md#provenance-and-licences)) |
+| Provenance | A source with no Provenance entry, or one that names no licence, fails both cooking and `--check` | Nothing reaches a Pack without a recorded licence ([assets.md](assets.md#provenance-and-licences)) |
 | Importers | An **Importer** registers in an `ImporterSet` by id and version and claims extensions; one importer per extension | One place decides what a source becomes; a second claim is a mistake, not a choice |
 | Key | Asset Cache key (section `Imported`, producer = importer id and version) of Cook's entry layout version, the source's Asset name, the importer's settings for it, and the SHA-256 of its content | Same inputs, same bytes. Content hashes survive checkouts and copies where timestamps don't; the version in the key invalidates by itself, as Unreal's DDC does ([research](../research/cook-keys.md#5-how-importer-versions-enter-the-key)) |
 | Name in the key | Yes | An output may name other Assets by path (a glTF's textures), so it may depend on its own name; a rename costs one import |
@@ -24,11 +24,12 @@ How a folder of source Assets becomes the Pack a game ships, how CI knows the co
 
 ### Importers today
 
-`ImporterSet.CreateDefault()` holds four importers. Each change in an importer's output bumps its version in the same change, with its golden test, as for Generators ([ADR 0006](../adr/0006-pure-deterministic-generators.md)); `--check` then fails on every source it imports until the folder is cooked again and the new lock committed.
+`ImporterSet.CreateDefault()` holds five importers. Each change in an importer's output bumps its version in the same change, with its golden test, as for Generators ([ADR 0006](../adr/0006-pure-deterministic-generators.md)); `--check` then fails on every source it imports until the folder is cooked again and the new lock committed.
 
 - **`texture`** (`TextureImporter`, version 2) takes `.png`, `.jpg`, `.jpeg`, `.hdr` and `.ktx2`, below.
 - **`ogg`** (`OggImporter`, version 1) takes `.ogg`, below.
 - **`gltf`** (`GltfImporter`, version 2) takes `.glb`, `.gltf` and `.bin`: [gltf-import.md](gltf-import.md).
+- **`clip`** (`ClipImporter`, version 1) takes `.clips` and `.bvh`: [clip-import.md](clip-import.md).
 - **`copy`** (`CopyImporter`, version 1) puts everything else (`.json`, `.wav`, `.ttf`, `.otf`) in the Pack unchanged, compressed with Zstandard.
 - An importer may give each output a one-line **info** that goes into the Cook Lock (`"info"`), such as a texture's format, size and levels or a sound's channel layout and length; Cook's cache entries carry it (entry layout version 2).
 - **Dependencies:** an importer whose source reads other sources names them in `IImporter.FindDependencies` (a `.gltf` its `.bin` files). `Cook` adds each one's name and SHA-256 to the key, hands their bytes to `Import`, and records them in the lock's `dependencies`, from which `--check` takes them for LFS pointers. A changed `.bin` makes its `.gltf` stale ("a source it reads changed"), as Bevy folds dependencies into its hash ([research](../research/cook-keys.md#3-unity-and-bevy)).

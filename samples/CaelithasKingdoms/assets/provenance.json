@@ -97,6 +97,48 @@
       "version": "Interface Sounds 1.0",
       "sha256": "c2fecaa6e37c73d7141d0bd303d1c2231428d97c19ce83d50236a56804818643",
       "modified": false
+    },
+    {
+      "path": "people/riglet-walk.glb",
+      "kind": "movement",
+      "title": "A person who walks at an easy pace, one stride",
+      "author": "Louis Riglet, Corentin Delphin, Lauranne Claquesin, Baptiste Orliac and others",
+      "licence": "CC0-1.0",
+      "source": "https://doi.org/10.6084/m9.figshare.25592865.v1",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "version": "3D motion analysis dataset of healthy young adult volunteers walking and running on overground and treadmill, version 1",
+      "sha256": "798ff92f248a57698344f9037b9b8a06b71fea745f00f7349323faa4fab32b11",
+      "modified": true
+    },
+    {
+      "path": "people/walk.clips",
+      "kind": "movement",
+      "title": "Which clip is cooked of the walk",
+      "author": "CaelithasEngine",
+      "licence": "MIT",
+      "sha256": "ebcec35ec81b7eba7c7eb68d095ad7887306b3b013cfc4ff97e180ec231b187e",
+      "modified": false
+    },
+    {
+      "path": "people/riglet-run.glb",
+      "kind": "movement",
+      "title": "A person who runs at an easy pace, one stride",
+      "author": "Louis Riglet, Corentin Delphin, Lauranne Claquesin, Baptiste Orliac and others",
+      "licence": "CC0-1.0",
+      "source": "https://doi.org/10.6084/m9.figshare.25592865.v1",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "version": "3D motion analysis dataset of healthy young adult volunteers walking and running on overground and treadmill, version 1",
+      "sha256": "c25418e01e7e6014b157bfaf8ce058fc725a43aee584717e6aab89cff51209fe",
+      "modified": true
+    },
+    {
+      "path": "people/run.clips",
+      "kind": "movement",
+      "title": "Which clip is cooked of the run",
+      "author": "CaelithasEngine",
+      "licence": "MIT",
+      "sha256": "b959bb3616bfef1ddf5bc4b4f09c241f5dcb0d35670543a9c5980fb42e41df6f",
+      "modified": false
     }
   ]
 }

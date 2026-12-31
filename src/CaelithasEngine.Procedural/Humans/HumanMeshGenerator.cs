@@ -21,11 +21,22 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
     private const float Apart = 0.00025f;
     private const int Spare = 1_000;
 
-    /// <summary>The material slot of the body and what it wears.</summary>
-    public const uint Body = 0;
+    // The Detail Level that takes eyes and brows from the one before, and how far in front of its own coarser face they lie, in metres. What is left of its own brows
+    // becomes skin.
+    private const int Borrower = 2;
+    private const float InFront = 0.002f;
+
+    /// <summary>The material slot of cloth: what a Garment is made of unless it says otherwise (<see cref="Garment.Material"/>).</summary>
+    public const uint Cloth = 0;
 
     /// <summary>The material slot of the eyes.</summary>
     public const uint Eyes = 1;
+
+    /// <summary>The material slot of leather, and of skin.</summary>
+    public const uint Leather = 2;
+
+    /// <summary>How large one tile of a material's texture is on them, in metres.</summary>
+    public const float TileMetres = 0.5f;
 
     /// <summary>The most triangles of a person's Detail Levels.</summary>
     public static DetailBudgets Budgets => new(20_000, 8_000, 2_500, 900);
@@ -35,6 +46,9 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
 
     /// <inheritdoc/>
     public override int Version => 1;
+
+    /// <inheritdoc/>
+    public override int LookRevision => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">A Garment covers nothing, or a bone nobody has, or the loose ones leave too few triangles for the body.</exception>
@@ -50,7 +64,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         }
 
         var same = Welded(figure);
-        whole.StartPart(Body);
+        whole.StartPart(Cloth);
         for (var i = 0; i < figure.Indices.Count; i += 3)
         {
             // On their own, as a simplifier that weighs all by its size leaves nothing of them on a whole body.
@@ -69,32 +83,35 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         whole.DropFolds();
         SurfaceMesher.Unpinch(ref whole, context);
         ImmutableArray<Vector3> joints = [.. body.Joints.Select(static joint => new Vector3((float)joint.X, (float)joint.Y, (float)joint.Z))];
-        if (figure.Loose.Count > 0)
-        {
-            return Hung(figure, whole, joints, context);
-        }
-
-        var level0 = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
-        _ = SolidMesh.Reduce(whole, ref level0, Budgets.Of(0), context);
-
-        // Alpha has done its work: it kept the borders between what is worn through the levels.
-        return SolidMesh.Levels(ref level0, Budgets, PhysicsDescription.None, context, joints: joints, touchesItself: true).Recolour(static vertex => vertex.Color | 0xFF000000);
+        return Levels(figure, whole, joints, context);
     }
 
-    // With loose Garments each level is the body reduced as a closed whole, without what they hide, and their own rows and columns.
-    private static MeshBundle Hung(HumanFigure figure, in MeshDraft whole, ImmutableArray<Vector3> joints, in GenContext context)
+    // Each level is the body reduced as a closed whole, without what loose Garments hide, and their own rows and columns. All of one material is one part.
+    private static MeshBundle Levels(HumanFigure figure, in MeshDraft whole, ImmutableArray<Vector3> joints, in GenContext context)
     {
+        uint[] materials = [.. figure.Materials.Concat(figure.Loose.SelectMany(static tailor => tailor.Materials)).Append(Eyes).Distinct().Order()];
         var levels = new DetailLevel[MeshBundle.LevelCount];
         var least = float.MaxValue;
+
+        // Each try at a body takes working memory that the call's own scratch would keep to its end.
+        var tries = new GenContext(new GenScratch(8 << 20), context.Cancellation);
+
+        // The coarser bodies are made from the finest.
+        var finest = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
+        var finer = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
         var reduced = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
-        var level = MeshDraft.Take(context.Scratch, 3 * Budgets.Of(0), 3 * Budgets.Of(0));
+        var level = MeshDraft.Take(context.Scratch, 3 * Budgets.Of(0), 3 * Budgets.Of(0), 3 * materials.Length);
+        var sorted = MeshDraft.Take(context.Scratch, 3 * Budgets.Of(0), 3 * Budgets.Of(0), materials.Length);
         for (var n = 0; n < levels.Length; n++)
         {
             level.Clear();
-            level.StartPart(Body);
-            foreach (var tailor in figure.Loose)
+            foreach (var material in materials)
             {
-                tailor.Lay(ref level, n);
+                level.StartPart(material);
+                foreach (var tailor in figure.Loose)
+                {
+                    tailor.Lay(ref level, n, material);
+                }
             }
 
             // What is left is the body's, as far as it shows.
@@ -105,23 +122,40 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
                     $"The loose clothes take {level.Triangles} of the {Budgets.Of(n)} triangles of Detail Level {n}, which leaves too few for the body: give their wraps a smaller {nameof(GarmentWrap.Grid)}.", nameof(figure));
             }
 
-            var (aim, error) = (Math.Min(room * 3 / 2, whole.Triangles), 0f);
+            // Eyes and brows are lost on Detail Level 2, which some see from 3 m: it borrows them.
+            room -= n == Borrower ? Features(figure, finer) : 0;
+            var most = n == 0 ? whole.Triangles : finest.Triangles;
+
+            // More than that at first where some of it is hidden.
+            var (aim, error) = (Math.Min(figure.Loose.Count > 0 ? room * 3 / 2 : room, most), 0f);
             for (var time = 0; ; time++)
             {
-                error = SolidMesh.Reduce(whole, ref reduced, aim, context);
-                var shown = Shown(reduced);
-                if ((shown <= room && (shown > room * 9 / 10 || time > 3 || aim == whole.Triangles)) || time > 12)
+                tries.Scratch.Reset();
+                error = n switch
+                {
+                    0 => SolidMesh.Reduce(whole, ref finest, aim, tries),
+                    1 => SolidMesh.Reduce(finest, ref finer, aim, tries),
+                    _ => SolidMesh.Reduce(finest, ref reduced, aim, tries),
+                };
+                var shown = Shown(n == 0 ? finest : n == 1 ? finer : reduced);
+                if ((shown <= room && (shown > room * 9 / 10 || time > 3 || aim == most)) || time > 12)
                 {
                     break;
                 }
 
-                aim = Math.Min((int)((long)aim * room * 19 / 20 / Math.Max(shown, 1)), whole.Triangles);
+                aim = Math.Min((int)((long)aim * room * 19 / 20 / Math.Max(shown, 1)), most);
             }
 
-            AddShown(reduced, ref level);
+            AddShown(figure, n == 0 ? finest : n == 1 ? finer : reduced, ref level, n, materials);
+            if (n == Borrower)
+            {
+                AddShown(figure, finer, ref level, n, materials, isBorrowed: true);
+            }
+
+            Sort(level, ref sorted, materials);
 
             // A level hands over where the next one's error grows to a pixel at 1080p, as SolidMesh has it.
-            levels[n] = level.ToDetailLevel(error);
+            levels[n] = sorted.ToDetailLevel(error);
             if (n > 0)
             {
                 least = Math.Min(least, 1 / (Math.Max(error / levels[0].Sphere.W / 2, 1e-4f) * 1080));
@@ -131,11 +165,16 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
             context.ThrowIfCancelled();
         }
 
+        // Alpha has done its work: it kept the borders between what is worn through the levels.
         return MeshBundle.Create(levels, Budgets, PhysicsDescription.None, joints: joints).Recolour(static vertex => vertex.Color | 0xFF000000);
     }
 
+    // How far, by level, in metres.
+    private static ReadOnlySpan<float> Sinks => [0, 0.006f, 0.015f, 0.02f];
+
+    // A triangle goes only when all of it is hidden, which the tangents say here: these meshes have none.
     private static bool IsShown(in MeshDraft mesh, int triangle) =>
-        mesh.Vertices[(int)mesh.Indices[triangle]].Tangent.X * mesh.Vertices[(int)mesh.Indices[triangle + 1]].Tangent.X * mesh.Vertices[(int)mesh.Indices[triangle + 2]].Tangent.X == 0;
+        mesh.Vertices[(int)mesh.Indices[triangle]].Tangent.X + mesh.Vertices[(int)mesh.Indices[triangle + 1]].Tangent.X + mesh.Vertices[(int)mesh.Indices[triangle + 2]].Tangent.X < 3;
 
     private static int Shown(in MeshDraft mesh)
     {
@@ -148,32 +187,76 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         return shown;
     }
 
-    // A triangle goes only when all of it is hidden, which the tangents say here: these meshes have none.
-    private static void AddShown(in MeshDraft from, ref MeshDraft to)
+    // What is hidden and stays, as its triangle shows elsewhere, sinks in the coarse levels: their triangles are as long as a shoulder and would cut through the cloth.
+    // Which material a triangle is of says the layer that its alpha names; each side of a box it faces has its own piece of the texture.
+    private static void AddShown(HumanFigure figure, in MeshDraft from, ref MeshDraft to, int level, uint[] materials, bool isBorrowed = false)
     {
-        var number = new int[from.VertexCount];
-        for (var part = Body; part <= Eyes; part++)
+        var box = new BoxCharts(TileMetres);
+        var number = new int[from.VertexCount * box.Count];
+        foreach (var material in materials)
         {
-            to.StartPart(part);
+            to.StartPart(material);
             for (var i = 0; i < from.IndexCount; i += 3)
             {
                 var (a, b, c) = ((int)from.Indices[i], (int)from.Indices[i + 1], (int)from.Indices[i + 2]);
-                if (from.MaterialOf(i) == part && IsShown(from, i))
+                var own = from.MaterialOf(i) == Eyes ? Eyes : figure.MaterialOf(from.Vertices[a].Color);
+                if (own == material && IsShown(from, i) && (isBorrowed ? IsFeature(figure, from, i) : own != Eyes || level != Borrower))
                 {
-                    to.AddTriangle(Take(from, ref to, a), Take(from, ref to, b), Take(from, ref to, c));
+                    var chart = box.Of(from.Vertices[a].Position, from.Vertices[b].Position, from.Vertices[c].Position);
+                    to.AddTriangle(Take(from, ref to, a, chart), Take(from, ref to, b, chart), Take(from, ref to, c, chart));
                 }
             }
         }
 
-        int Take(in MeshDraft from, ref MeshDraft to, int vertex)
+        int Take(in MeshDraft from, ref MeshDraft to, int vertex, int chart)
         {
-            if (number[vertex] == 0)
+            ref var at = ref number[(vertex * box.Count) + chart];
+            if (at == 0)
             {
-                number[vertex] = to.AddVertex(from.Vertices[vertex] with { Tangent = default }) + 1;
-                to.Weigh(number[vertex] - 1, from.WeightsOf(vertex));
+                var own = from.Vertices[vertex];
+                var (uv, tangent) = box.At(own.Position, own.Normal, chart);
+                at = to.AddVertex(own with { Color = !isBorrowed && level == Borrower && figure.IsBrow(own.Color) ? figure.Skin : own.Color, Position = own.Position - (own.Normal * (isBorrowed ? -InFront : own.Tangent.X * Sinks[level])), TexCoord0 = uv, Tangent = tangent }) + 1;
+                to.Weigh(at - 1, from.WeightsOf(vertex));
             }
 
-            return number[vertex] - 1;
+            return at - 1;
+        }
+    }
+
+    // Whether a triangle is of an eye or a brow.
+    private static bool IsFeature(HumanFigure figure, in MeshDraft mesh, int triangle) =>
+        mesh.MaterialOf(triangle) == Eyes || figure.IsBrow(mesh.Vertices[(int)mesh.Indices[triangle]].Color);
+
+    private static int Features(HumanFigure figure, in MeshDraft mesh)
+    {
+        var count = 0;
+        for (var i = 0; i < mesh.IndexCount; i += 3)
+        {
+            count += IsFeature(figure, mesh, i) ? 1 : 0;
+        }
+
+        return count;
+    }
+
+    // The same with all triangles of one material in one part, so that each material is one draw.
+    private static void Sort(in MeshDraft from, ref MeshDraft to, uint[] materials)
+    {
+        to.Clear();
+        for (var v = 0; v < from.VertexCount; v++)
+        {
+            to.Weigh(to.AddVertex(from.Vertices[v]), from.WeightsOf(v));
+        }
+
+        foreach (var material in materials)
+        {
+            to.StartPart(material);
+            for (var i = 0; i < from.IndexCount; i += 3)
+            {
+                if (from.MaterialOf(i) == material)
+                {
+                    to.AddTriangle((int)from.Indices[i], (int)from.Indices[i + 1], (int)from.Indices[i + 2]);
+                }
+            }
         }
     }
 

@@ -80,6 +80,12 @@ public enum SplatShape
     /// down). A smaller one is lower as well, so gravel lies on gravel.
     /// </summary>
     Stone,
+
+    /// <summary>
+    /// A lobe of something that crept and set, such as lava, mud or snow: it rises from its far end to a round, steep front, so that one lies over
+    /// the next and its edge runs out behind. A smaller one is lower as well.
+    /// </summary>
+    Lobe,
 }
 
 /// <summary>What a Splat op writes where a stamp is the highest.</summary>
@@ -90,6 +96,12 @@ public enum SplatOutput
 
     /// <summary>A number from 0 to 1 of the stamp's own, the same all over it: a shade or a kind for each stone. 0 where none lies.</summary>
     Number,
+
+    /// <summary>
+    /// How far along the stamp, from its far end, in tile widths, bowed as the front of a <see cref="SplatShape.Lobe"/> is: with
+    /// <see cref="TextureGraphBuilder.Waves"/> folds or growth rings of one width on stamps of any size. 0 where none lies.
+    /// </summary>
+    Along,
 }
 
 /// <summary>How a Blend op combines its inputs.</summary>
@@ -287,6 +299,9 @@ public readonly record struct MaterialChannels(
 /// </example>
 public sealed class TextureGraph
 {
+    // Bump it when Blur comes out differently: only the graphs that blur get a new key.
+    private const int BlurLookRevision = 1;
+
     private readonly GraphNode[] _nodes;
     private readonly ColourStop[] _stops;
     private readonly LeafRecipe[] _leaves;
@@ -382,6 +397,12 @@ public sealed class TextureGraph
         writer.Write(Outputs.Occlusion.Index);
         writer.Write(Outputs.Metallic.Index);
         writer.Write(Outputs.Alpha?.Index ?? -1);
+
+        // Only a graph that blurs writes how: until revision 1 rows and columns were blurred in turn, which depended on where the tile began.
+        if (_nodes.Any(node => node.Op == TextureOp.Blur))
+        {
+            writer.Write(BlurLookRevision);
+        }
 
         // Only a graph that draws leaves writes them, with the Leaf Generator's Version and Look Revision, so a change
         // in the leaves changes the material's key and every other graph keeps its key.

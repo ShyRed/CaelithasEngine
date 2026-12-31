@@ -31,7 +31,7 @@ public static class WalkerHerds
             new Habit(LookUp) { Seconds = (4, 10), Weight = 0.13, Catching = 0.5 },
             new Habit("walk on") { Seconds = (10, 25), Weight = 0.02, Catching = 12, Pace = 0.75, Metres = (5, 11) },
             new Habit("walk off") { Seconds = (5, 10), Weight = 0, Pace = 1, Metres = (5, 10) },
-            new Habit("hurry off") { Seconds = (5, 10), Weight = 0, Pace = 1.6, Metres = (5, 10) },
+            new Habit("trot off") { Seconds = (5, 10), Weight = 0, Pace = 2.6, Metres = (5, 10) },
         ],
 
         // As shy as in a park (the maintainer, 2026-12-30): wild ones run from a walker at about 128 m.
@@ -39,7 +39,7 @@ public static class WalkerHerds
         [
             new Shyness(Player)
             {
-                Notices = 25, Noticing = LookUp, Leaves = 15, Leaving = "walk off", Flees = 8, Fleeing = "hurry off", Fast = 2.2, FleesFromFast = 20, Safe = 32, Calm = (6, 12),
+                Notices = 25, Noticing = LookUp, Leaves = 15, Leaving = "walk off", Flees = 8, Fleeing = "trot off", Fast = 2.2, FleesFromFast = 20, Safe = 32, Calm = (6, 12),
             },
         ],
     };

@@ -315,7 +315,7 @@ public sealed class OtherWorldTests
 
         // And only a world that needs one has a ground made for it.
         var fire = Planets.Examples.Single(planet => planet.Name == "Fire Islands").Recipe;
-        Assert.Equal(["old lava", "ash"], MadeGrounds.NeededBy(fire, WorldKind.Green));
+        Assert.Equal(["lava", "old lava", "ash"], MadeGrounds.NeededBy(fire, WorldKind.Green));
         Assert.Empty(MadeGrounds.NeededBy(new BodyRecipe(), WorldKind.Green));
     }
 

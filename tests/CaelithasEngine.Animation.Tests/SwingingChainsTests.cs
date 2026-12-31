@@ -300,7 +300,8 @@ public sealed class SwingingChainsTests
     public void Apply_InWindAndMotion_AllocatesNothing()
     {
         var (skeleton, names, chain) = Rope(-Vector3.UnitY);
-        var chains = new SwingingChains(skeleton, names, new ChainPlan { Chains = [chain], Joint = new ChainJoint { PullBack = 1, Air = 2, Flutter = 0.25f } });
+        var plan = new ChainPlan { Chains = [chain], Joint = new ChainJoint { PullBack = 1, Air = 2, Flutter = 0.25f }, Shapes = [new ChainShape("hook", new Vector3(0.1f, -0.5f, 0), new Vector3(0.1f, -0.9f, 0), 0.15f, 0.1f)] };
+        var chains = new SwingingChains(skeleton, names, plan);
         var pose = new Pose(skeleton);
         Allocations.AssertNone(() =>
         {

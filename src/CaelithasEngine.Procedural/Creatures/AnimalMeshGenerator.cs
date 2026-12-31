@@ -36,7 +36,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 4;
+    public override int LookRevision => 5;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The plan is broken, a part is too thin to mesh, or the coat names a part the plan hasn't.</exception>
@@ -172,7 +172,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
         private readonly CoatZone[][] _zones;
         private readonly Fbm _tufts;
         private readonly double _height;
-        private readonly double _bright;
+        private readonly Vector3 _own;
 
         public Paint(AnimalCoat coat, in AnimalRecipe animal, double height)
         {
@@ -190,7 +190,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
             _zones = [.. parts.Select(part => coat.Zones.Where(zone => zone.Part == part.Name).ToArray())];
             _tufts = new Fbm(own.Derive("tufts"), octaves: 3, frequency: 9, amplitude: 1);
             _height = height;
-            _bright = 1 + (coat.Variety * ((2 * own.ToUnitDouble()) - 1));
+            _own = (float)(1 + (coat.Variety * ((2 * own.ToUnitDouble()) - 1))) * Vector3.Lerp(Vector3.One, coat.Other, own.At(1).ToUnitSingle());
         }
 
         public uint At(AnimalLayout layout, ReadOnlySpan<PartShare> shares, Vector3 at)
@@ -210,7 +210,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
             }
 
             var tuft = _tufts.Sample(new double3(at.X, at.Y, 0.55 * at.Z) / _height);
-            sum *= (float)(_bright * Math.Max(0, 1 + (_coat.Mottle * tuft))) / whole;
+            sum *= _own * ((float)Math.Max(0, 1 + (_coat.Mottle * tuft)) / whole);
             return Byte(sum.X) | (Byte(sum.Y) << 8) | (Byte(sum.Z) << 16) | 0xFF000000;
         }
 

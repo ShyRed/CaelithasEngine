@@ -198,6 +198,9 @@ internal sealed unsafe partial class AtmospherePass : IDisposable
     // illuminance after the Atmosphere's transmittance, pre-exposed and not capped.
     public SunAtCamera Sun(int view) => _sunAtCamera[view];
 
+    // The sun's altitude over View v's horizontal at its camera, in radians, from Prepare: what the shaders light level ground by.
+    public double SunAltitude(int view) => Math.Asin(_views[view].Sun.X);
+
     // The two lights on View v's surfaces and its sky's local axes, from Prepare.
     public DirectLights Lights(int view) => _lights[view];
 

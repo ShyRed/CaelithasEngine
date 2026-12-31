@@ -24,9 +24,10 @@ internal sealed partial class MadeGrounds : IDisposable
 
     // A row for each ground: the class that wears it in its own mean colour, those that wear it in theirs, which worlds need it, the ground one repeat covers and
     // how deep the eye looks into it, in repeats. That is less than the relief that is lit: where two hexagons meet the look into the depth fades, which smears.
-    // On steep walls any depth does, so broken lava has none.
+    // Where the ground is steep any depth does, so lava has none.
     private static readonly ImmutableArray<Kind> Kinds =
     [
+        new("lava", [], HasVolcanoes, 4, 0, (size, isPlain) => GroundMaterials.Of(new LavaGround(), Seed.From(2), size, isPlain)),
         new("old lava", Broken, HasVolcanoes, 4, 0, (size, isPlain) => GroundMaterials.Of(RubbleGround.BrokenLava, Seed.From(3), size, isPlain)),
         new("ash", [], HasVolcanoes, 2, 0.008f, (size, isPlain) => GroundMaterials.Of(RubbleGround.Cinder, Seed.From(5), size, isPlain)),
         new("salt flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Salt, Seed.From(9), size, isPlain)) { Join = HexJoin.Higher },

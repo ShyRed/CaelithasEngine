@@ -19,9 +19,9 @@ public sealed record HumanLook
     public Vector3 Eyes { get; init; } = new(0.09f, 0.05f, 0.025f);
 
     /// <summary>The colour of the brows.</summary>
-    public Vector3 Brows { get; init; } = new(0.06f, 0.035f, 0.02f);
+    public Vector3 Brows { get; init; } = new(0.09f, 0.055f, 0.032f);
 
-    /// <summary>A shirt tucked into hose, boots, gloves, a cap, and a scarf over the face: all that a traveller has on under loose clothes.</summary>
+    /// <summary>A shirt tucked into hose, boots, gloves, a cap, and a scarf over the face: all that a traveller has on under a tunic.</summary>
     public static HumanLook Traveller { get; } = new() { Wears = [Garment.Shirt, Garment.Hose, Garment.Boots, Garment.Gloves, Garment.Cap, Garment.Scarf] };
 
     /// <summary>The same with a tunic over it.</summary>

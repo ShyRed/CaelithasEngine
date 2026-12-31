@@ -28,14 +28,17 @@ public sealed record LooseGarment : Garment
             throw new ArgumentException($"The {Name} has no pieces: give it at least one wrap.", nameof(Wraps));
         }
 
+        CheckMaterial(Name, Material);
         foreach (var wrap in Wraps)
         {
+            CheckMaterial(Name, wrap.Material);
             wrap.Check(Name);
         }
     }
 
     internal override void Write(ref RecipeWriter writer)
     {
+        Check();
         writer.Write("loose");
         base.Write(ref writer);
         writer.Write(Wraps.Length);
@@ -50,7 +53,7 @@ public sealed record LooseGarment : Garment
 [VisualOutput]
 public sealed record GarmentWrap
 {
-    /// <summary>The line it is wrapped round: a place for each entry, in the middle of the joints named there. Along it counts 0 at the first, 1 at the second.</summary>
+    /// <summary>The line it is wrapped round: a place for each entry, in the middle of the joints named there. Along it counts 0 at the first, 1 at the second, and below 0 what lies before the first.</summary>
     public required ImmutableArray<ImmutableArray<string>> Axis { get; init; }
 
     /// <summary>The bones whose skin it lies on, and whose movement it follows. An arm isn't among those of a trunk, or the cloth would go round both.</summary>
@@ -68,12 +71,31 @@ public sealed record GarmentWrap
     /// <summary>How many folds run along it, all round.</summary>
     public int FoldCount { get; init; } = 9;
 
+    /// <summary>How many gathers run along it, all round: narrower folds than those, and no two alike, as where a belt draws cloth together.</summary>
+    public int GatherCount { get; init; } = 22;
+
+    /// <summary>To which side its room is, in radians from ahead, and how much of it, from 0 to 1: at 1 it lies on the skin on the other side. Even all round by
+    /// default; a sleeve lies on top of the shoulder and hangs loose under the arm.</summary>
+    public (float Around, float Share) Slack { get; init; }
+
+    /// <summary>To which side its creases lie, in radians from ahead, and how far they reach round it to either side. All round by default; at an elbow only where it bends.</summary>
+    public (float Around, float Reach) Creased { get; init; } = (0, float.PositiveInfinity);
+
+    /// <summary>Where the cloth is held or caught, and folds run out from: an armpit, a buckle.</summary>
+    public ImmutableArray<GarmentPull> Pulls { get; init; } = [];
+
     /// <summary>From where along it has an inner side: where one looks up a skirt or into a slit. None by default, for a piece whose ends lie on something or
     /// inside another piece, as a sleeve's do: let its last stop come close to the skin.</summary>
     public float LinedFrom { get; init; } = float.PositiveInfinity;
 
     /// <summary>From where along it hangs down free: from there on it never comes closer to the axis again, and swings with <see cref="Swings"/>. None by default.</summary>
     public float HangsFrom { get; init; } = float.PositiveInfinity;
+
+    /// <summary>How long a hollow along it the cloth spans, in metres: from a chin to a collar. None by default, as a hollow round it is always spanned.</summary>
+    public float Spanning { get; init; }
+
+    /// <summary>How level its rings lie, from 0, square to the axis, to 1: a scarf round a neck that leans.</summary>
+    public float Level { get; init; }
 
     /// <summary>The two bones, left and right, that move what hangs free, each the side it is on; the rest follows the last bones it lies on.</summary>
     public (string Left, string Right) Swings { get; init; } = ("", "");
@@ -96,11 +118,24 @@ public sealed record GarmentWrap
     /// <summary>A colour of its own in place of the Garment's, such as a belt's.</summary>
     public System.Numerics.Vector3? Colour { get; init; }
 
+    /// <summary>A material slot of its own in place of the Garment's, as a belt's.</summary>
+    public uint? Material { get; init; }
+
     internal void Check(string name)
     {
-        if (Axis.IsDefault || Axis.Length < 2 || Over.IsDefaultOrEmpty || Stops.IsDefaultOrEmpty || !(From < To) || Grid.Rows < 2 || Grid.Columns < 6)
+        if (Axis.IsDefault || Axis.Length < 2 || Over.IsDefaultOrEmpty || Stops.IsDefaultOrEmpty || !(From < To) || !(Level is >= 0 and <= 1) || !(Spanning is >= 0 and <= 1) || !(Slack.Share is >= 0 and <= 1) || Grid.Rows < 2 || Grid.Columns < 6)
         {
-            throw new ArgumentException($"A piece of the {name} needs an axis of two places at least, bones to lie on, a stop, an end after its beginning, 2 rows and 6 columns.", nameof(name));
+            throw new ArgumentException($"A piece of the {name} needs an axis of two places at least, bones to lie on, a stop, an end after its beginning, a Level, a Spanning and a share of Slack of 0 to 1, 2 rows and 6 columns.", nameof(name));
+        }
+
+        if (!(Creased.Reach > 0))
+        {
+            throw new ArgumentException($"The creases of a piece of the {name} reach further than 0 radians round it ({nameof(Creased)}), not {Creased.Reach}.", nameof(name));
+        }
+
+        if (Pulls.IsDefault || Pulls.Any(static pull => !(pull.Reach > 0) || !(pull.Height >= 0)))
+        {
+            throw new ArgumentException($"The {nameof(Pulls)} of a piece of the {name} are a list, if an empty one, and each reaches further than 0 m and is 0 m high or more.", nameof(name));
         }
 
         for (var i = 1; i < Stops.Length; i++)
@@ -130,11 +165,28 @@ public sealed record GarmentWrap
             writer.Write(stop.Room);
             writer.Write(stop.Folds);
             writer.Write(stop.Rings);
+            writer.Write(stop.Gathers);
         }
 
         writer.Write(FoldCount);
+        writer.Write(GatherCount);
+        writer.Write(Slack.Around);
+        writer.Write(Slack.Share);
+        writer.Write(Creased.Around);
+        writer.Write(Creased.Reach);
+        writer.Write(Pulls.Length);
+        foreach (var pull in Pulls)
+        {
+            writer.Write(pull.Along);
+            writer.Write(pull.Around);
+            writer.Write(pull.Reach);
+            writer.Write(pull.Height);
+        }
+
         writer.Write(LinedFrom);
         writer.Write(HangsFrom);
+        writer.Write(Level);
+        writer.Write(Spanning);
         writer.Write(Swings.Left);
         writer.Write(Swings.Right);
         writer.Write(Neckline);
@@ -148,6 +200,8 @@ public sealed record GarmentWrap
         writer.Write(Colour?.X ?? 0);
         writer.Write(Colour?.Y ?? 0);
         writer.Write(Colour?.Z ?? 0);
+        writer.Write(Material is not null);
+        writer.Write((long)(Material ?? 0));
     }
 }
 
@@ -156,5 +210,14 @@ public sealed record GarmentWrap
 /// <param name="Room">How far it is from the skin, in metres.</param>
 /// <param name="Folds">How high the folds that run along it are, in metres.</param>
 /// <param name="Rings">How high the creases that run round it are, in metres, as at an elbow or over a belt.</param>
+/// <param name="Gathers">How high its gathers are, in metres.</param>
 [VisualOutput]
-public readonly record struct GarmentStop(float Along, float Room, float Folds = 0, float Rings = 0);
+public readonly record struct GarmentStop(float Along, float Room, float Folds = 0, float Rings = 0, float Gathers = 0);
+
+/// <summary>A place on a <see cref="GarmentWrap"/> from which folds run out to all sides and fade.</summary>
+/// <param name="Along">Where along the axis.</param>
+/// <param name="Around">Where round it, in radians from ahead: to the right on what hangs down, under the arm on a left sleeve and on top of a right one.</param>
+/// <param name="Reach">How far the folds run, in metres.</param>
+/// <param name="Height">How high they are, in metres.</param>
+[VisualOutput]
+public readonly record struct GarmentPull(float Along, float Around, float Reach, float Height);

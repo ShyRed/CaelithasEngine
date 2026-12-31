@@ -37,11 +37,11 @@ internal static class ExposureMeter
     // The EV100 a Frame drawn at frameEv100 asks for: its trimmed mean of log luminance at Middle Grey, less the
     // compensation and the curve's at the scene's level against open light, within the clamp. openLuminance is what a
     // white surface on open level ground showed in that Frame, pre-exposed; 0, negative or not finite for none, when the
-    // curve gives nothing. localLights: whether local lights are in a scene with an Atmosphere, whose nights are
+    // curve gives nothing. sunAltitude: the sun's over the horizon there, in radians, which picks the curve. localLights: whether local lights are in a scene with an Atmosphere, whose nights are
     // then exposed for them (LitTarget); no open light then means a night without a moon. holdColorStops: from where local light was
     // pressed before it was counted (PostEffects.HoldColorStops). False when the Frame has no lit pixel.
     [HotPath]
-    public static bool TryMeter(ReadOnlySpan<uint> histogram, double frameEv100, AutoExposure settings, double openLuminance, bool localLights, out double ev100, double holdColorStops = 16)
+    public static bool TryMeter(ReadOnlySpan<uint> histogram, double frameEv100, AutoExposure settings, double openLuminance, bool localLights, out double ev100, double holdColorStops = 16, double sunAltitude = Math.PI / 2)
     {
         ev100 = 0;
         var total = 0.0;
@@ -60,7 +60,7 @@ internal static class ExposureMeter
         var meanLog2 = MeanBetween(histogram, total * settings.LowPercentile, total * settings.HighPercentile);
         // Against a grey card in the open light, both pre-exposed alike, so the exposure cancels: the scene's level.
         var hasOpenLight = openLuminance > 0 && double.IsFinite(openLuminance);
-        var curve = hasOpenLight ? CurveAt(settings.CompensationCurve, meanLog2 - Math.Log2(MiddleGrey * openLuminance)) : 0;
+        var curve = hasOpenLight ? CompensationAt(settings, meanLog2 - Math.Log2(MiddleGrey * openLuminance), sunAltitude) : 0;
         var target = frameEv100 + meanLog2 - Math.Log2(MiddleGrey) - settings.Compensation - curve;
         if (localLights)
         {
@@ -169,7 +169,22 @@ internal static class ExposureMeter
         return sum / weight;
     }
 
-    // The compensation curve's stops at a scene's level against open light: linear between its points, flat past its
+    // The stops at a scene's level against open light under a sun at that altitude: the low sun's curve, the day's, or a blend of
+    // both. Neither rises or falls by more than 1 stop per EV, so the blend doesn't either.
+    [HotPath]
+    private static double CompensationAt(AutoExposure settings, double relativeEv, double sunAltitude)
+    {
+        var day = CurveAt(settings.CompensationCurve, relativeEv);
+        if (settings.LowSunCurve is not { } low)
+        {
+            return day;
+        }
+
+        var high = Math.Clamp((sunAltitude - settings.LowSunAltitude) / (settings.HighSunAltitude - settings.LowSunAltitude), 0, 1);
+        return ((1 - high) * CurveAt(low, relativeEv)) + (high * day);
+    }
+
+    // A compensation curve's stops at a scene's level against open light: linear between its points, flat past its
     // ends, 0 when empty.
     [HotPath]
     public static double CurveAt(ImmutableArray<ExposureCompensation> curve, double relativeEv)
