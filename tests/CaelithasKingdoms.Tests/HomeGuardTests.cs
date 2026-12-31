@@ -6,6 +6,7 @@ using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Procedural.Structures;
+using CaelithasKingdoms.Game;
 
 namespace CaelithasKingdoms.Tests;
 
@@ -64,6 +65,13 @@ public sealed class HomeGuardTests
             var sole = driver.Pose.Place(leg.Foot, leg.Sole - human.Skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position;
             Assert.Equal(world.Ground.Radius + world.Ground.Sample(sole / sole.Length()).Height, sole.Length(), 0.005);
         }
+
+        // The spear stands on the ground too, by their right boot and not on it.
+        var hand = new StaffHand(human, new TorchHand(human));
+        hand.Stand(driver.Pose, guard.Heading, world.Ground);
+        var spear = hand.Staff.Foot;
+        Assert.Equal(world.Ground.Radius + world.Ground.Sample(spear / spear.Length()).Height, spear.Length(), 0.005);
+        Assert.All(human.Skeleton.Legs, leg => Assert.InRange((driver.Pose.Place(leg.Foot, leg.Sole - human.Skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position - spear).Length(), 0.2, 0.9));
 
         Assert.True(HomeGuard.Look(human).Helm is { Closed: 1 }, "the guard's face shows");
 

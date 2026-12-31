@@ -313,6 +313,10 @@ _Avoid_: patch, cloth (that is what it may look like), shell, surface (that is w
 A piece of timber sawn square: a bench's seat, a beam, a post, a door's board. `BoardGenerator` makes it; a round log or a split one is cut wood, `WoodGenerator`'s.
 _Avoid_: plank (one laid flat, in the sample), timber, lumber
 
+**Staff**:
+A long round shaft that stands on its foot, and what sits on it: a spear, a glaive, a paddle, or nothing on a walking staff. `StaffGenerator` makes it from its length, its head's outline and what is wound round it.
+_Avoid_: pole (a body's, or the way a knee points), weapon (a game's rule), polearm
+
 **Vessel**:
 A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
 _Avoid_: vase, container (that may hold items in a game), ship
