@@ -1,6 +1,6 @@
 # Animals
 
-Status: a red deer hind and her coat (M4 slice B5) and a horse's body (B9, piece 1) are built; its strides, mane and tail follow ([M4](../plans/m4-bodies-in-motion.md)) · Package: `CaelithasEngine.Procedural` (`Creatures`) · Part of [creatures.md](creatures.md)
+Status: a red deer hind and her coat (M4 slice B5) and a horse's body (B9, piece 1) are built; its strides, mane and tail follow ([m4-horse.md](../plans/m4-horse.md)) · Package: `CaelithasEngine.Procedural` (`Creatures`) · Part of [creatures.md](creatures.md)
 
 How an animal's bones, skin and coat come from a Body Plan. How it walks is in [gaits.md](gaits.md), and what grazes together in [herds.md](herds.md).
 
@@ -35,7 +35,7 @@ All of it is data, off by default: the hind's and the barrel's bones, poses and 
 - **A trunk of several bones** is only more joints in the plan. The horse has pelvis, loins and chest, in this order: legs, neck and tail hang on whichever is nearest. Nothing bends them yet; traced strides will.
 - **A crest** (`AnimalPart.Crest`) is a part without bones that lies along another and bends with it: a cropped mane on a neck, spikes on a back.
 
-**How a horse is told from a deer in numbers** ([research](../research/creature-generators.md)): the lower legs are shorter and thicker, the chest is about half of the height, the head hangs steeper, and the croup is a little higher than the withers. The outline is read off side photographs of a Black Forest horse, and the leg's bones are within 5% of measured ones, which a test holds. The breed weighs 500 to 600 kg at 1.48 to 1.56 m ([Wikipedia](https://en.wikipedia.org/wiki/Black_Forest_Horse)) [S], so the plan has 150 kg at 1 m, about 500 at 1.5; the hind has 80.
+**How a horse is told from a deer in numbers** ([research](../research/horse-and-riding.md)): the lower legs are shorter and thicker, the chest is about half of the height, the head hangs steeper, and the croup is a little higher than the withers. The outline is read off side photographs of a Black Forest horse, and the leg's bones are within 5% of measured ones, which a test holds. The breed weighs 500 to 600 kg at 1.48 to 1.56 m ([Wikipedia](https://en.wikipedia.org/wiki/Black_Forest_Horse)) [S], so the plan has 150 kg at 1 m, about 500 at 1.5; the hind has 80.
 
 **The foreleg decides whether it can walk.** It is nearly straight at rest, so a blade that turned about its top, as the hind's does, lifted the shoulder as the leg reached ahead, and the body sank by 8 cm at every step. A blade turns about a point in its upper third. With that, and the elbow further back, it is under 3 cm.
 
