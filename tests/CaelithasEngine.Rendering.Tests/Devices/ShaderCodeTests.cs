@@ -60,6 +60,20 @@ public sealed class ShaderCodeTests
         Assert.StartsWith(fault ?? "", found.FirstOrDefault() ?? "", StringComparison.Ordinal);
     }
 
+    // AMD's compiler loses device addresses in a module that holds other entry points too (docs/research/amd-shader-compiler.md). Every GPU gets the same modules.
+    [Fact]
+    [Trait("Category", "Gpu")]
+    public void Every_shader_module_that_Vulkan_gets_has_one_entry_point()
+    {
+        var code = new ShaderCode { CompilesOnly = true };
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder, code);
+        MakePipelines(host);
+
+        Assert.True(code.EntryPointsOfModules.Length > 50, $"Only {code.EntryPointsOfModules.Length} modules were seen.");
+        Assert.All(code.EntryPointsOfModules, count => Assert.Equal(1, count));
+    }
+
     // Run it on an AMD GPU before a new or changed shader draws there for the first time: the GPU does no work here, so nothing can lose the device.
     // SHADER_CODE names a folder for the machine code. LocalGpu: only AMD's driver tells it.
     [Fact]
@@ -69,24 +83,11 @@ public sealed class ShaderCodeTests
     {
         var code = new ShaderCode { CompilesOnly = true };
         using var folder = new TemporaryFolder();
-        using var host = TestHost.Start(builder => builder
-            .UseClient()
-            .UsePlatform()
-            .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
-            .UseRendering(new RenderingOptions
-            {
-                NoBrutalSplash = "Engine test, not distributed",
-                MainWindow = new WindowOptions { Title = nameof(ShaderCodeTests), Size = new int2(64, 48) },
-                ShaderCode = code,
-            }));
+        using var host = Start(folder, code);
         var renderer = host.Game.Rendering;
         Assert.SkipUnless(code.IsSupported, $"{renderer.Gpu.Info.Name} has no {ShaderCode.Extension}: hide the other drivers with VK_LOADER_DRIVERS_SELECT=\"*amd*\".");
 
-        renderer.MakeTerrainPipelines();
-        var place = new UniversePosition(new ReferenceFrames().Root, default);
-        renderer.AddView(new Camera { Position = place });
-        renderer.AddEffect(EffectRecipes.Torch, place);
-
+        MakePipelines(host);
         var stages = code.Stages;
         if (Environment.GetEnvironmentVariable("SHADER_CODE") is { Length: > 0 } output)
         {
@@ -104,5 +105,25 @@ public sealed class ShaderCodeTests
         Assert.True(faults.Length == 0, string.Join('\n', faults));
         Assert.Contains(stages, stage => stage.Name.StartsWith("texturedFragment 0=1 1=1 2=1 3=1 4=1", StringComparison.Ordinal));
         Assert.Contains(stages, stage => stage.Name.StartsWith("placeParticles", StringComparison.Ordinal));
+    }
+    private static TestHost Start(TemporaryFolder folder, ShaderCode code) => TestHost.Start(builder => builder
+        .UseClient()
+        .UsePlatform()
+        .UseAssets(new AssetOptions { AssetsDirectory = folder.Combine("assets"), CacheDirectory = folder.Combine("cache") })
+        .UseRendering(new RenderingOptions
+        {
+            NoBrutalSplash = "Engine test, not distributed",
+            MainWindow = new WindowOptions { Title = nameof(ShaderCodeTests), Size = new int2(64, 48) },
+            ShaderCode = code,
+        }));
+
+    // Every form of the terrain's and the water's, what a View draws with, and the Effects'; a renderer's start makes the rest.
+    private static void MakePipelines(TestHost host)
+    {
+        var renderer = host.Game.Rendering;
+        renderer.MakeTerrainPipelines();
+        var place = new UniversePosition(new ReferenceFrames().Root, default);
+        renderer.AddView(new Camera { Position = place });
+        renderer.AddEffect(EffectRecipes.Torch, place);
     }
 }

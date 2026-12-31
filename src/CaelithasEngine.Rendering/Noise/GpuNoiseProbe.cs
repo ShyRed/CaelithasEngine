@@ -27,7 +27,7 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
     private readonly ShaderCompiler _compiler;
     private readonly ShaderRequest _timeShader;
     private readonly VkPipelineCache _cache;
-    private readonly VkShaderModule[] _modules = new VkShaderModule[2];
+    private readonly PipelineShader[] _modules = new PipelineShader[2];
     private readonly VkPipeline[] _pipelines = new VkPipeline[2];
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
@@ -186,11 +186,6 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
             table.vkDestroyPipeline.Invoke(handle, pipeline, null);
         }
 
-        foreach (var module in _modules)
-        {
-            table.vkDestroyShaderModule.Invoke(handle, module, null);
-        }
-
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
@@ -217,13 +212,7 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
     {
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-            _modules[which] = module;
-        }
+        _modules[which] = new PipelineShader(_device, shader);
 
         // A module with one entry point names it "main".
         var name = "main\0"u8;
@@ -231,11 +220,10 @@ internal sealed unsafe class GpuNoiseProbe : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _modules[which], Name = entry },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = entry },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, _cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+            var pipeline = _modules[which].CreateCompute(_cache, info);
             _pipelines[which] = pipeline;
         }
     }

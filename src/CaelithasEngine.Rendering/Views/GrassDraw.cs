@@ -169,7 +169,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private readonly ViewContent _content;
-    private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
+    private readonly PipelineShader[] _modules = new PipelineShader[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
 
     private readonly MaterialTable _materials;
@@ -250,13 +250,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             for (var i = 0; i < _modules.Length; i++)
             {
-                fixed (byte* code = shaders[i].Spirv.Span)
-                {
-                    var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shaders[i].Spirv.Length, Code = (int*)code };
-                    VkShaderModule module;
-                    GpuDevice.Check(vk.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                    _modules[i] = module;
-                }
+                _modules[i] = new PipelineShader(_device, shaders[i]);
             }
 
             _shadowSetLayout = ShadowMaps.CreateSetLayout(_device);
@@ -906,12 +900,10 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _modules[0], Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return _modules[0].CreateCompute(cache, info);
         }
     }
 
@@ -941,7 +933,7 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     // As the foliage's pipelines: double-sided, the pre-pass writing depth, normal, material and motion, the shading
     // testing depth EQUAL and writing colour alone.
-    private VkPipeline CreateDraw(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass, VkPipelineLayout layout)
+    private VkPipeline CreateDraw(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass, VkPipelineLayout layout)
     {
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
@@ -950,8 +942,8 @@ internal sealed unsafe class GrassDraw : IDisposable
             var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &presetValue };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment, SpecializationInfo = &specialization };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -1016,9 +1008,7 @@ internal sealed unsafe class GrassDraw : IDisposable
                 DynamicState = &dynamic,
                 Layout = layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return module.CreateGraphics(cache, info);
         }
     }
 
@@ -1115,13 +1105,6 @@ internal sealed unsafe class GrassDraw : IDisposable
             table.vkDestroyDescriptorSetLayout.Invoke(handle, _shadowSetLayout, null);
         }
 
-        foreach (var module in _modules)
-        {
-            if (!module.IsNull())
-            {
-                table.vkDestroyShaderModule.Invoke(handle, module, null);
-            }
-        }
     }
 
     internal enum SliceState
