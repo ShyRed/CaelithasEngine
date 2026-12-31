@@ -41,7 +41,7 @@ Built in `CaelithasEngine.Procedural.Weather` (B10a); formulas and constants are
 
 Across a ring's border the wind changes no more than beside it: 0.101 against 0.103 m/s in 10 km from south to north, in the mean of 12,000 and 24,000 places and times. Over a pole it is as smooth.
 
-**Cost** [M], in a shared lane, so right to some 10%: 2.4 to 2.5 µs a read, on day 1 and on day 9000 alike, 2.1 µs for the wind alone, nothing allocated. Making a body's weather takes about 0.3 s on one thread, two thirds of it the Climate's winds.
+**Cost** [M], in a shared lane, so right to some 10%: 2.5 µs a read, on day 1, on day 9000 and at a quarter of the size alike, 2.1 µs for the wind alone, nothing allocated. Making a body's weather takes about 0.3 s on one thread, two thirds of it the Climate's winds. A read goes straight to the rings within reach, so it costs the same at every `Size` down to 0.01, where there are some 2,000 rings.
 
 **Limits.** The year's rain falls evenly over the seasons, as the Climate keeps no rain by season yet (B10b). No time of day. Lows don't deepen over warm sea or die over mountains, and drift to no side: on Earth they run towards the pole. Two lows never know of each other. Fronts keep their shape for life. By the poles the systems leave some tenths of a m/s in the mean wind.
 

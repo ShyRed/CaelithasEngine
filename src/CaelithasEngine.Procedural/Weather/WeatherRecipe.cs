@@ -26,6 +26,7 @@ public sealed record WeatherRecipe
 
     /// <summary>Times how large systems are and how long they last, 0.01 to 3. The wind and their speed stay, so smaller ones follow each other
     /// sooner.</summary>
+    /// <remarks>A read costs the same at any size. The smallest takes about a fifth more time to make, as it has thousands of rings.</remarks>
     public double Size { get; init; } = 1;
 
     /// <summary>The orbit round the star that tells the season, <c>BodyOrbit.AroundStar</c>. Null for a year that starts at

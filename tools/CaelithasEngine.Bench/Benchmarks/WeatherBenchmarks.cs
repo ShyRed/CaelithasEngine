@@ -8,13 +8,16 @@ using CaelithasEngine.Universe;
 namespace CaelithasEngine.Bench.Benchmarks;
 
 /// <summary>One read of a body's weather, at places all over a body like Earth and minutes apart: <c>Weather.At</c> on the first day,
-/// <c>Weather.AtDay9000</c> long after, which must cost the same, and <c>Weather.Wind</c> for the wind alone. The aim is 2 µs a read.</summary>
+/// <c>Weather.AtDay9000</c> long after and <c>Weather.AtQuarter</c> with systems a quarter as large, which both must cost the same, and
+/// <c>Weather.Wind</c> for the wind alone. The aim is 2 µs a read.</summary>
 internal sealed class WeatherRead(string kind) : Benchmark
 {
     private const long Day = 86_400_000_000;
 
     // One body for all of them: only its Climate counts here, not how it was baked.
-    private static BodyWeather? _weather;
+    private static (BodyWeather Earths, BodyWeather Quarter)? _made;
+
+    private BodyWeather? _weather;
 
     private readonly double3[] _places = new double3[4_096];
 
@@ -24,11 +27,12 @@ internal sealed class WeatherRead(string kind) : Benchmark
 
     public double Sum { get; private set; }
 
-    public static Benchmark[] All() => [new WeatherRead("At"), new WeatherRead("AtDay9000"), new WeatherRead("Wind")];
+    public static Benchmark[] All() => [new WeatherRead("At"), new WeatherRead("AtDay9000"), new WeatherRead("AtQuarter"), new WeatherRead("Wind")];
 
     public override void Setup(BenchContext context)
     {
-        _weather ??= Make();
+        _made ??= Make();
+        _weather = kind == "AtQuarter" ? _made.Value.Quarter : _made.Value.Earths;
         var random = context.Random();
         for (var k = 0; k < _places.Length; k++)
         {
@@ -52,7 +56,7 @@ internal sealed class WeatherRead(string kind) : Benchmark
         Sum = sum;
     }
 
-    private static BodyWeather Make()
+    private static (BodyWeather Earths, BodyWeather Quarter) Make()
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Priority = ThreadPriority.Normal });
         using var bakes = new BodyBakes(pool);
@@ -68,6 +72,6 @@ internal sealed class WeatherRead(string kind) : Benchmark
             Thread.Sleep(1);
         }
 
-        return new BodyWeather(body.Coarse, body.Recipe);
+        return (new BodyWeather(body.Coarse, body.Recipe), new BodyWeather(body.Coarse, body.Recipe, new WeatherRecipe { Size = 0.25 }));
     }
 }

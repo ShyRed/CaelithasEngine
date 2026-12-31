@@ -150,8 +150,15 @@ internal sealed class WeatherRings
         // How far to the east and west anything within reach can lie, in turns.
         var width = _sineOfReach >= at.Across ? 0.5 : DetMath.Asin(_sineOfReach / at.Across) / Turn;
         var rainEach = wet > 0 ? chance.RainShare * _perRain / (WeatherChances.Felt * wet * Lean(Math.Abs(at.Latitude))) : 0;
-        foreach (ref readonly var ring in _rings.AsSpan())
+
+        // All rings are as wide, so those within reach are known without a look at the others: a small body or small systems have thousands. One
+        // more to each side, as the quotients round; the latitudes below decide.
+        var perRing = _rings.Length / Math.PI;
+        var south = Math.Max(0, (int)Math.Floor((at.Latitude - _reach + (Math.PI / 2)) * perRing) - 1);
+        var north = Math.Min(_rings.Length - 1, (int)Math.Floor((at.Latitude + _reach + (Math.PI / 2)) * perRing) + 1);
+        for (var row = south; row <= north; row++)
         {
+            ref readonly var ring = ref _rings[row];
             if (at.Latitude < ring.South || at.Latitude > ring.North)
             {
                 continue;
