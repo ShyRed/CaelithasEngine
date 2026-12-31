@@ -120,7 +120,6 @@ public sealed class ShaderCodeTests
         Assert.True(faults.Length == 0, string.Join('\n', faults));
         Assert.Contains(stages, stage => stage.Name.StartsWith("texturedFragment 0=1 1=1 2=1 3=1 4=1", StringComparison.Ordinal));
         Assert.Contains(stages, stage => stage.Name.StartsWith("placeParticles", StringComparison.Ordinal));
-        Assert.Contains(stages, stage => stage.Name.StartsWith("gustProbe", StringComparison.Ordinal));
     }
 
     private static TestHost Start(TemporaryFolder folder, ShaderCode code) => TestHost.Start(builder => builder

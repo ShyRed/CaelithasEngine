@@ -113,7 +113,9 @@ public sealed unsafe class GustMapGpuTests
         var layoutInfo = new VkPipelineLayoutCreateInfo { PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
         GpuDevice.Check(gpu.Device.PInvoke.vkCreatePipelineLayout.Invoke(gpu.Device.Handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
-        fixed (byte* name = "gustProbe\0"u8)
+
+        // Slang calls the entry point of a module with one alone main.
+        fixed (byte* name = "main\0"u8)
         {
             var info = new VkComputePipelineCreateInfo { Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name }, Layout = layout };
             return (layout, new PipelineShader(gpu.Device, shader).CreateCompute(default, info));
