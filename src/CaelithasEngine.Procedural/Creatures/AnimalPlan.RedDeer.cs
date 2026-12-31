@@ -11,6 +11,12 @@ public sealed partial record AnimalPlan
         Stride = 1.25f,
         Duty = 0.68f,
         Roll = 0.7f,
+
+        // Her legs reach no further: at 1.35 she would sink by 17 cm.
+        Longest = 1.05,
+
+        // A trot, up to 4.1 m/s for her weight, where she would gallop: 2.1 strides a second there and a foot down for 0.41 of one (docs/design/herds.md).
+        Faster = [new(From: 0.5f, Pace: 1.24f, Stride: 1.67f, Duty: 0.42f, Phases: [0, 0.5f]) { Least = 0.36f, Roll = 0.7f }],
         Parts =
         [
             new("trunk", [

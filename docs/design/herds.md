@@ -1,6 +1,6 @@
 # Herds and steering
 
-Plan: [m4-herd.md](../plans/m4-herd.md) · Status: steering, herds, shying and the reach that brings a muzzle to the grass built (M4 slice B6); a trot comes next · Packages: `CaelithasEngine.Gameplay` (`Movement`), `CaelithasEngine.Animation` (`Reach`)
+Plan: [m4-herd.md](../plans/m4-herd.md) · Status: steering, herds, shying, the reach that brings a muzzle to the grass and the hinds' trot built (M4 slice B6) · Packages: `CaelithasEngine.Gameplay` (`Movement`), `CaelithasEngine.Animation` (`Reach`)
 
 How some bodies move over open ground, do a few things in turn and keep together. Deer that graze are one use; people on a market place and stone walkers in company are others. How a body is made and walks is in [creatures.md](creatures.md).
 
@@ -65,7 +65,7 @@ The hinds' numbers are those of a park (maintainer, 2026-12-30). Wild red deer r
 | Shot, caught, tamed for good | `Remove`. If it is still around, it is one of the `others` |
 | Ridden, led on a rope, thrown about by physics | `Lead` each Tick with where it is; the others keep clear of it and still go by it. `Release` when that is over |
 
-**How many:** meant for up to about a hundred in one herd. Each looks at all others for its nearest, but steers only round those it could reach. A Tick takes 0.19 µs a member with 8 of them and 0.40 with 100, so 1.6 and 40 µs a Tick, and nothing of the heap (`Gameplay.HerdMember` in the bench, desktop processor) [M].
+**How many:** meant for up to about a hundred in one herd. Each looks at all others for its nearest, but steers only round those it could reach. A Tick takes 0.23 µs a member with 8 of them and 0.44 with 100, so 1.9 and 44 µs a Tick; while they flee 0.40 and 0.51, so 3.2 and 51 µs. Nothing comes from the heap (`Gameplay.HerdMember` in the bench, desktop processor) [M] (2026-12-31).
 
 **Held against unlike uses**
 
@@ -74,7 +74,7 @@ The hinds' numbers are those of a park (maintainer, 2026-12-30). Wild red deer r
 | Habits | graze, step on, look up, walk on | stand, plod on | talk, stroll | graze, step, look up |
 | Facing | as they came | each other | each other | as they came |
 | Neighbours, `Near`, `Far` | 2, 3.2 m, 10 m | 2, 3 m, 14 m | 1, 0.9 m, 2 m | 5, 1.2 m, 6 m |
-| What they still lack | a trot: they hurry off at a fast walk | – | places to go to, such as a stall; paths | – |
+| What they still lack | a gallop: it needs a back that bends | – | places to go to, such as a stall; paths | – |
 
 ## Grazing, and other reaches
 
@@ -86,6 +86,17 @@ A `Reach` bends a few bones so that their end gets to a place: a muzzle to the g
 - Several may be on one body, each with bones of its own. A leg is refused: feet would leave the ground.
 
 The sample's hinds use it (`Grazing`): while the habit is "graze" or "step on" the muzzle is in the grass 0.75 to 0.9 of her height ahead, head upright, and bites 54 times a minute, a few times at each tuft. **The place follows from the neck, not the neck from the place:** `Reach.Stretched` says where the muzzle gets to at the grass's height with the neck nearly straight from withers to nape, as on photographs, and how she tilts her head makes it nearer or farther. A place chosen first, 0.74 to 0.82 ahead, folded the neck by up to 70 degrees in its middle, more where the ground rises. Their shoulders don't come down as real ones do, so on bare ground the muzzle would end a hand's breadth above it.
+
+## The hinds' trot
+
+They flee at 2.6 times their walk, 3.1 to 3.3 m/s by size, so a runner at 3 m/s doesn't catch them. What the legs do is the `GaitDriver`'s ([gaits.md](gaits.md#from-one-gait-into-another)): the plan of the red deer has a second gait, a trot from 2 m/s on.
+
+| What | Published | Hers |
+| --- | --- | --- |
+| Where a walk becomes a trot | At a Froude number of about 0.5 in many animals [A] | 0.5: 2.0 m/s; back at 1.7 |
+| Fastest trot, for 93 kg | 4.1 m/s, 2.1 strides a second, a foot down for 0.41 of a stride ([Heglund and Taylor 1988](https://www.originalwisdom.com/wp-content/uploads/2026/11/1988_Heglund_and_Taylor_speed-stride-frequency-and-energy-cost-per-stride.pdf), [Biewener 1983](http://biomimetic.pbworks.com/f/Allometry+of+quadrupedal+locomotion+theBiewener.pdf)) [S] | 1.8 strides a second at 3.3 m/s, 0.42 |
+
+`--scare 75:24` in a run frightens them from a place that far from the start in place of the player, so that one can look at them from the side.
 
 ## The hinds' numbers
 

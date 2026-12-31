@@ -83,12 +83,19 @@ Until M5's Transport exists ([ADR 0004](../adr/0004-single-player-is-an-in-proce
 
 ## What they cost
 
-A herd of eight red deer hinds that graze ([herds.md](herds.md)), on an AMD integrated GPU at Low, 1280 × 720, shown and hidden by turns in one launch, three rounds of 5 s each: the median of the rounds' differences and their spread, in ms [M] (2026-12-30). A Tick of the herd isn't in the difference, as it goes on unseen; it takes 1.6 µs.
+A herd of eight red deer hinds that graze ([herds.md](herds.md)), on an AMD integrated GPU at Low, 1280 × 720, shown and hidden by turns in one launch, three rounds of 5 s each: the median of the rounds' differences and their spread, in ms [M] (2026-12-30). A Tick of the herd isn't in the difference, as it goes on unseen; it takes 1.9 µs, and 3.2 while they flee.
 
 | Seen from | GPU without them, median | With them | At the 95th percentile | Main thread |
 | --- | --- | --- | --- | --- |
 | About 12 m | 22.79 | +0.11 (0.07 to 0.16) | +0.17 (−0.04 to 0.25) | +0.10 (0 to 0.10) |
 | About 40 m | 22.95 | +0.15 (0.13 to 0.16) | +0.25 (0.09 to 0.27) | +0.08 (0.08 to 0.11) |
+
+Fleeing at a trot costs no more than grazing, as far as this tells them apart. The same setting, two launches each of one round of 4 s, the hinds first in one and last in the other: what comes first in a launch is dearer by up to 0.1 ms, so only the mean of both counts [M] (2026-12-31). In the second launch the measured seconds were the end of their flight.
+
+| Eight hinds | GPU, median: mean (each launch) | Main thread |
+| --- | --- | --- |
+| Graze | +0.11 (0.19, 0.03) | +0.10 (0.09, 0.10) |
+| Flee | +0.11 (0.12, 0.10) | +0.11 (0.13, 0.09) |
 
 GPU ms a Frame that stone walkers add, with against without in one launch, the player standing, each round of 10 s by itself (2026-12-29). The walkers roam on between rounds, so they differ [M]:
 
