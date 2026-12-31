@@ -233,40 +233,44 @@
       "generator": "rock",
       "generatorVersion": 2,
       "recipe": "rocks/boulder.json",
-      "recipeKey": "2c031b6458f60daf1d2de98176d41e4d",
+      "recipeKey": "8e9645f0bb3cb46421da438c72288ac5",
       "hash": "5be0548d003d9d37b251a8015ad9e32b",
       "seeds": "0..15",
-      "sheet": "4x4"
+      "sheet": "4x4",
+      "lookRevision": 1
     },
     {
       "out": "rocks/cliff-chunk.png",
       "generator": "rock",
       "generatorVersion": 2,
       "recipe": "rocks/cliff-chunk.json",
-      "recipeKey": "adc16f26610e8972e8c911f98cfe2eb0",
+      "recipeKey": "e3decbd6967e33a4e177305ba6b8b6f2",
       "hash": "ef4e1fd2f0eab7e71d044672dde0ce5d",
       "seeds": "0..3",
-      "sheet": "2x2"
+      "sheet": "2x2",
+      "lookRevision": 1
     },
     {
       "out": "rocks/pebble.png",
       "generator": "rock",
       "generatorVersion": 2,
       "recipe": "rocks/pebble.json",
-      "recipeKey": "f09444dc0f9aedab5edb1c4fd6a67af7",
+      "recipeKey": "befb13f227757974510da7f2080dce68",
       "hash": "79dba08e6c43076d7a10090f707f3663",
       "seeds": "0..15",
-      "sheet": "4x4"
+      "sheet": "4x4",
+      "lookRevision": 1
     },
     {
       "out": "rocks/slab.png",
       "generator": "rock",
       "generatorVersion": 2,
       "recipe": "rocks/slab.json",
-      "recipeKey": "6cff5210aadb7037a3c7acee7dd6d16e",
+      "recipeKey": "b14cc1ab9018acd44b145c97abf61f42",
       "hash": "1dae72caa0e4493723f8eba28527390f",
       "seeds": "0..15",
-      "sheet": "4x4"
+      "sheet": "4x4",
+      "lookRevision": 1
     },
     {
       "out": "stand-in-rock.glb",

@@ -1,6 +1,6 @@
 # Animation
 
-Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code, clips cooked from files ([clip-import.md](clip-import.md)) and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); limbs that reach for a place built (`Reach`, [herds.md](herds.md#grazing-and-other-reaches), B6); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code, clips cooked from files ([clip-import.md](clip-import.md)) and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); limbs that reach for a place built (`Reach`, [herds.md](herds.md#grazing-and-other-reaches), B6); states of a whole body built ([body-states.md](body-states.md), B8); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -13,7 +13,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 | Runtime | Pose jobs on `Frame` (client) and `Simulation` (Authority, hit poses only); SoA, zero allocation | [threading.md](threading.md) |
 | Graphs | Blend trees and a small code-first state machine | No visual graph |
 | IK | Two-bone, FABRIK (CCD fallback), look-at, foot placement | Humanoids and 2 to 8+ legs |
-| Locomotion | Procedural gait from the Generator's `Gait` | A seed makes a body with no clips |
+| Locomotion | Procedural gait from the Generator's `Gait`; people by clips on that gait's clock ([gaits.md](gaits.md#going-by-clips)) | A seed makes a body with no clips; people look best as recorded |
 | Vehicles | Parts driven by pure functions of physics state | Visual only |
 | Network | Derived from movement state; only Montage ids replicate | Bandwidth, one source of truth |
 | Detail Levels | Update rate by screen size; Impostors static; optional vertex animation textures | Thousands of animated things |
@@ -45,11 +45,13 @@ layers.Apply(driver.Pose, seconds);
 
 - **A clip holds turns, no lengths:** each bone's turn from rest, seen from the bone it hangs on, 30 keys a second. So one fits a tall body and a short one.
 - **Bones by name** (`BoneNames`): a body built like a person uses VRM 1.0's names (`HumanoidBones`), and a clip leaves out what a body lacks. A Stone Walker on two legs has them, so a person's clip moves it too.
-- **Layers** go over a pose in the order they were added. What none moves stays to the bit as the gait had it. A layer can't move the body or a leg: the feet would leave the ground. That needs the gait's last step to go on top of a clip, which comes with the running gaits.
+- **Layers** go over a pose in the order they were added. What none moves stays to the bit as the gait had it. A layer can't move the body or a leg: the feet would leave the ground. That is for a state.
 - **Changes never jump:** a layer goes on from the turn and speed its bones have and lets the difference die out (inertialization), so only the new clip is worked out meanwhile.
 - **By itself, now and then:** a `RestPlan` lists movements of a body at rest: which bones, a few clips of which one is drawn each time, how long between, how long it stays, how long back. `RestMovements` plays them for one body, each at times of its own from the body's Seed. How restless it is now is the game's to say each Frame (`often`), and 0 begins nothing new. An ear that turns, a flick of the tail, a person who scratches the head; the sample's are in [herds.md](herds.md#at-rest).
 - **From files:** `Clip.From` fits a cooked clip to a body ([clip-import.md](clip-import.md)).
-- **Not yet:** a clip that follows the stride, events, state machines, movements of the body itself.
+- **By the stride:** `StrideClips` are a walk and a run that a `GaitDriver` goes by ([gaits.md](gaits.md#going-by-clips)).
+- **The whole body,** hips and legs too, one state at a time with rules for the change: `BodyStates` ([body-states.md](body-states.md)).
+- **Not yet:** events.
 
 ### Clips and runtime model
 
@@ -62,7 +64,7 @@ layers.Apply(driver.Pose, seconds);
 
 - Nodes: `Clip`, `Blend1D` (speed), `Blend2D` (direction), `Additive`, `Layer` (bone mask, weight), `Mirror`. Transitions cross-fade, with an inertialising option.
 - Layers use named bone masks (upper body, arms, head). Montages are one-shot clips on a layer with blend in and out; the machine resumes after.
-- State machines are code-first: transitions are static lambdas over a game-defined parameter struct (no string lookups, no allocation). More than about 12 states means split into layers.
+- State machines are code-first ([body-states.md](body-states.md)). More than about 12 states means split into layers.
 
 ### IK
 
@@ -159,7 +161,7 @@ app.UseAnimation(a => a.IkDistance = 25f);
 
 ## Gotchas we design around
 
-- Foot sliding: gait advances by distance, not time; clips use a speed-matched `Blend1D` with phase-synchronised cycles.
+- Foot sliding: gait advances by distance, not time, and leads the clips a body goes by.
 - IK popping on stairs: smooth targets, clamp the pelvis offset, hold the foot in stance.
 - Root motion fights prediction: it is a movement input and never moves a transform.
 - Riders and passengers follow the Vehicle or Mount pose on the same render clock, or they judder.

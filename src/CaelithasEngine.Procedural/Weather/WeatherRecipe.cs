@@ -38,12 +38,15 @@ public sealed record WeatherRecipe
     /// aren't named.</summary>
     public IReadOnlyDictionary<string, double> Roughness { get; init; } = DefaultRoughness;
 
-    /// <summary>The roughness of the default Surface Classes, after Davenport's table.</summary>
+    /// <summary>The roughness of the default Surface Classes, after Davenport's table; bare ground that isn't in it by the size of what lies there.</summary>
     public static IReadOnlyDictionary<string, double> DefaultRoughness { get; } = new Dictionary<string, double>
     {
         ["open"] = 0.03, ["sea"] = 0.0002, ["shallows"] = 0.0002, ["lake"] = 0.0002, ["ice"] = 0.001, ["snow"] = 0.001, ["salt flat"] = 0.0005, ["mud flat"] = 0.001,
-        ["beach"] = 0.005, ["hot desert"] = 0.005, ["polar desert"] = 0.005, ["cold desert"] = 0.01, ["tundra"] = 0.02, ["savanna"] = 0.1, ["rock"] = 0.1, ["woodland"] = 0.5,
+        ["beach"] = 0.005, ["hot desert"] = 0.005, ["polar desert"] = 0.005, ["cold desert"] = 0.01, ["tundra"] = 0.02, ["steppe"] = 0.03, ["savanna"] = 0.1, ["woodland"] = 0.5,
         ["boreal forest"] = 1, ["temperate forest"] = 1, ["temperate rain forest"] = 1, ["tropical seasonal forest"] = 1, ["tropical rain forest"] = 1.5,
+        ["sand"] = 0.003, ["ash"] = 0.005, ["regolith"] = 0.005, ["dry shore"] = 0.005, ["river bed"] = 0.005, ["river bank"] = 0.01, ["old lava"] = 0.02, ["lava"] = 0.03,
+        ["scree"] = 0.03, ["wet scree"] = 0.03, ["ochre scree"] = 0.03, ["dry scree"] = 0.03, ["cold scree"] = 0.03, ["volcano scree"] = 0.03, ["lava scree"] = 0.03,
+        ["rock"] = 0.1, ["wet rock"] = 0.1, ["ochre rock"] = 0.1, ["dry rock"] = 0.1, ["cold rock"] = 0.1, ["volcano rock"] = 0.1, ["lava rock"] = 0.1,
     }.AsReadOnly();
 
     /// <summary>Times how far the day's afternoon and night lie apart, 0 to 3: 0 for the day's mean at every hour, which costs less.</summary>
