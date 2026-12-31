@@ -1,6 +1,6 @@
 # B9: a horse, a Seat and riding
 
-Status: **accepted** on 2026-12-31, the trial and the body (piece 1, [animals.md](../design/animals.md#a-horse-and-what-it-brought)) built · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-31; the trial, the body (piece 1, [animals.md](../design/animals.md#a-horse-and-what-it-brought)), the clips (piece 2) and the long body (piece 4, [long-bodies.md](../design/long-bodies.md)) built · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
 
 **At the end:** a sturdy chestnut horse with a light mane grazes by the tower. You get on, walk, trot and canter over the meadow, get off, and sit down on the bench by the fire.
 

@@ -1,6 +1,6 @@
 # Physics
 
-Status: scene, ground, fixed things, bodies a game moves and Characters built (M4, B3); the rest designed · Packages: `CaelithasEngine.Physics` (headless; depends on Universe; Jolt through BRUTAL, single precision)
+Status: scene, ground, fixed things, bodies a game moves, Characters (M4, B3) and Long Bodies (B9) built; the rest designed · Packages: `CaelithasEngine.Physics` (headless; depends on Universe; Jolt through BRUTAL, single precision)
 
 Physics gives a game one Jolt scene per Zone, a character controller that works on a spherical Orbital Body, a simple flight model, and Vehicles and Mounts that share one Seat model. Generated machines and creatures arrive with their physics data attached. Orbital Bodies are never simulated here: they move on Rails, and physics only reads where they are.
 
@@ -57,7 +57,7 @@ An aircraft is a rigid body plus `AeroSurface` entries (wings, flaps, stabiliser
 | Boat | Rigid body plus buoyancy sample points (8-32 per hull): force `ρ_w·g·V_submerged` per point from the water height at that point (`ISurface.SampleLiquid` plus the deterministic Gameplay wave sum, not the drawn FFT ocean: [water.md](water.md)), plus drag and rudder |
 | Aircraft, airship | The flight model above |
 | Spacecraft | Thrusters and RCS in vacuum; aero terms vanish by density |
-| Mount | One capsule or compound collider driven by a gait speed and turn input; leg motion is visual only ([animation.md](animation.md)) |
+| Mount | A Long Body (built, [long-bodies.md](long-bodies.md)), told which way and how fast; leg motion is visual only ([animation.md](animation.md)) |
 
 A **Seat** is `(anchor, role, controls, camera, exit points)`: the same type for a driver's chair, a gunner's turret or a saddle. Controls are an Action map the Vehicle or Mount reads. A character in a Seat sends input to the owning entity's pure step instead of its own.
 
