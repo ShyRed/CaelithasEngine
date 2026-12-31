@@ -21,7 +21,8 @@ public sealed class ShaderCodeTests
     private const long NoiseProbeScratch = 48_896;
 
     // The faults as the driver wrote them (26.12.1), and a read as it has to be. Those without the instructions' bits are written by hand in its form: a 0 on
-    // one path of an if, right on both, a 0 that no thread reads through, two pointers' halves, a half as an offset, a loop, and numbers.
+    // one path of an if, right on both, a 0 that no thread reads through, two pointers' halves, a half as an offset, a loop, and numbers. Then scalar loads: through
+    // half of another pointer, 0, the driver's own tables, which are right, and a pointer with such a table's high half. Last, a way to memory the reader doesn't know.
     [Theory]
     [InlineData(
         """
@@ -138,6 +139,42 @@ public sealed class ShaderCodeTests
         	global_load_dword v4, v[8:9], off
         """,
         "3: global_load_dword v4, v[8:9], off can't be followed")]
+    [InlineData(
+        """
+        	s_load_dwordx4 s[4:7], s[0:1], 0x10
+        	s_mov_b32 s5, s7
+        	s_load_dwordx2 s[8:9], s[4:5], null
+        """,
+        "3: s_load_dwordx2 s[8:9], s[4:5], null reads or writes through half of another pointer")]
+    [InlineData(
+        """
+        	s_load_dwordx2 s[4:5], s[0:1], 0x7c
+        	s_mov_b32 s5, 0
+        	s_load_dword s8, s[4:5], 0x10
+        """,
+        "3: s_load_dword s8, s[4:5], 0x10 reads near address 0")]
+    [InlineData(
+        """
+        	s_getpc_b64 s[8:9]
+        	s_mov_b32 s1, s9
+        	s_load_dword s8, s[0:1], 0x40
+        	s_load_dwordx8 s[16:23], s[8:9], null
+        """,
+        null)]
+    [InlineData(
+        """
+        	s_getpc_b64 s[8:9]
+        	s_mov_b32 s1, s9
+        	s_load_dwordx2 s[4:5], s[0:1], 0x7c
+        	s_mov_b32 s5, s9
+        	s_load_dword s6, s[4:5], null
+        """,
+        "5: s_load_dword s6, s[4:5], null reads or writes through half of another pointer")]
+    [InlineData(
+        """
+        	flat_load_dword v1, v[2:3]
+        """,
+        "1: flat_load_dword v1, v[2:3] can't be followed")]
     public void A_wrong_device_address_is_found_in_the_machine_code_and_a_right_one_is_not(string code, string? fault)
     {
         var found = AmdMachineCode.Faults(code);
