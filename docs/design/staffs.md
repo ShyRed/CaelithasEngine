@@ -38,15 +38,15 @@ The sample's `StaffHand` sets a staff on the ground beside somebody who stands, 
 | Seen from the front | Right-hand guard | Left-hand guard | First try | Now |
 | --- | --- | --- | --- | --- |
 | Wrist bent | 17° | 38° | 65° | 4° |
-| Forearm rises | 71° | 53° | 64° | 63° |
-| Forearm to shaft | 12° | 26° | 23° | 20° |
-| Hand to shaft | 5° | 12° | 88° | 24° |
+| Forearm rises | 71° | 53° | 64° | 73° |
+| Forearm to shaft | 12° | 26° | 23° | 10° |
+| Hand to shaft | 5° | 12° | 88° | 14° |
 | Shaft off upright | 7° | 11° | 3° | 7° |
-| Hand over the shoulder | 11 cm | 4 cm | -9 cm | 8 cm |
+| Hand over the shoulder | 11 cm | 4 cm | -9 cm | 6 cm |
 
 - **The shaft lies slantwise in the hand,** from between thumb and index finger down across the palm. So wrist and forearm stay in one line while the shaft stands upright beside them. Square across the palm, as in the first try, the wrist takes the whole angle, 47° in space, and that looks awkward at once. Now it is 6 to 11° through a minute of breathing and shifting the weight [M].
-- **The slant is the grip's own** (`HandPose.Slant`, `HandPose.Pole`), for anybody who holds a pole. Fingers turn along by three fifths of it, and the index finger lies further up and more open. At 0, as for the torch, nothing changes.
-- **`HandPose.Pole` is fitted to the skin** of the gloved hand by a search: palm, fingertips and thumb lie on the wood, nothing goes deeper into it than about 3 mm, as leather gives way, and the thumb closes over it to the index finger. The torch's grip went 18 mm into it [M].
+- **The slant is the grip's own** (`HandPose.Slant`, `HandPose.Pole`), for anybody who holds a pole. Fingers turn along by three fifths of it, and the index finger, which reaches it further up, has bends of its own. At 0, as for the torch, nothing changes.
+- **`HandPose.Pole` is fitted to the skin** of the gloved hand by a search: palm, fingertips and thumb lie on the wood, and nothing goes deeper into it than about 3.5 mm, as leather gives way. The search also counts **which way round** each finger goes: all four one way, by some 120°, and the thumb over it the other way, by 75°. By distance alone it had put the shaft between index and middle finger. The torch's grip went 18 mm into it [M].
 - **The arm is worked out, not set by hand:** a fist round a shaft may still turn about it, and the elbow about the line from shoulder to wrist. Of all those arms `StaffHand` takes the one with the straightest wrist and the steepest forearm. The place of the hand counts from the shoulder in lengths of the arm, so it fits any build.
 
 His free hand is `HandPose.Relaxed`.
@@ -57,7 +57,7 @@ His free hand is `HandPose.Relaxed`.
 
 ## Tests
 
-`StaffGeneratorTests`: a spear, a winged one, a glaive, a paddle and a stick are closed in every level, as long as asked, and as heavy as real ones. `TorchHandTests`: for a small slim person and a tall broad one the fist stays within 2 mm of a staff for a minute, thin or thick, with a straight wrist and a steep forearm, and slides neither along nor round it. `HomeGuardTests`: the guard's spear stands on the ground by their boot, the glove's skin lies on it, and the thumb closes the grip. `HandPoseTests`: the fingers turn along with a slant.
+`StaffGeneratorTests`: a spear, a winged one, a glaive, a paddle and a stick are closed in every level, as long as asked, and as heavy as real ones. `TorchHandTests`: for a small slim person and a tall broad one the fist stays within 2 mm of a staff for a minute, thin or thick, with a straight wrist and a steep forearm, and slides neither along nor round it. `HomeGuardTests`: the guard's spear stands on the ground by their boot, the glove's skin lies on it, the fingers go round it one way and the thumb the other. `HandPoseTests`: the fingers turn along with a slant.
 
 ## Limits
 

@@ -19,12 +19,12 @@ internal readonly record struct StaffStand(float Aside, float Ahead, float Over,
 internal sealed class StaffHand
 {
     // How far off the middle finger's knuckle the staff's surface is, out of the palm and towards the fingertips, in metres; and how far out of the palm it lies at the little finger's side. In a glove, with HandPose.Pole.
-    private const float Palm = 0.031f;
-    private const float Along = 0.0005f;
-    private const float Across = 0.13f;
+    private const float Palm = 0.0273f;
+    private const float Along = 0.0145f;
+    private const float Across = 0.15f;
 
     // How much a forearm that isn't upright counts against a bent wrist: so much that the wrist gives up to about 10 degrees for it.
-    private const float Steep = 0.15f;
+    private const float Steep = 0.04f;
 
     // How far the elbow may stand off the body, from straight down, in radians.
     private const float MostOut = 0.9f;
@@ -64,7 +64,7 @@ internal sealed class StaffHand
     }
 
     // As two halberdiers in a photograph of 1930 stand (docs/design/staffs.md).
-    public static StaffStand Beside { get; } = new(Aside: 0.48f, Ahead: 0.7f, Over: 0.12f, Leans: 0.12f);
+    public static StaffStand Beside { get; } = new(Aside: 0.4f, Ahead: 0.66f, Over: 0.08f, Leans: 0.12f);
 
     // The arm where it will be, and the fist closed round the staff, for a layer on the right upper arm.
     public Clip Arm { get; }
@@ -125,9 +125,9 @@ internal sealed class StaffHand
         var (a, b) = (elbow - shoulder, wrist - elbow);
         var closed = Between(Stick, way);
         var (least, best) = (float.MaxValue, (Quaternion.Identity, Quaternion.Identity, Quaternion.Identity, -Vector3.UnitY));
-        for (var turn = 0; turn < 120; turn++)
+        for (var turn = 0; turn < 360; turn++)
         {
-            var hand = Quaternion.CreateFromAxisAngle(way, MathF.Tau * turn / 120) * closed;
+            var hand = Quaternion.CreateFromAxisAngle(way, MathF.Tau * turn / 360) * closed;
             var end = place - Vector3.Transform(Grip, hand);
             if (Vector3.Distance(shoulder, end) > 0.98f * (a.Length() + b.Length()))
             {

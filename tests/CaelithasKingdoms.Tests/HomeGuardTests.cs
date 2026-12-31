@@ -98,7 +98,7 @@ public sealed class HomeGuardTests
         layers.Apply(pose, 0);
         var wrist = pose.Bones[human.Names.IndexOf(HumanoidBones.RightHand)];
         var (middle, way) = (wrist.Position + Vector3.Transform(hand.Grip, wrist.Rotation), Vector3.Transform(hand.Stick, wrist.Rotation));
-        var (thumb, index) = (new List<Vector3>(), new List<Vector3>());
+        var tips = new Dictionary<string, List<Vector3>> { ["rightIndexDistal"] = [], ["rightMiddleDistal"] = [], ["rightThumbDistal"] = [] };
         foreach (var part in (string[])[HumanoidBones.RightHand, "rightIndexProximal", "rightIndexIntermediate", "rightIndexDistal", "rightMiddleProximal", "rightMiddleIntermediate", "rightMiddleDistal", "rightThumbProximal", "rightThumbDistal"])
         {
             var (bone, nearest) = (human.Names.IndexOf(part), float.MaxValue);
@@ -114,7 +114,7 @@ public sealed class HomeGuardTests
 
                 if (most.Bone == bone)
                 {
-                    (part switch { "rightThumbDistal" => thumb, "rightIndexIntermediate" or "rightIndexDistal" => index, _ => null })?.Add(at);
+                    tips.GetValueOrDefault(part)?.Add(at);
                     var from = at - middle;
                     nearest = Math.Min(nearest, (from - (way * Vector3.Dot(from, way))).Length() - radius);
                 }
@@ -124,7 +124,25 @@ public sealed class HomeGuardTests
             Assert.InRange(nearest, -0.004f, part is "rightIndexProximal" or "rightThumbProximal" ? 0.009f : 0.004f);
         }
 
-        Assert.True(thumb.Min(tip => index.Min(at => Vector3.Distance(tip, at))) < 0.01f, "the thumb doesn't close the grip with the index finger");
+        // The fingers go round it one way and the thumb comes over it the other: no shaft between index and middle finger, no thumb behind it. From the first of these joints to the tip, in radians.
+        Assert.InRange(Round("Index", "Proximal", "Intermediate", "Distal"), 1.6f, MathF.PI);
+        Assert.InRange(Round("Middle", "Proximal", "Intermediate", "Distal"), 1.6f, MathF.PI);
+        Assert.InRange(Round("Thumb", "Proximal", "Distal"), -MathF.PI, -1);
+
+        float Round(string finger, params string[] joints)
+        {
+            var tip = tips[$"right{finger}Distal"];
+            var chain = (Vector3[])[.. joints.Select(joint => Off(pose.Bones[human.Names.IndexOf($"right{finger}{joint}")].Position)), Off(tip.Aggregate(Vector3.Add) / tip.Count)];
+            var round = 0f;
+            for (var i = 1; i < chain.Length; i++)
+            {
+                round += MathF.Atan2(Vector3.Dot(Vector3.Cross(chain[i - 1], chain[i]), way), Vector3.Dot(chain[i - 1], chain[i]));
+            }
+
+            return round;
+        }
+
+        Vector3 Off(Vector3 at) => at - middle - (way * Vector3.Dot(at - middle, way));
     }
 
     // Cloth at the throat faces outwards in every Detail Level, or a fire before the guard leaves a black patch on it: a coarse level stands further off than the hollow under a chin is wide.

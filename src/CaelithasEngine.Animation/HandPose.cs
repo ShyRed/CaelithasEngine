@@ -54,9 +54,9 @@ public sealed record HandPose
     public static HandPose Grip { get; } = new() { Knuckles = 0.67f, MiddleJoints = 1.45f, EndJoints = 1.3f, Thumb = new Vector3(0.66f, 0.15f, 0.74f), ThumbJoints = 0.2f };
 
     /// <summary>A fist closed round a pole of 3 to 4 cm that stands upright beside a raised forearm, as a guard holds a spear: the pole lies slantwise from between thumb and index finger down across the palm, so the wrist stays straight, and
-    /// the thumb closes over it to the index finger. A wrong wrist gives it away: with <see cref="Grip"/>, which is square to the hand, it takes the whole angle.</summary>
+    /// the thumb closes over it from the other side. A wrong wrist gives it away: with <see cref="Grip"/>, which is square to the hand, it takes the whole angle.</summary>
     /// <remarks>Fitted to the skin of a gloved hand round a pole of 36 mm.</remarks>
-    public static HandPose Pole { get; } = new() { Knuckles = 0.51f, MiddleJoints = 0.81f, EndJoints = 0.71f, Index = new Vector3(0.8f, 1.32f, 0.1f), Slant = 0.87f, Thumb = new Vector3(1, 0.14f, 0.84f), ThumbJoints = 0.33f };
+    public static HandPose Pole { get; } = new() { Knuckles = 0.77f, MiddleJoints = 0.86f, EndJoints = 0.5f, Index = new Vector3(0.16f, 0.91f, 0.48f), Slant = 0.785f, Thumb = new Vector3(0.59f, 0.11f, 0.56f), ThumbJoints = 0 };
 
     /// <summary>How far fingers are bent where they begin, in radians from straight.</summary>
     public required float Knuckles { get; init; }
