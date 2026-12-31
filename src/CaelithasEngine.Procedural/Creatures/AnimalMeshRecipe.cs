@@ -16,6 +16,9 @@ public readonly record struct AnimalMeshRecipe(AnimalRecipe Animal, AnimalCoat? 
     /// <summary>The hair it wears as a mesh of its own (<see cref="HairGenerator"/>): what the plan shapes as hair, such as a tail, is drawn thinner beneath it (<see cref="HairTuft.Core"/>). Null, the default, for none.</summary>
     public HairPlan? Hair { get; init; }
 
+    /// <summary>The eyes it has as a mesh of their own (<see cref="AnimalEyeGenerator"/>): the dark bumps that stand for them are sunk into the head. Null, the default, for none.</summary>
+    public AnimalEyes? Eyes { get; init; }
+
     /// <inheritdoc/>
     public void Write(ref RecipeWriter writer)
     {
@@ -25,5 +28,7 @@ public readonly record struct AnimalMeshRecipe(AnimalRecipe Animal, AnimalCoat? 
         writer.Write(Fineness);
         writer.Write(Hair is not null);
         Hair?.Write(ref writer);
+        writer.Write(Eyes is not null);
+        Eyes?.Write(ref writer);
     }
 }

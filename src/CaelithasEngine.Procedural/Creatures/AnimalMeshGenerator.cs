@@ -60,7 +60,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
         var plan = animal.Plan;
         var layout = new AnimalLayout(plan);
         recipe.Hair?.Validate(plan);
-        var body = ShapeOf(animal, layout, recipe.Hair, recipe.Fineness);
+        var body = ShapeOf(animal, layout, recipe.Hair, recipe.Fineness, recipe.Eyes);
         var (height, _) = animal.Own();
         var paint = recipe.Coat is { } coat ? new Paint(coat, animal, height, layout, recipe.Fineness) : null;
         var budgets = BudgetsAt(recipe.Fineness);
@@ -97,14 +97,15 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     }
 
     // The animal as a Shape, one part a limb and in their order.
-    internal static ShapeDraft ShapeOf(in AnimalRecipe recipe, AnimalLayout layout, HairPlan? hair = null, float fineness = 1)
+    internal static ShapeDraft ShapeOf(in AnimalRecipe recipe, AnimalLayout layout, HairPlan? hair = null, float fineness = 1, AnimalEyes? eyes = null)
     {
         var (height, _) = recipe.Own();
         var body = new ShapeDraft();
         foreach (var limb in layout.Limbs)
         {
             var part = recipe.Plan.Parts[limb.Part];
-            _ = body.Add(LoftOf(recipe, limb, hair?.CoreOf(part.Name) ?? 1), limb.Onto, (float)(part.Blend * height), (float)(part.Reach * height));
+            var sections = part.Name == eyes?.Part ? [.. part.Sections.Select(section => section with { Side = section.Side - eyes.Radius })] : part.Sections;
+            _ = body.Add(LoftOf(recipe, limb, sections, hair?.CoreOf(part.Name) ?? 1, part.EndsFlat ? LoftEnds.Flat : LoftEnds.Round), limb.Onto, (float)(part.Blend * height), (float)(part.Reach * height));
         }
 
         // After all parts, so that nothing that is added later fills them.
