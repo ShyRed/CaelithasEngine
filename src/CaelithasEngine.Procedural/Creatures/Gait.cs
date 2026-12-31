@@ -24,10 +24,22 @@ public sealed record Gait
     /// <summary>The speed the creature likes to walk at, in m/s.</summary>
     public required float Speed { get; init; }
 
+    /// <summary>From which speed on the next faster gait takes over, in m/s, if the body has one (<c>GaitDriver</c>).</summary>
+    public float Until { get; init; } = float.PositiveInfinity;
+
+    /// <summary>Slower than this it goes back to the gait before it, in m/s. 0, the default, is a tenth below where it took over: with a gap between the two, one that goes at about that speed doesn't change to and fro.</summary>
+    public float Least { get; init; }
+
+    /// <summary>How much longer than <see cref="Stride"/> a stride gets at most when it goes faster than <see cref="Speed"/>, as a factor. From there on the steps get quicker.</summary>
+    /// <remarks>Longer strides than the legs reach pull the body down: a hind's walk by 17 cm at 1.35, the default.</remarks>
+    public double Longest { get; init; } = 1.35;
+
     /// <summary>How high a foot is lifted at most, in metres.</summary>
     public required float Lift { get; init; }
 
-    /// <summary>How far the body sinks as a foot takes its weight, in metres.</summary>
+    /// <summary>How far the body goes up and down, in metres.</summary>
+    /// <remarks>In a walk it is lowest as a foot takes its weight. With a <see cref="Duty"/> below a half there are moments with no foot on the ground, as in a run or a trot: then it is lowest
+    /// over the feet that stand, and highest in the air. That goes by the first leg's landing at 0 and half a stride later.</remarks>
     public float Bob { get; init; }
 
     /// <summary>How far the body leans at most over the feet that stand, in metres.</summary>

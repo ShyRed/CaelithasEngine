@@ -309,6 +309,10 @@ _Avoid_: outline (the Anime preset's line), polygon, sketch
 Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
 _Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
 
+**Board**:
+A piece of timber sawn square: a bench's seat, a beam, a post, a door's board. `BoardGenerator` makes it; a round log or a split one is cut wood, `WoodGenerator`'s.
+_Avoid_: plank (one laid flat, in the sample), timber, lumber
+
 **Vessel**:
 A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
 _Avoid_: vase, container (that may hold items in a game), ship
@@ -857,7 +861,7 @@ Where every bone of a Skeleton is in one Frame. Look only: it is worked out wher
 _Avoid_: animation state, keyframe
 
 **Clip**:
-A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size.
+A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size. Written in code, or cooked from what somebody recorded or animated.
 _Avoid_: animation (alone), motion, take
 
 **Pose Layer**:
@@ -873,7 +877,7 @@ Chains side by side that hold on to each other by threads across, which may slac
 _Avoid_: cloth simulation, soft body, chain sheet (a Sheet is a mesh)
 
 **Chain Plan**:
-Which bones of a body are Chains and how each joint swings: its pull back, drag, weight, mass, air and flutter. Data that a game sets.
+Which bones of a body are Chains, how each joint swings (its pull back, drag, weight, mass, air, flutter and radius) and which capsules on bones they bump against, its shapes. Data that a game sets.
 _Avoid_: spring settings, chain config
 
 **Posed Mesh**:
@@ -892,6 +896,10 @@ _Avoid_: walk cycle (it is no clip), locomotion
 A few bones of a body that bend so that their end gets to a place, over what gait and Pose Layers make of them: a muzzle in the grass, a palm on a door, a crane's hook at its load. A `ReachPlan` says which bones and with what.
 _Avoid_: IK target, look-at, effector
 
+**Rest Movement**:
+Something a body does by itself now and then while it has nothing better to do: an ear that turns, a flick of the tail, a hand through the hair. A `RestPlan` says which bones move, how and how often. For looks alone.
+_Avoid_: idle animation, fidget, tic
+
 **Steering**:
 How a body gets over open ground without running into anything: it takes the open way nearest to the one it wants, brakes in time and turns softly. It knows no goals. A `SteeringPlan` is one kind of body's room, speed and pushes.
 _Avoid_: pathfinding (that finds a way round what is far off), navigation, locomotion
@@ -899,6 +907,10 @@ _Avoid_: pathfinding (that finds a way round what is far off), navigation, locom
 **Herd**:
 Some bodies that keep together and do a few things in turn, each by what its nearest neighbours do. Nobody leads. Deer, people on a market place and stone walkers in company are Herds alike. A game makes one itself; a `HerdPlan` holds its numbers.
 _Avoid_: flock, crowd (that is people without number), group, boids
+
+**Shyness**:
+What frightens a Herd, and how: at which distances its members notice it, leave and flee, how fast something has to be to frighten them from farther off, and when they feel safe again. One for each kind of thing, such as a player or a dog.
+_Avoid_: aggro (that is the other way round), fear stat, flight distance (alone: that is one of its numbers)
 
 **Habit**:
 One thing the members of a Herd do for a while, such as grazing or walking on: a name, how long, how often and how fast. What it looks like is up to who draws them.

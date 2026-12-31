@@ -48,6 +48,9 @@ internal static class Planets
     // Rock only where nothing loose holds: most walls of its craters are loose ground at some 35 degrees.
     private static SurfaceClasses MoonGround { get; } = [new SurfaceClass("grey rock") { Slope = (45, null) }, new SurfaceClass("grey regolith")];
 
+    // On the salt itself, with water and hills in view where there are any: the best of many places, as the map can't tell where the salt ends.
+    private static LookoutWishes OnSalt { get; } = new() { Grounds = ["salt flat"], Water = 3, Cells = 200, Tries = 8, Enough = double.PositiveInfinity };
+
     // Picked by their maps, then looked at in the game.
     public static IReadOnlyList<BodyChoice> Examples { get; } =
     [
@@ -84,6 +87,16 @@ internal static class Planets
         new("High Desert", BodyRecipe.Desert with { Seed = Seed.From(5), Relief = 1.8, SurfaceClasses = TanMountains, Landforms = new Landforms { YoungRanges = 0.6 } })
         {
             About = "Hot, 40 °C, and without any water. Heights nearly twice Earth's.",
+        },
+        new("Salt Lakes", BodyRecipe.Desert with
+        {
+            Seed = Seed.From(6), OceanShare = 0.35, MeanTemperature = 298, TemperatureContrast = 1, SeasonSwing = 1, Relief = 1.4, Landforms = new Landforms { YoungRanges = 0.6 },
+            Lakes = Lakes.Natural,
+        })
+        {
+            About = "Warm, 25 °C, and dry. Lakes without a way out, in wide flats of salt.",
+            // Not in a basin under the sea's level: from there the sea hangs over its bank (docs/design/lakes.md, "Limits").
+            Tag = new PlanetTag(OnSalt with { LeastPoints = 1e-6, Points = sight => sight.Height > 0 ? OnSalt.PointsOf(sight) : 0 }),
         },
         new("Ice World", BodyRecipe.Frozen with { Seed = Seed.From(7), OceanShare = 0.6, SurfaceClasses = WhiteAllOver })
         {

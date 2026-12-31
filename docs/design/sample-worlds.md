@@ -8,7 +8,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 
 "Planets" on the pause Screen opens [`BodyScreen`](body-screen.md), and "Go home" is there while away.
 
-- **Examples (`Planets.Examples`):** Thousand Islands (archipelagos), One Continent, Giant Mountains, High Desert, Ice World, River Country, Fire Islands (volcano chains, steep volcanoes and old ranges). Each feature the engine gives a body is to stand on one of them, so a later slice adds its own here. **Grey Moon** is as large as the Moon, its ground 4.05 billion years old, with one large young crater pinned.
+- **Examples (`Planets.Examples`):** Thousand Islands (archipelagos), One Continent, Giant Mountains, High Desert, Salt Lakes (dry basins, their salt and lakes; the only one with lakes so far), Ice World, River Country, Fire Islands (volcano chains, steep volcanoes and old ranges). Each feature the engine gives a body is to stand on one of them, so a later slice adds its own here. **Grey Moon** is as large as the Moon, its ground 4.05 billion years old, with one large young crater pinned.
 - **One orbit for all:** they and what the player makes go round where world 5 does, spread along it, with 858 W/m² and days of 25.1 hours. So no two are in one place, all are bright, and any can be asked for from any other. Grey Moon alone turns once in 27.3 days, as the Moon does: the sun hardly moves there during a visit, so its craters keep the low light that shows them.
 - **Going there** ends with the way down, 20 s, as a player has no other.
 - **Who waits for a planet and picks another** no longer waits for the first.

@@ -554,15 +554,18 @@ void accumulate(inout LayerSum sum, MaterialRecord m, float2 uv, float2 dx, floa
     float height;
     if (HasHexTiles != 0u)
     {
-        // Colour and normals get back the contrast blending takes; the rest is only weighed by.
+        // Colour and normals get back the contrast blending takes; the rest is only weighed by. The broad tint is done before anything else is held: both at once
+        // took an AMD integrated GPU over 240 registers. Then the heights, as the higher hexagon may show.
         HexTiles broad = hexTiles(macro, HexPeriod / uint(MacroHexRepeats));
-        HexTiles tiles = hexTiles(uv, HexPeriod);
         coarse = hexSharpened(broad, hexSampleLevel(colourSlot, broad, macro, macroLevel, 1.0).rgb, mean);
+        HexTiles tiles = hexTiles(uv, HexPeriod);
+        float3 heights = hexSampleEach(highSlot(m.emissiveHeight), tiles, uv, dx, dy, 0.5);
+        tiles = hexHigher(tiles, heights, (m.flags & HigherHexagonBit) != 0);
+        height = dot(heights, tiles.weight);
         colour = hexSharpened(tiles, hexSampleGrad(colourSlot, tiles, uv, dx, dy, 1.0).rgb, mean);
         xy = ((hexSampleGrad(normalSlot, tiles, uv, dx, dy, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0) * tiles.gain;
         mr = hexSampleGrad(mrSlot, tiles, uv, dx, dy, 1.0);
         occlusionTexel = occlusionSlot == mrSlot ? mr.r : hexSampleGrad(occlusionSlot, tiles, uv, dx, dy, 1.0).r;
-        height = hexSampleGrad(highSlot(m.emissiveHeight), tiles, uv, dx, dy, 0.5).r;
     }
     else
     {

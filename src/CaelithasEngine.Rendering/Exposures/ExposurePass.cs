@@ -46,6 +46,7 @@ internal sealed unsafe class ExposurePass : IDisposable
     private readonly nint[] _mapped = new nint[Slots];
     private readonly bool[] _pending = new bool[Slots];
     private readonly double[] _drawnAt = new double[Slots];
+    private readonly double[] _sunAltitude = new double[Slots];
     private long _collected;
     private bool _hasDepth;
     private bool _disposed;
@@ -193,7 +194,7 @@ internal sealed unsafe class ExposurePass : IDisposable
     // The EV100 this Frame is drawn at; the renderer sets it before the plan runs.
     public double FrameEv100 { get; set; }
 
-    // The Atmosphere that lights the first View, whose sky ambient names the open light; null without one. The renderer
+    // The Atmosphere that lights the first View, whose sky ambient names the open light, and its sun's altitude the curve; null without one. The renderer
     // sets it before the plan runs.
     public AtmospherePass? OpenLight { get; set; }
 
@@ -234,7 +235,7 @@ internal sealed unsafe class ExposurePass : IDisposable
             GpuDevice.Check(_gpu.Allocator.InvalidateAllocation(_memory[slot], (Brutal.ByteSize)0, (Brutal.ByteSize)(nuint)Bytes), "vmaInvalidateAllocation");
             var histogram = new ReadOnlySpan<uint>((void*)_mapped[slot], ExposureMeter.Bins);
             var open = BitConverter.UInt32BitsToSingle(((uint*)_mapped[slot])[ExposureMeter.Bins]);
-            if (ExposureMeter.TryMeter(histogram, _drawnAt[slot], settings, open, HasLocalLights && OpenLight is not null, out var target, HoldColorStops))
+            if (ExposureMeter.TryMeter(histogram, _drawnAt[slot], settings, open, HasLocalLights && OpenLight is not null, out var target, HoldColorStops, _sunAltitude[slot]))
             {
                 Ev100 = ExposureMeter.Adapt(Ev100, target, seconds, settings);
                 return;
@@ -328,6 +329,7 @@ internal sealed unsafe class ExposurePass : IDisposable
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
         _pending[slot] = true;
         _drawnAt[slot] = FrameEv100;
+        _sunAltitude[slot] = atmosphere?.SunAltitude(0) ?? 0;
     }
 
     // exposure.slang's push constants.

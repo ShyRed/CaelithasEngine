@@ -23,6 +23,9 @@ public sealed record EffectLight(float Candela, float Reach)
     /// <summary>The radius of what glows, in metres: 0.05 by default. Nearer than this its light grows no stronger.</summary>
     public float SourceRadius { get; init; } = 0.05f;
 
+    /// <summary>Half the angle about the Effect's up that it shines in, in radians, 0 to 1.57: 0, all around, by default. What lies flat, such as coals, shines upwards alone, and less the lower: it fades from the middle to that angle.</summary>
+    public float Cone { get; init; }
+
     /// <summary>Whether it may cast shadows: true by default.</summary>
     public bool CastsShadows { get; init; } = true;
 
@@ -33,9 +36,9 @@ public sealed record EffectLight(float Candela, float Reach)
     /// <exception cref="ArgumentException">A value is out of its range.</exception>
     public void Validate()
     {
-        if (!(Candela >= 0 && Reach > 0 && SourceRadius > 0 && Kelvin is >= 1_000 and <= 40_000) || !float.IsFinite(Candela + Reach + SourceRadius + Height))
+        if (!(Candela >= 0 && Reach > 0 && SourceRadius > 0 && Kelvin is >= 1_000 and <= 40_000 && Cone is >= 0 and <= 1.57f) || !float.IsFinite(Candela + Reach + SourceRadius + Height))
         {
-            throw new ArgumentException($"An effect's light needs a Candela of 0 or more, a Reach and a SourceRadius above 0, 1,000 to 40,000 Kelvin and a finite Height, not {this}.");
+            throw new ArgumentException($"An effect's light needs a Candela of 0 or more, a Reach and a SourceRadius above 0, 1,000 to 40,000 Kelvin, a Cone of 0 to 1.57 and a finite Height, not {this}.");
         }
     }
 
@@ -46,6 +49,7 @@ public sealed record EffectLight(float Candela, float Reach)
         writer.Write(Kelvin);
         writer.Write(Height);
         writer.Write(SourceRadius);
+        writer.Write(Cone);
         writer.Write(CastsShadows);
         writer.Write(Flicker.Rate);
         writer.Write(Flicker.Depth);

@@ -141,13 +141,7 @@ public sealed class GroundPatternGenerator : Generator<GroundPatternRecipe, Grou
     {
         var size = recipe.Size;
         var cells = (int)Math.Max(4, Math.Round(recipe.Metres / block));
-        var seed = recipe.Seed.Derive(name);
-        var middles = new double2[cells * cells];
-        for (var k = 0; k < middles.Length; k++)
-        {
-            middles[k] = new double2(seed.At((ulong)k).At(0).ToUnitDouble(), seed.At((ulong)k).At(1).ToUnitDouble());
-        }
-
+        var borders = new CellBorders(recipe.Seed.Derive(name), cells);
         var metres = recipe.Metres / cells;
         var open = Standard(Waves(recipe, name + "-open", 20, 5, Frayed));
         var bent = Standard(Waves(recipe, name + "-bent", 6, 1.5, Frayed));
@@ -155,44 +149,11 @@ public sealed class GroundPatternGenerator : Generator<GroundPatternRecipe, Grou
         {
             var bend = 0.05 * bent[t];
             var (x, y) = ((((t % size) + 0.5) * cells / size) + bend, (((t / size) + 0.5) * cells / size) - bend);
-            var beside = BorderAt(middles, cells, x, y) * metres;
+            var beside = borders.DistanceAt(x, y) * metres;
             open[t] = (float)Math.Clamp(1 - (beside / width), 0, 1) * Math.Clamp((open[t] - 0.1f) * 1.5f, 0, 1);
         }
 
         return open;
-    }
-
-    // How far a point is from the nearest border between two blocks, in cells.
-    private static double BorderAt(double2[] middles, int cells, double x, double y)
-    {
-        var (column, row) = ((int)Math.Floor(x), (int)Math.Floor(y));
-        var (own, least) = (default(double2), double.MaxValue);
-        for (var k = 0; k < 9; k++)
-        {
-            var to = To((k % 3) - 1, (k / 3) - 1);
-            var distance = (to.X * to.X) + (to.Y * to.Y);
-            (own, least) = distance < least ? (to, distance) : (own, least);
-        }
-
-        var border = double.MaxValue;
-        for (var k = 0; k < 25; k++)
-        {
-            var to = To((k % 5) - 2, (k / 5) - 2);
-            var (apartX, apartY) = (to.X - own.X, to.Y - own.Y);
-            var apart = Math.Sqrt((apartX * apartX) + (apartY * apartY));
-            if (apart > 1e-9)
-            {
-                border = Math.Min(border, (((own.X + to.X) * apartX) + ((own.Y + to.Y) * apartY)) / (2 * apart));
-            }
-        }
-
-        return border;
-
-        double2 To(int across, int up)
-        {
-            var middle = middles[((((row + up) % cells) + cells) % cells * cells) + (((column + across) % cells) + cells) % cells];
-            return new double2(column + across + middle.X - x, row + up + middle.Y - y);
-        }
     }
 
     // Domes, large ones and bushes between them, over the tile's edges and back in on the other side.

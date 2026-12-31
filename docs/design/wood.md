@@ -1,6 +1,6 @@
 # Cut wood
 
-Status: pieces of wood and piles built, in the sample as a campfire's logs, a torch's stick and a stack of firewood; the ember bed is not · Package: `CaelithasEngine.Procedural` (`Wood/`) · Code: `WoodRecipe`, `WoodGenerator`, `WoodMaterials`, `WoodPile`, `WrapRecipe`, `WrapGenerator`; the sample's `SampleWood`
+Status: pieces of wood, piles and boards built, in the sample as a campfire's logs, a torch's stick, a stack of firewood and a bench, and the bed of coals and ash under a fire · Package: `CaelithasEngine.Procedural` (`Wood/`) · Code: `WoodRecipe`, `WoodGenerator`, `WoodMaterials`, `WoodPile`, `WrapRecipe`, `WrapGenerator`, `BoardRecipe`, `BoardGenerator`, `EmberBedRecipe`, `EmberBedGenerator`, `EmberBedMaterials`; the sample's `SampleWood`, `HomeBench`
 
 Dead wood somebody cut or that broke off: logs, firewood, posts, sticks, a felled trunk. Living trees are [flora-generators.md](flora-generators.md).
 
@@ -28,11 +28,40 @@ From the Reference Set `scenes/campfire-wood` in the reference library:
 
 A piece thinner than 10 cm has finer bark, grain and cracks, at a tile of four times its thickness.
 
+## Boards
+
+What was sawn square: a bench's seat, a beam, a post, a door's boards. `BoardGenerator` makes one from its length, width, thickness, wear, sag and two tints. A game builds a bench, a table or a fence from several.
+
+| Topic | Decision | Why |
+| --- | --- | --- |
+| Not a `WoodRecipe` | A Generator of its own, from three Sheets that share their edges ([shapes.md](shapes.md)): the four faces, and an end each | A log is round, from rings of corners; a board is flat faces between rounded edges |
+| Worn | One number rounds the edges and says how deep they are chipped. Chips only take wood away | Rounded edges tell age more than anything else in the photographs: 2 mm on a new board, over a centimetre on an old seat |
+| Size | Never longer or wider than asked. Up and down it also bows, by less than 1% of its length | A game can lay boards side by side by their numbers |
+| Two materials | `Grain` with the grain along it, `End` for the sawn ends | `WoodMaterials.Weathered` is grey wood of many years; any wood along v will do |
+| Collider | One box and its mass, 600 kg/m³, from the Recipe alone (`BoardGenerator.PhysicsOf`). It is flat, as high as the board lies on average | A seat sags by a few centimetres, which a player's feet don't tell |
+
+Grey wood follows the Reference Set `structures/bench`: old planks whose fronts are 1.11 : 1 : 1.01 in linear red, green and blue, with fine fibres and a few thin cracks, 4 to 5% of the face. Cracks as long as the board made it look like a zebra: real ones are short and stand in groups. The ends of old logs are as grey as their sides, not brown like fresh cuts.
+
+`HomeBench` is the sample's: a plank on two debarked logs, which have settled 2.5 cm into the ground. It lies as the ground does along it, and level across.
+
 ## Under a fire
 
 A star lets a fire's light pass over it. Worked out for a light 0.25 m up between walls at 0.75 and 1.35 m: a star of five or six logs darkens none of the walls, two crossed layers none, a tent of six 92%, as our light is a point and its shadows are hard. A tent's light belongs above `WoodPile.TentHeight`.
 
 What lies in a fire is a few centimetres from that point, but a real flame shines from all its height. So `EffectRecipes.Campfire` lets its light grow no stronger than at 0.6 of the fire's width; before, char beside it showed golden.
+
+## The bed
+
+What lies under a fire, or is left of one: `EmberBedGenerator`.
+
+- **Coals are short pieces of burnt wood,** drawn by the wood's own mesher into one mesh with the ash. A few large ones among many small, most of them blunt.
+- **Four materials by place:** ash, black coals, coals under a coat of ash, and what glows, which is what lies deep between the coals. As in photographs, the tops that the air cools don't glow.
+- **How hot it is is no part of the Recipe.** One number from 0 to 1 (`EmberBedMaterials.GlowOf`) sets the glowing material's `Emissive`, at any time: fresh, dying down, cold. No rule of ours turns it.
+- **By a black body:** a fresh bed at 930 °C has 140 cd/m² at its brightest, one at 780 °C a seventeenth. Held for the night, that differs little on the screen.
+- **It hardly lights the ground.** Coals shine up out of their gaps, so `EffectRecipes.Embers` has a light that shines upwards alone (`EffectLight.Cone`). As a lamp above the bed it made the ash brighter than the coals. Its strength follows from the bed's glow and area, held to a twelfth: a wall 0.75 m off has a four-hundredth of the coals' brightness in nature, but at night the coals are held some ten stops down and the wall isn't, so in full it outshone them.
+- **Beside a flame the glow hardly shows:** ash 25 cm from a campfire's light has some 270 cd/m², twice what the coals have.
+- The outer half is burnt ground, about 1.6 stops darker than the ash (photographs: 0.9 to 1.7), and the rim takes the ground's brown.
+- It stops nobody and has no collider. It lies level: a game turns it with the slope.
 
 ## On a torch
 
@@ -48,13 +77,19 @@ One rung: a piece takes about as long as a rock. No Stand-in: the sample shows a
 
 ## Tests
 
-`WoodGeneratorTests`: mass and hull pinned, levels pure; any piece, from a match to a trunk, is closed at every level, as large as asked and inside its hull but for bumps and splinters; more `Burnt` is more char from the fire on, and the shape stays; pieces of a pile lie beside one another. `MaterialGeneratorTests` holds the three materials like every other.
+`WoodGeneratorTests`: mass and hull pinned, levels pure; any piece, from a match to a trunk, is closed at every level, as large as asked and inside its hull but for bumps and splinters; more `Burnt` is more char from the fire on, and the shape stays; pieces of a pile lie beside one another; any bed stays within its width, has ash and grey coals by its `Ash`, and glows only among coals. `MaterialGeneratorTests` holds the materials like every other.
+
+`BoardGeneratorTests`: a seat, a beam and a slat are closed at every level, no larger than asked, with the mass and the box of those numbers; what no board can be is refused. `HomeTowerTests`: the sample's bench touches no stone, and its plank rests on both logs.
 
 ## Limits
 
+- The ash is smooth: no loose flakes, no crumbs of coal but in its texture. Close up the edges of the glow are jagged, as they follow the coals' triangles.
+- Two beds of unlike heat need a mesh and a material each.
 - No knots, no loose bark, no moss.
+- A board is straight but for its sag: no twist, no holes, no joints.
+- A log's sawn end shows its corners from less than a metre.
 - The trunk's bark is one tile, so a birch's bands or a beech's smooth skin come only from the bark's own Recipe.
-- The sample's star is very even, and until there are coals and ash its middle is bare lit ground.
+- The sample's star is very even, and the fire's glow is seen only once its flame is gone.
 - At Low, which has no ambient occlusion, a stack shows no dark gaps between its logs.
 - The sample's torch is placed from the eye, so a camera behind the player sees it before the figure, not in its hand.
 - `WoodPile` settles nothing: pieces of unlike thickness touch only roughly.
