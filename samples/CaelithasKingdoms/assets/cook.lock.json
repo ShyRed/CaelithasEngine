@@ -20,35 +20,35 @@
     },
     {
       "path": "people/riglet-run.glb",
-      "sha256": "c25418e01e7e6014b157bfaf8ce058fc725a43aee584717e6aab89cff51209fe",
+      "sha256": "6ff21c7f9fc7430278fca9e5205d5843fab349252bd160ea21d8131e107413b6",
       "importer": "gltf",
       "importerVersion": 2,
       "settings": "movements",
-      "key": "81f8bd583b75c1a18239296702b9b0c1",
+      "key": "92b14d209bb82d75544811d5ee303500",
       "outputs": []
     },
     {
       "path": "people/riglet-walk.glb",
-      "sha256": "798ff92f248a57698344f9037b9b8a06b71fea745f00f7349323faa4fab32b11",
+      "sha256": "070b604131cbe9b29d177ca7b0e86ea05fd94a71369f040e69e314cc21a06695",
       "importer": "gltf",
       "importerVersion": 2,
       "settings": "movements",
-      "key": "2075ab2f9840532d44b8ce1ec1d095d7",
+      "key": "9e79d27e32eabafd175d86dce63a68a0",
       "outputs": []
     },
     {
       "path": "people/run.clips",
       "sha256": "b959bb3616bfef1ddf5bc4b4f09c241f5dcb0d35670543a9c5980fb42e41df6f",
       "importer": "clip",
-      "importerVersion": 1,
+      "importerVersion": 2,
       "settings": "clips",
-      "key": "7f7637eed578f18c01d1ee652de7482f",
+      "key": "de17bc49666ac3c5425576f4d15c89b7",
       "outputs": [
         {
           "name": "people/run.easy.clip",
           "compression": "zstandard",
           "length": 4506,
-          "hash": "5dc1a3fef1a7b83dc299db2ef1f75b72",
+          "hash": "3deef897c04fb95fd7977be220d42ef8",
           "info": "20 bones, 0.73 s loop, 3.19 m/s, 2 footfalls"
         }
       ],
@@ -63,15 +63,15 @@
       "path": "people/walk.clips",
       "sha256": "ebcec35ec81b7eba7c7eb68d095ad7887306b3b013cfc4ff97e180ec231b187e",
       "importer": "clip",
-      "importerVersion": 1,
+      "importerVersion": 2,
       "settings": "clips",
-      "key": "4a460ae84184fb39cefb0f9959f6b580",
+      "key": "6a6e7abc21b9ddfc161df5c6d4b20ab3",
       "outputs": [
         {
           "name": "people/walk.easy.clip",
           "compression": "zstandard",
           "length": 6530,
-          "hash": "7765dccc2e24728a39237aca5b9a2409",
+          "hash": "086454241ff81701fc28d4e2d788fbc0",
           "info": "20 bones, 1.10 s loop, 1.39 m/s, 2 footfalls"
         }
       ],

@@ -45,7 +45,9 @@ if (ClipFile.TryRead(bytes, out var file, out var problem))
 | --- | --- | --- |
 | Which files | `.glb` and `.bvh`. FBX goes through Blender first | glTF is what tools export, BVH what recordings are passed on in; FBX needs a closed SDK |
 | A list beside the file | `.clips`, read by the `clip` importer; the file of movements is its dependency and cooks into nothing itself | One file holds dozens of movements and a figure for show; a Pack gets only what is asked for |
-| One stance | Every bone's turn is from a stance with arms held out (`HumanoidStance`), in the body's own axes. The way a bone points at rest is turned onto it at both ends | Files disagree on rest, on bones' own axes and on names. So any file fits any body, and nothing is worked out for pairs |
+| One stance | Every bone's turn is from a stance with arms held out (`HumanoidStance`), in the body's own axes. The way a bone points at rest is turned onto it at both ends, by one rule (`HumanoidStance.TurnsFrom`) | Files disagree on rest, on bones' own axes and on names. So any file fits any body, and nothing is worked out for pairs |
+| A bone goes on from the one it hangs on | From where that has been turned to, then the shortest way | Each by itself, the shortest way, a forearm that is bent at rest rolled about its own length: 14 degrees on our bodies, 22 on somebody recorded with bent elbows [M] |
+| Palms by the knuckles | Index and middle finger's first joints say where a palm faces at rest. The forearm goes half of that way with its hand | No direction of an arm tells it. Taken as "down when the arm is out", the sample's palms were 40 and 54 degrees too far ahead in a walk [M] |
 | No lengths | Places in hip heights | One clip for tall and short |
 | Way of the root | Hips and facing evened out: over the whole of a loop, over half a second otherwise | The gait or the game moves the body; the clip says only how it sways about that |
 | On the spot | The ground's speed is read off the lowest foot | Many libraries keep the body in place |
@@ -58,7 +60,7 @@ if (ClipFile.TryRead(bytes, out var file, out var problem))
 
 ## In the sample
 
-`people/walk.clips` and `people/run.clips`: one stride each of somebody who walks at 1.39 and runs at 3.19 m/s at their own easy pace, from Riglet and others 2024 (CC0). The traveller goes by them ([sample-player.md](sample-player.md#from-behind)). The data set is markers and segment axes in C3D, turned into `.glb` by a tool outside the repository.
+`people/walk.clips` and `people/run.clips`: one stride each of somebody who walks at 1.39 and runs at 3.19 m/s at their own easy pace, from Riglet and others 2024 (CC0). The traveller goes by them ([sample-player.md](sample-player.md#from-behind)). The data set is markers and segment axes in C3D, turned into `.glb` by a tool outside the repository. The knuckles in it are set on the data set's own axes of the hand, as it has no finger joints: 9 cm from the wrist and 2.2 cm apart, which only the direction of matters. Where the palms then face is where the markers on wrist and hand have them, to within 5 degrees: inward and a little back, as with the 30 people of the set on average (0.27 to 0.41 back of a direction of length 1 as they walk) [M].
 
 ## Licences
 
@@ -69,5 +71,5 @@ if (ClipFile.TryRead(bytes, out var file, out var problem))
 - **Feet are found for people only,** by the names of the two feet. Another body's clip has no footfalls.
 - **A loop's length is rounded to whole keys** once it is a `Clip`: at most 2 % off for a stride. Played by the stride it doesn't matter.
 - **Up is +Y.** A file with another axis up is refused with that reason.
-- **Fingers** come only from files that have them; else a hand goes on straight from the arm.
+- **Fingers** come only from files that have them. Knuckles with nothing behind them say where a palm faces and don't enter the clip. Without knuckles a hand goes on straight from the arm, and its palm is taken to face down with the arm held out: give a recording knuckles if its people stood otherwise.
 - **A model's own rest** must be a stance: some exporters write the first moment of a movement instead. `rest` helps.
