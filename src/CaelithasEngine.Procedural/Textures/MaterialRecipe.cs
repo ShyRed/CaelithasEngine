@@ -103,6 +103,12 @@ public enum MaterialTemplate
     /// average that the linen's own colour is multiplied by. One repeat is half a metre.
     /// </summary>
     Quilted,
+
+    /// <summary>
+    /// The sleek summer coat of a horse, a cow or a short-haired dog: hair as in <see cref="Fur"/>, but finer, close to the skin and shining, with hardly a tuft in it. A grey of about 0.7 on average
+    /// that the coat's own colours are multiplied by. One repeat is about half a metre.
+    /// </summary>
+    SleekFur,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

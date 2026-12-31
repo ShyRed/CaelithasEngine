@@ -860,6 +860,10 @@ _Avoid_: archetype, species (that is what it is of), template
 The colours of an animal's fur as data: one all over, and zones on the parts of its Body Plan. Look only. `AnimalCoat` holds it.
 _Avoid_: skin (a Skin is a UI theme), pelt, livery
 
+**Crest**:
+A part of a Body Plan without bones that lies along another part and bends with it, such as a cropped mane on a neck. `AnimalCrest` says from where to where.
+_Avoid_: ridge (a landform), comb
+
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
 _Avoid_: rig, armature
