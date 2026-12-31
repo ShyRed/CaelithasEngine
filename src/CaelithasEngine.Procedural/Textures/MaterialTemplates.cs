@@ -434,17 +434,17 @@ internal static class MaterialTemplates
             colour, g.HeightToNormal(height, 0.008), height, g.Levels(height, 0, 1, 0.9, 0.72), g.HeightToAO(height, 0.02, 0.008), g.Constant(0)));
     }
 
-    // Strands of a millimetre or two in locks of a centimetre. How many are left falls from the root at the top edge to the middle of the tile; a ragged beginning lets one strip lie on another without an edge.
+    // Strands of a millimetre in locks of half a centimetre. How many are left falls from the root at the top edge to the middle of the tile; a ragged beginning lets one strip lie on another without an edge.
     private static TextureGraph Hair()
     {
         var g = new TextureGraphBuilder();
-        var fine = g.Noise(NoiseKind.Fbm, cells: 150, octaves: 2, seed: 1, cellsDown: 1);
-        var locks = g.Noise(NoiseKind.Fbm, cells: 24, octaves: 2, seed: 2, cellsDown: 1);
-        var strands = g.Blend(BlendMode.Lerp, fine, locks, g.Constant(0.4));
+        var fine = g.Noise(NoiseKind.Fbm, cells: 200, octaves: 2, seed: 1, cellsDown: 1);
+        var locks = g.Noise(NoiseKind.Fbm, cells: 34, octaves: 2, seed: 2, cellsDown: 1);
+        var strands = g.Blend(BlendMode.Lerp, fine, locks, g.Constant(0.3));
         var left = g.Gradient(GradientKind.Vertical, centreX: 0.5, centreY: 0, scaleX: 1, scaleY: 0.5);
-        var dense = g.Blend(BlendMode.Subtract, g.Blend(BlendMode.Add, strands, g.Levels(left, 0, 0.8, -0.22, 0.24)), g.Levels(left, 0.92, 1, 0, 0.4));
-        var colour = g.Map(fine, [new ColourStop(0.3, 0.45, 0.41, 0.36), new ColourStop(0.48, 0.78, 0.76, 0.72), new ColourStop(0.68, 1, 1, 1)]);
-        colour = g.Blend(BlendMode.Multiply, colour, g.Levels(locks, 0.32, 0.66, 0.58, 1));
+        var dense = g.Blend(BlendMode.Subtract, g.Blend(BlendMode.Add, strands, g.Levels(left, 0, 0.8, -0.22, 0.24)), g.Levels(left, 0.86, 1, 0, 0.45));
+        var colour = g.Map(fine, [new ColourStop(0.3, 0.36, 0.32, 0.27), new ColourStop(0.48, 0.74, 0.71, 0.66), new ColourStop(0.68, 1, 1, 1)]);
+        colour = g.Blend(BlendMode.Multiply, colour, g.Levels(locks, 0.32, 0.66, 0.7, 1));
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(strands, 0.004), strands, g.Levels(fine, 0.3, 0.7, 0.6, 0.42), g.Levels(strands, 0.25, 0.6, 0.6, 1), g.Constant(0), g.Levels(dense, 0.44, 0.56)));
     }

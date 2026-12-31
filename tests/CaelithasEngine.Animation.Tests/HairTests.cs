@@ -11,17 +11,19 @@ namespace CaelithasEngine.Animation.Tests;
 /// <summary>Long hair on animals: the real strips against the real skin.</summary>
 public sealed class HairTests
 {
-    // A horse's mane falls beside her neck and her forelock over her brow, and stay outside both as she stands in the wind, walks, trots and canters: a chain as short as the thinned out mane at the withers, a forelock
-    // that hung on the neck, or bones too long for the curve of a brow each let a tenth of it through. The tail flies: with a tail's usual air it hung still in any wind.
+    // A horse's hair stays outside her. Her mane falls beside her neck and her forelock over her brow as she stands in the wind, walks, trots and canters: a chain as short as the thinned out mane at the withers, a forelock
+    // that hung on the neck, or bones too long for the curve of a brow each let a tenth of it through. The tail flies in the wind, and keeps off her legs by as much as its hair is thick: by a tail's usual thickness, wind from behind pressed it 7 cm into them.
     [Theory]
     [Trait("Category", "Slow")]
     [InlineData(0, 0)]
     [InlineData(0, 7)]
-    [InlineData(0, -7)]
+    [InlineData(0, 14)]
+    [InlineData(0, -14)]
+    [InlineData(0, 0, 7)]
     [InlineData(1.3, 0)]
     [InlineData(3.3, 0)]
     [InlineData(4.28, 0)]
-    public void Of_AHorsesHair_StaysOutsideHerAndTakesTheWind(double speed, double wind)
+    public void Of_AHorsesHair_StaysOutsideHerAndTakesTheWind(double speed, double wind, double behind = 0)
     {
         var recipe = AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
         var horse = new AnimalGenerator().Generate(recipe, Fresh());
@@ -41,14 +43,16 @@ public sealed class HairTests
         var ground = new HillySurface(6_371_000, height: 0, length: 22);
         var walk = new GaitDriverTests.Walk(6_371_000, speed);
         var (strips, names) = (hair.Mesh.Levels[1], hair.Names);
-        var ears = Enumerable.Range(0, names.All.Length).Where(bone => names.All[bone].Contains("ear", StringComparison.Ordinal)).ToArray();
+
+        // An ear stands in the hair, and the tail's own shape is the core that its hair is meant to cover.
+        var beneath = Enumerable.Range(0, names.All.Length).Where(bone => names.All[bone].EndsWith(" ear", StringComparison.Ordinal) || names.All[bone].StartsWith("tail", StringComparison.Ordinal)).ToArray();
         var tail = names.IndexOf("tail 4");
-        var (inside, all, deepest, aside) = (0, 0, 0f, 0f);
+        var (inside, all, deepest, aside, worst) = (0, 0, 0f, 0f, "nothing");
         for (var frame = 0; frame < 420; frame++)
         {
             var motion = walk.Next(frame, 1 / 60.0);
             driver.Advance(ground, motion, 1 / 60.0);
-            swings.Apply(driver.Pose, motion.Direction * -9.81, double3.Cross(motion.Direction, motion.Heading) * wind, 1 / 60.0);
+            swings.Apply(driver.Pose, motion.Direction * -9.81, (double3.Cross(motion.Direction, motion.Heading) * wind) + (motion.Heading * behind), 1 / 60.0);
             if (frame < 240 || frame % 30 != 0)
             {
                 continue;
@@ -59,8 +63,9 @@ public sealed class HairTests
             var ends = Bent(strips, hair.Skeleton, driver.Pose);
             for (var v = 0; v < ends.Length; v++)
             {
-                // Neck and head, and not the roots, which are in the skin.
-                if (strips.Vertices[v].Position.Z < 0.3f || strips.Vertices[v].Position.Y < 0.8f || strips.Vertices[v].TexCoord0.Y < 0.12f)
+                // Not the roots, which are in the skin, nor the short hair on the legs.
+                var (at, along) = (strips.Vertices[v].Position, strips.Vertices[v].TexCoord0.Y);
+                if (along < 0.12f || at.Y < 0.3f || (at.Z > -0.6f && at.Y < 0.8f))
                 {
                     continue;
                 }
@@ -72,13 +77,23 @@ public sealed class HairTests
                     (best, far) = d < far ? (s, d) : (best, far);
                 }
 
-                var depth = far > 0.0144f || ears.Contains(body.Weights[best][0].Bone) ? 0 : -Vector3.Dot(ends[v] - skin[best], outwards[best]);
-                (inside, all, deepest) = (inside + (depth > 0.01f ? 1 : 0), all + 1, Math.Max(deepest, depth));
+                // What is inside lies behind the nearest skin. In front of a hollow, as between cheek and neck, the nearest skin may face away too, but then it lies aside.
+                var behindIt = -Vector3.Dot(ends[v] - skin[best], outwards[best]);
+                var depth = far > 0.0144f || behindIt < 0.7f * MathF.Sqrt(far) || beneath.Contains(body.Weights[best][0].Bone) ? 0 : behindIt;
+                // How deep counts for mane and forelock: a leg that kicks back may catch a strand of the tail.
+                inside += depth > 0.01f ? 1 : 0;
+                all++;
+                if (at.Z < 0 || depth <= deepest)
+                {
+                    continue;
+                }
+
+                (deepest, worst) = (depth, $"what grows at {at} in {names.All[body.Weights[best][0].Bone]}");
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"{speed} m/s, wind {wind}: {(double)inside / all:P1} of mane and forelock is over 1 cm inside, {deepest * 100:F1} cm at the most; the tail is {aside * 100:F0} cm aside");
-        Assert.InRange((double)inside / all, 0, 0.06);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{speed} m/s, wind {wind}, {behind} from behind: {(double)inside / all:P1} of mane, forelock and tail is over 1 cm inside, {deepest * 100:F1} cm at the most in neck and head, {worst}; the tail is {aside * 100:F0} cm aside");
+        Assert.InRange((double)inside / all, 0, 0.01);
         Assert.InRange(deepest, 0, 0.05f);
         Assert.True(wind == 0 || aside > 0.1f, $"In a wind of {wind} m/s the tail hangs {aside * 100:F1} cm aside.");
     }

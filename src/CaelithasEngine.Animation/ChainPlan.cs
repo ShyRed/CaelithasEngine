@@ -72,16 +72,29 @@ public sealed record ChainPlan
         {
             Chains =
             [
-                // A tail with long hair is thick, keeps off the thighs and flies in the wind.
-                .. loose?.Chains.Select(chain => !hair.Loose.Contains(chain.Bones[0]) ? chain : chain with { Joints = [.. chain.Joints.Select(static joint => joint with { Air = 0.7f, Flutter = 0.2f, Radius = 0.08f })] }) ?? [],
+                // A tail with long hair is thick, keeps off the thighs by that much and flies in the wind.
+                .. loose?.Chains.Select(chain => Hairy(chain, hair)) ?? [],
                 .. hair.Chains.Select(static chain => new Chain(chain.Bones, chain.Tip, [.. chain.Bones.Select((_, at) => new ChainJoint
                 {
                     // Held at its root and free at its end.
-                    PullBack = chain.How.PullBack * (1 + (1.5f * (1 - (at / (float)chain.Bones.Length)))), Drag = chain.How.Drag, Weight = 0, Air = chain.How.Air, Flutter = 0.2f, Radius = 0.012f,
+                    PullBack = chain.How.PullBack * (1 + (1.5f * (1 - (at / (float)chain.Bones.Length)))), Drag = chain.How.Drag, Weight = 0, Air = chain.How.Air, Flutter = 0.2f, Radius = 0.03f,
                 })])),
             ],
             Shapes = Capsules(hair.Body),
         };
+    }
+
+    private static Chain Hairy(Chain chain, HairBundle hair)
+    {
+        foreach (var loose in hair.Loose)
+        {
+            if (loose.Bone == chain.Bones[0])
+            {
+                return chain with { Joints = [.. chain.Joints.Select(joint => joint with { Air = 0.7f, Flutter = 0.2f, Radius = loose.Radius })] };
+            }
+        }
+
+        return chain;
     }
 
     private static ImmutableArray<ChainShape> Capsules(ImmutableArray<BodyCapsule> body) => [.. body.Select(static part => new ChainShape(part.Bone, part.From, part.To, part.FromRadius, part.ToRadius))];

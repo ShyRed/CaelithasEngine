@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
@@ -68,11 +69,13 @@ public sealed class HairGenerator : Generator<HairRecipe, HairBundle>
         var chains = lay.Hang(bones, names);
         var levels = new DetailLevel[MeshBundle.LevelCount];
         var most = new int[levels.Length];
+        ImmutableArray<LooseHair> loose = [];
         for (var level = 0; level < levels.Length; level++)
         {
             context.ThrowIfCancelled();
             var fineness = level == 0 ? recipe.Fineness : 1;
             var (points, triangles) = lay.Lay(Share[level] * fineness, Wider[level] / fineness, Rows[level]);
+            loose = level == 0 ? lay.Loose(animal, points) : loose;
 
             // Tangents may part a vertex in two.
             var mesh = MeshDraft.Take(new GenScratch((512 * points.Count) + (1 << 20)), (2 * points.Count) + 8, (3 * triangles.Count) + 24);
@@ -93,6 +96,6 @@ public sealed class HairGenerator : Generator<HairRecipe, HairBundle>
         }
 
         var skeleton = new Skeleton(bones.ToImmutable(), animal.Skeleton.Legs, animal.Skeleton.Head);
-        return new HairBundle(MeshBundle.Create(levels, new DetailBudgets(most[0], most[1], most[2], most[3]), PhysicsDescription.None, joints: skeleton.Joints), skeleton, new BoneNames(names.ToImmutable()), chains, lay.Loose, lay.Body(bones));
+        return new HairBundle(MeshBundle.Create(levels, new DetailBudgets(most[0], most[1], most[2], most[3]), PhysicsDescription.None, joints: skeleton.Joints), skeleton, new BoneNames(names.ToImmutable()), chains, loose, lay.Body(bones));
     }
 }

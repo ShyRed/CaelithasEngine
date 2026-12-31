@@ -58,18 +58,11 @@ internal sealed class HairLay
             }
         }
 
-        var loose = ImmutableArray.CreateBuilder<string>();
-        foreach (var part in animal.Loose)
+        foreach (var part in animal.Loose.Where(IsHairy))
         {
-            if (_patches.Any(patch => patch.Tuft.Swing is null && _names[_layout.Limbs[patch.Limb].FirstBone] == part.Bones[0]))
-            {
-                var joints = part.Bones.Select(name => animal.Skeleton.Bones[animal.Names.IndexOf(name)].Position).ToArray();
-                loose.Add(part.Bones[0]);
-                _reach.Add((joints[0], Vector3.Distance(joints[0], joints[^1]) + part.Tip.Length()));
-            }
+            var joints = JointsOf(animal, part);
+            _reach.Add((joints[0], Vector3.Distance(joints[0], joints[^2]) + part.Tip.Length()));
         }
-
-        Loose = loose.ToImmutable();
     }
 
     // Adds the bones of all chains to the animal's: each hangs as a strip in the middle of its share of the tuft would.
@@ -135,8 +128,36 @@ internal sealed class HairLay
         return (points, triangles);
     }
 
-    // What hangs loose by the animal's plan and carries hair, such as a tail: by its first bone.
-    public ImmutableArray<string> Loose { get; }
+    // What hangs loose by the animal's plan and carries hair, such as a tail, and how far nine tenths of its strips reach from its bones.
+    public ImmutableArray<LooseHair> Loose(Animal animal, List<(MeshFileVertex Vertex, BoneWeights Weights)> points)
+    {
+        var loose = ImmutableArray.CreateBuilder<LooseHair>();
+        foreach (var part in animal.Loose.Where(IsHairy))
+        {
+            var (joints, own, far) = (JointsOf(animal, part), part.Bones.Select(animal.Names.IndexOf).ToArray(), new List<float>());
+            foreach (var (vertex, weights) in points)
+            {
+                if (own.Contains(weights[0].Bone))
+                {
+                    far.Add(Enumerable.Range(1, joints.Length - 1).Min(joint => Vector3.Distance(vertex.Position, Nearest(vertex.Position, joints[joint - 1], joints[joint]))));
+                }
+            }
+
+            far.Sort();
+            loose.Add(new LooseHair(part.Bones[0], far.Count == 0 ? 0.01f : far[far.Count * 9 / 10]));
+        }
+
+        return loose.ToImmutable();
+    }
+
+    private bool IsHairy(LoosePart part) => _patches.Any(patch => patch.Tuft.Swing is null && _names[_layout.Limbs[patch.Limb].FirstBone] == part.Bones[0]);
+
+    // Its joints, and where it ends.
+    private static Vector3[] JointsOf(Animal animal, LoosePart part)
+    {
+        var joints = part.Bones.Select(name => animal.Skeleton.Bones[animal.Names.IndexOf(name)].Position).ToArray();
+        return [.. joints, joints[^1] + part.Tip];
+    }
 
     // What the chains bump against, as capsules in the flat sections of all they can reach. How thick those are is measured on the body: where a neck runs into the chest it is wider than by itself.
     public ImmutableArray<BodyCapsule> Body(ImmutableArray<Bone>.Builder bones)
@@ -161,7 +182,7 @@ internal sealed class HairLay
                     var (middle, top) = (Within(limb, part, (start + end) / 2, 0), Within(limb, part, (start + end) / 2, 1));
                     var (tall, thick) = (Vector3.Distance(middle, top), Math.Max(Wide(middle), 0.01f));
                     var highest = Math.Max(1 - (thick / tall), 0);
-                    var rows = 1 + (int)MathF.Ceiling(2 * highest * tall / (0.9f * thick));
+                    var rows = 1 + (int)MathF.Ceiling(2 * highest * tall / (1.4f * thick));
                     for (var row = 0; row < rows; row++)
                     {
                         var up = rows == 1 ? 0 : highest * ((2f * row / (rows - 1)) - 1);
@@ -234,7 +255,7 @@ internal sealed class HairLay
 
             // Hair is lit as the shape it lies on and not as so many cards.
             var normal = Vector3.Normalize(Vector3.Cross(across, going) + (0.8f * outs[r]));
-            var colour = Vector3.Lerp(tuft.Root, tuft.Tip, MathF.Sqrt(v)) * tone;
+            var colour = Vector3.Lerp(tuft.Root, tuft.Tip, Smooth(1.25f * v)) * tone;
             colour = tuft.FromCoat > 0 ? Vector3.Lerp(coat, colour, Smooth(v / tuft.FromCoat)) : colour;
             var weights = Weights(patch, path[r], way, v * length, isAstray);
             foreach (var edge in (ReadOnlySpan<float>)[-1, 1])

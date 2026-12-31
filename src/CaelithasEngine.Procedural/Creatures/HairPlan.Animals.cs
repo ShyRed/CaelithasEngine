@@ -13,26 +13,26 @@ public sealed partial record HairPlan
             new("mane")
             {
                 From = 0.4f, To = 5.5f, Width = 0.2f, Length = 0.33f, EndLength = 0.24f, Thins = 0.22f, Strips = 170, Layers = 3, Rise = 0.24f, Falls = 0.36f, Side = -1, Astray = 0.07f, Locks = 15, Uneven = 0.2f,
-                Wave = 0.03f, Root = Flaxen, Tip = Pale, Core = 0.55f, Swing = new(Chains: 7, Bones: 4),
+                Wave = 0.045f, Root = Flaxen, Tip = Pale, Core = 0.55f, Swing = new(Chains: 7, Bones: 4, PullBack: 2.5f, Air: 0.35f),
             },
             // The forelock grows on the head, which nods without the neck.
             new("head")
             {
-                To = 0.8f, Width = 0.32f, Length = 0.21f, Strips = 36, StripWidth = 0.022f, Layers = 3, Rise = 0.18f, Falls = 0.3f, Ahead = 1, Locks = 5, Uneven = 0.2f, Wave = 0.03f, Root = Flaxen, Tip = Pale,
-                Swing = new(Chains: 3, Bones: 4, PullBack: 3, Air: 0.35f),
+                To = 0.8f, Width = 0.32f, Length = 0.21f, Strips = 36, StripWidth = 0.022f, Layers = 3, Rise = 0.18f, Falls = 0.3f, Ahead = 1, Locks = 5, Uneven = 0.2f, Wave = 0.045f, Root = Flaxen, Tip = Pale,
+                Swing = new(Chains: 3, Bones: 4, PullBack: 3, Air: 0.2f),
             },
             new("tail")
             {
-                From = 0.15f, To = 5.4f, Around = 1, Width = 0.75f, Length = 0.48f, EndLength = 0.26f, Strips = 135, StripWidth = 0.036f, Layers = 3, Rise = 0.45f, Falls = 0.38f, Uneven = 0.25f, Wave = 0.025f, Root = Flaxen, Tip = Pale,
+                From = 0.15f, To = 5.4f, Around = 1, Width = 0.85f, Length = 0.48f, EndLength = 0.26f, Strips = 135, StripWidth = 0.036f, Layers = 3, Rise = 0.45f, Falls = 0.38f, Uneven = 0.25f, Wave = 0.025f, Root = Flaxen, Tip = Pale,
                 Core = 0.85f,
             },
             .. Fetlocks("hind leg", 8.4f, 10.4f, 11), .. Fetlocks("foreleg", 8.3f, 10.2f, 11),
         ],
     };
 
-    private static Vector3 Flaxen => new(0.5f, 0.35f, 0.19f);
+    private static Vector3 Flaxen => new(0.52f, 0.33f, 0.15f);
 
-    private static Vector3 Pale => new(0.86f, 0.77f, 0.6f);
+    private static Vector3 Pale => new(0.97f, 0.91f, 0.78f);
 
     // A brush behind the fetlock and a fringe over the hoof. Both begin in the coat.
     private static HairTuft[] Fetlocks(string leg, float from, float to, float hoof) =>

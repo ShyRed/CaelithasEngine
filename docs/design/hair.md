@@ -18,7 +18,7 @@ bodyMesh.SetPose(driver.Pose.Bones[..animal.Skeleton.Bones.Length]);
 hairMesh.SetPose(driver.Pose.Bones);
 ```
 
-The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided` and `Foliage`, so that light comes through from behind: without it the inner side of a tail was black.
+The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided` and `Foliage`, so that light comes through from behind.
 
 - **A game sets,** tuft by tuft (`HairTuft`): the part it grows on, where along and around it, length at both ends, how it thins out, how steeply it stands and how soon it falls, to which side, locks, waves, colour at root and tip, and the chains it swings by.
 - **Unlike uses:** the horse's mane of 0.5 m that falls to one side and swings; the donkey's of 8 cm that stands on end and has no bones, with a brush at the tail's end alone (`TestAnimals`). A lion's mane or a cow's tail are other numbers.
@@ -41,20 +41,32 @@ The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided` and `Foliage
 
 By the same chains as everything else ([swinging-chains.md](swinging-chains.md)), each strip on the two nearest ones; the farther from its root, the more.
 
-- **A tail** has bones by the animal's plan. With long hair it is thicker, so it keeps off the thighs, and takes the wind.
+- **A tail** has bones by the animal's plan. With long hair it takes the wind, and keeps off the legs by as much as nine tenths of its strips reach from its bones (`LooseHair`). Kept off by 8 cm instead of some 14, wind from behind pressed it 7 cm into the thighs.
 - **A chain is as long as the longest hair on it.** What reached past the end of a shorter one went through the neck.
+- **A chain is as thick as the hair about it.** At 1 cm, a side wind of 14 m/s pressed 9% of the mane more than 1 cm into the neck; at 3 cm it is under 1%.
+- **Held firmly at the root** (`PullBack` 2.5 for the mane). At 1.5 the chain beside the ear slipped over the crest as she turned her head in a storm, stayed on the other side, and what hung between it and the next went through the neck.
 - **Bones as short as the skin is curved.** With two for a forelock the straight bone cut through the brow, was pushed out, and the forelock stood up like a crest. Four do.
 - **Capsules fill the flat sections** of all parts the chains can reach, each as thick as fits inside the body. Too thick, they lift hair that lies on the skin; too thin, hair sinks in.
 - **Strays that fall to the other side** go with the skin: a chain on this side would pull them through the neck.
 
 ## Quality
 
-A horse's hair has 7,400, 2,600, 730 and 240 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
+A horse's hair has 7,400, 2,600, 730 and 240 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by, with the same chains. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
+
+## Cost
+
+On the RTX 5090 at 2560 × 1440, standing in the meadow in a wind of 7 m/s, with and without hair by turns, two rounds in one launch [M, 2026-12-31]:
+
+| | GPU: shadows, posing, views, culling | Main thread, p50 |
+| --- | --- | --- |
+| One horse, High / Ultra / Low | +0.03 / +0.05 / +0.11 ms | +0.14 / +0.18 / +0.12 ms |
+| Ten horses, High / Ultra / Low | +0.05 / +0.06 ms / no fair pair | +0.8 / +1.1 / +0.6 ms |
+
+The card's clock wandered between windows, so these are the passes that hair touches, and at Low the ten horses can't be compared at all. On an integrated GPU it isn't measured. **Swinging is what costs,** as hair lies on the body and is tested against it exactly; fewer capsules hardly helped. In a herd let only the near ones swing: without `Apply`, hair goes with the bones it hangs on.
 
 ## Known limits
 
-- **Up to 6% of a mane sinks more than 1 cm into the neck** in a side wind of 7 m/s that presses it on, and up to 10% at 14 m/s; 5% of a forelock too. In gaits it is under 1%.
-- **A tail pressed on the legs by wind from behind** goes up to 8 cm into the thighs.
+- **Single strips still sink into the body:** up to 4 cm into neck or head in a side wind of 14 m/s, up to 6 cm of the tail into a hind leg that kicks back in a canter. Under 1% of all hair is more than 1 cm inside.
 - **Strips don't push each other,** and hair doesn't meet a saddle or a rider yet.
 
 ## Tests

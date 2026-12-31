@@ -212,9 +212,14 @@ public readonly record struct HairRecipe(AnimalRecipe Animal, HairPlan Hair, Ani
 /// <param name="Skeleton">The animal's bones, unchanged and first, and after them the hair's.</param>
 /// <param name="Names">What they are all called.</param>
 /// <param name="Chains">The hair's own chains; none if no tuft swings by itself.</param>
-/// <param name="Loose">What hangs loose by the animal's plan and is covered with hair, such as a tail, each by its first bone: the wind takes it.</param>
+/// <param name="Loose">What hangs loose by the animal's plan and is covered with hair, such as a tail: the wind takes it.</param>
 /// <param name="Body">Neck, head, trunk and legs as capsules on their bones, as far as hair can reach them.</param>
-public sealed record HairBundle(MeshBundle Mesh, Skeleton Skeleton, BoneNames Names, ImmutableArray<HairChain> Chains, ImmutableArray<string> Loose, ImmutableArray<BodyCapsule> Body);
+public sealed record HairBundle(MeshBundle Mesh, Skeleton Skeleton, BoneNames Names, ImmutableArray<HairChain> Chains, ImmutableArray<LooseHair> Loose, ImmutableArray<BodyCapsule> Body);
+
+/// <summary>A <see cref="LoosePart"/> that is covered with hair.</summary>
+/// <param name="Bone">Its first bone.</param>
+/// <param name="Radius">How far its hair reaches from its bones, in metres: so far it keeps off the body.</param>
+public readonly record struct LooseHair(string Bone, float Radius);
 
 /// <summary>Bones of an animal's hair that hang one on another, from the root on.</summary>
 /// <param name="Bones">Their names.</param>
