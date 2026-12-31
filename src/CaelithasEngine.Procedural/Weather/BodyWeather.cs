@@ -7,7 +7,6 @@ using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
-using CaelithasEngine.Universe.Rails;
 using static CaelithasEngine.Procedural.Weather.WeatherCurves;
 
 namespace CaelithasEngine.Procedural.Weather;
@@ -27,7 +26,7 @@ namespace CaelithasEngine.Procedural.Weather;
 /// Immutable. A read allocates nothing, and any thread may ask. Making one takes some 0.3 s on one thread for a map of 256² cells a face: do it once a body, on a worker,
 /// never on the thread that draws. <see cref="With"/> is cheap.
 /// </para>
-/// <para>Not in it yet: the time of day, with thermals and the winds of slope and coast, single showers, lightning and fog.</para>
+/// <para>Not in it yet: thermals and the winds of slope and coast, single showers, lightning and fog.</para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -44,7 +43,7 @@ namespace CaelithasEngine.Procedural.Weather;
 public sealed class BodyWeather : IGustSource
 {
     /// <summary>Goes up when the same body gets other weather.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>The most Kinds a body has.</summary>
     public const int MostKinds = 16;
@@ -56,9 +55,16 @@ public sealed class BodyWeather : IGustSource
     private const double PlainGusts = 0.25;
     private const double GustiestTimes = 2.5;
 
+    // What the day's swing loses under rain, and millimetres an hour for all of it.
+    private const double Overcast = 0.7;
+    private const double Overcasts = 1;
+
     // Snow turns to rain between these, in kelvin.
     private const double AllSnow = 273.15;
     private const double AllRain = 275.65;
+
+    // For each metre a second.
+    private const double MillimetresAnHour = 3.6e6;
 
     private readonly Tables _tables;
     private readonly ImmutableArray<WeatherOverride> _overrides;
@@ -94,8 +100,8 @@ public sealed class BodyWeather : IGustSource
     [HotPath]
     public WeatherSample At(double3 direction, double height, UniverseTime time) => Read(direction, height, time, hasSystems: true);
 
-    /// <summary>What the Climate says of a place at this time of year: the prevailing wind, the mean temperature and the year's rain spread over
-    /// all of it. For a time so fast that single systems would flicker, and to compare with.</summary>
+    /// <summary>What the Climate says of a place at this time of year: the prevailing wind, the day's mean temperature and the season's rain spread
+    /// over all of it. For a time so fast that single systems would flicker, and to compare with.</summary>
     /// <param name="direction">The unit direction.</param>
     /// <param name="height">Metres above the sea's level.</param>
     /// <param name="time">The instant.</param>
@@ -140,7 +146,7 @@ public sealed class BodyWeather : IGustSource
 
     private WeatherSample Read(double3 direction, double height, UniverseTime time, bool hasSystems)
     {
-        var season = _tables.SeasonAt(time);
+        var season = _tables.Sun.SeasonAt(time);
         var sum = new WeatherSum { Gusts = PlainGusts, Rain = hasSystems ? 0 : 1 };
         var temperature = _tables.Climate.At(direction, height, season);
         var rain = 0.0;
@@ -148,7 +154,15 @@ public sealed class BodyWeather : IGustSource
         {
             Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
             chances = chances[.._tables.Rings.Length];
-            var prevailing = ground.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances) * _tables.WindFactor;
+            var prevailing = ground.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out var swing, out var year) * _tables.WindFactor;
+
+            // In a dry season it rains less often, not only less.
+            var often = Math.Sqrt(year);
+            foreach (ref var chance in chances)
+            {
+                chance = chance with { Wet = Math.Clamp(chance.Wet * often, WeatherGround.FewestWet, 1) };
+            }
+
             if (hasSystems)
             {
                 Blow(MomentOf(direction, time), prevailing, chances, isWindOnly: false, ref sum);
@@ -159,7 +173,13 @@ public sealed class BodyWeather : IGustSource
             }
 
             temperature = Math.Max(BodyClimate.Least, temperature + sum.Warmer);
-            rain = sum.Rain * _tables.Climate.RainAt(direction) / RainStage.Year;
+            rain = sum.Rain * year * _tables.Climate.RainAt(direction) / RainStage.Year;
+            if (hasSystems && _tables.DaySwing > 0)
+            {
+                // Under rain noon is cooler and night warmer. The systems know nothing of the hour, so the day still adds up to 0.
+                swing *= _tables.DaySwing * (1 - (Overcast * Rise(rain * MillimetresAnHour / Overcasts)));
+                temperature += WeatherSun.Warms(direction, _tables.Sun.At(time), swing, temperature);
+            }
         }
         else
         {
@@ -210,10 +230,10 @@ public sealed class BodyWeather : IGustSource
         if (_tables.Ground is { } climate)
         {
             // One look at the Climate does for all three: a season doesn't change in a minute.
-            var season = _tables.SeasonAt(time);
+            var season = _tables.Sun.SeasonAt(time);
             Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
             chances = chances[.._tables.Rings.Length];
-            var prevailing = climate.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances) * _tables.WindFactor;
+            var prevailing = climate.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out _, out _) * _tables.WindFactor;
             var moment = MomentOf(direction, time);
             Blow(moment, prevailing, chances, isWindOnly: true, ref now);
             if (isGusty)
@@ -279,9 +299,6 @@ public sealed class BodyWeather : IGustSource
     /// <summary>All that doesn't change with the overrides.</summary>
     private sealed class Tables
     {
-        private readonly Orbit? _around;
-        private readonly long _year;
-
         public Tables(BodyMap map, in BodyRecipe body, WeatherRecipe weather)
         {
             ArgumentNullException.ThrowIfNull(map);
@@ -310,14 +327,14 @@ public sealed class BodyWeather : IGustSource
             WindFactor = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.WindFactor), weather.WindFactor, 0, 5);
             Gustiness = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Gustiness), weather.Gustiness, 0, 3);
             GustSeed = body.Seed.Derive("gusts");
-            _around = weather.AroundStar;
-            _year = (long)(nature.Orbit.Year * 1e6);
+            Sun = new WeatherSun(nature, weather.AroundStar, weather.Spin);
+            DaySwing = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.DaySwing), weather.DaySwing, 0, 3) * Sun.Strength;
             if (nature.Pressure < LeastAir)
             {
                 return;
             }
 
-            var ground = new WeatherGround(map, body, Climate, kinds, new GenContext(new GenScratch(0)));
+            var ground = new WeatherGround(map, body, Climate, kinds, BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.RainSeasons), weather.RainSeasons, 0, 5), new GenContext(new GenScratch(0)));
             Ground = ground;
             Relief = new WindRelief(map, body, weather.Roughness);
             var size = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Size), weather.Size, 0.01, 3);
@@ -353,8 +370,10 @@ public sealed class BodyWeather : IGustSource
         // Null without air.
         public WindRelief? Relief { get; }
 
-        public double SeasonAt(UniverseTime time) =>
-            _around is { } orbit ? BodyClimate.SeasonAt(orbit, time) : time.PhaseOf(_year, UniverseTime.Epoch) * (2 * Math.PI / _year);
+        public WeatherSun Sun { get; }
+
+        // What the recipe asks for times what the body has.
+        public double DaySwing { get; }
 
         private static void Check(WeatherKind kind)
         {

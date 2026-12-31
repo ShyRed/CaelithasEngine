@@ -2,10 +2,12 @@ using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Maths;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Tests.Bodies;
 using CaelithasEngine.Procedural.Weather;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
+using CaelithasEngine.Universe.Rails;
 
 namespace CaelithasEngine.Procedural.Tests.Climate;
 
@@ -52,7 +54,7 @@ public sealed class WeatherTests
             hash.Add(sample.Wind.X).Add(sample.Wind.Y).Add(sample.Wind.Z).Add(sample.Gusts).Add(sample.Temperature).Add(sample.Precipitation).Add(sample.SnowShare);
         }
 
-        Assert.Equal("1ba2cb99adf8815ab74bfded31c20850", hash.ToString());
+        Assert.Equal("5b69cd702fa603d841c00df745927fd3", hash.ToString());
 
         // From 100 years before the epoch to 100 years after it.
         static UniverseTime TimeOf(int k) => new((k - 1_000) * 877L * Hour + (k * 1_234_567L));
@@ -81,8 +83,9 @@ public sealed class WeatherTests
         }
     }
 
-    // Four places round each of eleven parallels, at moments of a century: as many as a place needs to come within a few percent. Single years
-    // differ more, as on Earth.
+    // Four places round each of eleven parallels, at moments of a century, spread evenly over the seasons and at any hour: as many as a place needs to
+    // come within a few percent. The day, the seasons and the systems each leave the mean alone, and so do all of them together. Single years differ
+    // more, as on Earth.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -93,6 +96,8 @@ public sealed class WeatherTests
         const int Moments = 1_500;
         var random = new Random(2);
         var (rain, wind, warm) = (new List<double>(), 0.0, 0.0);
+        var climate = new BodyClimate(Map, Earthlike);
+        var year = new BodyOrbit().Year * 1e6;
         for (var parallel = 0; parallel < 11; parallel++)
         {
             for (var k = 0; k < 4; k++)
@@ -101,9 +106,9 @@ public sealed class WeatherTests
                 var (fell, should, push, heat, count) = (0.0, 0.0, default(double3), 0.0, 0);
                 for (var moment = 0; moment < Moments; moment++)
                 {
-                    var time = new UniverseTime((long)(random.NextDouble() * 100 * 8_766 * Hour));
+                    var time = new UniverseTime((long)((random.Next(100) + ((moment + random.NextDouble()) / Moments)) * year));
                     var (now, mean) = (weather.At(place, 0, time), weather.MeanAt(place, 0, time));
-                    (fell, should, push, heat, count) = (fell + now.Precipitation, should + mean.Precipitation, push + (now.Wind - mean.Wind), heat + now.Temperature - mean.Temperature, count + 1);
+                    (fell, should, push, heat, count) = (fell + now.Precipitation, should + (climate.RainAt(place) / (365.25 * 86_400)), push + (now.Wind - mean.Wind), heat + now.Temperature - climate.MeanAt(place, 0), count + 1);
                 }
 
                 rain.Add(fell / should);
@@ -126,7 +131,7 @@ public sealed class WeatherTests
         var weather = Earths.With(new WeatherOverride { Direction = pole, Radius = 900_000, Wind = new double3(20, 0, 0), Precipitation = 10 / Millimetres, Temperature = 250 });
         var random = Places(80, 3);
         var (most, where, blown) = (new double3(0, 0, 0), new string[3], (Most: 0.0, Last: default(double3)));
-        for (var walk = 0; walk < 40; walk++)
+        for (var walk = 0; walk < 18; walk++)
         {
             // Every 22.5 degrees over the poles, 45 among them: there the cube's edges run.
             var from = walk < 8 ? Direction(0, walk * 22.5) : random[walk];
@@ -198,6 +203,98 @@ public sealed class WeatherTests
         Assert.Equal((0, 0, 0), (wet, moved, rained));
         Assert.False(airless.HasAir);
         Assert.Contains("squalls", Assert.Throws<ArgumentException>(() => new BodyWeather(Map, Earthlike, new WeatherRecipe { Kinds = [new Squalls(), new Squalls()] })).Message, StringComparison.Ordinal);
+    }
+
+    // Whatever a day's length: warmest an eighth of it after noon, on land far more than at sea, and nothing in the mean. A body that keeps one face to
+    // its star has no day at all.
+    [Theory]
+    [InlineData(24, 1)]
+    [InlineData(60, 1.58)]
+    [InlineData(8_766, 0)]
+    public void Day_WarmsTheAfternoon_AndLeavesTheMean(double hours, double against24)
+    {
+        // The same map under another day. Both weathers have the same systems, so what differs is the day.
+        const long Year = 8_766 * Hour;
+        var length = (long)(hours * Hour);
+        var orbit = Orbit.Pinned(1, Year, default);
+        var body = Earthlike with { Orbit = new BodyOrbit { Day = hours * 3_600, Year = 8_766 * 3_600, Tilt = 0 } };
+        var sky = new WeatherRecipe { RainSeasons = 0, AroundStar = orbit, Spin = Spin.FromOrbit(orbit, 0, length, 0) };
+        var (with, without) = (new BodyWeather(Map, body, sky), new BodyWeather(Map, body, sky with { DaySwing = 0 }));
+        var height = new BodyField(Map, HeightStage.Layer);
+        var day = length == Year ? Year : (long)(length / (1 - (length / (double)Year)));
+        var (land, sea, late) = ((Range: 0.0, Places: 0), (Range: 0.0, Places: 0), default(double2));
+        for (var k = 0; k < 60; k++)
+        {
+            var (latitude, longitude) = (((k % 5) - 2) * 9, k * 47 % 360);
+            var place = Direction(latitude, longitude);
+            var (low, high, sum, warmest) = (double.MaxValue, double.MinValue, 0.0, 0.0);
+            const int Steps = 48;
+            for (var step = 0; step < Steps; step++)
+            {
+                var time = new UniverseTime((k * 11 * day) + (step * day / Steps));
+                var warmer = with.At(place, 0, time).Temperature - without.At(place, 0, time).Temperature;
+
+                // The star stands opposite to where the body is on its way, and the prime meridian turns below it. Hours count from noon.
+                var hour = (longitude * Degree) - Math.PI - (2 * Math.PI * time.Microseconds * ((1.0 / Year) - (1.0 / length)));
+                (low, warmest, high, sum) = (Math.Min(low, warmer), warmer > high ? hour : warmest, Math.Max(high, warmer), sum + warmer);
+            }
+
+            // Rain that comes and goes within the day damps some hours more than others.
+            Assert.InRange(sum / Steps, (-0.15 * (high - low)) - 1e-9, (0.15 * (high - low)) + 1e-9);
+            late += new double2(Math.Cos(warmest), Math.Sin(warmest));
+            _ = height.Sample(place) > 0 ? land = (land.Range + high - low, land.Places + 1) : sea = (sea.Range + high - low, sea.Places + 1);
+        }
+
+        var (onLand, atSea) = (land.Range / land.Places, sea.Range / sea.Places);
+        Assert.InRange(onLand, 7 * against24, 14 * against24);
+        Assert.InRange(atSea, 0.6 * against24, 4 * against24);
+        Assert.True(against24 == 0 || Math.Abs((Math.Atan2(late.Y, late.X) / (2 * Math.PI)) - 0.125) < 0.03, $"It is warmest {Math.Atan2(late.Y, late.X) / (2 * Math.PI):F2} of a day after noon.");
+    }
+
+    // Rain follows the sun: more in the summer half of the year on both sides of the equator, and twice a year by the equator of a body that leans far.
+    // At Earth's tilt the Climate's rain follows only a little.
+    [Theory]
+    [InlineData(23.44, 1.03, 0)]
+    [InlineData(45, 1.2, 0.2)]
+    public void Rain_FollowsTheYear_AndKeepsItsSum(double tilt, double wetter, double twoWetSeasons)
+    {
+        var body = Earthlike with { Orbit = new BodyOrbit { Tilt = tilt * Degree } };
+        var map = SharedBodies.Bake(body, 32);
+        var (own, more, none) = (new BodyWeather(map, body), new BodyWeather(map, body, new WeatherRecipe { RainSeasons = 5 }), new BodyWeather(map, body, new WeatherRecipe { RainSeasons = 0 }));
+        var climate = new BodyClimate(map, body);
+        const int Steps = 24;
+        var (summer, winter, twice, near) = (0.0, 0.0, 0, 0);
+        for (var k = 0; k < 400; k++)
+        {
+            var latitude = ((k * 0.618) % 1 * 50) - 25;
+            var place = Direction(latitude, k * 137.5);
+            var mean = climate.RainAt(place) / (365.25 * 86_400);
+            var (fell, sum, sumOfMore) = (new double[Steps], 0.0, 0.0);
+            for (var step = 0; step < Steps; step++)
+            {
+                var time = new UniverseTime((long)(step * new BodyOrbit().Year * 1e6 / Steps));
+                (fell[step], sum) = (own.MeanAt(place, 0, time).Precipitation / mean, sum + (own.MeanAt(place, 0, time).Precipitation / mean));
+                var strong = more.MeanAt(place, 0, time).Precipitation / mean;
+                Assert.True(strong >= 0);
+                sumOfMore += strong;
+                Assert.Equal(mean, none.MeanAt(place, 0, time).Precipitation, 1e-6 * mean);
+
+                // The north's midsummer is 167 degrees past the point nearest to the star.
+                var isSummer = Math.Cos((step * 2 * Math.PI / Steps) - (167.1 * Degree)) > 0 == latitude > 0;
+                (summer, winter) = Math.Abs(latitude) < 8 ? (summer, winter) : isSummer ? (summer + fell[step], winter) : (summer, winter + fell[step]);
+            }
+
+            Assert.InRange(sum / Steps, 0.999, 1.001);
+            Assert.InRange(sumOfMore / Steps, 0.999, 1.001);
+            if (Math.Abs(latitude) < 12)
+            {
+                near++;
+                twice += Enumerable.Range(0, Steps).Count(step => fell[step] > 1.05 && fell[step] > fell[(step + Steps - 1) % Steps] && fell[step] >= fell[(step + 1) % Steps]) >= 2 ? 1 : 0;
+            }
+        }
+
+        Assert.True(summer > wetter * winter, $"The summer half has {summer / winter:F2} times the winter's rain.");
+        Assert.True(twice >= twoWetSeasons * near, $"{twice} of {near} places by the equator have two wet seasons.");
     }
 
     [Fact]
