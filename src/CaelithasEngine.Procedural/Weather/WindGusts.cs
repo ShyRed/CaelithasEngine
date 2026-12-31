@@ -71,11 +71,10 @@ internal static class WindGusts
         var strength = 1 / Math.Sqrt((grown * grown) + ((1 - grown) * (1 - grown)));
         var place = direction * (radius + altitude);
         var seconds = into / (double)UniverseTime.MicrosecondsPerSecond;
-        var sum = (Pattern(seed.At((ulong)(beat - 1)), place - (old * seconds)) * (1 - grown))
-            + (Pattern(seed.At((ulong)beat), place - (next * (seconds - ((double)Beat / UniverseTime.MicrosecondsPerSecond)))) * grown);
-        sum *= strength;
+        var sum = (Pattern(seed.At((ulong)(beat - 1)), place - (old * seconds)) * ((1 - grown) * strength))
+            + (Pattern(seed.At((ulong)beat), place - (next * (seconds - ((double)Beat / UniverseTime.MicrosecondsPerSecond)))) * (grown * strength));
         return (spread * sum.X) + (double3.Cross(direction, spread) * (Aside * sum.Y))
-            + (direction * (Upward * sum.Z * Math.Sqrt(double3.Dot(spread, spread)) * altitude / (altitude + Rises)));
+            + (direction * (Upward * Math.Sqrt(double3.Dot(spread, spread)) * altitude / (altitude + Rises) * sum.Z));
     }
 
     private static long BeatOf(UniverseTime time, out long into)
