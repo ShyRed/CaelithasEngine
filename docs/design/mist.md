@@ -27,7 +27,7 @@ Ultra alone sets `MistQuality.High`, on the home planet in Photoreal. The base f
 
 ## Cost
 
-RTX 5090, Ultra, 2560 × 1440, off and on in turn within one launch: 0.08 ms in the forest, 0.10 ms at its edge, 0.09 ms in the open meadow, against a limit of 0.4 ms. Memory: 14 MiB for each of the four grids of a View at High.
+RTX 5090, Ultra, 2560 × 1440, off and on in turn within one launch: 0.08 ms in the forest, 0.10 ms at its edge, 0.09 ms in the open meadow, against a limit of 0.4 ms. With local lights, medians of its two passes in the wood, two launches each: 0.09 ms without one, 0.14 ms with a campfire, 0.16 ms with the campfire and a torch in the hand. Memory: 14 MiB for each of the four grids of a View at High.
 
 ## Limits
 
