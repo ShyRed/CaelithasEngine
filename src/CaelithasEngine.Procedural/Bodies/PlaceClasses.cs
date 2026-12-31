@@ -97,6 +97,10 @@ internal sealed class PlaceClasses
     private readonly ulong _hollowRules;
     private readonly SurfaceHollow?[] _hollows;
 
+    // The level of each one's grid, and that of the Nodes things are placed by: found by going through the levels, which is too much for every point.
+    private readonly int[] _hollowLevels;
+    private readonly int _contact;
+
     // A bit for each row.
     private readonly ulong _allRows;
 
@@ -140,9 +144,14 @@ internal sealed class PlaceClasses
         _rules = [.. _table.Rules.Select(rule => (rule.Steeper is { } steeper ? DetMath.Cos(steeper * (Math.PI / 180)) : double.NaN, rule.Reach))];
         _allRules = _rules.Length == 64 ? ulong.MaxValue : (1UL << _rules.Length) - 1;
         _hollows = [.. _table.Rules.Select(rule => rule.Hollow)];
+        _hollowLevels = new int[_hollows.Length];
+        _contact = CubeSphere.ContactLevel(recipe.Radius);
         for (var k = 0; k < _hollows.Length; k++)
         {
-            _hollowRules |= _hollows[k] is null ? 0 : 1UL << k;
+            if (_hollows[k] is { } hollow)
+            {
+                (_hollowRules, _hollowLevels[k]) = (_hollowRules | (1UL << k), HollowGround.LevelOf(recipe.Radius, hollow.Reach));
+            }
         }
 
         _allRows = (1UL << _table.Count) - 1;
@@ -197,7 +206,7 @@ internal sealed class PlaceClasses
         var height = sample.Height;
         var up = double3.Dot(sample.Normal, direction);
         var slope = up > 0 ? DetMath.Asin(Math.Sqrt(Math.Max(0, 1 - (up * up)))) * (180 / Math.PI) : 90;
-        var (contact, radius) = (CubeSphere.ContactLevel(ground.Radius), ground.Radius);
+        var (contact, radius) = (_contact, ground.Radius);
         var spot = new Spot(
             ClimateAt(direction),
             height,
@@ -271,6 +280,7 @@ internal sealed class PlaceClasses
 
         // How far the noise gets to the next point: usually, and half as much again for where it is steep.
         var change = 1.5 * (_ragged?.Change(spacing) ?? 0);
+        var finer = _ragged?.Finer(spacing) ?? 0;
         Span<double> weights = stackalloc double[SurfaceChunk.NoClass + 1];
         Span<double> shares = stackalloc double[_rules.Length];
         // Block by block, as most of the table is out of the question on so little ground, and the edges' noise is too.
@@ -284,6 +294,7 @@ internal sealed class PlaceClasses
         {
             var (left, top) = (block % Lines * Apart, block / Lines * Apart);
             var (width, height) = (left + Apart == SurfaceChunk.Quads ? Apart + 1 : Apart, top + Apart == SurfaceChunk.Quads ? Apart + 1 : Apart);
+            var isDry = true;
             for (var k = 0; k < width * height; k++)
             {
                 var (i, j) = (left + (k % width), top + (k / width));
@@ -302,6 +313,7 @@ internal sealed class PlaceClasses
                 slopes[k] = cosine >= level ? 0 : cosine > 0 ? DetMath.Asin(Math.Sqrt(Math.Max(0, 1 - (cosine * cosine)))) * (180 / Math.PI) : 90;
                 var water = levels.IsEmpty ? double.NegativeInfinity : levels[at].Level;
                 var rise = spacing * Math.Sqrt(Math.Max(0, 1 - (cosine * cosine))) / Math.Max(cosine, 0.1);
+                isDry &= !(water > sea.Level);
 
                 // At the foot of a steep wall in the water the next point drawn stands high over it, and the sea's floor would climb the wall half the way.
                 var wall = high < sea.Level ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
@@ -352,6 +364,8 @@ internal sealed class PlaceClasses
                 continue;
             }
 
+            // Where the climate leaves no row open and no river is near, the noise moves nothing but the ground nearby, and shifted a place is what it was.
+            var isSettled = among.Sure == among.Possible && isDry;
             for (var k = 0; k < width * height; k++)
             {
                 var (i, j) = (left + (k % width), top + (k / width));
@@ -362,6 +376,13 @@ internal sealed class PlaceClasses
                 if (!IsNearABorder(spots[k], slope, rows))
                 {
                     classes[at] = Look(spots[k], slope, 0, rows, point, deep, weights, shares);
+                    continue;
+                }
+
+                if (isSettled && finer < 0.05)
+                {
+                    var moved = _ragged is null || IsPastNoise(rows.Rules, deep) ? 0 : _ragged.At(SphereWays.Unit(points[at]) * ground.Radius, spacing).Value;
+                    classes[at] = Look(spots[k], slope, moved, rows, point, deep, weights, shares);
                     continue;
                 }
 
@@ -401,6 +422,21 @@ internal sealed class PlaceClasses
         }
     }
 
+    // Whether hollows are all that is asked of the ground nearby, and a place lies so deep in each or so far out that no noise changes what covers it.
+    private bool IsPastNoise(ulong asked, ReadOnlySpan<double> depths)
+    {
+        for (var rules = asked & _hollowRules; rules != 0; rules &= rules - 1)
+        {
+            // By CoversHollow, and a little more for the last digits.
+            if (Math.Abs(depths[HollowOf(BitOperations.TrailingZeroCount(rules))] - 1) < 0.5 + RaggedHollow + 1e-9)
+            {
+                return false;
+            }
+        }
+
+        return (asked & ~_hollowRules) == 0;
+    }
+
     // Where a hollow rule's number stands among those of all of them.
     private int HollowOf(int rule) => BitOperations.PopCount(_hollowRules & ((1UL << rule) - 1));
 
@@ -416,7 +452,7 @@ internal sealed class PlaceClasses
             var rule = BitOperations.TrailingZeroCount(rules);
             var hollow = _hollows[rule]!.Value;
             var isKnown = IsKnown(hollow, ground.Radius);
-            var shown = HollowGround.Shown(ground.Radius, hollow.Reach, chunk.Node.Level);
+            var shown = HollowGround.Shown(_hollowLevels[rule], chunk.Node.Level);
             var around = AroundOf(hollow.Reach);
             ReadOnlySpan<double3> points = chunk.Points;
             if (isKnown && shown > 0)
@@ -537,7 +573,7 @@ internal sealed class PlaceClasses
             {
                 if (double.IsNaN(shares[0]))
                 {
-                    var at = SpotNode.Of(point.Node, point.I, point.J, CubeSphere.ContactLevel(point.Radius));
+                    var at = SpotNode.Of(point.Node, point.I, point.J, _contact);
                     for (var k = 0; k < shares.Length; k++)
                     {
                         shares[k] = (rows.Rules & (1UL << k)) == 0 ? 0 : _hollows[k] is null ? ShareNear(point.Near!, point.Sea, point.Radius, k, at) : depths[HollowOf(k)];
@@ -551,7 +587,7 @@ internal sealed class PlaceClasses
                     for (var k = 0; k < shares.Length; k++)
                     {
                         var share = _hollows[k] is { } hollow && (rows.Rules & (1UL << k)) != 0
-                            ? CoversHollow(shares[k], hollow, HollowGround.Shown(point.Radius, hollow.Reach, point.Node.Level), noise)
+                            ? CoversHollow(shares[k], hollow, HollowGround.Shown(_hollowLevels[k], point.Node.Level), noise)
                             : Covers(shares[k], k, noise);
                         holds |= share >= reached ? 1UL << k : 0;
                         next = share < reached ? Math.Max(next, share) : next;

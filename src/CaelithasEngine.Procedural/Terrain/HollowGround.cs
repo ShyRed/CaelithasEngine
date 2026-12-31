@@ -65,7 +65,9 @@ internal sealed class HollowGround
     public static double Reads(double radius, double reach) => reach + (Math.PI * radius / (1L << LevelOf(radius, reach)));
 
     /// <summary>How much of its hollows a Node of a level shows: none where fewer than two of its points lie in a cell, all from eight on, and a part in between.</summary>
-    public static double Shown(double radius, double reach, int level) => Math.Clamp((Log(MostCells) + 1 - (LevelOf(radius, reach) - level)) / 3.0, 0, 1);
+    /// <param name="cells">The grid's level (<see cref="LevelOf"/>).</param>
+    /// <param name="level">The Node's.</param>
+    public static double Shown(int cells, int level) => Math.Clamp((Log(MostCells) + 1 - (cells - level)) / 3.0, 0, 1);
 
     /// <summary>One Surface answers for a Node's ground, whose heights are taken where they are the grid's. <see cref="Release"/> it afterwards.</summary>
     [HotPath]
