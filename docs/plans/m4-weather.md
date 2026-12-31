@@ -1,6 +1,6 @@
 # M4's second half: weather, wind, water and vehicles
 
-Status: accepted, B10a built, B10c, B10d, B10b1 and B10b2 in review · Slice B10 of [m4-bodies-in-motion.md](m4-bodies-in-motion.md), cut into pull requests. Design: [weather.md](../design/weather.md), [ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md). Research: [procedural-weather.md](../research/procedural-weather.md) and its [check of 2026-12-31](../research/procedural-weather-sources.md#6-checked-again-2026-12-31). [M] marks measured numbers, [calc] reckoned ones, [A] judgement.
+Status: accepted, B10a built, B10c, B10d and B10b1 to B10b3 in review · Slice B10 of [m4-bodies-in-motion.md](m4-bodies-in-motion.md), cut into pull requests. Design: [weather.md](../design/weather.md), [ADR 0030](../adr/0030-weather-is-a-pure-function-of-time.md). Research: [procedural-weather.md](../research/procedural-weather.md) and its [check of 2026-12-31](../research/procedural-weather-sources.md#6-checked-again-2026-12-31). [M] marks measured numbers, [calc] reckoned ones, [A] judgement.
 
 **At the end:** one air. The same front that bends the grass fills the sail, lifts the glider, raises the sea and can be read in a forecast.
 

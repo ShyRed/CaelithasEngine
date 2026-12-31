@@ -23,10 +23,10 @@ namespace CaelithasEngine.Procedural.Weather;
 /// (<see cref="HasAir"/>): still air, no rain.
 /// </para>
 /// <para>
-/// Immutable. A read allocates nothing, and any thread may ask. Making one takes some 0.3 s on one thread for a map of 256² cells a face: do it once a body, on a worker,
+/// Immutable. A read allocates nothing, and any thread may ask. Making one takes some 0.5 s on one thread for a map of 256² cells a face: do it once a body, on a worker,
 /// never on the thread that draws. <see cref="With"/> is cheap.
 /// </para>
-/// <para>Not in it yet: thermals and the winds of slope and coast, and fog.</para>
+/// <para>Not in it yet: fog.</para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -43,7 +43,7 @@ namespace CaelithasEngine.Procedural.Weather;
 public sealed class BodyWeather : IGustSource
 {
     /// <summary>Goes up when the same body gets other weather.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     /// <summary>The most Kinds a body has.</summary>
     public const int MostKinds = 16;
@@ -71,6 +71,7 @@ public sealed class BodyWeather : IGustSource
 
     private readonly Tables _tables;
     private readonly ImmutableArray<WeatherOverride> _overrides;
+    private readonly IWindGround? _over;
 
     /// <summary>The weather of a body.</summary>
     /// <param name="map">A map of it, rain and all: <see cref="BodyBake.Coarse"/>.</param>
@@ -83,7 +84,7 @@ public sealed class BodyWeather : IGustSource
     {
     }
 
-    private BodyWeather(Tables tables, ImmutableArray<WeatherOverride> overrides) => (_tables, _overrides) = (tables, overrides);
+    private BodyWeather(Tables tables, ImmutableArray<WeatherOverride> overrides, IWindGround? over = null) => (_tables, _overrides, _over) = (tables, overrides, over);
 
     /// <summary>Whether the body has air for any weather.</summary>
     public bool HasAir => _tables.Ground is not null;
@@ -94,7 +95,12 @@ public sealed class BodyWeather : IGustSource
     /// <summary>The same weather with other overrides, in place of those it has; later ones go over earlier ones. It shares everything else, so it
     /// costs next to nothing.</summary>
     /// <param name="overrides">All that hold. None for the weather by itself.</param>
-    public BodyWeather With(params ReadOnlySpan<WeatherOverride> overrides) => new(_tables, [.. overrides]);
+    public BodyWeather With(params ReadOnlySpan<WeatherOverride> overrides) => new(_tables, [.. overrides], _over);
+
+    /// <summary>The same weather over ground that the game knows better than the Body Map: its fields, woods and hills. The wind near the ground feels it, and
+    /// thermals rise from it. It shares everything else.</summary>
+    /// <param name="ground">The ground; null for the Body Map's again.</param>
+    public BodyWeather Over(IWindGround? ground) => new(_tables, _overrides, ground);
 
     /// <summary>The weather at a place and time.</summary>
     /// <param name="direction">The unit direction from the body's centre, in the body-fixed frame.</param>
@@ -126,24 +132,24 @@ public sealed class BodyWeather : IGustSource
     /// <param name="ground">The ground there, <see cref="GroundAt"/> with a change or one's own.</param>
     [HotPath]
     public AirSample Air(double3 direction, double altitude, WindTime time, in WindGround ground) =>
-        Sampled(direction, altitude, GustsAt(direction, altitude, time, ground, _tables.Gustiness > 0));
+        Sampled(direction, altitude, time, GustsAt(direction, altitude, time, ground, _tables.Gustiness > 0, hasThermals: _tables.Thermals > 0, out var thermals), thermals);
 
     /// <inheritdoc/>
     [HotPath]
-    public GustPatterns GustsAt(double3 direction, double altitude, WindTime time) => GustsAt(direction, altitude, time, GroundAt(direction), _tables.Gustiness > 0);
+    public GustPatterns GustsAt(double3 direction, double altitude, WindTime time) => GustsAt(direction, altitude, time, GroundAt(direction), _tables.Gustiness > 0, hasThermals: false, out _);
 
-    /// <summary>The mean of <see cref="Air(double3, double, WindTime)"/> alone, to the bit, for less than half of what that costs.</summary>
+    /// <summary>The mean of <see cref="Air(double3, double, WindTime)"/> alone, to the bit, for three fifths of what that costs.</summary>
     /// <param name="direction">The unit direction.</param>
     /// <param name="altitude">Metres above the ground.</param>
     /// <param name="time">The instant.</param>
     [HotPath]
     public double3 MeanWind(double3 direction, double altitude, WindTime time) =>
-        GustsAt(direction, altitude, time, GroundAt(direction), isGusty: false).Mean;
+        GustsAt(direction, altitude, time, GroundAt(direction), isGusty: false, hasThermals: false, out _).Mean;
 
-    /// <summary>What the Body Map knows of the ground at a place that matters to the wind.</summary>
+    /// <summary>What is known of the ground at a place that matters to the wind, from <see cref="Over"/> or else the Body Map.</summary>
     /// <param name="direction">The unit direction.</param>
     [HotPath]
-    public WindGround GroundAt(double3 direction) => _tables.Relief?.At(direction) ?? new WindGround();
+    public WindGround GroundAt(double3 direction) => _over?.GroundAt(direction) ?? _tables.Relief?.At(direction) ?? new WindGround();
 
     private static double3 Level(double3 wind, double3 direction) => wind - (direction * double3.Dot(wind, direction));
 
@@ -270,13 +276,7 @@ public sealed class BodyWeather : IGustSource
         chances = chances[.._tables.Rings.Length];
         var prevailing = _tables.Ground!.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out swing, out var year, out sea) * _tables.WindFactor;
 
-        // In a dry season it rains less often, not only less. Without seasons not even the last bit changes.
-        var often = Math.Sqrt(year);
-        foreach (ref var chance in chances)
-        {
-            chance = year == 1 ? chance : chance with { Wet = Math.Clamp(chance.Wet * often, WeatherGround.FewestWet, 1) };
-        }
-
+        Season(chances, year);
         if (hasSystems)
         {
             var moment = MomentOf(direction, time);
@@ -304,6 +304,17 @@ public sealed class BodyWeather : IGustSource
         }
 
         return new(year, _tables.Climate.RainAt(direction));
+    }
+
+    // In a dry season it rains less often, not only less. Without seasons not even the last bit changes.
+    private static void Season(Span<WeatherChance> chances, double year)
+    {
+        var often = Math.Sqrt(year);
+        for (var kind = 0; kind < chances.Length; kind++)
+        {
+            var chance = chances[kind];
+            chances[kind] = year == 1 ? chance : chance with { Wet = Math.Clamp(chance.Wet * often, WeatherGround.FewestWet, 1) };
+        }
     }
 
     private WeatherSample Read(double3 direction, double height, UniverseTime time, bool hasSystems)
@@ -355,11 +366,23 @@ public sealed class BodyWeather : IGustSource
         };
     }
 
-    private AirSample Sampled(double3 direction, double altitude, in GustPatterns gusts) =>
-        new(gusts.Mean, gusts.OldShare + gusts.NewShare > 0 ? gusts.At(direction, direction * (_tables.Radius + Math.Max(0, altitude))) : default);
+    private AirSample Sampled(double3 direction, double altitude, WindTime time, in GustPatterns gusts, in ThermalAir thermals) => new(
+        gusts.Mean,
+        gusts.OldShare + gusts.NewShare > 0 ? gusts.At(direction, direction * (_tables.Radius + Math.Max(0, altitude))) : default,
+        thermals.Share > 0 ? direction * Thermals.RiseAt(_tables.ThermalSeed, this, direction, _tables.Radius, Math.Max(0, altitude), time.Gusts, thermals) : default);
 
-    private GustPatterns GustsAt(double3 direction, double altitude, WindTime when, in WindGround ground, bool isGusty)
+    /// <summary>What the ground at a place gives a thermal that rises from it.</summary>
+    [HotPath]
+    internal double WarmsAt(double3 source, in ThermalAir air)
     {
+        // The Body Map knows no single wood, so its lee is only asked for where a game knows better.
+        var upwind = _over is null ? 0 : GroundAt(Thermals.UpwindOf(source, air.Wind, _tables.Radius)).Roughness;
+        return Thermals.GivenBy(source, GroundAt(source), upwind, air.Sun);
+    }
+
+    private GustPatterns GustsAt(double3 direction, double altitude, WindTime when, in WindGround ground, bool isGusty, bool hasThermals, out ThermalAir thermals)
+    {
+        thermals = default;
         if (!HasAir && _overrides.IsEmpty)
         {
             return default;
@@ -368,23 +391,56 @@ public sealed class BodyWeather : IGustSource
         var time = when.Time;
         var left = WindGusts.ShareAt(when.Rate);
         isGusty &= left > 0;
+        hasThermals &= left > 0 && altitude > Weather.Thermals.Lowest;
         var (old, next) = WindGusts.CarriedFrom(when);
+        var (longOld, longNext) = (time, time);
         var (now, before, after) = (default(WeatherSum), default(WeatherSum), default(WeatherSum));
         now.Gusts = PlainGusts;
+        var (breeze, wave, clouds, free) = (default(double3), 0.0, 0.0, 1.0);
         if (_tables.Ground is { } climate)
         {
-            // One look at the Climate does for all three: a season doesn't change in a minute.
+            // One look at the Climate does for all: a season doesn't change in a minute.
             var season = _tables.Sun.SeasonAt(time);
             Span<WeatherChance> chances = stackalloc WeatherChance[MostKinds];
             chances = chances[.._tables.Rings.Length];
-            var prevailing = climate.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out _, out _, out _) * _tables.WindFactor;
-            Span<WeatherSum> sums = stackalloc WeatherSum[3];
+            var prevailing = climate.Read(direction, DetMath.Cos(season), DetMath.Sin(season), chances, out var swing, out var year, out _) * _tables.WindFactor;
+
+            // What the sun moves, only where it can move any: near a coast, on a slope, over land that it warms.
+            breeze = _tables.Breezes > 0 && altitude < SunWinds.Highest ? _tables.Coasts?.BreezeAt(direction, Math.Max(0, altitude)) * _tables.Breezes ?? default : default;
+            var hasWave = _tables.Sun.Strength > 0 && (breeze != default || (_tables.SlopeWinds > 0 && (ground.Slope != default || ground.Sinks > 0)));
+            var sun = hasWave || hasThermals ? _tables.Sun.At(time) : default;
+            wave = hasWave ? _tables.Sun.Breathes(direction, sun) : 0;
+            var late = hasThermals ? _tables.Sun.Late(sun) : default;
+            var depth = hasThermals ? Thermals.DepthOf(swing, double3.Dot(direction, late)) : 0;
+            hasThermals &= altitude < 1.1 * depth;
+
+            Span<UniverseTime> times = [time, old, next, default, default];
+            Span<WeatherSum> sums = stackalloc WeatherSum[5];
             sums.Clear();
-            ReadOnlySpan<UniverseTime> times = [time, old, next];
-            var count = isGusty ? 3 : 1;
-            Blow(MomentOf(direction, time), times[..count], prevailing, chances, hasRain: false, sums[..count]);
+            var count = hasThermals ? 5 : isGusty ? 3 : 1;
+            if (hasThermals)
+            {
+                (longOld, longNext) = Thermals.CarriedFrom(when);
+                (times[3], times[4]) = (longOld, longNext);
+            }
+
+            // Under clouds the sun moves less. As for the day's warmth, those of the whole areas count, which know nothing of the hour.
+            Season(chances, year);
+            Blow(MomentOf(direction, time), times[..count], prevailing, chances, hasRain: hasWave || hasThermals, sums[..count]);
             (now, before, after) = (sums[0], sums[1], sums[2]);
             now.Gusts += PlainGusts;
+            if (hasWave || hasThermals)
+            {
+                clouds = Rise(new MeanRain(year, _tables.Climate.RainAt(direction)).Times(now.Clouds) * MillimetresAnHour / Overcasts);
+                foreach (ref readonly var over in _overrides.AsSpan())
+                {
+                    clouds += over.Precipitation is { } falls ? (Rise(falls * MillimetresAnHour / Overcasts) - clouds) * over.WeightAt(direction, _tables.Radius, time) : 0;
+                }
+
+                breeze *= wave * (1 - (Overcast * clouds));
+                (now.Wind, before.Wind, after.Wind) = (now.Wind + breeze, before.Wind + breeze, after.Wind + breeze);
+                thermals = hasThermals ? new ThermalAir(now.Wind, sums[3].Wind + breeze, sums[4].Wind + breeze, late, depth, _tables.Thermals * left) : default;
+            }
         }
 
         now.Gusts = Math.Min(1, now.Gusts);
@@ -395,13 +451,29 @@ public sealed class BodyWeather : IGustSource
             if (over.Wind is { } wind)
             {
                 wind = Level(wind, direction);
+                free *= 1 - weight;
                 now.Wind += (wind - now.Wind) * weight;
                 before.Wind += (wind - before.Wind) * over.WeightAt(direction, _tables.Radius, old);
                 after.Wind += (wind - after.Wind) * over.WeightAt(direction, _tables.Radius, next);
+                if (hasThermals)
+                {
+                    thermals = thermals with
+                    {
+                        Wind = now.Wind,
+                        Old = thermals.Old + ((wind - thermals.Old) * over.WeightAt(direction, _tables.Radius, longOld)),
+                        Next = thermals.Next + ((wind - thermals.Next) * over.WeightAt(direction, _tables.Radius, longNext)),
+                    };
+                }
             }
         }
 
+        thermals = thermals with { Share = thermals.Share * (1 - clouds) };
         var mean = GroundWind.At(now.Wind, direction, altitude, ground, out var spread);
+        if (wave != 0 && _tables.SlopeWinds > 0)
+        {
+            mean += SunWinds.UpSlope(direction, Math.Max(0, altitude), ground) * (wave * _tables.SlopeWinds * free * (1 - (Overcast * clouds)));
+        }
+
         if (!isGusty)
         {
             return default(GustPatterns) with { Mean = mean };
@@ -486,6 +558,7 @@ public sealed class BodyWeather : IGustSource
             Gustiness = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Gustiness), weather.Gustiness, 0, 3);
             GustSeed = body.Seed.Derive("gusts");
             LightningSeed = body.Seed.Derive("lightning");
+            ThermalSeed = body.Seed.Derive("thermals");
             Lightning = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Lightning), weather.Lightning, 0, 10);
             Sun = new WeatherSun(nature, weather.AroundStar, weather.Spin);
             DaySwing = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.DaySwing), weather.DaySwing, 0, 3) * Sun.Strength;
@@ -496,7 +569,11 @@ public sealed class BodyWeather : IGustSource
 
             var ground = new WeatherGround(map, body, Climate, kinds, BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.RainSeasons), weather.RainSeasons, 0, 5), new GenContext(new GenScratch(0)));
             Ground = ground;
-            Relief = new WindRelief(map, body, weather.Roughness);
+            Relief = new WindRelief(map, body, weather.Roughness, weather.Heating);
+            Breezes = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Breezes), weather.Breezes, 0, 3);
+            SlopeWinds = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.SlopeWinds), weather.SlopeWinds, 0, 3);
+            Thermals = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Thermals), weather.Thermals, 0, 3);
+            Coasts = Breezes > 0 && Sun.Strength > 0 ? SunWinds.Of(map, Radius) : null;
             var size = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Size), weather.Size, 0.01, 3);
             var belt = 90 / ground.Belts * (Math.PI / 180) * Radius / EarthsBelt;
             var seed = body.Seed.Derive("weather");
@@ -539,6 +616,17 @@ public sealed class BodyWeather : IGustSource
         public double Lightning { get; }
 
         public Seed LightningSeed { get; }
+
+        public Seed ThermalSeed { get; }
+
+        public double Breezes { get; }
+
+        public double SlopeWinds { get; }
+
+        public double Thermals { get; }
+
+        // Null where no sea meets any land, or no day does.
+        public SunWinds? Coasts { get; }
 
         public WeatherRings[] Rings { get; } = [];
 
