@@ -65,6 +65,10 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
     // Universe seconds after which the light should be good at a landing place still: five minutes of play.
     private const double LightFor = 5 * 60 * DawnScene.DefaultRate;
 
+    // A search takes the sun of the last full quarter hour of Universe Time since the morning began. A place next in rank may win for a tenth of a degree, so
+    // how long a world took to load, a second more or less, chose where the player landed.
+    private const long Quarter = 15 * 60 * UniverseTime.MicrosecondsPerSecond;
+
     // How far the sun may leave the heights a search asks for before a place found then won't do any more: so that one found at the edge
     // doesn't fall out again while the picture goes dark.
     private const double Leeway = 5 * Math.PI / 180;
@@ -352,7 +356,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         var sun = SunFrom(world.Body);
         if (world.Search is not { } search || search.Ground != ground)
         {
-            world.Search = search = (new LookoutSearch(ground, WishesOf(world), sun, SunFrom(world.Body, LightFor)), ground, sun, game.Time.GetTimestamp(), IsSecond: false);
+            world.Search = search = (SearchFor(world, ground), ground, sun, game.Time.GetTimestamp(), IsSecond: false);
         }
 
         if (!search.Search.Step() || world.Making is { IsDone: false })
@@ -379,7 +383,7 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
             if (!search.IsSecond)
             {
                 world.Landing = null;
-                world.Search = (new LookoutSearch(ground, WishesOf(world), sun, SunFrom(world.Body, LightFor)), ground, sun, search.Began, IsSecond: true);
+                world.Search = (SearchFor(world, ground), ground, sun, search.Began, IsSecond: true);
                 return false;
             }
 
@@ -389,6 +393,12 @@ internal sealed class OtherWorlds(GameContext game, DawnWorld home, ReferenceFra
         (landing, world.Search) = (world.Landing, null);
         DawnFeature.LogLanding(game.Logging.CreateLogger("CaelithasKingdoms.Dawn"), world.Name, game.Time.GetElapsedTime(search.Began).TotalSeconds, search.Search.Tried, PlaceOf(landing!.Value), landing.Value.IsAsWished, landing.Value.Sight);
         return IsLaidOut(world);
+    }
+
+    private LookoutSearch SearchFor(OtherWorld world, BodyGround ground)
+    {
+        var since = (double)((_now.Microseconds - home.Start.Microseconds) % Quarter) / UniverseTime.MicrosecondsPerSecond;
+        return new LookoutSearch(ground, WishesOf(world), SunFrom(world.Body, -since), SunFrom(world.Body, LightFor - since));
     }
 
     public static bool IsLaidOut(OtherWorld world) => world.Body.Ground?.Drawn is not null;

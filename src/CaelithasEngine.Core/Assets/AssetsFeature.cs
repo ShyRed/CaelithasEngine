@@ -77,6 +77,7 @@ public sealed partial class AssetsFeature(AssetOptions options) : Feature
         var library = new AssetLibrary([new LooseFileSource(options.AssetsDirectory)], cache, logger);
         try
         {
+            library.AddLoader(new ClipLoader());
             AddPacks(library, options.PacksDirectory, logger);
         }
         catch
@@ -121,7 +122,7 @@ public sealed partial class AssetsFeature(AssetOptions options) : Feature
 /// <summary>The <c>Use…</c> call for the Assets Feature.</summary>
 public static class AssetFeatures
 {
-    /// <summary>Gives the app <c>game.Assets</c>: loading by name from the loose folder, and the Asset Cache.</summary>
+    /// <summary>Gives the app <c>game.Assets</c>: loading by name from the loose folder and the Packs, and the Asset Cache. It loads cooked movements (<see cref="ClipFile"/>) by itself; other packages add what they own.</summary>
     /// <example>
     /// <code>
     /// using var app = EngineApp.CreateBuilder(args).UseAssets().Build();

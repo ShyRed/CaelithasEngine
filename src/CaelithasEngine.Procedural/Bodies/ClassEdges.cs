@@ -136,6 +136,19 @@ internal sealed class RaggedEdge
         return Math.Sqrt(squares);
     }
 
+    /// <summary>How much of the noise points so far apart can't show, at most: the second number of <see cref="At"/>.</summary>
+    /// <param name="spacing">In metres.</param>
+    public double Finer(double spacing)
+    {
+        var (rest, wave) = (0.0, _largest);
+        for (var k = 0; k < _waves.Octaves; k++, wave /= 2)
+        {
+            rest += wave >= 2 * spacing ? 0 : _waves.OctaveAt(k).Amplitude;
+        }
+
+        return rest;
+    }
+
     /// <summary>The noise at a place, from −1 to 1, of all waves that points so far apart can show, and how much the others would add at most.</summary>
     /// <param name="place">On the body's sphere, in metres.</param>
     /// <param name="spacing">In metres; 0 for all waves.</param>

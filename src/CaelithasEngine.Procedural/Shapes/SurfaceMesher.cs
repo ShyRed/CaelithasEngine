@@ -42,6 +42,9 @@ internal static class SurfaceMesher
     /// <summary>On how many grids a solid is tried.</summary>
     public const int MaxAttempts = 4;
 
+    // The least share of its source's volume a level keeps. Under it a level is flat, and rounding alone says which way it faces.
+    private const double LeastVolume = 1e-6;
+
     /// <summary>
     /// Meshes a solid. Past <paramref name="most"/> triangles the cells grow to give about <paramref name="aim"/>. A handle as thin as a cell can leave an edge on four quads: then the grid moves by a fraction of
     /// a cell and meshes again, up to four times.
@@ -146,7 +149,7 @@ internal static class SurfaceMesher
     }
 
     // Simplifies source into destination within the budget, dropping folds, and keeps the result only if it is closed and faces
-    // outwards (a simplifier can turn a mesh of a few triangles inside out, which stays closed). Otherwise it tries 90% and 80% of the
+    // outwards (a simplifier can turn a mesh of a few triangles inside out or press it flat, which stays closed). Otherwise it tries 90% and 80% of the
     // budget, then takes the convex hull of at most budget / 2 + 2 of the source's vertices, which is closed, within the budget and
     // inside the collider. Where a hull is no likeness of the solid, it tries down to 40%, then all of that again with flipped edges, and
     // then gives up: a negative number.
@@ -158,6 +161,7 @@ internal static class SurfaceMesher
 
         // Edges are flipped only where nothing else helped, so that what closes without keeps its shape to the bit.
         var steps = skin.IsHullFine ? 3 : skin.FlipsAtOnce ? 7 : 14;
+        var least = Math.Max(0, LeastVolume * Volume(source).Volume);
         for (var step = 0; step < steps; step++)
         {
             var tenths = 10 - (step % 7);
@@ -172,7 +176,7 @@ internal static class SurfaceMesher
                 }
             }
 
-            if (destination.Triangles >= 4 && IsClosed(destination.Indices, corners) && Volume(destination).Volume > 0)
+            if (destination.Triangles >= 4 && IsClosed(destination.Indices, corners) && Volume(destination).Volume > least)
             {
                 return result.Error;
             }
