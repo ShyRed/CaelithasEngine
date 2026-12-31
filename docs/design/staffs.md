@@ -31,9 +31,11 @@ After a western European one of the 15th century (Metropolitan Museum of Art, 14
 
 ## In a hand
 
-The sample's `StaffHand` sets a staff on the ground beside somebody who stands, and a [`Reach`](herds.md#grazing-and-other-reaches) brings the fist to it: **the staff stands still and the hand keeps to it**, while the body breathes and shifts its weight ([standing.md](standing.md)). The other way round its foot would slide over the ground. The fist is the torch's.
+The sample's `StaffHand` sets a staff on the ground beside somebody who stands, and a [`Reach`](herds.md#grazing-and-other-reaches) brings the fist to it: **the staff stands still and the hand keeps to it**, while the body breathes and shifts its weight ([standing.md](standing.md)). The other way round its foot would slide over the ground.
 
 Two halberdiers of 1930 (Josef B. Malina, public domain) show the arm: elbow out at the ribs, forearm steep, the shaft leaning a little off the head. They hold it at the chin. Ours holds it at the shoulder, 79% of the eyes' height: his fingers close square to the palm, so a higher hand bent the wrist by 90° instead of about 50° [M].
+
+**The fist** is a `HandPose` of its own, fitted by a search on the skin of the gloved hand: the staff lies a little across the palm, further out of it at the little finger, and the thicker it is the less the fingers bend. Fingertips, thumb and palm lie on the wood, and nothing goes deeper into it than about 4 mm, as leather gives way. The torch's grip, made for bones and a thinner stick, went 18 mm into it [M]. His free hand is `HandPose.Relaxed`.
 
 ## Levels
 
@@ -41,11 +43,12 @@ Two halberdiers of 1930 (Josef B. Malina, public domain) show the arm: elbow out
 
 ## Tests
 
-`StaffGeneratorTests`: a spear, a winged one, a glaive, a paddle and a stick are closed in every level, as long as asked, and as heavy as real ones. `TorchHandTests`: for a small slim person and a tall broad one the fist stays within 2 mm of a staff for a minute. `HomeGuardTests`: the guard's spear stands on the ground by their boot.
+`StaffGeneratorTests`: a spear, a winged one, a glaive, a paddle and a stick are closed in every level, as long as asked, and as heavy as real ones. `TorchHandTests`: for a small slim person and a tall broad one the fist stays within 2 mm of a staff for a minute, thin or thick, with fingers and thumb against it. `HomeGuardTests`: the guard's spear stands on the ground by their boot.
 
 ## Limits
 
 - No axe blade or hook that stands out to one side and comes back, as a halberd's: an outline has one width to each side at each height.
+- The end of the little finger is crumpled where it bends: ring and little finger have no bones of their own and go with the middle one.
 - Nobody walks with one yet, and nobody takes it into the other hand.
 - One walks through the guard's spear: only the guard is solid.
 - By day its blade stands out little against a pale wall: what the renderer reflects on meshes is the clear sky ([sky-ambient.md](sky-ambient.md)).

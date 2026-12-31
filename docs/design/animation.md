@@ -63,6 +63,7 @@ layers.Apply(driver.Pose, seconds);
 ### Blending, layers and state machines
 
 - Nodes: `Clip`, `Blend1D` (speed), `Blend2D` (direction), `Additive`, `Layer` (bone mask, weight), `Mirror`. Transitions cross-fade, with an inertialising option.
+- A `HandPose` (built) says how fingers are held, from straight ones, so that it looks alike on any body: relaxed, loose fist, grip, or a game's own. Two in one `Clip` give the way between.
 - Layers use named bone masks (upper body, arms, head). Montages are one-shot clips on a layer with blend in and out; the machine resumes after.
 - State machines are code-first ([body-states.md](body-states.md)). More than about 12 states means split into layers.
 

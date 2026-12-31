@@ -209,7 +209,7 @@ public sealed class StaffGenerator : Generator<StaffRecipe, MeshBundle>
             return new Vector3((_bow.X * bow) + (_wave.X * wave), 0, (_bow.Z * bow) + (_wave.Z * wave));
         }
 
-        public float RadiusAt(float height) => _staff.Radius + ((_staff.TopRadius - _staff.Radius) * Math.Clamp(height / _top, 0, 1));
+        public float RadiusAt(float height) => _staff.RadiusAt(height);
 
         public bool IsShoe(float height) => height <= _staff.Shoe;
 

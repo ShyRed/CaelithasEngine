@@ -67,7 +67,7 @@ public sealed class HomeGuardTests
         }
 
         // The spear stands on the ground too, by their right boot and not on it.
-        var hand = new StaffHand(human, new TorchHand(human));
+        var hand = new StaffHand(human, StaffHand.RadiusOf(HomeGuard.Spear, human));
         hand.Stand(driver.Pose, guard.Heading, world.Ground);
         var spear = hand.Staff.Foot;
         Assert.Equal(world.Ground.Radius + world.Ground.Sample(spear / spear.Length()).Height, spear.Length(), 0.005);
@@ -79,6 +79,46 @@ public sealed class HomeGuardTests
         {
             var from = point - site.Origin;
             return new Vector3((float)double3.Dot(from, site.X), (float)double3.Dot(from, site.Y), (float)double3.Dot(from, site.Z));
+        }
+    }
+
+    // The glove closes round the spear: the skin of palm, fingertips and thumb lies on the wood, no further off than half a finger's thickness, and nothing goes deeper into it than leather gives way. Bones alone
+    // can't tell: with a grip made for them the glove went 18 mm into the shaft.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Their_glove_lies_on_the_spear_and_not_in_it()
+    {
+        var human = new HumanGenerator().Generate(HomeGuard.Person, new GenContext(new GenScratch(0)));
+        var level = new HumanMeshGenerator().Generate(new HumanMeshRecipe(HomeGuard.Person, HomeGuard.Look(human)), new GenContext(new GenScratch(64 << 20))).Levels[0];
+        var radius = StaffHand.RadiusOf(HomeGuard.Spear, human);
+        var hand = new StaffHand(human, radius);
+        var layers = new PoseLayers(human.Skeleton, human.Names);
+        layers.Add(HumanoidBones.RightUpperArm).Play(hand.Arm, fade: 0);
+        var pose = new Pose(human.Skeleton);
+        layers.Apply(pose, 0);
+        var wrist = pose.Bones[human.Names.IndexOf(HumanoidBones.RightHand)];
+        var (middle, way) = (wrist.Position + Vector3.Transform(hand.Grip, wrist.Rotation), Vector3.Transform(hand.Stick, wrist.Rotation));
+        foreach (var part in (string[])[HumanoidBones.RightHand, "rightIndexProximal", "rightIndexIntermediate", "rightIndexDistal", "rightMiddleProximal", "rightMiddleIntermediate", "rightMiddleDistal", "rightThumbProximal", "rightThumbDistal"])
+        {
+            var (bone, nearest) = (human.Names.IndexOf(part), float.MaxValue);
+            for (var v = 0; v < level.Vertices.Length; v++)
+            {
+                var (weights, at, most) = (level.Weights[v], Vector3.Zero, (Bone: -1, Share: 0));
+                for (var i = 0; i < BoneWeights.MaxBones; i++)
+                {
+                    var (on, share) = weights[i];
+                    most = share > most.Share ? (on, share) : most;
+                    at += share / 255f * (pose.Bones[on].Position + Vector3.Transform(level.Vertices[v].Position - human.Skeleton.Bones[on].Position, pose.Bones[on].Rotation));
+                }
+
+                if (most.Bone == bone)
+                {
+                    var from = at - middle;
+                    nearest = Math.Min(nearest, (from - (way * Vector3.Dot(from, way))).Length() - radius);
+                }
+            }
+
+            Assert.InRange(nearest, -0.005f, 0.005f);
         }
     }
 

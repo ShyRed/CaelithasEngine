@@ -116,6 +116,10 @@ public readonly record struct StaffRecipe(Seed Seed) : IRecipe
         ? Length - head.Length + (head.Socket > 0 ? 0.42f * head.Socket : Math.Min(head.Blade[0].At + (6 * TopRadius), 0.7f * head.Length))
         : Length;
 
+    /// <summary>How thick the shaft is at a height, as a radius in metres: for a fist that closes round it.</summary>
+    /// <param name="height">Metres above the ground.</param>
+    public float RadiusAt(float height) => Radius + ((TopRadius - Radius) * Math.Clamp(height / ShaftTop, 0, 1));
+
     /// <summary>Throws if a value is out of its range.</summary>
     /// <exception cref="ArgumentException">A value is out of its range.</exception>
     public void Validate()

@@ -33,9 +33,6 @@ internal sealed class TowerGuard : IDisposable
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
 
-    // The left arm off the skirt and a little bent, as nobody's hangs straight.
-    private static readonly Clip Hangs = Hanging();
-
     // They breathe, stand on one leg and then on the other, and now and then look round to one side or the other, seldom twice the same way.
     private static readonly RestPlan Watch = new()
     {
@@ -254,12 +251,13 @@ internal sealed class TowerGuard : IDisposable
         Quaternion To(float share) => Quaternion.CreateFromAxisAngle(Vector3.UnitY, share * turn) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, share * down);
     }
 
-    private static Clip Hanging()
+    // The left arm off the skirt and a little bent, as nobody's hangs straight, and its hand at ease.
+    private static Clip Hanging(Human human)
     {
         var draft = new ClipDraft("at ease", seconds: 1);
         draft.Turn(HumanoidBones.LeftUpperArm, 0, About(Vector3.UnitZ, 0.13f) * About(Vector3.UnitX, 0.06f));
         draft.Turn(HumanoidBones.LeftLowerArm, 0, About(Vector3.UnitX, -0.28f));
-        return draft.Build();
+        return HandPose.Relaxed.AddTo(draft, 0, human.Skeleton, human.Names, isLeft: true).Build();
 
         static Quaternion About(Vector3 axis, float angle) => Quaternion.CreateFromAxisAngle(axis, angle);
     }
@@ -271,10 +269,9 @@ internal sealed class TowerGuard : IDisposable
         _stands = new GaitDriver(human.Skeleton, human.Gait);
         _rest = new RestMovements(human.Skeleton, human.Names, Watch, HomeGuard.Person.Seed);
         _layers = new PoseLayers(human.Skeleton, human.Names);
-        _layers.Add(HumanoidBones.LeftUpperArm).Play(Hangs, fade: 0);
-        var fist = new TorchHand(human);
-        _layers.Add(HumanoidBones.RightUpperArm).Play(fist.Arm, fade: 0);
-        _hand = new StaffHand(human, fist);
+        _layers.Add(HumanoidBones.LeftUpperArm).Play(Hanging(human), fade: 0);
+        _hand = new StaffHand(human, StaffHand.RadiusOf(HomeGuard.Spear, human));
+        _layers.Add(HumanoidBones.RightUpperArm).Play(_hand.Arm, fade: 0);
         var look = HomeGuard.Look(human);
         _on = look.Helm!.Value.On(human.Skeleton, human.Names);
         _bodies.Request(new HumanMeshRecipe(HomeGuard.Person, look), 0, out _);
