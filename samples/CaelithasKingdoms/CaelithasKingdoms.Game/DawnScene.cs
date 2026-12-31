@@ -8,6 +8,7 @@ using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Effects;
+using CaelithasEngine.Procedural.Wood;
 using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
@@ -1628,8 +1629,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             old.Stop();
             _campfire = null;
-            _wood?.TakeCampfire();
         }
+
+        _wood?.TakeCampfire();
 
         if (ahead > 0)
         {
@@ -1639,9 +1641,32 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private void LightFire(double3 ground, double wind)
     {
-        _campfire = _game.Rendering.AddEffect(Campfire, new UniversePosition(_body, ground));
+        // The flames stand on the ash.
+        var foot = ground * (1 + (0.8 * SampleWood.BedHeight / ground.Length()));
+        _campfire = _game.Rendering.AddEffect(Campfire, new UniversePosition(_body, foot));
         (_campfire.Up, _campfire.Wind) = (ground, wind);
         CutWood.LayCampfire(ground, _walker!.Surface);
+        CutWood.Heat = 1;
+    }
+
+    // Puts out the campfire's flame, and leaves its coals this hot, 0 to 1. False where none burns.
+    public bool LeaveEmbers(double heat)
+    {
+        if (_campfire is not { } fire)
+        {
+            return false;
+        }
+
+        fire.Stop();
+        _campfire = null;
+        CutWood.Heat = heat;
+        if (heat > 0)
+        {
+            _campfire = _game.Rendering.AddEffect(Coals, fire.Position);
+            (_campfire.Up, _campfire.Wind, _campfire.Strength) = (fire.Up, fire.Wind, EmberBedMaterials.GlowOf(heat) / EmberBedMaterials.GlowOf(1));
+        }
+
+        return true;
     }
 
     // A stack of firewood on the ground this far ahead of the player, across their way.
@@ -1660,6 +1685,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _game.Rendering, _game.Assets.Cache, _game.Generation, _body, QualityLevel.Of(DrawnGraphics).BuildingLevel, _game.Logging.CreateLogger("CaelithasKingdoms.Wood"));
 
     private static EffectRecipe Campfire { get; } = EffectRecipes.Campfire();
+    private static EffectRecipe Coals { get; } = EffectRecipes.Embers();
 
     // Dust under the player's feet, and what a run asks to see.
     public SampleEffects Effects => _effects ??= new SampleEffects(_game.Rendering);
