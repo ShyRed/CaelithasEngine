@@ -910,6 +910,23 @@ float4 patternsAt(uint slot, float3 point, float3 rise, float longer, float scal
     return sum;
 }
 
+static const float PatternTexels = 512.0; // GroundPatterns' side
+
+// The same from one plain read of the plane that faces the ground most, for Low: on a wall that fills the picture three filtered ones take an integrated GPU too
+// long. Where a second plane has nearly as much of the ground it gives way to the mean, so no seam shows where a wall turns.
+float4 patternAt(uint slot, float3 point, float3 rise, float longer, float scale, float3 planes, float3 dx, float3 dy, float4 mean)
+{
+    float3 at = (point - (rise * (1.0 - (1.0 / longer)))) * scale;
+    float most = max(planes.x, max(planes.y, planes.z));
+    bool isX = planes.x == most;
+    bool isY = !isX && planes.y == most;
+    float2 uv = isX ? at.yz : isY ? at.zx : at.xy;
+    float2 u = isX ? dx.yz : isY ? dx.zx : dx.xy;
+    float2 v = isX ? dy.yz : isY ? dy.zx : dy.xy;
+    float level = 0.5 * log2(max(max(dot(u, u), dot(v, v)) * scale * scale * PatternTexels * PatternTexels, 1e-8));
+    return lerp(mean, textures[NonUniformResourceIndex(slot)].SampleLevel(uv, level), smoothstep(0.5, 0.65, most));
+}
+
 // What livelyGround needs of a terrain's row: the patterns' origin and material, and the row of each of the Node's four classes.
 struct LivelyRow
 {
@@ -999,7 +1016,18 @@ LivelyGround livelyGround(TerrainOut input, LivelyRow row, float3 viewNormal, fl
 
     // Where its height is taken out of a point it moves less for each pixel up a wall.
     float longer = float((form >> 16) & 255u) * (1.0 / 8.0);
-    float4 down = strength + cracks > 0.0 ? patternsAt(slot, point, rise, max(longer, 1.0), float((form >> 8) & 255u) * (1.0 / 64.0), planes, dx * 0.7, dy * 0.7) : mean;
+    float4 down = mean;
+    if (strength + cracks > 0.0)
+    {
+        if (HasHexTiles != 0u)
+        {
+            down = patternsAt(slot, point, rise, max(longer, 1.0), float((form >> 8) & 255u) * (1.0 / 64.0), planes, dx * 0.7, dy * 0.7);
+        }
+        else
+        {
+            down = patternAt(slot, point, rise, max(longer, 1.0), float((form >> 8) & 255u) * (1.0 / 64.0), planes, dx * 0.7, dy * 0.7, mean);
+        }
+    }
 
     // The same five times as large, against the tile's repeat on a long wall. Low goes without: its third read.
     float4 broad = HasHexTiles != 0u ? patternsAt(slot, point, rise, 1.5, 12.0 / 64.0, planes, dx, dy) : mean;
