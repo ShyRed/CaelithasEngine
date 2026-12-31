@@ -22,29 +22,29 @@
       "path": "people/jump.clips",
       "sha256": "fda32476faa77674858507b40150d43914ac43e7f0c73a378445e605a2ddae25",
       "importer": "clip",
-      "importerVersion": 1,
+      "importerVersion": 2,
       "settings": "clips",
-      "key": "f1001b40a9953d09d9eddd9998732ad3",
+      "key": "720a6283dcfeed64d5325497138236d0",
       "outputs": [
         {
           "name": "people/jump.fall.clip",
           "compression": "zstandard",
           "length": 26789,
-          "hash": "c0671d94fb0ef062da54aff2ffc97fd9",
+          "hash": "2d1a82b6ff00d550c43142f326348d9d",
           "info": "40 bones, 2.50 s loop, 0.00 m/s, 2 footfalls"
         },
         {
           "name": "people/jump.land.clip",
           "compression": "zstandard",
           "length": 9936,
-          "hash": "f2b9c60861e9830f7363e586c3465bbb",
+          "hash": "e83f95382c120537cfde12527f020500",
           "info": "40 bones, 0.87 s, 0.05 m/s, 2 footfalls"
         },
         {
           "name": "people/jump.leap.clip",
           "compression": "zstandard",
           "length": 2341,
-          "hash": "09cb2e6f78aee1e0e02c5a4733f786f7",
+          "hash": "e1a132ad045f397ae5c3b7fc3bc587de",
           "info": "40 bones, 0.13 s, 0.31 m/s, 0 footfalls"
         }
       ],
