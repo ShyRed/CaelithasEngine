@@ -174,9 +174,86 @@ public sealed class ShaderCodeTests
         "5: s_load_dword s6, s[4:5], null reads or writes through half of another pointer")]
     [InlineData(
         """
+        	scratch_store_dword off, v0, s12
+        	scratch_load_dword v2, v26, off
+        	scratch_load_dword v3, v27, off
+        	global_load_dword v1, v[2:3], off
+        """,
+        "4: global_load_dword v1, v[2:3], off can't be followed")]
+    [InlineData(
+        """
         	flat_load_dword v1, v[2:3]
         """,
         "1: flat_load_dword v1, v[2:3] can't be followed")]
+    [InlineData(
+        """
+        	s_load_dwordx2 s[4:5], s[0:1], 0x7c
+        	v_writelane_b32 v37, s4, 7
+        	v_writelane_b32 v37, s5, 8
+        	s_mov_b64 s[4:5], 0
+        	v_readlane_b32 s2, v37, 7
+        	v_readlane_b32 s3, v37, 8
+        	global_store_dword v32, v88, s[2:3]
+        """,
+        null)]
+    [InlineData(
+        """
+        	s_load_dwordx2 s[4:5], s[0:1], 0x7c
+        	v_writelane_b32 v37, s4, 7
+        	v_writelane_b32 v37, s4, 8
+        	v_readlane_b32 s2, v37, 7
+        	v_readlane_b32 s3, v37, 8
+        	global_store_dword v32, v88, s[2:3]
+        """,
+        "6: global_store_dword v32, v88, s[2:3] reads or writes through half of another pointer")]
+    [InlineData(
+        """
+        	s_load_dwordx2 s[4:5], s[0:1], 0x7c
+        	v_writelane_b32 v37, s4, 7
+        	v_writelane_b32 v37, s5, 8
+        	v_mov_b32_e32 v37, 0
+        	v_readlane_b32 s2, v37, 7
+        	v_readlane_b32 s3, v37, 8
+        	global_store_dword v32, v88, s[2:3]
+        """,
+        "7: global_store_dword v32, v88, s[2:3] can't be followed")]
+    [InlineData(
+        """
+        	s_load_dwordx2 s[4:5], s[0:1], 0x7c
+        	s_add_u32 s24, s4, s24
+        	s_mul_i32 s60, s6, 0x140
+        	s_addc_u32 s25, s5, 0
+        	global_load_dword v28, v19, s[24:25]
+        """,
+        null)]
+    [InlineData(
+        """
+        	s_load_dwordx2 s[4:5], s[0:1], 0x7c
+        	s_add_u32 s24, s4, s24
+        	s_cmp_eq_u32 s6, 0
+        	s_addc_u32 s25, s5, 0
+        	global_load_dword v28, v19, s[24:25]
+        """,
+        "5: global_load_dword v28, v19, s[24:25] reads or writes through half of another pointer")]
+    [InlineData(
+        """
+        	s_movk_i32 s9, 0x1
+        	s_load_dwordx8 s[16:23], s[8:9], 0x40
+        """,
+        null)]
+    [InlineData(
+        """
+        	s_load_dwordx2 s[4:5], s[0:1], 0x7c
+        	s_movk_i32 s5, 0x1
+        	s_load_dwordx8 s[16:23], s[4:5], 0x40
+        """,
+        "3: s_load_dwordx8 s[16:23], s[4:5], 0x40")]
+    [InlineData(
+        """
+        	s_movk_i32 s9, 0x0
+        	s_load_dwordx8 s[16:23], s[8:9], 0x40
+        """,
+        "2: s_load_dwordx8 s[16:23], s[8:9], 0x40 reads near address 0")]
     public void A_wrong_device_address_is_found_in_the_machine_code_and_a_right_one_is_not(string code, string? fault)
     {
         var found = AmdMachineCode.Faults(code);
