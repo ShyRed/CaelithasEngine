@@ -250,6 +250,74 @@ public sealed class AnimalGeneratorTests
         Assert.InRange(squeezed, 0, most);
     }
 
+    // Eyes fit any animal by three numbers: on a horse and on a hind the ball stands a little out of the skin, and the lids end in it all round, so no edge shows. Nothing of them hangs on another bone than the head's.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("horse", 1.5f)]
+    [InlineData("hind", 1.05f)]
+    public void Eyes_sit_in_the_skin(string kind, float height)
+    {
+        var eyes = kind == "horse" ? AnimalEyes.Horse : AnimalEyes.RedDeer;
+        var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
+        var context = new GenContext(new GenScratch(64 << 20));
+        var head = new AnimalGenerator().Generate(recipe, context).Skeleton.Head;
+        var body = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe) { Fineness = 1.6f, Eyes = eyes }, context).Levels[0];
+        var made = new AnimalEyeGenerator().Generate(new AnimalEyeRecipe(recipe, eyes), context).Levels[0];
+        Assert.All(made.Weights.ToArray(), weights => Assert.Equal((head, BoneWeights.Whole), weights[0]));
+        var (radius, ball) = (eyes.Radius * height, made.Submeshes[(int)AnimalEyeGenerator.Ball]);
+        var highest = 0f;
+        for (var i = 0; i < made.Indices.Length; i++)
+        {
+            var out1 = Off(made.Vertices[(int)made.Indices[i]].Position);
+            var isBall = i < ball.IndexCount;
+            highest = isBall ? Math.Max(highest, out1) : highest;
+            Assert.True(isBall || out1 < 0.6f * radius, $"A lid stands {out1 * 1000:F1} mm out of the skin.");
+        }
+
+        Assert.InRange(highest, 0.1f * radius, 0.6f * radius);
+        var ends = made.Vertices.ToArray().Where(static vertex => vertex.TexCoord0.Y > 0.0999f).Skip(1).Select(vertex => Off(vertex.Position)).ToArray();
+        TestContext.Current.TestOutputHelper?.WriteLine($"{kind}: the ball stands {highest * 1000:F1} mm out, the lids end {ends.Min() * 1000:F1} to {ends.Max() * 1000:F1} mm off the skin");
+
+        // How far a place is outside the skin, by the nearest of its triangles' corners.
+        float Off(Vector3 at)
+        {
+            var (best, far) = (0, float.MaxValue);
+            for (var v = 0; v < body.Vertices.Length; v++)
+            {
+                var d = Vector3.DistanceSquared(at, body.Vertices[v].Position);
+                (best, far) = d < far ? (v, d) : (best, far);
+            }
+
+            return Vector3.Dot(at - body.Vertices[best].Position, body.Vertices[best].Normal);
+        }
+    }
+
+    // A horse's ears are open and her nostrils are holes, on a mesh fine enough to hold their walls. On a coarser one they are closed, and it is made all the same.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Ears_and_nostrils_are_hollow_where_the_mesh_can_hold_them()
+    {
+        var plan = AnimalPlan.BlackForestHorse;
+        var filled = plan with { Parts = [.. plan.Parts.Select(static part => part with { Hollows = [] })] };
+        var (fine, coarse) = (Volume(filled, 1.6f) - Volume(plan, 1.6f), Volume(filled, 1) - Volume(plan, 1));
+        TestContext.Current.TestOutputHelper?.WriteLine($"{fine:F0} cm³ are hollow, {coarse:F0} on a coarse mesh");
+        Assert.InRange(fine, 60, 300);
+        Assert.Equal(0, coarse);
+
+        static double Volume(AnimalPlan plan, float fineness)
+        {
+            var recipe = AnimalRecipe.From(plan, 1.5f, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
+            var mesh = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe) { Fineness = fineness }, new GenContext(new GenScratch(64 << 20))).Levels[0];
+            var volume = 0.0;
+            for (var i = 0; i < mesh.Indices.Length; i += 3)
+            {
+                volume += Vector3.Dot(mesh.Vertices[(int)mesh.Indices[i]].Position, Vector3.Cross(mesh.Vertices[(int)mesh.Indices[i + 1]].Position, mesh.Vertices[(int)mesh.Indices[i + 2]].Position)) / 6;
+            }
+
+            return volume * 1e6;
+        }
+    }
+
     // A plan with more bones than a body has room for is refused for that, and at once: the mesh is never begun.
     [Fact]
     public void A_plan_with_too_many_bones_is_refused_before_its_mesh_is_made()

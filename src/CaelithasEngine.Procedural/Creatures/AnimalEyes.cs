@@ -45,6 +45,9 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     /// <summary>A horse's: large, dark brown, with a pupil that lies, for <see cref="AnimalPlan.BlackForestHorse"/>.</summary>
     public static AnimalEyes Horse { get; } = new(Ahead: 0.783f, Up: 0.984f, Radius: 0.0155f) { Tilt = 0.5f };
 
+    /// <summary>A red deer's: as dark, and farther to the side, for <see cref="AnimalPlan.RedDeerHind"/>.</summary>
+    public static AnimalEyes RedDeer { get; } = new(Ahead: 0.856f, Up: 1.116f, Radius: 0.0175f) { Tilt = 0.45f, Forward = 0.2f, Above = 0.55f };
+
     internal void Validate()
     {
         if (!(Radius is > 0 and <= 0.2f && Opening is >= 0.3f and <= 1 && Above is >= 0 and <= 0.9f && Below is >= 0 and <= 0.9f && float.IsFinite(Ahead) && float.IsFinite(Up) && float.IsFinite(Tilt)
