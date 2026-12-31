@@ -9,10 +9,10 @@ Status: **accepted** on 2026-12-30, begun · Part of slice B8 of [M4](m4-bodies-
 | # | Piece | What a game gets | Unlike use that proves it | Days [A] |
 | --- | --- | --- | --- | --- |
 | 1 | **Clips through Cook** | Movements from .glb and .bvh, taken over from rest pose to rest pose. A bone map is data: Unreal's, VRM's and Mixamo's names and the two BVH sets built in, a game's own beside them. Provenance is asked for | A game's own .glb in the tests, with other bone names and arms held out | 3 |
-| 2 | **Feet under a given pose** | Any pose in, feet on the real ground out | A hind over a hollow, by her gait | 2 |
+| 2 | **Feet under a given pose** (`FeetOnGround`) | Any pose in, feet on the real ground out | A hind and a six-legged stone on hills, in a pose that knows nothing of them | 2 |
 | 3 | **Blend by speed** | A list of clips, each at its speed | A Stone Walker on two legs by a person's walk | 2 |
 | 4 | **States** | On the ground, in the air, landing, seated, a whole-body clip | A crane or door: two states, no legs | 1.5 |
-| 5 | **The traveller by clips** in the sample, torch arm over it | | | 1 |
+| 5 | **The traveller by clips** in the sample; the torch arm stays a layer over the right arm, with its own fist | | | 1 |
 
 9.5 days. Later, each by itself: starts, stops and turns with a small search at changes; back and sideways.
 
@@ -45,6 +45,16 @@ driver.Advance(ground, motion, seconds);
 ## Piece 2: the seam in `GaitDriver`
 
 Between trunk and legs in `Write`: blades, `Sink` without `Vault`, `Bend`, what hangs on the feet. Whoever gives the pose gives the tilt, so `Footing` becomes readable, as do the share of the stride and which gaits are mixed. One roll of the foot, about a point that stands still. A straight knee keeps its last good direction.
+
+## What of the calculated run goes again
+
+Once the traveller goes by clips (piece 5), nobody uses these parts of #670. Stone walkers and hinds have none of them, so they come out in piece 5's pull request, with their tests:
+
+- **`Gait.Upright`** with `GaitDriver.Vault` and its seven constants, and the later roll of the heel that goes with it.
+- **`Gait.Kick`, `Gait.Late`** and what turns the sole up with a kick, **`GaitSwing.Held`**, the way up and down of a gait with moments in the air (`Flies`), unless a faster gait of an animal needs it by then.
+- **`Human.Faster`**, the run's numbers and the arms' swings in `HumanGenerator`.
+
+What stays: several gaits and the way from one to the next, `Trail` and `Leans` (where feet stand on a slope, which clips use too), a leg that turns about its own axis. A person's plain walk stays as well, for a game that ships no clips: calculated, without the parts above.
 
 ## What goes on top
 
