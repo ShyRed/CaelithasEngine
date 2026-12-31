@@ -37,7 +37,7 @@ internal sealed class BodyWaters
     private BodyWaters(in BodyRecipe recipe, BodyGrid grid, MapShape shape, HeldWaters held, double share)
     {
         (Held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
-        Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale, shape.Strength);
+        Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale, shape.Strength, recipe.Rivers.Unevenness);
         Foot = new HillsFoot(shape, _grid, share);
         (LandAt, Rivers, Ends) = (null!, null!, null!);
     }

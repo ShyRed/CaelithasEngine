@@ -522,6 +522,7 @@ internal sealed class RiverNetwork
             way *= third.Length() / way.Length();
             return new RiverReach(_shape, own, from.Curve, from.Place + third + aside, joint.Place - way, joint.Place, (_levels[node], joint.Level), waters, (from.Swing, end.Swing), (from.Bent, joint.Bent), joins: true)
             {
+                Banks = _shape.BanksOf((from.Place, _cells[node]), (end.Place, _cells[to])),
                 IsFirst = isSource,
                 IsLast = true,
             };
@@ -539,11 +540,19 @@ internal sealed class RiverNetwork
             (from.Swing, end.Swing),
             (from.Bent, end.Bent))
         {
+            Banks = _shape.BanksOf((from.Place, _cells[node]), (end.Place, _cells[to])),
             IsFirst = isSource,
             IsLast = DownOf(to) < 0,
             InLakes = _inLakes.GetValueOrDefault(node),
         };
     }
+
+    /// <summary>How many times as wide as its water asks for a river may be.</summary>
+    public double MostSwell => _shape.Deepest;
+
+    /// <summary>How deep a reach's bed is at most, in metres.</summary>
+    /// <param name="node">A node that isn't a mouth.</param>
+    public double DeepestOf(int node) => 1.5 * RiverShape.DepthOf(MostOf(node)) * _shape.Deepest;
 
     /// <summary>The node from which a river's last reach goes: into the river it joins, or into the water it ends in.</summary>
     /// <param name="river">Its place in <see cref="Rivers"/>.</param>

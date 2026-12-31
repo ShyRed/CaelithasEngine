@@ -111,13 +111,16 @@ public sealed class RiverNetworkTests
         Assert.Equal(0, rivers(100_000).Rivers.Nodes);
     }
 
-    // Earth's rivers of 90 to 300 m wind 1.3 to 1.4 times in the middle and those over a kilometre 1.04 times.
-    [Fact]
-    public void Reaches_MeetWithoutAGapOrACorner_WindAsOnEarth_AndHaveThePinnedBits()
+    // Earth's rivers of 90 to 300 m wind 1.3 to 1.4 times in the middle and those over a kilometre 1.04 times. With even banks they have the bits they had
+    // when there was no choice.
+    [Theory]
+    [InlineData(0, "064d623bfd33a167d58e4b3508830d39")]
+    [InlineData(1, "from CI")]
+    public void Reaches_MeetWithoutAGapOrACorner_WindAsOnEarth_AndHaveThePinnedBits(double unevenness, string pinned)
     {
         // Again as for a body whose maps rested: from the map the Asset Cache gives back.
-        var recipe = new BodyRecipe { Seed = 1 };
-        var (rivers, again) = (Lay(recipe).Body(10).Rivers, Lay(recipe, BodyMap.Codec.Read(BodyMapTests.Write(SharedBodies.Bake(recipe)))).Body(10).Rivers);
+        var (recipe, map) = (new BodyRecipe { Seed = 1, Rivers = new Rivers { Unevenness = unevenness } }, SharedBodies.Bake(new BodyRecipe { Seed = 1 }));
+        var (rivers, again) = (Lay(recipe, map).Body(10).Rivers, Lay(recipe, BodyMap.Codec.Read(BodyMapTests.Write(map))).Body(10).Rivers);
         Assert.Equal(rivers.Nodes, again.Nodes);
         using var hash = new GoldenHash();
         Span<double> bits = stackalloc double[4];
@@ -181,7 +184,7 @@ public sealed class RiverNetworkTests
         Assert.True(joints > 500 && jumps <= 0.002 * joints, $"At {jumps} of {joints} nodes more or less water goes on than came.");
         Assert.InRange(narrow.Winding, 1.2, 1.7);
         Assert.InRange(wide.Winding, 1, 1.1);
-        Assert.Equal("064d623bfd33a167d58e4b3508830d39", hash.ToString());
+        Assert.Equal(pinned, hash.ToString());
     }
 
     // Rivers wind, so a side river's bends come to the other's water before its course does. That is where it ends: at the edge of the

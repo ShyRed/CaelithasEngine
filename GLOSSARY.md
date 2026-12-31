@@ -130,6 +130,10 @@ _Avoid_: crater count, planet age
 The rivers of an Orbital Body as smoothed curves with discharge, width and a water surface that never rises downstream, derived from the Body Map's drainage. One pure function carves them into Surface Chunks, so heights, collision and the liquid layer agree.
 _Avoid_: river mesh, river spline (alone), flow map (that is drawn)
 
+**Unevenness** (of rivers):
+How much a river's width changes along its way and its banks stray from an even line, as a share of what Earth's rivers do. Where it is wide it is shallow, so an uneven river has fords. At 0 it is a canal.
+_Avoid_: noise (of a bank), roughness (that is the ground's), wobble
+
 **Liquid Layer**:
 The liquid part of a Surface: at every direction the level it stands at, its Liquid Kind and its flow, or none. Liquid shows where the level is above the ground; the level itself goes on under dry land. Drawing, buoyancy and audio all read it (`ISurface.SampleLiquid`).
 _Avoid_: water level (alone), sea (that is one case)

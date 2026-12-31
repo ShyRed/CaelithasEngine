@@ -27,6 +27,10 @@ internal sealed class RiverShape
     private const double NearShare = 1.8;
     private const double OwnShare = 1.4;
 
+    // The same for how much banks stray, as a power of e, and the most that comes to.
+    private const double UnevenSpread = 0.7;
+    private const double MostUneven = 2.5;
+
     // Metres on ground of Earth's heights by which a reach falls that has a waterfall.
     private const double Falls = 400;
 
@@ -41,6 +45,9 @@ internal sealed class RiverShape
 
     private readonly NoiseKey _broad;
     private readonly NoiseKey _near;
+    private readonly NoiseKey _unevenBroad;
+    private readonly NoiseKey _unevenNear;
+    private readonly Seed _banks;
     private readonly BodyField _strength;
     private readonly double _cells;
 
@@ -49,14 +56,23 @@ internal sealed class RiverShape
     /// <param name="size">Fine cells along a face.</param>
     /// <param name="scale">Its heights against Earth's (<see cref="HeightLimits.Scale"/>).</param>
     /// <param name="strength">How strong the ground's noise is, in metres: rivers wind more between hills.</param>
-    public RiverShape(Seed seed, double radius, int size, double scale, BodyField strength)
+    /// <param name="unevenness">As <see cref="Rivers.Unevenness"/>.</param>
+    public RiverShape(Seed seed, double radius, int size, double scale, BodyField strength, double unevenness = 0)
     {
         (Scale, Waterfall) = (scale, Falls * scale);
         (Seed, Radius) = (seed.Derive("rivers"), radius);
         (_broad, _near) = (NoiseKey.From(Seed.Derive("winding-broad")), NoiseKey.From(Seed.Derive("winding")));
+        (_unevenBroad, _unevenNear) = (NoiseKey.From(Seed.Derive("uneven-broad")), NoiseKey.From(Seed.Derive("uneven")));
+        (_banks, Unevenness) = (Seed.Derive("banks"), unevenness);
         _cells = size * (2 / Math.PI);
         (_strength, Bending) = (strength, new SpaceBending(Seed.Derive("bent"), radius, Cell));
     }
+
+    /// <summary>As <see cref="Rivers.Unevenness"/>.</summary>
+    public double Unevenness { get; }
+
+    /// <summary>How many times as deep as usual a river is where it is narrowest, at most.</summary>
+    public double Deepest => Unevenness > 0 ? RiverBanks.Most : 1;
 
     /// <summary>Picks what differs from river to river.</summary>
     public Seed Seed { get; }
@@ -107,6 +123,21 @@ internal sealed class RiverShape
     /// <summary>A river's mean depth in metres for cubic metres a second.</summary>
     public static double DepthOf(double discharge) => discharge > 0 ? 0.27 * DetMath.Pow(discharge, 0.4) : 0;
 
+    /// <summary>How a river's banks stray between two nodes.</summary>
+    /// <param name="from">The upper one's place, and its fine cell's number.</param>
+    /// <param name="to">The lower one's.</param>
+    public RiverBanks BanksOf((double3 Place, int Cell) from, (double3 Place, int Cell) to) =>
+        Unevenness > 0 ? new RiverBanks(_banks.At((ulong)from.Cell), _banks.At((ulong)to.Cell), (UnevenAt(from), UnevenAt(to))) : default;
+
+    // As with bends a river has even and uneven parts longer than a cell, so this too changes slowly over the body.
+    private double UnevenAt((double3 Place, int Cell) node)
+    {
+        var broad = GradientNoise.Sample(_unevenBroad, node.Place * (_cells / 30));
+        var near = GradientNoise.Sample(_unevenNear, node.Place * (_cells / 3));
+        var own = (2 * _banks.At((ulong)node.Cell).At(ulong.MaxValue).ToUnitDouble()) - 1;
+        return Unevenness * Math.Min(DetMath.Exp(UnevenSpread * ((BroadShare * broad) + (NearShare * near) + (OwnShare * own))), MostUneven);
+    }
+
     /// <summary>How far bends swing out to either side at a place, in lengths of a bend. Straight and winding parts of a river are
     /// longer than a cell, so this changes slowly over the body.</summary>
     /// <param name="place">A unit direction.</param>
@@ -134,11 +165,14 @@ internal sealed class RiverShape
 /// <param name="Discharge">In cubic metres a second.</param>
 internal readonly record struct RiverPoint(double3 Direction, double Level, double Discharge)
 {
+    /// <summary>How many times as wide as its water asks for the river is there (<see cref="RiverBanks"/>), and as many times shallower.</summary>
+    public double Swell { get; init; } = 1;
+
     /// <summary>From bank to bank, in metres.</summary>
-    public double Width => RiverShape.WidthOf(Discharge);
+    public double Width => RiverShape.WidthOf(Discharge) * Swell;
 
     /// <summary>In metres, on average over the width.</summary>
-    public double Depth => RiverShape.DepthOf(Discharge);
+    public double Depth => RiverShape.DepthOf(Discharge) / Swell;
 
     /// <summary>The river's bed, in metres above the sea.</summary>
     public double Bed => Level - Depth;
@@ -195,6 +229,12 @@ internal readonly struct RiverReach
         Bends = Math.Max(1, (int)Math.Round((d - a).Length() * shape.Radius / length));
     }
 
+    /// <summary>How its banks stray.</summary>
+    internal RiverBanks Banks { get; init; }
+
+    /// <summary>How far its water may reach beyond where it would with even banks, in metres: by its width and by where its middle lies.</summary>
+    public double Strays => Banks.IsAny ? RiverShape.WidthOf(Most) * (((RiverBanks.Most - 1) / 2) + RiverBanks.MostAside) : 0;
+
     /// <summary>How many whole bends it has, one to each side.</summary>
     public int Bends { get; }
 
@@ -236,7 +276,7 @@ internal readonly struct RiverReach
             // The curve lies among its four guiding points. The bends and the bending of space lead it off by no more than so much.
             var middle = (_a + _d) * 0.5;
             var most = Math.Max(Math.Max((_a - middle).Length(), (_b - middle).Length()), Math.Max((_c - middle).Length(), (_d - middle).Length()));
-            return (middle, (most * _radius) + Swings + (Math.Max(_bent.From, _bent.To) * _bending.Farthest));
+            return (middle, (most * _radius) + Swings + Strays + (Math.Max(_bent.From, _bent.To) * _bending.Farthest));
         }
     }
 
@@ -261,8 +301,34 @@ internal readonly struct RiverReach
         Span<double> at = [t];
         Span<double3> place = stackalloc double3[1];
         Lay(at, place);
-        return new RiverPoint(place[0], LevelAt(t), DischargeAt(t));
+        return new RiverPoint(place[0], LevelAt(t), DischargeAt(t)) { Swell = SwellAt(t) };
     }
+
+    /// <summary>How many times as wide as its water asks for it is at a place.</summary>
+    /// <param name="t">As for <see cref="At"/>.</param>
+    public double SwellAt(double t)
+    {
+        Span<double> swell = [1];
+        Swell([t], swell);
+        return swell[0];
+    }
+
+    /// <summary>The same at several places.</summary>
+    /// <param name="at">Where, each as for <see cref="At"/>, rising.</param>
+    /// <param name="swells">Gets as many.</param>
+    [HotPath]
+    public void Swell(ReadOnlySpan<double> at, Span<double> swells)
+    {
+        if (!Banks.IsAny)
+        {
+            swells[..at.Length].Fill(1);
+            return;
+        }
+
+        Banks.WideAt(at, InWidths, Steps, swells);
+    }
+
+    private double InWidths => (_d - _a).Length() * _radius / Math.Max(RiverShape.WidthOf((_discharge.From + _discharge.To) / 2), 1e-3);
 
     /// <summary>Places on the river, with the same bits as <see cref="At"/> and many times as fast.</summary>
     /// <param name="at">Where, each as for <see cref="At"/>, 0 to 1.</param>
@@ -409,6 +475,11 @@ internal readonly struct RiverReach
             (p * (_b.X - _a.X)) + (q * (_c.X - _b.X)) + (r * (_d.X - _c.X)),
             (p * (_b.Y - _a.Y)) + (q * (_c.Y - _b.Y)) + (r * (_d.Y - _c.Y)),
             (p * (_b.Z - _a.Z)) + (q * (_c.Z - _b.Z)) + (r * (_d.Z - _c.Z)));
+        if (Banks.IsAny)
+        {
+            side += Aside(t, Vector512.Sqrt((sx * sx) + (sy * sy) + (sz * sz)));
+        }
+
         side /= Vector512.Sqrt((x * x) + (y * y) + (z * z));
         (x, y, z) = (
             x + (((y * sz) - (z * sy)) * side) - (sx * back),
@@ -416,6 +487,20 @@ internal readonly struct RiverReach
             z + (((x * sy) - (y * sx)) * side) - (sz * back));
         var length = one / Vector512.Sqrt((x * x) + (y * y) + (z * z));
         (x, y, z) = (x * length, y * length, z * length);
+    }
+
+    // How far uneven banks lead its middle to the left, by how fast the course goes on there.
+    private Vector512<double> Aside(Vector512<double> t, Vector512<double> speed)
+    {
+        Span<double> at = stackalloc double[Lanes], aside = stackalloc double[Lanes];
+        t.CopyTo(at);
+        Banks.AsideAt(at, InWidths, Steps, aside);
+        for (var lane = 0; lane < Lanes; lane++)
+        {
+            aside[lane] *= RiverShape.WidthOf(DischargeAt(at[lane])) / _radius;
+        }
+
+        return Vector512.Create<double>(aside) / Vector512.Max(speed, Vector512.Create(1e-12));
     }
 
     private float Of(int half, int what) => (float)((2 * _seed.At((ulong)((2 * half) + 4 + what)).ToUnitDouble()) - 1);

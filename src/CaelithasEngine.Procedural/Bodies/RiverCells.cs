@@ -139,7 +139,7 @@ internal sealed class RiverCells
                 continue;
             }
 
-            var deep = 1.5 * RiverShape.DepthOf(rivers.MostOf(node));
+            var deep = rivers.DeepestOf(node);
             deepest = Math.Max(deepest, deep);
             var (low, high) = ((float)(rivers.LevelOf(down) - deep - 1), (float)(rivers.LevelOf(node) + 1));
             var cell = rivers.CellOf(node);

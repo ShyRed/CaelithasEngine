@@ -33,17 +33,19 @@ public sealed class BodyRegionsTests : IDisposable
     public void Dispose() => _folder.Dispose();
 
     // Three regions around a cube corner and those beside them, in several orders, on one thread and on four. Their solves
-    // differ, as erosion's will, or a wrong mixture would go unseen.
-    [Fact]
-    public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits()
+    // differ, as erosion's will, or a wrong mixture would go unseen. With even river banks it has the bits it had when there was no choice.
+    [Theory]
+    [InlineData(0, "80599a71664f9f828bfe1012cb3e4cdb")]
+    [InlineData(1, "from CI")]
+    public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits(double unevenness, string pinned)
     {
-        var map = Map(Earth);
+        var (map, recipe) = (Map(Earth), Earth with { Rivers = new Rivers { Unevenness = unevenness } });
         int[] regions = [0, 1, 2, 3, 5, 9, 17];
         var hashes = new List<string>();
         for (var order = 0; order < 3; order++)
         {
             using var launch = new Launch(threads: order % 2 == 0 ? 4 : 1, stages: [new RegionHeightStage(), new FakeStage { Adds = (region, cell) => (region * 37 % 101) + (cell % 5) }]);
-            var ground = launch.Regions.Of(Earth, map, 1);
+            var ground = launch.Regions.Of(recipe, map, 1);
             var shuffled = regions.OrderBy(region => Seed.From((ulong)order).At((ulong)region).Value).ToArray();
             foreach (var part in order < 2 ? shuffled.Chunk(1) : [shuffled])
             {
@@ -66,7 +68,7 @@ public sealed class BodyRegionsTests : IDisposable
             ISurface Exact(NodeId node) => ground.TryGround(node, out var surface) ? surface : throw new InvalidOperationException($"{node} isn't there");
         }
 
-        Assert.All(hashes, hash => Assert.Equal("80599a71664f9f828bfe1012cb3e4cdb", hash));
+        Assert.All(hashes, hash => Assert.Equal(pinned, hash));
     }
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,

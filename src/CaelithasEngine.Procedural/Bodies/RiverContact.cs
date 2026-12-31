@@ -88,7 +88,7 @@ internal sealed class RiverContact
             _groups[group] = (middle + _origin, most);
         }
 
-        _most = (reach.Swings + (Stretch * RiverShape.WidthOf(reach.Most) / 2)) / radius;
+        _most = (reach.Swings + (Stretch * reach.Strays) + (Stretch * RiverShape.WidthOf(reach.Most) / 2)) / radius;
     }
 
     private int All => _blocks * Block;
@@ -279,6 +279,13 @@ internal sealed class RiverContact
         Span<float> rows = stackalloc float[8 * Lanes];
         rows.Clear();
         rows[^1] = float.NegativeInfinity;
+        Span<double> middles = stackalloc double[Block], swells = stackalloc double[Block];
+        for (var step = 0; step < Block; step++)
+        {
+            middles[step] = (((double)block * Block) + step + 0.5) / All;
+        }
+
+        _reach.Swell(middles, swells);
         for (var step = 0; step < Block; step++)
         {
             var (from, way) = ((places[step] - places[0]) * _radius, (places[step + 1] - places[step]) * _radius);
@@ -286,7 +293,7 @@ internal sealed class RiverContact
             (rows[step], rows[Lanes + step], rows[(2 * Lanes) + step]) = ((float)from.X, (float)from.Y, (float)from.Z);
             (rows[(3 * Lanes) + step], rows[(4 * Lanes) + step], rows[(5 * Lanes) + step]) = ((float)way.X, (float)way.Y, (float)way.Z);
             rows[(6 * Lanes) + step] = square > 0 ? (float)(1 / square) : 0;
-            rows[(7 * Lanes) + step] = (float)(RiverShape.WidthOf(_reach.DischargeAt((((double)block * Block) + step + 0.5) / All)) / 2);
+            rows[(7 * Lanes) + step] = (float)(RiverShape.WidthOf(_reach.DischargeAt(middles[step])) / 2 * swells[step]);
         }
 
         var steps = new Vector256<float>[8];

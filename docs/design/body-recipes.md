@@ -43,10 +43,11 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Mean temperature | −120 to 120 °C (built), of the ground, its heights counted | Cold or hot on average | W4a |
 | Contrast between places; swing of the seasons | 0 to 3 times the derived (built) | 0: the same everywhere, or all year | W4a |
 | Air pressure | 0 to 10 bar (built); from mass, light and Seed unless set, 1 without an orbit | Airless | W4a |
-| Rainfall | Mean rain over sea and land in metres a year, 0 to 5 (`Rainfall`), and 0 to 3 times it or the derived (`RainFactor`) (built) | 0: no rain and no rivers. Hollows still count as lakes unless `Lakes` says otherwise. Rain on a body without a sea needs the first form; without air there is none | W4b |
+| Rainfall | Mean rain over sea and land in metres a year, 0 to 5 (`Rainfall`), and 0 to 3 times it or the derived (`RainFactor`) (built) | 0: no rain and no rivers. Without a sea only the first form brings rain, without air none | W4b |
 | Smallest river | 1 m to 100 km wide (`SmallestRiver`), 10 m unless set (built) | Wider than any: no river, only valleys | W5d |
+| Unevenness of rivers | 0 to 3 times Earth's (`Rivers.Unevenness`, built, [rules](river-banks.md)) | 0: one width, even banks | W5d |
 | Smallest dry valley | By how wide its river was, 1 m to 100 km (`SmallestValley`); half of the smallest river unless set (built) | As wide as the smallest river: no dry valleys, and far ground is made faster | W5e |
-| Lakes | How full they are (`Lakes`, built, [rules](lakes.md)): times what open water loses, 0 to 100, every hollow full unless asked; `Lakes.Natural` for the Climate's | 0: every hollow full, also on a dry world; 100: hardly any water | W5g |
+| Lakes | How full they are (`Lakes`, built, [rules](lakes.md)): times what open water loses, 0 to 100, every hollow full unless asked; `Lakes.Natural` for the Climate's | 0: every hollow full; 100: hardly any water | W5g |
 | Valleys | How far water has shaped the small hills, 0 to 1 (`Valleys`) (built); by how much runs off the land unless set | 0: hills of noise, and no river has a bed | W5e |
 | Volcano chains; old ranges; heights of volcanoes; single ones by hand | 0 to 10 times Earth's each, 0 unless asked; 0 to 3 times; up to 64 pins (built, [rules](body-landforms.md)) | No volcano; no worn range | W3b |
 | Young ranges: walls and sharp crests | 0 to 2, 0 unless asked, 1 like the Alps (built, [rules](body-ranges.md#young-ranges)) | Mountains of soft hills | W5h |
