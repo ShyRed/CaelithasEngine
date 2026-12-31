@@ -892,6 +892,10 @@ _Avoid_: skin weights, influences
 How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.
 _Avoid_: walk cycle (it is no clip), locomotion
 
+**Stride Clips**:
+The Clips a body goes by, each one stride at a speed of its own: a walk, a run. The Gait stays the clock and places the feet, everything else is as recorded, mixed by how fast the body goes.
+_Avoid_: blend tree, blend space, locomotion set
+
 **Reach**:
 A few bones of a body that bend so that their end gets to a place, over what gait and Pose Layers make of them: a muzzle in the grass, a palm on a door, a crane's hook at its load. A `ReachPlan` says which bones and with what.
 _Avoid_: IK target, look-at, effector

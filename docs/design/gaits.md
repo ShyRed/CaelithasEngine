@@ -42,6 +42,28 @@ They are the base that ready-made clips are to ride on (maintainer, 2026-12-30),
 
 **What hangs on a foot follows it.** Toes were left behind where the leg would hang straight, up to half a metre away, and drew the boots out.
 
+## Going by clips
+
+```csharp
+var strides = new StrideClips(human.Skeleton, human.Names).Add(1.4f, walk).Add(3.0f, run);
+var driver = new GaitDriver(human.Skeleton, strides);
+```
+
+A body with named bones goes by recorded strides ([clip-import.md](clip-import.md)): one clip each at a speed of its own. The gait stays the clock and says where feet stand on the real ground. Hips, back, arms and a leg's way through the air are the clips'. A body without clips moves as before, to the bit. Tested on people of four builds and a Stone Walker on two legs, on slopes up to 12 degrees and round corners.
+
+- **The clip is put on the body first,** and stride, time on the ground, landing places and hips are read off that. Laid under the gait's own plan of where feet go, feet landed 11 cm too far ahead and pulled the hips down at every step, 9 cm where 3 were recorded [M].
+- **Between two speeds** the way on the ground and the time in the air are mixed, not stride and share. Those two asked for a longer way half way between than legs reach [M]. A body that stays between two speeds stays a mix.
+- **Bigger bodies are slower at it:** a stride takes longer by the root of how much longer the legs are, as a longer pendulum swings slower. The natural speed of a clip goes up by the same root.
+- **What a recording can't be right about is evened out** as it is put on: hips measured a few degrees out of level, one foot that stands some hundredths longer than the other, a middle that goes on evenly though the person slowed down and sped up within the stride. Each was 1 to 5 cm at a foot.
+- **The clip's hips lead,** and legs are as straight as the clip's. While a heel is up, its foot rolls by a few degrees more or less for that: a leg that is nearly straight turns 0.1 m/s along it into about 36 degrees a second at the thigh [calc], and at the ankle nobody sees the difference.
+- **A leg that is still too short** lifts its heel, by 2 cm at most, once the body is over it. Only the rest lowers the body, over a spring of about a stride. A foot in the air asks only for what its landing needs. A body too short in the leg for a clip at all, as a stone may be, goes with its hips that much lower from the start.
+- **A foot is fitted, too.** Whoever was recorded has another heel and other toes. Turned up as far, ours held the ankle 1 to 3 cm too high as it lands and lifts, and bent the knee for it. No foot rolls past where its ankle is highest.
+- **From lifting to landing** a foot goes over from where it stood to where it will stand, softly in place and speed, and lifts and lands between Frames.
+- **Who turns** faces the new way only a moment after going there. So feet land where the body goes, also sideways, and one that is left out of reach lifts. Before that a runner who turned back crouched by 31 cm; now by 6 [M]. Recorded runners dip by 9 to 18 cm in a corner of 90 degrees [M].
+- **What a viewer sees as abrupt** is not in the feet. So tests hold hips, thighs and the landing knee against the recording (`StrideClipsTests`): hips within 1 cm, pushes and changes of a thigh's speed no more than 1.5 times as hard, the knee within 10 degrees, for people of four builds, each at its own pace for the clip.
+- **Known limits:** faster than a fifth above the fastest clip it gets hard, at 5 m/s by a run made for 3 the hips are pushed by 2 g; list a faster one. No leaning into curves: that takes clips of their own.
+- **Choose recordings of people built like the body.** One with other legs goes crouched by them.
+
 ## A knee that folds more than the elbow
 
 A leg of three segments folds at both joints together (`ThreeBoneIk`). A hind leg does so evenly; a deer's foreleg folds more at the knee as it swings. `Leg.Fold` says how much more, 1 by default. It rises until 0.4 of the swing and is gone by 0.7: a leg that stands bends evenly, and one share for all of the swing opened the knee faster than an animal's. Held against Muybridge's elk (plate 692):

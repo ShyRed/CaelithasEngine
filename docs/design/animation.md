@@ -13,7 +13,7 @@ Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, an
 | Runtime | Pose jobs on `Frame` (client) and `Simulation` (Authority, hit poses only); SoA, zero allocation | [threading.md](threading.md) |
 | Graphs | Blend trees and a small code-first state machine | No visual graph |
 | IK | Two-bone, FABRIK (CCD fallback), look-at, foot placement | Humanoids and 2 to 8+ legs |
-| Locomotion | Procedural gait from the Generator's `Gait` | A seed makes a body with no clips |
+| Locomotion | Procedural gait from the Generator's `Gait`; people by clips on that gait's clock ([gaits.md](gaits.md#going-by-clips)) | A seed makes a body with no clips; people look best as recorded |
 | Vehicles | Parts driven by pure functions of physics state | Visual only |
 | Network | Derived from movement state; only Montage ids replicate | Bandwidth, one source of truth |
 | Detail Levels | Update rate by screen size; Impostors static; optional vertex animation textures | Thousands of animated things |
@@ -49,7 +49,8 @@ layers.Apply(driver.Pose, seconds);
 - **Changes never jump:** a layer goes on from the turn and speed its bones have and lets the difference die out (inertialization), so only the new clip is worked out meanwhile.
 - **By itself, now and then:** a `RestPlan` lists movements of a body at rest: which bones, a few clips of which one is drawn each time, how long between, how long it stays, how long back. `RestMovements` plays them for one body, each at times of its own from the body's Seed. How restless it is now is the game's to say each Frame (`often`), and 0 begins nothing new. An ear that turns, a flick of the tail, a person who scratches the head; the sample's are in [herds.md](herds.md#at-rest).
 - **From files:** `Clip.From` fits a cooked clip to a body ([clip-import.md](clip-import.md)).
-- **Not yet:** a clip that follows the stride, events, state machines, movements of the body itself.
+- **By the stride:** `StrideClips` are a walk and a run that a `GaitDriver` goes by ([gaits.md](gaits.md#going-by-clips)).
+- **Not yet:** events, state machines, movements of the body itself.
 
 ### Clips and runtime model
 
@@ -159,7 +160,7 @@ app.UseAnimation(a => a.IkDistance = 25f);
 
 ## Gotchas we design around
 
-- Foot sliding: gait advances by distance, not time; clips use a speed-matched `Blend1D` with phase-synchronised cycles.
+- Foot sliding: gait advances by distance, not time, and leads the clips a body goes by.
 - IK popping on stairs: smooth targets, clamp the pelvis offset, hold the foot in stance.
 - Root motion fights prediction: it is a movement input and never moves a transform.
 - Riders and passengers follow the Vehicle or Mount pose on the same render clock, or they judder.
