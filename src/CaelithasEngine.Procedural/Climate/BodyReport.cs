@@ -213,9 +213,10 @@ public sealed class BodyReport
     {
         if (isThere)
         {
-            var at = MeanTemperature + (away * recipe.TemperatureContrast);
-            var swing = Math.Sqrt((cosine * cosine) + (sine * sine)) * recipe.SeasonSwing;
-            (Coldest, Warmest) = (Math.Max(BodyClimate.Least, Math.Min(Coldest, at - swing)), Math.Max(Warmest, at + swing));
+            // With the same limits as ClimateStage.
+            var at = Math.Max(BodyClimate.Least, MeanTemperature + (away * recipe.TemperatureContrast));
+            var swing = Math.Min(Math.Sqrt((cosine * cosine) + (sine * sine)) * recipe.SeasonSwing, at - BodyClimate.Least);
+            (Coldest, Warmest) = (Math.Min(Coldest, at - swing), Math.Max(Warmest, at + swing));
         }
     }
 }
