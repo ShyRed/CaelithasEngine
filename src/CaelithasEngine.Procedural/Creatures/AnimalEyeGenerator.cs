@@ -20,7 +20,7 @@ public sealed class AnimalEyeGenerator : Generator<AnimalEyeRecipe, MeshBundle>
     /// <summary>The material slot of the lids: as the coat.</summary>
     public const uint Lids = 1;
 
-    private static readonly DetailBudgets Budgets = new(2_800, 1_000, 360, 200);
+    private static readonly DetailBudgets Budgets = new(2_900, 1_000, 360, 200);
 
     private static ReadOnlySpan<int> Around => [24, 14, 8, 6];
 
@@ -35,7 +35,7 @@ public sealed class AnimalEyeGenerator : Generator<AnimalEyeRecipe, MeshBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 1;
+    public override int LookRevision => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The animal's plan is broken, a number is out of its range, or there is no skin where the eyes should be.</exception>
@@ -61,6 +61,10 @@ public sealed class AnimalEyeGenerator : Generator<AnimalEyeRecipe, MeshBundle>
             foreach (var eye in eyes)
             {
                 eye.LayBall(ref mesh, Down[level], Around[level]);
+                if (recipe.Eyes.Wet > 0 && level < 2)
+                {
+                    eye.LayTear(ref mesh, Around[level]);
+                }
             }
 
             mesh.StartPart(Lids);
@@ -133,9 +137,23 @@ internal sealed class AnimalEye
 
             // A pupil without a sharp edge: in a dark eye it is barely set off.
             var colour = Vector3.Lerp(new Vector3(0.004f), _eyes.Iris * (0.7f + (0.6f * iris)), Smooth((pupil - 0.5f) / 1.2f));
-            return (_centre + (_radius * normal), normal, Vector3.Lerp(colour, _eyes.White, Smooth((Math.Abs(a) - 0.84f) / 0.08f)));
+            return (_centre + (_radius * normal), normal, Vector3.Lerp(colour, _eyes.White, Smooth((Math.Abs(a) - 0.76f) / 0.07f)));
         });
     }
+
+    // The wet line where the ball meets the lower lid: a hollow bead, which shows the sky whichever way one looks.
+    public void LayTear(ref MeshDraft mesh, int columns) => Lay(ref mesh, 2, columns, (down, round) =>
+    {
+        var turn = MathF.PI * round;
+        var a = _eyes.Opening * MathF.Cos(turn) * _radius;
+        var b = -((_eyes.Below * MathF.Pow(MathF.Sin(turn), 0.8f)) - (_eyes.Wet * (1 - down) * MathF.Sin(turn))) * _radius;
+        var (ball, lid) = (MathF.Sqrt(Math.Max((_radius * _radius) - (a * a) - (b * b), 0)), MathF.Sqrt(Math.Max((1.44f * _radius * _radius) - (a * a) - (b * b), 0)));
+        var (sin, cos) = MathF.SinCos(0.15f + (1.05f * down));
+
+        // It faces the middle of the eye all around, so the sun catches it in one place and not all along.
+        var inwards = (_up * MathF.Sin(turn)) - (_along * MathF.Cos(turn));
+        return (_centre + (_along * a) + (_up * b) + (_out * (float.Lerp(ball, lid, down * down) + (0.01f * _radius))), (_out * cos) + (inwards * sin), _eyes.Edge * 2);
+    });
 
     // The upper lid for 1, the lower one for -1: from the ball over its edge and out onto the skin.
     public void LayLid(ref MeshDraft mesh, int above, int rows, int columns)
@@ -156,9 +174,10 @@ internal sealed class AnimalEye
             var lid = MathF.Sqrt(Math.Max((1.44f * _radius * _radius) - (a * a) - (b * b), 0));
             var skin = Skin(a, b) - Vector3.Distance(_centre, _from);
             var height = row < 0.5f ? ball - (0.02f * _radius) : float.Lerp(Math.Max(lid, skin + (0.03f * _radius)), skin - (0.02f * _radius), spread);
-            var at = _centre + (_along * a) + (_up * b) + (_out * height);
+            var crease = above > 0 ? MathF.Exp(-MathF.Pow((out1 - 0.5f) / 0.13f, 2)) * sin : 0;
+            var at = _centre + (_along * a) + (_up * b) + (_out * (height - (_eyes.Crease * _radius * crease)));
             var coat = _paint is null ? Vector3.One : Coat(at);
-            return (at, default, Vector3.Lerp(_eyes.Edge, coat, Smooth(above > 0 ? (out1 - 0.1f) / 0.2f : (out1 - 0.04f) / 0.2f)));
+            return (at, default, Vector3.Lerp(_eyes.Edge, coat * (1 - (5 * _eyes.Crease * crease)), Smooth(above > 0 ? (out1 - 0.1f) / 0.2f : (out1 - 0.04f) / 0.2f)));
         });
     }
 

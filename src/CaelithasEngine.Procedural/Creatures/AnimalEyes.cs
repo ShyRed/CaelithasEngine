@@ -31,7 +31,7 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     public float Forward { get; init; } = 0.3f;
 
     /// <summary>The iris, as a linear albedo.</summary>
-    public Vector3 Iris { get; init; } = new(0.017f, 0.0085f, 0.0045f);
+    public Vector3 Iris { get; init; } = new(0.0085f, 0.0042f, 0.0042f);
 
     /// <summary>How wide the pupil is along the eye, as a share of the ball's radius.</summary>
     public float PupilLong { get; init; } = 0.42f;
@@ -41,6 +41,12 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
 
     /// <summary>The white that shows in the eye's corners, a thin line in a calm animal.</summary>
     public Vector3 White { get; init; } = new(0.1f, 0.075f, 0.065f);
+
+    /// <summary>How wide the wet line on the lower lid is, as a share of the ball's radius: it catches the sky. 0 for none.</summary>
+    public float Wet { get; init; } = 0.08f;
+
+    /// <summary>How deep the crease above the upper lid is, as a share of the ball's radius.</summary>
+    public float Crease { get; init; } = 0.09f;
 
     /// <summary>The bare skin at the lids' edges. The upper one's is broad, as its lashes darken it.</summary>
     public Vector3 Edge { get; init; } = new(0.008f, 0.006f, 0.005f);
@@ -54,7 +60,7 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     internal void Validate()
     {
         if (!(Radius is > 0 and <= 0.2f && Opening is >= 0.3f and <= 1 && Above is >= 0 and <= 0.9f && Below is >= 0 and <= 0.9f && float.IsFinite(Ahead) && float.IsFinite(Up) && float.IsFinite(Tilt)
-            && Forward is >= -1.2f and <= 1.2f && PupilLong is > 0 and <= 1 && PupilHigh is > 0 and <= 1))
+            && Forward is >= -1.2f and <= 1.2f && PupilLong is > 0 and <= 1 && PupilHigh is > 0 and <= 1 && Wet is >= 0 and <= 0.3f && Crease is >= 0 and <= 0.3f))
         {
             throw new ArgumentException($"An animal's eyes have a number out of range: {this}.");
         }
@@ -63,7 +69,7 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     internal void Write(ref RecipeWriter writer)
     {
         writer.Write(Part);
-        foreach (var number in (ReadOnlySpan<float>)[Ahead, Up, Radius, Opening, Above, Below, Tilt, Forward, Iris.X, Iris.Y, Iris.Z, PupilLong, PupilHigh, White.X, White.Y, White.Z, Edge.X, Edge.Y, Edge.Z])
+        foreach (var number in (ReadOnlySpan<float>)[Ahead, Up, Radius, Opening, Above, Below, Tilt, Forward, Iris.X, Iris.Y, Iris.Z, PupilLong, PupilHigh, Wet, Crease, White.X, White.Y, White.Z, Edge.X, Edge.Y, Edge.Z])
         {
             writer.Write(number);
         }
