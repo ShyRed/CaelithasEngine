@@ -21,6 +21,11 @@ public sealed partial class GaitDriver
     // From which share of its swing a foot asks for the hips to be low enough as it lands.
     private const double AsksFrom = 0.4;
 
+    // On a slope a foot asks sooner, and the body stays down for longer once it came down for one, by this much for each metre a metre ahead falls or rises: at every step uphill a hind leg is a little short, and a body that came down for it each
+    // time and rose again between was pushed like one that stumbles.
+    private const double AsksSooner = 10;
+    private const double StaysDown = 30;
+
     // How often a spring's way fits into a stride as it goes over to what another speed asks for.
     private const double SpeedPull = 5;
 
@@ -249,6 +254,20 @@ public sealed partial class GaitDriver
         }
     }
 
+    // How far ahead of its feet's height the body's has to aim to be there on an even slope: a spring that follows something steady trails it by twice the way that goes in one over its pull. A horse that cantered down 15 degrees was
+    // carried 18 cm too high by that, more than it can sink, and its forelegs hung over the ground; up the same slope it went as much too low. By clips alone, whose hips are to be where they were recorded.
+    // Up a slope not before its first steps are done: who stood has legs as long as standing takes, and the first long step uphill asks for more.
+    private double Leads(double speed)
+    {
+        if (_clips is null)
+        {
+            return 0;
+        }
+
+        var leads = -2 / HeightPull * _fall.Value * speed;
+        return leads > 0 ? leads * Smooth(Math.Clamp((_walked / FirstSteps) - 1, 0, 1)) : leads;
+    }
+
     // How far it goes to its left in a time: that ends as soon as it faces its new way.
     private double Drifts(double seconds) => _drift * TurnsWithin * (1 - Math.Exp(-seconds / TurnsWithin));
 
@@ -361,10 +380,14 @@ public sealed partial class GaitDriver
             var (way, turn) = ((float)(motion.Speed * left), (float)Turns(motion.TurnRate, left));
             var there = ToSingle(body.In(foot.To));
             there -= new Vector3((turn * there.Z) + (float)Drifts(left), 0, way - (turn * there.X));
+
+            // On a slope the body has gone down or up by then, too. Without that a leg asked for far too much downhill, and uphill for what it lacked only as it landed.
+            var falls = (float)_fall.Value;
+            there.Y += falls * way;
             var lands = Standing(leg, there, OnSole(foot.ToNormal, body.Ahead, body), landing) - up - landing.Ankle;
             by.Lacks = LegIk.Missing(landing.Hip - landing.Ankle - lands, ReachesTo * _legs.Length(leg));
             var (first, second, part) = Strides();
-            var settles = (Vector3.Lerp(first.Settles(leg), second.Settles(leg), part) * (float)rate) - new Vector3(0, 0, (float)motion.Speed);
+            var settles = (Vector3.Lerp(first.Settles(leg), second.Settles(leg), part) * (float)rate) - new Vector3(0, -falls * (float)motion.Speed, (float)motion.Speed);
 
             // From how far off and how fast it was as it lifted, which it soon forgets, to how it will be as it lands: neither place nor speed jumps.
             var t = (float)foot.Swung;
@@ -426,6 +449,8 @@ public sealed partial class GaitDriver
     private void SinkByClip(Span<BoneTransform> bones, double sink, float share, double speed, double rate, double seconds)
     {
         var need = 0f;
+        var steep = Math.Abs(_fall.Value);
+        var asksFrom = AsksFrom * Math.Max(0, 1 - (AsksSooner * steep));
         for (var i = 0; i < _feet.Length; i++)
         {
             ref var by = ref _clipFeet[i];
@@ -456,7 +481,7 @@ public sealed partial class GaitDriver
                 by.Short = 0;
 
                 // In the air it asks for no more than it needs to land. A leg swings out farther than that, and the body would come down for nothing.
-                need = MathF.Max(need, MathF.Min(by.Lacks, MostSunk * length) * (float)Smooth(Math.Clamp((_feet[i].Swung - AsksFrom) / (1 - AsksFrom), 0, 1)));
+                need = MathF.Max(need, MathF.Min(by.Lacks, MostSunk * length) * (float)Smooth(Math.Clamp((_feet[i].Swung - asksFrom) / (1 - asksFrom), 0, 1)));
             }
 
             var heel = by.Heel * share * (_feet[i].IsDown ? 1 : (float)(1 - Smooth(Math.Min(1, 2 * _feet[i].Swung))));
@@ -466,7 +491,7 @@ public sealed partial class GaitDriver
             }
         }
 
-        _lowering.Advance(need, 1 / Math.Max(0.7, rate), seconds, Hurry);
+        _lowering.Advance(need, 1 / Math.Max(0.7, rate), seconds, Hurry, 1 + (StaysDown * steep));
         var down = new Vector3(0, (float)(sink + ((_lowering.Sunk - sink) * share)), 0);
         for (var i = 0; i < bones.Length; i++)
         {
