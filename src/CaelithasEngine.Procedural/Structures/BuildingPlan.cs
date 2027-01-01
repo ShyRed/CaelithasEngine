@@ -23,12 +23,23 @@ internal sealed class BuildingPlan
     /// <summary>How far a lintel lies on the wall at each side of its opening, in metres.</summary>
     public const float Bearing = 0.16f;
 
+    /// <summary>Below this height a wall is rubble one can step over, in metres: it has no collider, and a doorway in it is none any more.</summary>
+    public const float LeastStanding = 0.25f;
+
+    // What of a doorway stays clear before and behind its wall, and what an opening needs to be one: a child fits through, and a
+    // sill is a step at the most.
+    private const float ClearWay = 1;
+    private const float DoorWidth = 0.5f;
+    private const float DoorHeight = 1;
+    private const float DoorSill = 0.3f;
+
     // A wall that has lost less than this keeps its top as it was built.
     private const float Whole = 0.12f;
 
     private readonly StoneBuildingRecipe _recipe;
     private readonly float[] _wear;
     private readonly Piece[][] _pieces;
+    private readonly StoneOpening[] _doorways;
 
     public BuildingPlan(in StoneBuildingRecipe recipe)
     {
@@ -86,6 +97,7 @@ internal sealed class BuildingPlan
             _pieces[i] = PiecesOf(i);
         }
 
+        _doorways = DoorwaysOf();
         Piles = PilesOf();
     }
 
@@ -246,6 +258,25 @@ internal sealed class BuildingPlan
         return height;
     }
 
+    /// <summary>How far a point lies from the nearest way through a doorway that what fell leaves clear, in metres; 0 in it.</summary>
+    /// <remarks>As wide as the doorway with its splay, through the wall and <see cref="ClearWay"/> on both sides. The mound begins at its edge.</remarks>
+    public float FromDoorway(Vector2 at)
+    {
+        var nearest = float.MaxValue;
+        foreach (var door in _doorways)
+        {
+            ref readonly var wall = ref Walls[door.Wall];
+            var from = at - wall.Start;
+            var along = (from.X * wall.Forward.X) + (from.Y * wall.Forward.Y);
+            var inward = -((from.X * wall.Out.X) + (from.Y * wall.Out.Y));
+            var beside = Math.Max(Math.Abs(along - door.Along) - (door.Width * 0.5f) - door.Splay, 0);
+            var before = Math.Max(Math.Max(-ClearWay - inward, inward - _recipe.Thickness - ClearWay), 0);
+            nearest = Math.Min(nearest, MathF.Sqrt((beside * beside) + (before * before)));
+        }
+
+        return nearest;
+    }
+
     /// <summary>The rows of a square grid of so many samples, or 0 if it isn't square.</summary>
     public static int Side(int samples)
     {
@@ -392,7 +423,37 @@ internal sealed class BuildingPlan
     /// <summary>How high the lintel over an opening is.</summary>
     public static float LintelHeight(in StoneOpening opening) => Math.Clamp(0.12f + (opening.Width * 0.11f), 0.15f, 0.3f);
 
-    // What fell lies along the wall it fell from: the share that is still there as a ridge as steep as the mound's slope.
+    // The openings of a ruin one walks through: right through the wall, from the floor on, where the wall still stands at
+    // one side. Whether a lintel is left over one makes no difference.
+    private StoneOpening[] DoorwaysOf()
+    {
+        var doorways = new List<StoneOpening>();
+        foreach (var opening in _recipe.Ruin is null || _recipe.Openings.IsDefault ? [] : _recipe.Openings)
+        {
+            if (opening is not { Depth: 0, Sill: <= DoorSill, Width: >= DoorWidth, Height: >= DoorHeight } || Edges(opening) is null)
+            {
+                continue;
+            }
+
+            // The piece at its side may have come down with its lintel, so the next one counts as well.
+            var half = (opening.Width * 0.5f) + 1;
+            var stands = false;
+            foreach (var piece in _pieces[opening.Wall])
+            {
+                stands |= piece.From < opening.Along + half && piece.To > opening.Along - half && piece.Standing >= LeastStanding;
+            }
+
+            if (stands)
+            {
+                doorways.Add(opening);
+            }
+        }
+
+        return [.. doorways];
+    }
+
+    // What fell lies along the wall it fell from: the share that is still there as a ridge as steep as the mound's slope. It gets lower
+    // towards a doorway by the same slope, as if whoever goes in and out had pushed it aside, so no side of it reaches into the way.
     private ImmutableArray<Pile> PilesOf()
     {
         if (_recipe.Ruin is not { Rubble: > 0 } ruin)
@@ -409,7 +470,9 @@ internal sealed class BuildingPlan
                 var along = Walls[wall].Length * (i + 0.5f) / count;
                 var gone = Built(wall, along) - Standing(wall, along);
                 var peak = gone < 1 ? 0 : MathF.Sqrt(ruin.Rubble * (gone - 1) * _recipe.Thickness * MoundSlope);
-                piles.Add(new Pile(wall, Point(wall, along, _recipe.Thickness * 0.4f), peak < 0.15f ? 0 : peak));
+                var at = Point(wall, along, _recipe.Thickness * 0.4f);
+                peak = Math.Min(peak, MoundSlope * FromDoorway(at));
+                piles.Add(new Pile(wall, at, peak < 0.15f ? 0 : peak));
             }
         }
 
