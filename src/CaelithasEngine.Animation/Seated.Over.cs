@@ -119,29 +119,32 @@ public sealed partial class Seated
         var outside = over.Wide + (0.13f * size);
         ReadOnlySpan<float> farAt = [Springs, 0.49f, 0.615f, 0.7f, 0.785f, 0.875f, Lands];
         var (hangs, lifts, crosses, falls) = (Spline(hipsAt, hipsTo, farAt[1]), Spline(hipsAt, hipsTo, farAt[2]), Spline(hipsAt, hipsTo, farAt[3]), Spline(hipsAt, hipsTo, farAt[4]));
-        Vector3 Behind(Vector3 hip, float x, float y) => new(x, y, hip.Z - MathF.Sqrt(MathF.Max(Square(0.97f * length) - Square(hip.X - x) - Square(hip.Y - y), 0.02f * length * length)));
+
+        // How straight that leg is then, as a share of its length: it hangs straight, and its knee bends as the thigh leads over the back and the shank comes after it.
+        ReadOnlySpan<Vector3> bends = [new(0.97f, 0, 0), new(0.96f, 0, 0), new(0.9f, 0, 0), new(0.82f, 0, 0), new(0.82f, 0, 0), new(0.85f, 0, 0), new(0.8f, 0, 0)];
+        Vector3 Behind(Vector3 hip, float x, float y, float straight) => new(x, y, hip.Z - MathF.Sqrt(MathF.Max(Square(straight * length) - Square(hip.X - x) - Square(hip.Y - y), 0.02f * length * length)));
         ReadOnlySpan<Vector3> farTos =
         [
-            farStood, hangs + new Vector3(0.05f * size, -0.95f * length, -0.14f * size), Behind(lifts, outside, highest - (0.04f * size)), Behind(crosses, 0.03f, highest + (0.05f * size)),
-            Behind(falls, -outside, highest - (0.05f * size)), new(-outside - (0.05f * size), farIron.Y + (0.14f * size), farIron.Z - (0.2f * size)), farIron,
+            farStood, hangs + new Vector3(0.05f * size, -0.95f * length, -0.14f * size), Behind(lifts, outside, highest - (0.04f * size), bends[2].X), Behind(crosses, 0.03f, highest + (0.05f * size), bends[3].X),
+            Behind(falls, -outside, highest - (0.05f * size), bends[4].X), new(-outside - (0.05f * size), farIron.Y + (0.14f * size), farIron.Z - (0.2f * size)), farIron,
         ];
-        Foot(bones, near, nearFrom, nearTo, Out(Spline(nearAt, nearTos, u)), _feet[near] = Over(u, Lifts, Steps), 0);
+        Foot(bones, near, nearFrom, nearTo, Out(Spline(nearAt, nearTos, u)), _feet[near] = Over(u, Lifts, Steps), 0, 0);
         var swings = MathF.Min(Over(u, Springs, 0.55f), 1 - Over(u, 0.78f, Lands));
-        Foot(bones, far, farFrom, farTo, Out(Spline(farAt, farTos, u)), _feet[far] = Over(u, 0.6f, Lands), swings);
+        Foot(bones, far, farFrom, farTo, Out(Spline(farAt, farTos, u)), _feet[far] = Over(u, 0.6f, Lands), swings, Spline(farAt, bends, u).X);
         CarryLegs(bones);
 
-        void Foot(Span<BoneTransform> bones, int i, in BoneTransform from, in BoneTransform to, Vector3 place, float gone, float free)
+        void Foot(Span<BoneTransform> bones, int i, in BoneTransform from, in BoneTransform to, Vector3 place, float gone, float free, float straight)
         {
             var leg = _skeleton.Legs[i];
             var hip = bones[leg.Upper].Position;
             var way = place - hip;
             var stretch = way.Length() / (0.995f * length);
-            way = stretch > 1 ? way / stretch : way / MathF.Max(stretch, 0.1f) * MathF.Max(stretch, 0.975f * free);
+            way = stretch > 1 ? way / stretch : way / MathF.Max(stretch, 0.1f) * MathF.Max(stretch, straight * free);
             var down = Vector3.Normalize(way);
 
             // A leg that swings takes its foot along, toes stretched; the front of the knee is where the pelvis faces, turned with the leg.
             var along = Between(-Vector3.UnitY, down);
-            var foot = Quaternion.Slerp(Quaternion.Slerp(from.Rotation, to.Rotation, gone), Quaternion.Normalize(along * pelvis * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f)), free);
+            var foot = Quaternion.Slerp(Quaternion.Slerp(from.Rotation, to.Rotation, gone), Quaternion.Normalize(along * pelvis * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.3f)), free);
             var faces = Vector3.Transform(Vector3.Normalize(new Vector3(MathF.Sign(Hip(leg).X) * 0.25f, 0, 1)), along * pelvis);
 
             // Beside the back a knee points ahead along it and not into it; as the leg swings it points to the far side, or it would hang down into the croup.
@@ -169,7 +172,7 @@ public sealed partial class Seated
             if (over.Holds.Length > (isNear ? 0 : 1))
             {
                 held = Vector3.Lerp(frame.At + Vector3.Transform(over.Holds[isNear ? 0 : 1].At, turn), sat, takes) + new Vector3(0, 0.05f * size * MathF.Sin(MathF.PI * takes), 0);
-                holds = Over(u, 0.06f, isNear ? 0.26f : 0.32f);
+                holds = Over(u, 0.01f, isNear ? 0.2f : 0.26f);
             }
 
             if (holds > 0)

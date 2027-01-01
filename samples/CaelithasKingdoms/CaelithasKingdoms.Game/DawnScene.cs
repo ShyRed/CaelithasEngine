@@ -88,7 +88,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double SitsLower = 0.5;
 
     // How much farther behind a rider the camera stands than behind somebody on foot: 5 m for 3.5.
-    private const double FartherOnHorse = 1.43;
+    private const double FartherOnHorse = 1.5;
+
+    // How far round to the right it stands there, in degrees: straight behind, the tail hides how the horse goes.
+    private const double RoundOnHorse = 12;
 
     private const long Minute = 60_000_000;
 
@@ -240,6 +243,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // How far behind the player a Scripted Run looks from, in metres (--behind): it has the player's eyes unless it asks, whatever the settings say.
     public double? RunBehind { get; set; }
+
+    // And how far round to the right behind a horse, in degrees, in place of what one has who plays.
+    public double? RunRound { get; set; }
 
     // A horse that goes by itself, in a run that asked for one (--ride); else null.
     public HorseRide? Ride { get; set; }
@@ -1624,7 +1630,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         saddle.Steer(way, input.Pressed(KingdomsActions.Faster), input.Pressed(KingdomsActions.Slower), pace, uses);
-        _player.GoOnMount(walker, saddle, BehindMetres * FartherOnHorse, seconds);
+        _player.GoOnMount(walker, saddle, BehindMetres * FartherOnHorse, (RunRound ?? RoundOnHorse) * Degree, seconds);
         (_velocity, _turn, _ground) = (_player.Velocity, default, walker.StandHeight);
         UpdateMist(seconds);
         return true;
@@ -1980,6 +1986,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // walk is.
     private void PressGrass(bool walks)
     {
+        // Whoever rides has no feet on the ground: their horse presses it with its own.
+        if (_player.IsRiding)
+        {
+            return;
+        }
+
         var walker = _walker!;
         var feet = walker.Direction * (walker.Surface.Radius + walker.StandHeight);
         var velocity = walks ? (walker.Heading * _velocity.Y) + (Cross(walker.Heading, walker.Direction) * _velocity.X) : default;

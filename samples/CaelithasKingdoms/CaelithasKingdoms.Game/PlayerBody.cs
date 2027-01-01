@@ -301,8 +301,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
     public double3 WayOf(float2 move) => _eyes?.WayOf(move) ?? default;
 
-    // And ends it: the scene's step, and the view from the saddle, which comes round behind a mount that goes once nobody looks elsewhere.
-    public void GoOnMount(GroundCamera walker, SaddleSeat seat, double? behind, double seconds)
+    // And ends it. round: how far round to the right the camera stands, in radians: the scene's step, and the view from the saddle, which comes round behind a mount that goes once nobody looks elsewhere.
+    public void GoOnMount(GroundCamera walker, SaddleSeat seat, double? behind, double round, double seconds)
     {
         Advance(seconds);
         if (_rides is { } mount && _eyes is { } eyes)
@@ -313,7 +313,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
             }
 
             eyes.Follow(new UniversePosition(mount.Position.Frame, seat.OnSaddle), mount.Up, null, seconds);
-            StandBehind(eyes, walker, behind, seconds);
+            StandBehind(eyes, walker, behind, seconds, round);
             See(eyes, walker);
         }
 
@@ -334,7 +334,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     }
 
     // Asks for nothing in the way while the player looks from their eyes. What is in the way is what stops the player; ground never waits.
-    private void StandBehind(EyeCamera eyes, GroundCamera walker, double? distance, double seconds)
+    private void StandBehind(EyeCamera eyes, GroundCamera walker, double? distance, double seconds, double round = 0)
     {
         eyes.Camera.VerticalFieldOfView = walker.Camera.VerticalFieldOfView;
         var behind = _behind ??= new FollowCamera(eyes)
@@ -343,6 +343,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         };
         behind.IsBehind = distance is not null;
         behind.Distance = distance ?? behind.Distance;
+        behind.Round += (round - behind.Round) * (1 - Math.Exp(-seconds / 0.5));
         behind.Update(seconds);
     }
 

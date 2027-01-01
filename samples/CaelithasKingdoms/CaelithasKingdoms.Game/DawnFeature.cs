@@ -505,13 +505,17 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     {
         private readonly DawnScene _scene;
         private readonly double? _metres;
+        private readonly double? _round;
 
         public BehindStep(DawnScene scene, string value)
         {
             _scene = scene;
+            var (parts, degrees) = (value.Split(':'), 0.0);
             _metres = value == "off" ? null
-                : double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && metres is >= 1.5 and <= 6 ? metres
-                : throw new ArgumentException($"--behind needs metres from 1.5 to 6, such as --behind 3.5, or off, not '{value}'.", nameof(value));
+                : double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && metres is >= 1.5 and <= 6
+                    && (parts.Length == 1 || (parts.Length == 2 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out degrees) && degrees is >= -90 and <= 90)) ? metres
+                : throw new ArgumentException($"--behind needs metres from 1.5 to 6, such as --behind 3.5, and if wanted how many degrees round it stands behind a horse, such as 3.5:12, or off, not '{value}'.", nameof(value));
+            _round = parts.Length == 2 ? degrees : null;
         }
 
         public StepStatus Advance()
@@ -521,7 +525,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
                 return status;
             }
 
-            (_scene.RunBehind, _scene.HasBody) = (_metres, true);
+            (_scene.RunBehind, _scene.RunRound, _scene.HasBody) = (_metres, _round, true);
             return _metres is null || _scene.IsFigureMade ? StepStatus.Done : StepStatus.Waiting;
         }
     }

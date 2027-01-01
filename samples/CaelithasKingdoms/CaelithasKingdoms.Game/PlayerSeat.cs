@@ -28,7 +28,7 @@ internal abstract class PlayerSeat
     public double3? Faces => Walk?.Faces;
 
     // How quickly they turn, as PlayerFigure has it: calmly round before it, in about a second.
-    public double TurnPull => Faces is null ? PlayerFigure.TurnPull : 4.5;
+    public virtual double TurnPull => Faces is null ? PlayerFigure.TurnPull : 4.5;
 
     // What their gait goes on standing on while the seat takes them elsewhere; null for where the player is.
     public virtual FootPlace? StandsOn => null;

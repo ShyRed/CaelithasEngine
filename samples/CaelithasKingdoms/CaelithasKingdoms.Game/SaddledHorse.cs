@@ -15,7 +15,10 @@ namespace CaelithasKingdoms.Game;
 // It goes as it is told (Input), by whoever rides it or by a run, and stays where it was left. Owned by the main thread; a Frame allocates nothing once it is made.
 internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClothes clothes, double3 place, double3 heading) : IDisposable
 {
-    private const float HoofRadius = 0.1f;
+    // A hoof lays the grass flat where it stands. Legs and belly only part it, in a lane narrower than the horse.
+    private const float HoofRadius = 0.11f;
+    private const float LaneRadius = 0.28f;
+    private const float Parts = 0.3f;
 
     // As wide as its barrel, for who walks into it.
     private const float Barrel = 0.3f;
@@ -117,6 +120,11 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
         _loose?.Apply(Pose, default, wind, seconds);
         (_shown ??= horse.Show()).Put(at, Pose);
         _wears.Put(at, Pose, gravity, wind, seconds);
+        if (Speed > 0.3)
+        {
+            game.Rendering.GrassContacts.TryAdd(new GrassContact(new UniversePosition(frame, _place), _heading * Speed, LaneRadius, Parts));
+        }
+
         foreach (ref readonly var hoof in _driver!.Feet)
         {
             if (hoof.IsDown)

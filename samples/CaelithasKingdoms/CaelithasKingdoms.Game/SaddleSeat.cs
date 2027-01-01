@@ -45,6 +45,9 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
     // Where their gait stands: where they got on, until they get off somewhere else.
     public override FootPlace? StandsOn => !IsBusy ? null : player.IsRiding ? _stood : player.Feet;
 
+    // They hardly turn there, so quicker than before a bench.
+    public override double TurnPull => Faces is null ? PlayerFigure.TurnPull : 8;
+
     public override bool HasHands => Share > 0.5f;
 
     public override double AtEase => IsSitting && horse.Speed < 0.3 ? 1 : 0;
