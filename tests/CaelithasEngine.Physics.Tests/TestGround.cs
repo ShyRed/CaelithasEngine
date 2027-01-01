@@ -14,14 +14,14 @@ internal sealed class TestGround(double radius, Func<double3, double> height, Li
     public bool IsForLookingOnly => false;
 
     /// <summary>Hills some 60 m long, whose steepest slope is about the one given as rise over run.</summary>
-    public static TestGround Rolling(double radius, double slope)
+    public static TestGround Rolling(double radius, double slope, string? of = null)
     {
         const double Waves = 60 / (2 * Math.PI);
         return new TestGround(radius, d =>
         {
             var at = d * (radius / Waves);
             return slope * Waves / 2 * (Math.Sin(at.X) + Math.Sin(at.Y + 1) + Math.Sin(at.Z + 2));
-        });
+        }, of: of);
     }
 
     public HeightRange Bounds(NodeId node) => new(-100, 100);

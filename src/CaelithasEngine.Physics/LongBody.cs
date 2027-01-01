@@ -279,6 +279,7 @@ public sealed partial class LongBody
     internal void Step()
     {
         _before = (Place, _heading, _pitch, _roll);
+        IsSlipping = false;
         if (_scene.Ground is { } ground)
         {
             if (!ground.Carries(Place))
@@ -300,7 +301,7 @@ public sealed partial class LongBody
         }
 
         var pull = _scene.Gravity.At(Place);
-        (_pull, IsSlipping) = (pull.Length(), false);
+        _pull = pull.Length();
         TurnUp(pull);
         _heading = Level(_heading) ?? _heading;
         _body.SetUp(Axes.ToFloat(_up));

@@ -220,7 +220,7 @@ public sealed class Character
     [HotPath]
     internal void Step()
     {
-        _before = Place;
+        (_before, IsSlipping) = (Place, false);
         var wantsUp = _jump > 0;
         _jump = Math.Max(_jump - 1, 0);
         var liquid = LiquidSample.None;
@@ -273,7 +273,6 @@ public sealed class Character
             (way, _jump) = (Way.Fall, 0);
         }
 
-        IsSlipping = false;
         var asked = way switch
         {
             Way.Walk => Walk(Axes.ToFloat(pull)),
@@ -516,12 +515,9 @@ public sealed class Character
     {
         foreach (ref readonly var contact in _body.GetActiveContacts())
         {
-            if (contact.HadCollision && !contact.WasDiscarded && float3.Dot(contact.SurfaceNormal, _up) >= WallRise)
+            if (contact.HadCollision && !contact.WasDiscarded && float3.Dot(contact.SurfaceNormal, _up) >= WallRise && !_scene.IsGround(contact.BodyB))
             {
-                if (!_scene.IsGround(contact.BodyB))
-                {
-                    return false;
-                }
+                return false;
             }
         }
 
