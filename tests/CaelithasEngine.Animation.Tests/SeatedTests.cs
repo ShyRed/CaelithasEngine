@@ -269,17 +269,23 @@ public sealed class SeatedTests
         var (skeleton, names, _) = Body(1.74f);
         Assert.Contains("exit", Assert.Throws<ArgumentException>("seat", () => new Seated(skeleton, names, new Seat(default) { Exits = [] })).Message, StringComparison.Ordinal);
         Assert.Contains("2 legs", Assert.Throws<ArgumentException>("seat", () => new Seated(skeleton, names, new Seat(default) { Feet = [default] })).Message, StringComparison.Ordinal);
+        var astride = new SeatExit(Vector3.UnitX) { Over = new SeatOver(0.1f, 0.3f) };
+        Assert.Contains("both feet", Assert.Throws<ArgumentException>("seat", () => new Seated(skeleton, names, new Seat(default) { Exits = [astride] })).Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Apply_WhileItSitsDown_AllocatesNothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Apply_WhileItSitsDown_AllocatesNothing(bool isAstride)
     {
         var (skeleton, names, _) = Body(1.74f);
-        var (seated, pose) = (new Seated(skeleton, names, new Seat(default)), new Pose(skeleton));
-        var thing = new double3(0, Radius + 0.45, 0);
+        var seat = new Seat(default);
+        seat = isAstride ? seat with { Feet = [new(0.35f, -0.67f, 0.07f), new(-0.35f, -0.67f, 0.07f)], Exits = [new SeatExit(new Vector3(0.68f, 0, 0), -Vector3.UnitX) { Over = new SeatOver(0.1f, 0.3f) { Holds = [new(new(0, 0, 0.3f)), new(new(0, 0, 0.1f))] } }] } : seat;
+        var (seated, pose) = (new Seated(skeleton, names, seat), new Pose(skeleton));
+        var thing = new double3(0, Radius + (isAstride ? 1.5 : 0.45), 0);
         pose.PutAt(seated.Stand(0, thing, doubleQuat.Identity, Level).Place, new double3(0, 0, 1));
         seated.SitDown();
-        Allocations.AssertNone(() => seated.Apply(pose, thing, doubleQuat.Identity, 1e-3, Level), runs: 200);
+        Allocations.AssertNone(() => seated.Apply(pose, thing, doubleQuat.Identity, 1e-2, Level), runs: 200);
     }
 
     // Of 0 m: a Stone Walker.

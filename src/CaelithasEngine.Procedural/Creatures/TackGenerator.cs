@@ -65,7 +65,16 @@ public sealed record TackHanging(string Name, ImmutableArray<string> Bones, Vect
 /// <param name="At">Where they sit: the seat's top under the middle of the hips.</param>
 /// <param name="Hands">Where the hands are, the left one first; empty for somebody who holds nothing.</param>
 /// <param name="Feet">Where the soles go in the stirrups, the left one first; empty without any.</param>
-public sealed record TackRider(string Saddle, string Bone, Vector3 At, ImmutableArray<Vector3> Hands, ImmutableArray<Vector3> Feet);
+/// <param name="On">How one gets on at the left; the right is the same mirrored.</param>
+public sealed record TackRider(string Saddle, string Bone, Vector3 At, ImmutableArray<Vector3> Hands, ImmutableArray<Vector3> Feet, TackWayOn On);
+
+/// <summary>What a rider has to get over onto a saddle from the left, measured on skin and saddle. Places are as in <see cref="TackRider"/>.</summary>
+/// <param name="Stand">Where they stand before it, on the ground beneath the body at rest: under the stirrup, as far out as their legs want it.</param>
+/// <param name="Clear">How high what a leg swings over behind the seat is, above <see cref="TackRider.At"/>: cantle, croup, spikes.</param>
+/// <param name="Wide">How far out the side reaches beside the seat, with what it wears.</param>
+/// <param name="Ahead">A hold on top of the body before the saddle, for the hand of this side: a mane, a neck.</param>
+/// <param name="Front">A hold on top of the saddle's front, for the other hand.</param>
+public sealed record TackWayOn(Vector3 Stand, float Clear, float Wide, Vector3 Ahead, Vector3 Front);
 
 /// <summary>The Generator of what a body wears to be ridden, led or loaded (docs/design/tack.md): a mesh laid on its own skin, and the bones its reins and stirrups swing by. All of its output is for looks.</summary>
 /// <remarks>What is hard sits on one bone; pad, flaps and straps go with the skin beneath them. The animal's own mesh and bones stay as they are.</remarks>
@@ -99,7 +108,7 @@ public sealed class TackGenerator : Generator<TackRecipe, TackBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 1;
+    public override int LookRevision => 2;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The animal's plan is broken, or the tack lies on a part it hasn't, has a number out of its range, or runs over something that sticks out.</exception>
@@ -130,6 +139,6 @@ public sealed class TackGenerator : Generator<TackRecipe, TackBundle>
         }
 
         var skeleton = new Skeleton(bones.ToImmutable(), animal.Skeleton.Legs, animal.Skeleton.Head);
-        return new TackBundle(MeshBundle.Create(levels, new DetailBudgets(most[0], most[1], most[2], most[3]), PhysicsDescription.None, joints: skeleton.Joints), skeleton, new BoneNames(names.ToImmutable()), lines, lay.Riders(), lay.Body(bones));
+        return new TackBundle(MeshBundle.Create(levels, new DetailBudgets(most[0], most[1], most[2], most[3]), PhysicsDescription.None, joints: skeleton.Joints), skeleton, new BoneNames(names.ToImmutable()), lines, lay.Riders(levels[0]), lay.Body(bones));
     }
 }

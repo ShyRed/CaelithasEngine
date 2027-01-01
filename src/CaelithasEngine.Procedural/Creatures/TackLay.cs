@@ -134,7 +134,8 @@ internal sealed class TackLay
     public ImmutableArray<BodyCapsule> Body(ImmutableArray<Bone>.Builder bones) =>
         _on.Capsules(bones, (a, b, thick) => _ropes.Exists(rope => Math.Min(Near(rope.Joints[0], a, b), Near(rope.Joints[^1], a, b)) < LengthOf(rope.Joints) + thick));
 
-    public ImmutableArray<TackRider> Riders()
+    // nearest: all of it as made, to measure what stands in a rider's way.
+    public ImmutableArray<TackRider> Riders(DetailLevel nearest)
     {
         var riders = ImmutableArray.CreateBuilder<TackRider>();
         foreach (var (saddle, back, bone, _, seat) in _saddles)
@@ -147,10 +148,80 @@ internal sealed class TackLay
             var (joint, at, other) = (_on.Skeleton.Bones[bone].Position, SeatAt(saddle, back, sits, 0, Sits).Top, new Vector3(-1, 1, 1));
             var irons = _ropes.Find(rope => rope.Stirrups is not null && rope.Seat == seat);
             riders.Add(new TackRider(
-                saddle.Name, _on.Names[bone], at - joint, saddle.Hands is { } hand ? [at + hand - joint, ((at + hand) * other) - joint] : [], irons is null ? [] : [irons.Joints[^1] - joint, (irons.Joints[^1] * other) - joint]));
+                saddle.Name, _on.Names[bone], at - joint, saddle.Hands is { } hand ? [at + hand - joint, ((at + hand) * other) - joint] : [], irons is null ? [] : [irons.Joints[^1] - joint, (irons.Joints[^1] * other) - joint],
+                WayOn(nearest, at, irons?.Joints[^1] ?? (at + new Vector3(HipsOf(saddle.Rider) * 0.4f, -0.7f * HipsOf(saddle.Rider), 0)), HipsOf(saddle.Rider), joint)));
         }
 
         return riders.ToImmutable();
+
+        static float HipsOf(float height) => 0.52f * height;
+    }
+
+    // How one gets on at the left. hips: how high the hips of its rider are as they stand, which all lengths here go by.
+    private TackWayOn WayOn(DetailLevel nearest, Vector3 at, Vector3 iron, float hips, Vector3 joint)
+    {
+        var (clear, wide, front) = (at.Y, 0f, at.Y);
+        var ahead = new Vector3(0.05f, at.Y, at.Z + (0.26f * hips));
+        for (var v = 0; v < nearest.Vertices.Length; v++)
+        {
+            // What hangs gives way.
+            if (nearest.Weights[v][0].Bone < _on.Skeleton.Bones.Length)
+            {
+                Meet(nearest.Vertices[v].Position);
+            }
+        }
+
+        // The skin over a leg's whole way behind the seat, and beside it.
+        for (var z = at.Z - (1.05f * hips); z < at.Z + (0.35f * hips); z += 0.03f)
+        {
+            for (var x = 0f; x < 0.13f * hips; x += 0.03f)
+            {
+                if (Inside(x, z) is { } inside)
+                {
+                    Meet(Exit(inside, Vector3.UnitY));
+                }
+            }
+
+            for (var y = at.Y - (0.65f * hips); y < at.Y; y += 0.04f)
+            {
+                if (Distance(new Vector3(0, y, z)) < 0)
+                {
+                    Meet(Exit(new Vector3(0, y, z), Vector3.UnitX));
+                }
+            }
+        }
+
+        // A palm's middle is a little over what it lies on.
+        var palm = new Vector3(0, 0.02f, 0);
+        return new TackWayOn(
+            new Vector3(iron.X + (0.36f * hips), 0, iron.Z - (0.13f * hips)) - joint, clear - at.Y, wide, ahead + palm - joint, new Vector3(0.02f, front, at.Z + (0.14f * hips)) + palm - joint);
+
+        void Meet(Vector3 place)
+        {
+            var off = place.Z - at.Z;
+            if (MathF.Abs(place.X) < 0.13f * hips)
+            {
+                clear = off > -1.05f * hips && off < -0.1f * hips ? MathF.Max(clear, place.Y) : clear;
+                front = off > 0.08f * hips && off < 0.2f * hips ? MathF.Max(front, place.Y) : front;
+                ahead.Y = MathF.Abs(place.Z - ahead.Z) < 0.035f ? MathF.Max(ahead.Y, place.Y) : ahead.Y;
+            }
+
+            wide = MathF.Abs(off) < 0.33f * hips && place.Y > at.Y - (0.65f * hips) ? MathF.Max(wide, MathF.Abs(place.X)) : wide;
+        }
+
+        // A place in the body under its back.
+        Vector3? Inside(float x, float z)
+        {
+            for (var y = at.Y; y > at.Y - (0.6f * hips); y -= 0.04f)
+            {
+                if (Distance(new Vector3(x, y, z)) < 0)
+                {
+                    return new Vector3(x, y, z);
+                }
+            }
+
+            return null;
+        }
     }
 
     // All of a Detail Level.
