@@ -159,6 +159,9 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     private const int GroundSamples = SurfaceChunk.Samples * SurfaceChunk.Samples;
     private const int GroundBytes = GroundSamples * 16;
+
+    // A Grass Contact this far above or below the ground still presses where the grass is lower or bare, in metres: a foot's own height, and what a step sinks or lifts it.
+    private const float LeastReach = 0.25f;
     private const int SliceBytes = FieldBytes + GroundBytes;
     private const int BladeBytes = GrassLists.BladeBytes;
     private const int CountWords = 33;
@@ -507,6 +510,47 @@ internal sealed unsafe class GrassDraw : IDisposable
         }
 
         _arrived.Clear();
+    }
+
+    // Whether a place, from the centre of a body in its axes, is in the grass or near enough to press it: no farther above or below the ground than the blades are high there. It is the ground the blades stand
+    // on, from the CPU copy they were uploaded from, which is also what Characters stand on. Where no grass draws nothing is there to tell, and it is let through.
+    [HotPath]
+    public bool Reaches(UniversePosition centre, double3 place)
+    {
+        var distance = Math.Sqrt((place.X * place.X) + (place.Y * place.Y) + (place.Z * place.Z));
+        if (!(distance > 0))
+        {
+            return false;
+        }
+
+        var direction = place * (1 / distance);
+        var face = CubeSphere.FaceOf(direction, out var s, out var t);
+        foreach (var slice in _drawn)
+        {
+            var node = slice.Node;
+            if (node.Face != face || slice.Layer!.Centre != centre)
+            {
+                continue;
+            }
+
+            // Where it is on the Node, in quads.
+            var side = (double)(1L << node.Level);
+            var (x, y) = (((s * side) - node.X) * SurfaceChunk.Quads, ((t * side) - node.Y) * SurfaceChunk.Quads);
+            if (x < 0 || y < 0 || x > SurfaceChunk.Quads || y > SurfaceChunk.Quads)
+            {
+                continue;
+            }
+
+            var (i, j) = (Math.Min((int)x, SurfaceChunk.Quads - 1), Math.Min((int)y, SurfaceChunk.Quads - 1));
+            var points = MemoryMarshal.Cast<byte, float4>(slice.Staged.AsSpan(FieldBytes, GroundBytes));
+            var at = (j * SurfaceChunk.Samples) + i;
+            var ground = BladePlacement.OnQuad(points[at].XYZ, points[at + 1].XYZ, points[at + SurfaceChunk.Samples].XYZ, points[at + SurfaceChunk.Samples + 1].XYZ, (float)(x - i), (float)(y - j));
+            var above = ((place.X - slice.Offset.X - ground.X) * direction.X) + ((place.Y - slice.Offset.Y - ground.Y) * direction.Y) + ((place.Z - slice.Offset.Z - ground.Z) * direction.Z);
+            BladePlacement.Texel(MemoryMarshal.Cast<byte, uint2>(slice.Staged.AsSpan(0, FieldBytes)), (float)x * BladePlacement.TileTexels, (float)y * BladePlacement.TileTexels, out _, out var height);
+            return Math.Abs(above) <= Math.Max(height, LeastReach);
+        }
+
+        return true;
     }
 
     // In the Views pass's Prepare, once the groups' rows are known: the node table, and the gust field's offset from

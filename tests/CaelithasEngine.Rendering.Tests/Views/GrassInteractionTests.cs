@@ -61,6 +61,15 @@ public sealed class GrassInteractionTests : IDisposable
         var way = Normalize(Cross(walker.Heading, walker.Direction));
         var middle = Foot(walker.Direction * Ground.Radius + (walker.Heading * 3));
         var outwards = walker.Heading;
+
+        // Someone on a bridge over it and someone in a cave below it leave it standing.
+        foreach (var above in new[] { 1.5, -1.5 })
+        {
+            Assert.True(contacts.TryAdd(new GrassContact(centre with { Offset = middle + (walker.Direction * above) }, default, Radius)));
+        }
+
+        host.Client.RunFrame();
+        Assert.Equal((0, 0), (field.Contacts, field.Passes));
         Assert.True(contacts.TryAdd(new GrassContact(centre with { Offset = Foot(middle + (way * 0.5)) }, way * 4, Radius)));
         host.Time.Advance(TimeSpan.FromSeconds(0.25));
         var pressed = Shoot(host, folder, "grass-contact");
@@ -99,7 +108,7 @@ public sealed class GrassInteractionTests : IDisposable
         Goldens.AssertAlike(Shoot(host, folder, "calm"), untouched, "Grass after the wind against untouched grass");
 
         field.Probing = false;
-        var foot = new GrassContact(centre with { Offset = middle }, way, Radius);
+        var foot = new GrassContact(centre with { Offset = middle + (walker.Direction * 0.2) }, way, Radius);
         var full = 0;
         Allocations.AssertNone(
             () =>

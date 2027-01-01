@@ -218,8 +218,12 @@ internal static class BladePlacement
     public static float3 OnGround(ReadOnlySpan<float3> ground, int x, int y, float u, float v)
     {
         Corners(ground, x, y, out var p00, out var p10, out var p01, out var p11);
-        return u >= v ? p00 + ((p10 - p00) * u) + ((p11 - p10) * v) : p00 + ((p11 - p01) * u) + ((p01 - p00) * v);
+        return OnQuad(p00, p10, p01, p11, u, v);
     }
+
+    /// <summary>The same point from the quad's four corners.</summary>
+    public static float3 OnQuad(float3 p00, float3 p10, float3 p01, float3 p11, float u, float v) =>
+        u >= v ? p00 + ((p10 - p00) * u) + ((p11 - p10) * v) : p00 + ((p11 - p01) * u) + ((p01 - p00) * v);
 
     /// <summary>A 32-bit hash of two words (PCG's output on a combined state), as grass.slang's.</summary>
     public static uint Hash(uint a, uint b)
@@ -233,7 +237,7 @@ internal static class BladePlacement
     private static float Unit(uint h) => (h >> 8) * (1f / 16777216);
 
     // The field's density and height at a texel position, bilinear.
-    private static void Texel(ReadOnlySpan<uint2> field, float fx, float fy, out float density, out float height)
+    internal static void Texel(ReadOnlySpan<uint2> field, float fx, float fy, out float density, out float height)
     {
         var i = Math.Min((int)fx, FieldSide - 2);
         var j = Math.Min((int)fy, FieldSide - 2);
