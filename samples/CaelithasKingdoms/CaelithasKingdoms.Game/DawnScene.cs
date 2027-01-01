@@ -124,7 +124,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private WalkMark _athome;
     private Trip? _trip;
     private TerrainOptions? _groundOptions;
-    private TerrainMaterial? _groundMaterial;
+
+    // The ground's material as High has it, and as Low does (GroundOf).
+    private TerrainMaterial? _fullGround;
     private TerrainMaterial? _evenGround;
     private DirectionalLight _menuLight;
     private Wind _menuWind;
@@ -439,18 +441,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var scale = Math.Max(1, renderer.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
         var pixelError = Math.Min(8, scale / 60);
         var options = new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = SwingSeconds is not null, ChangeSeconds = SwingSeconds ?? 2 };
-        var material = new TerrainMaterial
-        {
-            Shore = Layer(Soil),
-            Flat = Layer(StonyGrass),
-            Steep = Layer(Rock),
-
-            // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
-            // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
-            Sward = Meadow,
-        };
-        (_groundOptions, _groundMaterial, _evenGround) = (options, material, null);
-        material = GroundOf(QualityLevel.Of(DrawnGraphics));
+        (_groundOptions, _fullGround, _evenGround) = (options, null, null);
+        var material = GroundOf(QualityLevel.Of(DrawnGraphics));
 
         // At home nothing of the other worlds is drawn: from there the moon is a disc in the sky.
         _game.BodyDrawing.IsOn = IsOnBody;
@@ -748,7 +740,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (!ReferenceEquals(_dustOf, _away))
         {
             _dustOf = _away;
-            Effects.Arrive(_away, _away is { } there && _groundMaterial is { } home ? WorldGrounds.Of(there.Kind, home) : null);
+            Effects.Arrive(_away, _away is { } there && _groundOptions is not null ? WorldGrounds.Of(there.Kind, GroundOf(QualityLevel.Of(DrawnGraphics))) : null);
         }
 
         if (Effects.IsShowing)
@@ -809,20 +801,28 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 renderer, _game.Assets.Cache, _game.Generation, _placedOn!, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
                 _game.Logging.CreateLogger("CaelithasKingdoms.Forest"), _wallPlace is null || _towerPlace is null ? [] : [.. _wallPlace.Strips, .. _towerPlace.Strips, .. _guardPlace?.Strips ?? []]);
             PlacedQuality = quality;
-            if (_terrain is { Material: { } material } terrain)
-            {
-                // The far forest starts where this Quality's trees end.
-                var ground = GroundOf(quality);
-                terrain.Material = material with { Shore = ground.Shore, Flat = ground.Flat, Steep = ground.Steep, FarField = FarField(quality) };
-            }
+            // The far forest starts where this Quality's trees end.
+            _terrain?.Material = GroundOf(quality) with { FarField = FarField(quality) };
         }
     }
 
-    // The ground's layers. A Quality without hexagons takes the even copies of the colours, whose repeat draws no grid (assets/cook.settings.json); loaded with
-    // the first that asks.
-    private TerrainMaterial GroundOf(in QualityLevel quality) => quality.HexTiling
-        ? _groundMaterial!
-        : _evenGround ??= _groundMaterial! with { Shore = Layer(Soil, isEven: true), Flat = Layer(StonyGrass, isEven: true), Steep = Layer(Rock, isEven: true) };
+    // The ground with its layers. A Quality without hexagons takes the even copies of the colours, whose repeat draws no grid (assets/cook.settings.json).
+    // Each is loaded with the first Quality that asks.
+    private TerrainMaterial GroundOf(in QualityLevel quality)
+    {
+        return quality.HexTiling ? _fullGround ??= Layered(isEven: false) : _evenGround ??= Layered(isEven: true);
+
+        TerrainMaterial Layered(bool isEven) => new()
+        {
+            Shore = Layer(Soil, isEven),
+            Flat = Layer(StonyGrass, isEven),
+            Steep = Layer(Rock, isEven),
+
+            // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
+            // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
+            Sward = Meadow,
+        };
+    }
 
     // Another world's ground. Nothing grows there that would hide its textures' repeat, so they are read through hexagons where the Quality
     // does, and patches vary all of it from where the home's begin. Without hexagons the patches begin near by, in place of what repeats:
@@ -2009,7 +2009,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private static bool Settled(Handle<Texture> texture) => texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);
 
-    private TerrainLayer Layer(string stem, bool isEven = false) =>
+    private TerrainLayer Layer(string stem, bool isEven) =>
         new(_game.Assets.Load<Texture>(stem + (isEven ? "_diff_1k.jpg.even.ktx2" : "_diff_1k.jpg.ktx2")), _game.Assets.Load<Texture>(stem + "_nor_gl_1k.jpg.ktx2"));
 
     // A direction at an altitude and azimuth from a point, in the body-fixed frame: HomeSky's east and north there.
