@@ -156,8 +156,8 @@ public sealed class Material
     /// </summary>
     public bool Foliage { get; init; }
 
-    /// <summary>Gets whether it is one thin layer close over something, such as hair on a neck. Contact shadows then take it for a few centimetres thick instead of for a solid thing, and darken less.</summary>
-    /// <remarks>Not for grass or leaves: in dense ones the layer one sees stands in for those hidden behind it. Its shadow in the shadow maps is the same.</remarks>
+    /// <summary>Gets whether it is one thin layer close over something, such as hair on a neck or leaves before a trunk. Contact shadows then take it for a few centimetres thick instead of for a solid thing, and darken less.</summary>
+    /// <remarks>Not for grass: in a dense meadow the blades one sees stand in for those hidden behind them, and the ground would be too light. Its shadow in the shadow maps is the same.</remarks>
     public bool Thin { get; init; }
 
     /// <summary>sRGB base colour and linear alpha.</summary>
