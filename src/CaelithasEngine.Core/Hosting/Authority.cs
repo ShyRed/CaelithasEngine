@@ -194,16 +194,25 @@ public sealed partial class Authority : IDisposable
         _thread.Start();
     }
 
-    // Waits until the Authority thread has run every Tick due by a time on the game's clock, which must stand still
-    // meanwhile. The first of several such calls counts Ticks from one Frame step before it. Returns at once when no such
-    // thread runs, and as soon as it ends.
+    // Counts Ticks anew from a time on the game's clock. The Frame's thread asks for it while the stepped clock still
+    // stands at that time, before its first move: then whoever sees the clock moved also finds the restart (see Loop).
     [HotPath]
-    internal void CatchUp(long timestamp, bool isFirst)
+    internal void RestartFrom(long timestamp)
     {
         if (_thread is not null)
         {
-            var step = (long)Math.Round(_game.Clock.Step.Ticks * (double)_game.Time.TimestampFrequency / TimeSpan.TicksPerSecond);
-            _wake.CatchUp(timestamp, isFirst ? timestamp - step : null);
+            _wake.RestartFrom(timestamp);
+        }
+    }
+
+    // Waits until the Authority thread has run every Tick due by a time on the game's clock, which must stand still
+    // meanwhile. Returns at once when no such thread runs, and as soon as it ends.
+    [HotPath]
+    internal void CatchUp(long timestamp)
+    {
+        if (_thread is not null)
+        {
+            _wake.CatchUp(timestamp);
         }
     }
 
@@ -234,12 +243,18 @@ public sealed partial class Authority : IDisposable
         {
             while (!_game.Stopping.IsCancellationRequested)
             {
+                // The time first, then the restart, as the Frame's thread asks for the restart and then moves the clock. The
+                // other way round, a Tick that the first step made due could run before the restart and again after it.
+                var now = _game.Time.GetTimestamp();
                 if (wake.TakeRestart() is { } from)
                 {
                     clock.Restart(from);
+
+                    // The time read before may still be the real clock's, ahead of the stepped one.
+                    now = _game.Time.GetTimestamp();
                 }
 
-                var due = clock.TakeDueTicks();
+                var due = clock.TakeTicksDueAt(now);
                 if (due > 0)
                 {
                     // Held across back-to-back catch-up batches, released by the first batch of one Tick.
@@ -397,17 +412,20 @@ public sealed partial class Authority : IDisposable
             }
         }
 
-        // From the Frame's thread.
-        public void CatchUp(long timestamp, long? restart)
+        // From the Frame's thread, as CatchUp.
+        public void RestartFrom(long timestamp)
         {
             lock (_gate)
             {
-                if (restart is not null)
-                {
-                    // What was reached on the real clock doesn't count: a stepped one may start behind it.
-                    (_restart, _reached) = (restart, long.MinValue);
-                }
+                // What was reached on the real clock doesn't count: a stepped one may start behind it.
+                (_restart, _reached) = (timestamp, long.MinValue);
+            }
+        }
 
+        public void CatchUp(long timestamp)
+        {
+            lock (_gate)
+            {
                 _set = true;
                 Monitor.PulseAll(_gate);
                 while (_runs && _reached < timestamp)
