@@ -96,6 +96,9 @@ internal sealed class RiverSight
     /// <summary>What is drawn.</summary>
     public ISurface Ground => _ground;
 
+    /// <summary>What its far Nodes are told of their rivers.</summary>
+    public RiverLines Lines => _field.Lines!;
+
     /// <summary>Why a stretch isn't drawn.</summary>
     public enum Cause
     {

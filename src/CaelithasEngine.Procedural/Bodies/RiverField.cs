@@ -76,7 +76,8 @@ internal sealed class RiverField
     /// <param name="share">How far water has shaped the hills, over 0 to 1 (<see cref="ShareOf"/>).</param>
     /// <param name="lakes">Its lakes with water; null for none.</param>
     /// <param name="hasSea">Whether ground under level zero is sea, but for what lakes say.</param>
-    public RiverField(Seed seed, double radius, int fineSize, BodyWaters? waters, double share = 1, LakeField? lakes = null, bool hasSea = true)
+    /// <param name="leastFar">As <see cref="BodyList.LeastFarRiver"/>.</param>
+    public RiverField(Seed seed, double radius, int fineSize, BodyWaters? waters, double share = 1, LakeField? lakes = null, bool hasSea = true, double leastFar = RiverLines.UsualLeast)
     {
         (Share, Lakes, FineSize, _sea) = (share, lakes, fineSize, hasSea ? 0 : double.NegativeInfinity);
         var own = seed.Derive("valleys");
@@ -87,7 +88,7 @@ internal sealed class RiverField
         {
             _large = new RiverCells(waters.Ends, waters.NodeIn, fineSize);
             _rivers = new RiverStretches(_large, radius, _size, fineSize, own);
-            Lines = new RiverLines(_large, radius, _size, fineSize);
+            Lines = new RiverLines(_large, radius, _size, fineSize, leastFar);
         }
     }
 

@@ -258,7 +258,9 @@ internal static class RiverGround
 
     // What a Node is told of its rivers where its samples lie too far apart to find them (RiverLines); null where they find them.
     private static RiverLines.Desk? LinesOf(IRiverGround ground, NodeId node, int step) =>
-        ground.Rivers?.Lines is { } lines && lines.AreFor(RockyGround.GridOf(node.Level, step)) ? lines.Lay(node, step, ground.Small(CubeSphere.LatticeDirection(node, 1, 1, 2))) : null;
+        ground.Rivers?.Lines is { } lines && lines.AreFor(RockyGround.GridOf(node.Level, step))
+            ? lines.Lay(node, step, ground.Rivers.HoldsSmall(node.Level + 1) ? ground.Small(CubeSphere.LatticeDirection(node, 1, 1, 2)) : null, ground.Rivers.HoldsSmall(node.Level))
+            : null;
 
     private static void Tell(IRiverGround ground, RiverLines.Desk? lines, int i, int j, double height, ref RiverWater water)
     {

@@ -24,8 +24,10 @@ internal sealed class RiverLines
     // Metres between points, on a body of Earth's cells, from which on a brook's banks no longer reach all corners of a triangle it runs through.
     private const double From = 60;
 
-    // Narrower rivers than this share of the grid aren't drawn, from twice it on they are as wide as they are, and from half of it on they are known.
-    private const double Least = 1.0 / 96;
+    /// <summary>What is usual for how narrow a river may be to be drawn, as a share of the distance between a Node's points.</summary>
+    /// <remarks>Rivers from twice as wide on are drawn as wide as they are, and from half as wide on they are known, so that they fade in on the next finer
+    /// grid.</remarks>
+    public const double UsualLeast = 1.0 / 96;
 
     // In steps of the grid: how far from its edge a river is told of, over which way around its turning point it is of both kinds, how far it goes on along the
     // one it joins, and how long its straight pieces are, along its bends and along its course.
@@ -55,14 +57,16 @@ internal sealed class RiverLines
     private readonly double _radius;
     private readonly double _from;
     private readonly double _widest;
+    private readonly double _least;
 
     /// <param name="large">The body's large rivers.</param>
     /// <param name="radius">The body's radius, in metres.</param>
     /// <param name="size">How large its cells are against Earth's (<see cref="RiverField.Size"/>).</param>
     /// <param name="fineSize">Its fine cells along a face.</param>
-    public RiverLines(RiverCells large, double radius, double size, int fineSize)
+    /// <param name="least">How narrow a river may be to be drawn (<see cref="BodyList.LeastFarRiver"/>).</param>
+    public RiverLines(RiverCells large, double radius, double size, int fineSize, double least = UsualLeast)
     {
-        (_large, _grid, _radius, _from) = (large, BodyGrid.Whole(fineSize), radius, From * size);
+        (_large, _grid, _radius, _from, _least) = (large, BodyGrid.Whole(fineSize), radius, From * size, least);
         var rivers = large.Ends.Rivers;
         for (var node = 0; node < rivers.Nodes; node++)
         {
@@ -80,18 +84,19 @@ internal sealed class RiverLines
     /// <param name="node">The Node.</param>
     /// <param name="step">As <see cref="SurfaceChunk.GridStep"/>.</param>
     /// <param name="small">The small rivers of the region it lies in; null for none.</param>
+    /// <param name="showsSmall">Whether those are drawn. If not they are known, so that they fade in on the next finer grid.</param>
     [HotPath]
-    public Desk Lay(NodeId node, int step, RiverCells? small)
+    public Desk Lay(NodeId node, int step, RiverCells? small, bool showsSmall)
     {
         var desk = _desk ?? Open();
         var spacing = DetailView.Spacing(_radius, node.Level);
-        desk.Begin(node, _radius, spacing, step * spacing);
-        if (_widest >= 0.5 * Least * desk.Grid)
+        desk.Begin(node, _radius, spacing, step * spacing, _least);
+        if (_widest >= 0.5 * _least * desk.Grid)
         {
-            Take(desk, _large);
+            Take(desk, _large, isShown: true);
             if (small is not null)
             {
-                Take(desk, small);
+                Take(desk, small, showsSmall);
             }
         }
 
@@ -102,8 +107,9 @@ internal sealed class RiverLines
     private static Desk Open() => _desk = new Desk();
 
     // The reaches that can come near the Node, river by river.
-    private void Take(Desk desk, RiverCells cells)
+    private void Take(Desk desk, RiverCells cells, bool isShown)
     {
+        desk.IsShown = isShown;
         var (ends, size, node) = (cells.Ends, _grid.Size, desk.Node);
         var around = RiverStretches.Look + (int)Math.Ceiling((Reach + GoesOn) * desk.Grid * size / (Math.PI / 2 * _radius));
         var side = size / (double)(1L << node.Level);
@@ -125,7 +131,7 @@ internal sealed class RiverLines
         var (rivers, last) = (ends.Rivers, -1);
         foreach (var from in desk.Found)
         {
-            if (!ends.HasWater(from) || RiverShape.WidthOf(rivers.MostOf(from)) < 0.5 * Least * desk.Grid)
+            if (!ends.HasWater(from) || RiverShape.WidthOf(rivers.MostOf(from)) < 0.5 * _least * desk.Grid)
             {
                 continue;
             }
@@ -194,7 +200,7 @@ internal sealed class RiverLines
         for (var k = 0; k <= steps; k++)
         {
             var t = reach.End * k / steps;
-            var width = RiverShape.WidthOf(WaterAt(reach, t, arms));
+            var width = RiverShape.WidthOf(WaterAt(reach, t, arms)) * desk.Swells[k];
             desk.Go(desk.Laid[k], width, along + (t * length), isFirst: k == 0, isSpring: k == 0 && isSpring);
         }
     }
@@ -276,7 +282,7 @@ internal sealed class RiverLines
         steps = desk.Places(arm, out _);
         for (var k = 0; k <= steps; k++)
         {
-            desk.Go(desk.Laid[k], width, Nowhere, isFirst: first < 0 && k == 0, isSpring: first < 0 && k == 0);
+            desk.Go(desk.Laid[k], width * desk.Swells[k], Nowhere, isFirst: first < 0 && k == 0, isSpring: first < 0 && k == 0);
         }
 
         Follow(desk, ends, node, of.To, width, Nowhere);
@@ -297,12 +303,14 @@ internal sealed class RiverLines
         private double3[] _laid = new double3[256];
         private double3[] _course = new double3[256];
         private double[] _at = new double[256];
+        private double[] _swells = new double[256];
         private double3 _right;
         private double3 _up;
         private double3 _out;
         private double3 _middle;
         private double _half;
         private double _spacing;
+        private double _least;
         private (double3 Place, double Width, double Along, bool IsSpring) _last;
         private bool _hasLast;
         private (double3 From, double3 To, double Width, double WidthTo, double Along, double AlongTo, bool IsSpring) _piece;
@@ -317,11 +325,17 @@ internal sealed class RiverLines
         /// <summary>Metres between two samples that are drawn.</summary>
         internal double Grid { get; private set; }
 
+        /// <summary>Whether the rivers laid from now on are drawn, or only known.</summary>
+        internal bool IsShown { get; set; }
+
         internal ReadOnlySpan<double3> Laid => _laid;
 
-        internal void Begin(NodeId node, double radius, double spacing, double grid)
+        /// <summary>At each place of <see cref="Laid"/> how many times as wide as its water asks for the river is by its banks: as far as its bends show.</summary>
+        internal ReadOnlySpan<double> Swells => _swells;
+
+        internal void Begin(NodeId node, double radius, double spacing, double grid, double least)
         {
-            (Node, Radius, _spacing, Grid) = (node, radius, spacing, grid);
+            (Node, Radius, _spacing, Grid, _least) = (node, radius, spacing, grid, least);
             _lines.AsSpan().Clear();
             _narrow.AsSpan().Clear();
             _count.AsSpan().Clear();
@@ -367,7 +381,7 @@ internal sealed class RiverLines
             var steps = Math.Max(1, (int)Math.Ceiling(reach.End * length / (Grid * (bends > 0 ? AlongBends : AlongCourse))));
             if (_laid.Length <= steps)
             {
-                (_laid, _course, _at) = (new double3[2 * steps], new double3[2 * steps], new double[2 * steps]);
+                (_laid, _course, _at, _swells) = (new double3[2 * steps], new double3[2 * steps], new double[2 * steps], new double[2 * steps]);
             }
 
             for (var k = 0; k <= steps; k++)
@@ -377,9 +391,16 @@ internal sealed class RiverLines
 
             var at = _at.AsSpan(0, steps + 1);
             var laid = _laid.AsSpan(0, steps + 1);
+            var swells = _swells.AsSpan(0, steps + 1);
+            swells.Fill(1);
             if (bends > 0)
             {
                 reach.Lay(at, laid);
+                reach.Swell(at, swells);
+                foreach (ref var swell in swells)
+                {
+                    swell = 1 + ((swell - 1) * bends);
+                }
             }
 
             if (bends < 1)
@@ -494,12 +515,12 @@ internal sealed class RiverLines
                 ref var near = ref _near[index];
                 var full = near.Width;
                 near.IsThere = false;
-                if (full < 0.5 * Least * Grid)
+                if (full < 0.5 * _least * Grid)
                 {
                     continue;
                 }
 
-                var share = Math.Clamp((full / (Least * Grid)) - 1, 0, 1);
+                var share = IsShown ? Math.Clamp((full / (_least * Grid)) - 1, 0, 1) : 0;
                 var width = share > 0 ? (full * share) - (2 * near.Past) : -4;
                 var pick = new Pick((float)(near.IsRight ? -near.Away : near.Away), (float)(width == 0 ? -4 : width), (float)full);
                 if (near.Along <= both)

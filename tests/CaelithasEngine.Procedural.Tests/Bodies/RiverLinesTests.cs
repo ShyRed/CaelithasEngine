@@ -54,4 +54,44 @@ public sealed class RiverLinesTests
 
         Assert.True(shared > 50, $"{shared} places two Nodes share have a river near.");
     }
+
+    // On the way down finer Nodes take over, whose samples find a river by themselves. On the first grid that is told of them instead, a river whose bends it
+    // can show lies where it is, and is as wide: nothing jumps to the side, and the line lies in its bed.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0.0625)]
+    public void Rivers_LieInTheirBeds_WhereFinerNodesTakeOver(double size)
+    {
+        var recipe = new BodyRecipe { Seed = 1, Radius = size * 6_371_000 };
+        var sight = RiverSight.Of(recipe, SharedBodies.Bake(recipe), Nowhere, 0, threads: 1);
+        var level = 0;
+        while (sight.Lines.AreFor(Math.PI / 2 / ((long)SurfaceChunk.Quads << (level + 1))))
+        {
+            level++;
+        }
+
+        var (spacing, samples) = (DetailView.Spacing(recipe.Radius, level), new LiquidSample[SurfaceChunk.TileLength]);
+        var (beside, off, wide) = (0, new List<double>(), new List<double>());
+        foreach (var place in sight.Places(new Random(5)).Take(12))
+        {
+            var node = CubeSphere.NodeAt(place, level);
+            sight.Ground.BuildLiquid(node, samples);
+            for (var k = 0; k < SurfaceChunk.Samples * SurfaceChunk.Samples; k += 3)
+            {
+                var (i, j) = (k % SurfaceChunk.Samples, k / SurfaceChunk.Samples);
+                var own = sight.Ground.SampleLiquid(CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads));
+                var told = samples[SurfaceChunk.IndexOf(i, j)];
+                if (own.RiverWidth > 0.4 * spacing && !own.IsJoining && Math.Abs(own.Across) < own.RiverWidth)
+                {
+                    beside++;
+                    off.Add(Math.Abs(told.Across - own.Across) / spacing);
+                    wide.Add(Math.Abs((told.RiverWidth / own.RiverWidth) - 1));
+                }
+            }
+        }
+
+        off.Sort();
+        wide.Sort();
+        Assert.True(beside > 200 && off[beside * 9 / 10] < 0.15 && wide[beside * 9 / 10] < 0.1, $"Of {beside} places beside rivers a tenth are told of one over {off[beside * 9 / 10]:F2} steps of the grid beside its own place, and over {wide[beside * 9 / 10]:P0} wider or narrower.");
+    }
 }
