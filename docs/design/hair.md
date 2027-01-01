@@ -20,8 +20,8 @@ hairMesh.SetPose(driver.Pose.Bones);
 
 The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided` and `Foliage`, so that light comes through from behind.
 
-- **A game sets,** tuft by tuft (`HairTuft`): the part it grows on, where along and around it, length at both ends, how it thins out, how steeply it stands and how soon it falls, to which side, locks, waves, colour at root and tip, and the chains it swings by.
-- **Unlike uses:** the horse's mane of 0.5 m that falls to one side and swings; the donkey's of 8 cm that stands on end and has no bones, with a brush at the tail's end alone (`TestAnimals`). A lion's mane or a cow's tail are other numbers.
+- **A game sets,** tuft by tuft (`HairTuft`): the part it grows on, where along and around it, length at both ends and in the middle, how it thins out, how steeply it stands and how soon it falls, to which side, locks, waves, colour at root and tip, and the chains it swings by.
+- **Unlike uses:** the horse's mane of 0.6 m that falls to one side and swings; the donkey's of 8 cm that stands on end and has no bones, with a brush at the tail's end alone (`TestAnimals`). A lion's mane or a cow's tail are other numbers.
 - **Optional:** an animal without a Hair Plan is what it was, to the bit, and pays nothing.
 
 ## Decisions
@@ -44,14 +44,14 @@ By the same chains as everything else ([swinging-chains.md](swinging-chains.md))
 - **A tail** has bones by the animal's plan. With long hair it takes the wind (`LooseHair`).
 - **A chain is as long as the longest hair on it.** What reached past the end of a shorter one went through the neck.
 - **A bone keeps off the body by as much as the hair about it is thick,** 2 cm for a mane and what nine tenths of a tail's strips reach, **but no farther than it hangs at rest** (`HairChain.Radii`). Thinner, wind from behind pressed the tail 7 cm into the thighs and a side wind of 14 m/s a tenth of the mane into the neck. Thicker than its place at rest, it was pushed all the time: the crest broke into steps, and the tail hung in an S.
-- **Held firmly at the root** (`PullBack` 3.5 for the mane). At 1.5 the chain beside the ear slipped over the crest as she turned her head in a storm, stayed on the other side, and what hung between it and the next went through the neck.
+- **Held firmly at the root** (`PullBack` 4.4 for the mane). At 1.5 the chain beside the ear slipped over the crest as she turned her head in a storm, stayed on the other side, and what hung between it and the next went through the neck.
 - **Bones as short as the skin is curved.** With two for a forelock the straight bone cut through the brow, was pushed out, and the forelock stood up like a crest. Four do.
 - **Capsules fill the flat sections** of all parts the chains can reach, each as thick as fits inside the body. Too thick, they lift hair that lies on the skin; too thin, hair sinks in.
 - **Strays that fall to the other side** go with the skin: a chain on this side would pull them through the neck.
 
 ## Quality
 
-A horse's hair has 7,400, 2,600, 730 and 240 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by, with the same chains. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
+A horse's hair has 7,700, 2,700, 780 and 240 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by, with the same chains. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
 
 ## Cost
 
@@ -62,7 +62,11 @@ On the RTX 5090 at 2560 × 1440, standing in the meadow in a wind of 7 m/s, with
 | One horse, High / Ultra / Low | +0.03 / +0.05 / +0.11 ms | +0.14 / +0.18 / +0.12 ms |
 | Ten horses, High / Ultra / Low | +0.05 / +0.06 ms / no fair pair | +0.8 / +1.1 / +0.6 ms |
 
-The card's clock wandered between windows, so these are the passes that hair touches, and at Low the ten horses can't be compared at all. On an integrated GPU it isn't measured. **Swinging is what costs,** as hair lies on the body and is tested against it exactly; fewer capsules hardly helped. In a herd let only the near ones swing: without `Apply`, hair goes with the bones it hangs on.
+The card's clock wandered between windows, so these are the passes that hair touches, and at Low the ten horses can't be compared at all. On an integrated GPU it isn't measured. **Swinging is what costs,** and it is open: M4 has 0.05 ms of the main thread for horse and rider together ([m4-horse.md](../plans/m4-horse.md#budget)), and hair alone takes three times that.
+
+- **Where it goes, best guess:** the exact tests of bones against capsules. Hair lies on the body, so nearly every bone is close to several, in both rounds of both steps. The same joints without shapes would take about 0.01 ms [calc, [swinging-chains.md](swinging-chains.md#cost)]. Halving the capsules hardly helped, as it is the near ones that count. Nobody has profiled it yet.
+- **The way out, a step of its own:** let only near bodies swing, and give the chains of several bodies to the workers side by side. A cloak gains by it too.
+- Until then a game lets only the near ones swing: without `Apply`, hair goes with the bones it hangs on.
 
 ## Known limits
 

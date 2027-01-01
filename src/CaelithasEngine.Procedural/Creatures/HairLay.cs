@@ -268,7 +268,7 @@ internal sealed class HairLay
 
         // As tiles on a roof: what grows higher up lies over what begins below it, so no root shows on top of other hair.
         var gap = Off + (Layer * tuft.Layers * (1 - (side == 0 ? way : beside)));
-        var most = Math.Max((int)MathF.Round(Math.Clamp(3 + (13 * length), 3, 10) * rows), 2);
+        var most = Math.Max((int)MathF.Round(Math.Clamp(3 + (14 * length), 3, 11) * rows), 2);
         var (path, outs) = (new Vector3[most + 1], new Vector3[most + 1]);
         if (!Fall(patch, way, around, length, new Fallen(gap, side, sway), path, outs))
         {
@@ -277,7 +277,9 @@ internal sealed class HairLay
 
         var (half, tone) = (0.5f * tuft.StripWidth * _height * wider, 1 + (0.1f * Even(own, 5)));
         var (left, wide) = (own.At(6).ToUnitSingle(), 2 * half * HairGenerator.TilesPerMetre / wider);
-        var (wave, phase) = (tuft.Wave * length, MathF.Tau * own.At(7).ToUnitSingle());
+        // A lock waves as one, each of its strips a little before or after the others.
+        var beat = locks.Length > 0 ? patch.Seed.At((ulong)Math.Min((int)(way * locks.Length), locks.Length - 1) + 2_000_000).ToUnitSingle() + (0.12f * Even(own, 7)) : own.At(7).ToUnitSingle();
+        var (wave, phase) = (tuft.Wave * length, MathF.Tau * beat);
         var coat = _paint is null || tuft.FromCoat <= 0 ? tuft.Root : _paint.ColourAt(_layout, [ShareOf(patch, path[0])], path[0]) / Grey;
         var first = points.Count;
         for (var r = 0; r <= most; r++)
@@ -285,7 +287,7 @@ internal sealed class HairLay
             var (v, going) = (r / (float)most, Vector3.Normalize(path[Math.Min(r + 1, most)] - path[Math.Max(r - 1, 0)]));
             var across = Vector3.Cross(going, outs[r]);
             across = across.LengthSquared() > 1e-8f ? Vector3.Normalize(across) : patch.Ahead;
-            var at = path[r] + (across * (wave * v * MathF.Sin(phase + (8 * v))));
+            var at = path[r] + (across * (wave * Smooth(1.3f * v) * MathF.Sin(phase + (11 * v))));
 
             // Hair is lit as the shape it lies on and not as so many cards.
             var normal = Vector3.Normalize(Vector3.Cross(across, going) + (0.8f * outs[r]));
@@ -439,7 +441,12 @@ internal sealed class HairLay
     private float LengthAt(HairTuft tuft, float way)
     {
         var thin = tuft.Thins > 0 ? 0.3f + (0.7f * Smooth(way / tuft.Thins)) : 1;
-        return float.Lerp(tuft.Length, tuft.EndLength > 0 ? tuft.EndLength : tuft.Length, way) * _height * thin;
+        var end = tuft.EndLength > 0 ? tuft.EndLength : tuft.Length;
+        var middle = tuft.MiddleLength > 0 ? tuft.MiddleLength : (tuft.Length + end) / 2;
+
+        // Through all three, rounded in the middle.
+        var half = way < 0.5f ? float.Lerp(tuft.Length, middle, MathF.Sin(MathF.PI * way)) : float.Lerp(end, middle, MathF.Sin(MathF.PI * way));
+        return (tuft.MiddleLength > 0 ? half : float.Lerp(tuft.Length, end, way)) * _height * thin;
     }
 
     // A place in a flat section of a part, so far up or down from its middle.
