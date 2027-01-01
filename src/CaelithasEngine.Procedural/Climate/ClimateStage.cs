@@ -70,7 +70,7 @@ internal sealed class ClimateStage : BodyStage<ClimateParameters>
 
     public override string Id => "body-climate";
 
-    public override int Version => 1;
+    public override int Version => 2;
 
     protected override ClimateParameters Read(BodyInput body) => ClimateParameters.Of(body.Recipe, body.Nature);
 
@@ -114,7 +114,16 @@ internal sealed class ClimateStage : BodyStage<ClimateParameters>
         {
             for (var cell = from; cell < to; cell++)
             {
-                mean[cell] = (float)(wanted + ((mean[cell] - now) * parameters.Contrast));
+                // Neither factor takes a place below what empty space has. A wave that would is made smaller, as cut off it would leave the
+                // year another mean.
+                var here = Math.Max(BodyClimate.Least, wanted + ((mean[cell] - now) * parameters.Contrast));
+                double c = cosine[cell], s = sine[cell];
+                var (swing, room) = (Math.Sqrt((c * c) + (s * s)), here - BodyClimate.Least);
+                mean[cell] = (float)here;
+                if (swing > room)
+                {
+                    (cosine[cell], sine[cell]) = ((float)(c * (room / swing)), (float)(s * (room / swing)));
+                }
             }
         });
         return new BodyMap(grid, [new BodyLayer<float>(Temperature, mean), new BodyLayer<float>(Cosine, cosine), new BodyLayer<float>(Sine, sine)]);
