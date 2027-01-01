@@ -126,7 +126,7 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
 
         var at = new UniversePosition(frame, Pose.Origin);
         var wind = game.Rendering.WindAt(at);
-        _loose?.Apply(Pose, default, wind, seconds);
+        _loose?.Apply(Pose, gravity, wind, seconds);
         (_shown ??= horse.Show()).Put(at, Pose);
         _wears.Put(at, Pose, gravity, wind, seconds);
         if (Speed > 0.3)
