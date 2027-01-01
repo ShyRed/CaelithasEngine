@@ -338,6 +338,33 @@ public sealed class SwingingChainsTests
         Assert.Equal(rest, still.Bones.ToArray());
     }
 
+    // A mane on a neck that goes down by 70 degrees: it goes on hanging downwards, near by and far off, where a stiff one goes along with the neck. Without a pull nothing is down.
+    [Theory]
+    [InlineData(1, 1, 9.81, 0)]
+    [InlineData(1, 0.01f, 9.81, 0)]
+    [InlineData(0, 1, 9.81, 70)]
+    [InlineData(1, 1, 0, 70)]
+    public void Apply_OnWhatTilts_HangsOrGoesAlong(float hangs, float height, double pull, double degrees)
+    {
+        var (skeleton, names, chain) = Rope(-Vector3.UnitY);
+        var plan = new ChainPlan { Chains = [chain], SwitchScreenHeight = 0.05f, Joint = new ChainJoint { PullBack = 3, Drag = 4, Weight = 0, Air = 0.3f, Hangs = hangs } };
+        var (chains, pose) = (new SwingingChains(skeleton, names, plan) { ScreenHeight = height }, new Pose(skeleton));
+        for (var frame = 0; frame < 300; frame++)
+        {
+            var tilt = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.Min(frame / 120f, 1) * 70 * MathF.PI / 180);
+            for (var bone = 0; bone < skeleton.Bones.Length; bone++)
+            {
+                pose.Writable[bone] = new BoneTransform(Vector3.Transform(skeleton.Bones[bone].Position, tilt), tilt);
+            }
+
+            chains.Apply(pose, new double3(0, -pull, 0), default, 1.0 / 60);
+            AssertLengths(skeleton, pose);
+        }
+
+        var way = Vector3.Normalize(End(pose, chain) - pose.Bones[names.IndexOf(chain.Bones[0])].Position);
+        Assert.Equal(degrees, Math.Acos(Math.Clamp(-way.Y, -1, 1)) * 180 / Math.PI, 1.0);
+    }
+
     [Fact]
     public void Apply_InWindAndMotion_AllocatesNothing()
     {
