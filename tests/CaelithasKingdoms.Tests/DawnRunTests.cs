@@ -320,10 +320,10 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--ride", "tower,49.04:65.46:1.5,36.08:61.45:3.3,30.04:40.57:4.5,60.68:37.84:4.5,65.51:55.53:3.3,54.07:67.27:1.5", "--use", "saddle",
             "--hold", "Key/W", "--wait", "8", "--press", "Key/ShiftLeft", "--wait", "8", "--press", "Key/S", "--wait", "4", "--release", "Key/W", "--wait", "8",
             "--ride", "go", "--wait", "40", "--screenshot", ride, "--ride", "over", "--use", "feet",
-            "--walk", "51.36:68.23", "--walk", "52.36:72.14", "--walk", "53.01:74.92", "--walk", "53.18:76.62", "--use", "bench", "--wait", "4", "--screenshot", bench,
-            "--use", "feet", "--walk", "53.01:74.92", "--walk", "52.36:72.14", "--walk", "51.36:68.23", "--walk", "54.3:66.2", "--use", "saddle", "--hold", "Key/W", "--wait", "8",
+            "--walk", "51.36:68.23", "--walk", "52.36:72.14", "--walk", "53.01:74.92", "--walk", "53.51:75.98", "--use", "bench", "--wait", "4", "--screenshot", bench,
+            "--use", "feet", "--walk", "53.01:74.92", "--walk", "52.36:72.14", "--walk", "51.36:68.23", "--walk", "horse", "--use", "saddle", "--hold", "Key/W", "--wait", "8",
             "--quit",
-            "--validation", "--timeout", "600",
+            "--validation", "--timeout", "400",
         ];
         var time = new FakeTimeProvider();
         using var app = KingdomsGame.Build(args, builder =>
@@ -337,7 +337,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
                 PacksDirectory = Path.GetDirectoryName(pack)!,
                 CacheDirectory = cache.Directory,
             });
-            builder.Use(new FixedStep(time));
+            // At home and without a planet to make: what isn't there after a minute never comes, and its window shouldn't stand there white.
+            builder.Use(new FixedStep(time, mostWaitingMinutes: 1));
         });
 
         var exitCode = (ExitCode)KingdomsGame.Run(app);
@@ -672,11 +673,11 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
     // Moves the fake clock one step at the end of every Frame, after the morning and the renderer have used it, except
     // while a step waits on streaming: those Frames depend on the machine, so they spend none of the --timeout. A wait
-    // longer than MostWaiting of real time is taken as one that never ends: time then moves, so --timeout fails the run
+    // longer than mostWaitingMinutes of real time is taken as one that never ends: time then moves, so --timeout fails the run
     // instead of the test hanging. A guard only: no result depends on it.
-    private sealed class FixedStep(FakeTimeProvider time) : Feature, IFrameSystem
+    private sealed class FixedStep(FakeTimeProvider time, double mostWaitingMinutes = 5) : Feature, IFrameSystem
     {
-        private static readonly TimeSpan MostWaiting = TimeSpan.FromMinutes(5);
+        private readonly TimeSpan _mostWaiting = TimeSpan.FromMinutes(mostWaitingMinutes);
 
         private long? _waitingSince;
 
@@ -687,7 +688,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         public void Frame(in FrameContext frame)
         {
             _waitingSince = frame.Game.ScriptedRun.IsWaiting ? _waitingSince ?? TimeProvider.System.GetTimestamp() : null;
-            if (_waitingSince is not { } since || TimeProvider.System.GetElapsedTime(since) > MostWaiting)
+            if (_waitingSince is not { } since || TimeProvider.System.GetElapsedTime(since) > _mostWaiting)
             {
                 time.Advance(Step);
             }

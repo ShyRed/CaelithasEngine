@@ -17,13 +17,16 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
 {
     // A hoof lays the grass flat where it stands. Legs and belly only part it, in a lane narrower than the horse.
     private const float HoofRadius = 0.11f;
+
+    // One that stands for a while treads about: round each hoof more of it lies.
+    private const float StandsRadius = 0.24f;
     private const float LaneRadius = 0.28f;
     private const float Parts = 0.3f;
 
     // As wide as its barrel, for who walks into it.
     private const float Barrel = 0.3f;
     private static readonly LongBodySettings s_body = new() { Will = 0.7f };
-    private static readonly PhysicsDescription s_solid = new(0, default, capsules: [new CapsuleCollider(new Vector3(0, 0.95f, -0.55f), new Vector3(0, 0.95f, 0.75f), Barrel)]);
+    public static readonly PhysicsDescription Solid = new(0, default, capsules: [new CapsuleCollider(new Vector3(0, 0.95f, -0.55f), new Vector3(0, 0.95f, 0.75f), Barrel)]);
 
     private readonly HorseTack _tack = new(game, clothes, horse.Kind);
     private Task<GaitDriver>? _fitting;
@@ -78,7 +81,7 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
         }
         else if (IsSolid && Body is { } body)
         {
-            _solid = player.PutSolid(_solid, s_solid, body.Position, body.Rotation);
+            _solid = player.PutSolid(_solid, Solid, body.Position, body.Rotation);
         }
     }
 
@@ -129,7 +132,7 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
         {
             if (hoof.IsDown)
             {
-                game.Rendering.GrassContacts.TryAdd(new GrassContact(new UniversePosition(frame, hoof.Position), default, HoofRadius));
+                game.Rendering.GrassContacts.TryAdd(new GrassContact(new UniversePosition(frame, hoof.Position), default, Speed > 0.3 ? HoofRadius : StandsRadius));
             }
         }
     }

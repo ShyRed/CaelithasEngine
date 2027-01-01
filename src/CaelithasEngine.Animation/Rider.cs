@@ -1,4 +1,5 @@
 using System.Numerics;
+using Brutal.Numerics;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Universe.Surfaces;
@@ -26,6 +27,9 @@ public sealed class Rider
     private const double Closes = 0.25;
     private const double Takes = 0.15;
 
+    // From how far off their exit they may begin, in metres.
+    private const double Near = 0.5;
+
     // How far to a side a mouth goes before its rein begins to slip, and by when all that was taken up is out again, as shares of the rein's length.
     private const float StartsToSlip = 0.018f;
     private const float Slipped = 0.09f;
@@ -41,6 +45,11 @@ public sealed class Rider
     private readonly Vector3[] _reins = new Vector3[2];
     private readonly Line[] _lines;
     private readonly int _bone;
+
+    // How far from their exit they began to get on, and how far turned from the way they face there, to the left in radians: it is left behind as the foot goes up.
+    private double3 _off;
+    private double _aside;
+    private bool _wasActive;
 
     /// <summary>A rider who stands.</summary>
     /// <param name="skeleton">The rider's bones.</param>
@@ -125,8 +134,25 @@ public sealed class Rider
         {
             var (place, axes) = mount.Place(_bone, default, Quaternion.Identity);
             var (at, heading) = Seated.Stand(Seated.Exit, place, axes, ground);
-            pose.PutAt(at, heading);
+            if (!_wasActive)
+            {
+                var up = at * (1 / at.Length());
+                var stands = new double3(pose.Axes.X, pose.Axes.Y, pose.Axes.Z);
+                var twice = double3.Cross(stands, new double3(0, 0, 1)) * 2;
+                var ahead = new double3(0, 0, 1) + (twice * pose.Axes.W) + double3.Cross(stands, twice);
+                _off = pose.Origin - at;
+                _aside = Math.Atan2(double3.Dot(double3.Cross(heading, ahead), up), double3.Dot(heading, ahead));
+
+                // Put on it from elsewhere, as after a load, they begin right there.
+                (_off, _aside) = _off.Length() < Near && Seated.Share <= 0 && !Seated.IsSitting ? (_off, _aside) : (default, 0);
+            }
+
+            var left = 1 - Math.Max(Seated.FootOn(0), Seated.FootOn(1));
+            var (sin, cos) = Math.SinCos(_aside * left);
+            pose.PutAt(at + (_off * left), (heading * cos) + (double3.Cross(at * (1 / at.Length()), heading) * sin));
         }
+
+        _wasActive = Seated.IsActive;
 
         Seated.Apply(pose, mount, _bone, seconds, ground);
         for (var side = 0; side < 2; side++)

@@ -5,7 +5,7 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Animation;
 
-/// <summary>Takes somebody to a <see cref="Seat"/> and onto it, and off again: they walk to one of its exits, turn there with steps until they face as they should, stand still, and sit down or get on.</summary>
+/// <summary>Takes somebody to a <see cref="Seat"/> and onto it, and off again: they walk to one of its exits, turn there with steps until they face as they should, and sit down once they stand still, or get on.</summary>
 /// <remarks>
 /// It moves nobody. It says which way the body is to go and to face in this Frame, and the game walks and turns it as it does by a player's keys. Who may sit there, and which key it takes, is the game's. Where the seat is may change
 /// at any time. Owned by one thread; a Frame allocates nothing.
@@ -27,11 +27,17 @@ public sealed class SeatWalk
 {
     // How near they come to the place, in metres, and from how far off they slow down.
     private const double There = 0.035;
-    private const double Slows = 0.45;
+
+    // To get over a back they needn't be there to the centimetre: the rest goes along with the first foot (Rider).
+    private const double ThereBesideABack = 0.1;
+    private const double Slows = 0.3;
 
     // How far they may still be turned from the way they face there, as a cosine, and for how long their feet have to be still first: they take a last step to be side by side.
     private const double Turned = 0.995;
     private const double Stands = 0.1;
+
+    // To get over a back they needn't be quite round: the rest of the turn goes along with the first foot.
+    private const double NearlyTurned = 0.97;
 
     // How long a turn may take before they get on as they stand, in seconds.
     private const double Turning = 3;
@@ -145,7 +151,7 @@ public sealed class SeatWalk
                 var up = feet * (1 / feet.Length());
                 way -= up * double3.Dot(way, up);
                 var left = way.Length();
-                if (left < There)
+                if (left < (Seated.Seat.Exits[_exit].Over is null ? There : ThereBesideABack))
                 {
                     (_doing, _time, _still) = (Doing.Turns, 0, 0);
                     return default(double3);
@@ -159,7 +165,9 @@ public sealed class SeatWalk
 
                 return way * (Math.Clamp(left / Slows, 0.12, 1) / left);
             case Doing.Turns:
-                if ((double3.Dot(heading, _faces) > Turned && _still > Stands) || _time > Turning)
+                // Over a back a foot goes up from wherever it is, in its last step too. Onto a bench both stay where they stand.
+                var isOver = Seated.Seat.Exits[_exit].Over is not null;
+                if ((double3.Dot(heading, _faces) > (isOver ? NearlyTurned : Turned) && (isOver || _still > Stands)) || _time > Turning)
                 {
                     _doing = Seated.SitDown(_exit) ? Doing.Sits : Doing.Nothing;
                 }

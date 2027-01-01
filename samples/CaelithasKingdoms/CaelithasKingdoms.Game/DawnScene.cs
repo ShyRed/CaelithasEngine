@@ -277,6 +277,22 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // Where the player is: on the saddle, on the bench, on their feet, or null on the way.
     public string? SitsOn => _player.IsRiding ? "saddle" : _bench is { IsSitting: true } ? "bench" : _saddle is { IsBusy: true } || _bench is { IsBusy: true } ? null : "feet";
 
+    // A step from the horse's left side, on the map around the start.
+    public double2? BesideHorse
+    {
+        get
+        {
+            if (_saddled is not { } horse || _world is not { } world)
+            {
+                return null;
+            }
+
+            _map ??= new FlatMap(world.Point, world.Ground.Radius);
+            var beside = horse.Place + (double3.Cross(horse.Place / horse.Place.Length(), horse.Heading) * 1.3);
+            return _map.PlaceAt(beside / beside.Length());
+        }
+    }
+
     // Puts the horse where a run's ride begins.
     public void BeginRide() => Ride!.Begin(_saddled!, _world!.Point, _world.Ground);
 
@@ -1646,7 +1662,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _map ??= new FlatMap(_world!.Point, _world.Ground.Radius);
         var feet = _player.Feet.Position;
         var way = (_map.DirectionAt(to) * feet.Length()) - feet;
-        WalksTo = way.Length() < 0.5 ? null : to;
+        // A doorway is hardly wider than they are.
+        WalksTo = way.Length() < 0.12 ? null : to;
         return way * (Math.Min(1, way.Length()) / Math.Max(way.Length(), 1e-6));
     }
 
@@ -1986,8 +2003,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // walk is.
     private void PressGrass(bool walks)
     {
-        // Whoever rides has no feet on the ground: their horse presses it with its own.
-        if (_player.IsRiding)
+        // By the camera, where the player has no body of their own; while they sit, ride or get on it is somewhere else than their feet, which press for themselves, as a horse's do.
+        if (_player.IsRiding || _saddle is { Share: > 0 } || _bench is { Share: > 0 })
         {
             return;
         }

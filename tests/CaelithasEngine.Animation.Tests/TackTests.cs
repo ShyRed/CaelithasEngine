@@ -397,6 +397,14 @@ public sealed class TackTests
         public void Show(Pose mount)
         {
             _pose.Follow(_stands, _stands.Bones.Length);
+            if (_seated.Share <= 0)
+            {
+                // Not quite where they should stand, nor quite round, as somebody who walked there.
+                var (place, axes) = mount.Place(_bone, default, Quaternion.Identity);
+                var (at, heading) = _seated.Stand(_seated.Exit, place, axes);
+                _pose.PutAt(at + new double3(0.02, 0, 0.03), heading + (double3.Cross(new double3(0, 1, 0), heading) * 0.15));
+            }
+
             _rider.Apply(_pose, mount, null, 1 / 60.0);
         }
 
