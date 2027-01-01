@@ -3,7 +3,6 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
-using CaelithasEngine.Procedural.Weather;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Swapchains;
 
@@ -25,7 +24,6 @@ internal sealed unsafe class GustMaps(GpuDevice gpu) : IDisposable
     private static readonly int HeadersBytes = 2 * Swapchain.FramesInFlight * sizeof(GustHeader);
 
     private readonly List<ViewGusts> _views = [];
-    private IGustSource? _source;
 
     public static int BytesPerView => HeadersBytes + (GustMap.Texels * sizeof(ulong));
 
@@ -64,15 +62,8 @@ internal sealed unsafe class GustMaps(GpuDevice gpu) : IDisposable
             return;
         }
 
-        if (!ReferenceEquals(_source, air.Source))
-        {
-            _source = air.Source;
-            foreach (var view in _views)
-            {
-                view.Map.Forget();
-            }
-        }
-
+        // Another source needs nothing done anew: a pattern's numbers hang on its Seed and the place alone, so those that are there stay right. A
+        // WeatherOverride that a game adds must not make all gusts vanish and grow again.
         while (_views.Count < content.Views.Count)
         {
             Add();

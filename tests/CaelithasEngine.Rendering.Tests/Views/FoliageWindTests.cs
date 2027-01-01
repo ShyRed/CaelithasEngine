@@ -69,6 +69,29 @@ public sealed class FoliageWindTests
     // The grass's travelling gusts (GrassWind, grass.slang's gust field): a gust moves downwind at GrassWind.Speed times
     // the wind's speed, the field stays between 0 and 1, and neither the wind clock's wrap nor the field's own makes a
     // blade's gust jump, as a blade samples the field at its root less the integrated offset.
+    // The trees' one wind follows the weather's: as far in one Frame as in sixty, the short way round, and through a calm into a wind that blows against it.
+    [Theory]
+    [InlineData(8, 80)]
+    [InlineData(8, 179)]
+    [InlineData(5, 180)]
+    [InlineData(0, 0)]
+    public void The_wind_goes_over_into_another_by_the_short_way_at_any_Frame_rate(float speed, double turn)
+    {
+        var (sin, cos) = Math.SinCos(turn * Math.PI / 180);
+        var (from, goal) = (new Wind(default, new double3(3, 0, 0), 5, 0.3f), new Wind(default, new double3(cos, sin, 0), speed, 0.6f));
+        var (once, often, side) = (from.Towards(goal, 2), from, 0.0);
+        for (var frame = 0; frame < 120; frame++)
+        {
+            often = often.Towards(goal, 1 / 60.0);
+            side = Math.Min(side, often.Direction.Y);
+        }
+
+        Assert.True((once.Direction - often.Direction).Length() < 1e-5 && Math.Abs(once.Speed - often.Speed) < 1e-4 && Math.Abs(once.Gusts - often.Gusts) < 1e-4, $"{once} in one step, {often} in 120.");
+        Assert.InRange(side, -1e-9, 0);
+        Assert.Equal((goal, goal), (from.Towards(goal, 1_000).Towards(goal, 0), from.Towards(goal, 0, settles: 0)));
+        Assert.InRange(Wind.Still.Towards(goal, 1).Speed, speed * 0.2f, speed * 0.25f);
+    }
+
     [Fact]
     public void Grass_gusts_travel_downwind_and_never_jump_at_the_clock_or_the_field_wrapping()
     {
