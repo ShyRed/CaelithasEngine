@@ -12,7 +12,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// </para>
 /// <para>
 /// Hollows lie inside hollows. So lakes are judged from the sources down, all that don't run over get an end, and the ground is routed again, with
-/// the smaller lakes that show then. Amounts are whole numbers and the order is fixed, so nothing depends on threads. Its memory is the run's.
+/// the smaller lakes that show then. By then more water may come to an end than its basin can lose up to the lowest way out: that one runs over there
+/// after all, and its ways are turned round from its floor to there. Amounts are whole numbers and the order is fixed, so nothing depends on threads. Its memory is the run's.
 /// </para>
 /// </remarks>
 [Deterministic]
@@ -40,6 +41,15 @@ internal sealed class LakeBalance
     private readonly Memory<int> _lowest;
     private readonly Memory<int> _donors;
     private readonly Memory<int> _order;
+
+    // As the ground was routed last, or its own copy once a basin runs over after all.
+    private ReadOnlyMemory<int> _receiver;
+    private ReadOnlyMemory<float> _surface;
+    private Memory<int> _ownReceiver;
+    private Memory<float> _ownSurface;
+
+    // The cells on ways out of basins whose river passes by from there on.
+    private readonly HashSet<int> _sentOn = [];
     private int _ordered;
 
     /// <param name="grid">A whole body's cells.</param>
@@ -93,11 +103,12 @@ internal sealed class LakeBalance
     /// <summary>How often the ground was routed.</summary>
     public int Routed { get; private set; }
 
-    /// <summary>Lakes that lose more than they get and still stand at their sill, as the rounds ran out.</summary>
+    /// <summary>Lakes that don't stand where they should, as the rounds ran out: at their sill though they lose more than they get, or at an end that gets
+    /// more than it can lose.</summary>
     public int LeftFull { get; private set; }
 
     /// <summary>Where each cell's water goes; <see cref="Drainage.Outlet"/> where it ends.</summary>
-    public ReadOnlyMemory<int> Receiver => _drainage.Receiver;
+    public ReadOnlyMemory<int> Receiver => _receiver;
 
     /// <summary>What goes on from a cell, or arrives where water ends.</summary>
     public ReadOnlySpan<long> Water => _water.Span;
@@ -106,7 +117,7 @@ internal sealed class LakeBalance
     public int[] Full { get; }
 
     /// <summary>The surface of land, full lakes and the sea.</summary>
-    public ReadOnlyMemory<float> Surface => _drainage.Water;
+    public ReadOnlyMemory<float> Surface => _surface;
 
     /// <summary>Finds the ends and the water.</summary>
     public void Solve()
@@ -117,11 +128,27 @@ internal sealed class LakeBalance
             _drainage.Accumulate(_gives);
             Routed++;
             _drainage.Lakes(_height.Span, Full);
+            (_receiver, _surface) = (_drainage.Receiver, _drainage.Water);
             var closed = Judge();
             if (closed.Count == 0 || round == Rounds)
             {
                 LeftFull = closed.Count;
                 FindEnds();
+
+                // It ends by itself (RunOver). The bound is there so that a mistake in that would leave a basin too full and not hold a planet up for ever.
+                var left = 0;
+                for (var most = 2 * Ends.Count; most > 0 && RunOver(out left); most--)
+                {
+                    // A lake farther down that lived on a river which passes by now.
+                    for (closed = Judge(); closed.Count > 0; closed = Judge())
+                    {
+                        closed.ForEach(Close);
+                    }
+
+                    FindEnds();
+                }
+
+                LeftFull += left;
                 return;
             }
 
@@ -135,10 +162,110 @@ internal sealed class LakeBalance
         }
     }
 
+    // Lets basins run over to which more comes than they lose up to their lowest way out. The ground isn't routed again for it: a river that falls into an empty
+    // hollow passes by a full one, which would dry up then. Three ways, by the last cell before the way out:
+    // - It lies under the water: the lake runs over there, and its ways are turned round from its floor to that cell.
+    // - It is dry, so it is the way's highest place, and a river comes over it: that one passes by from now on, and the hollow keeps what else it gets.
+    // - Such a river has been sent here from the other side, which is full to the same height: the two are one basin.
+    // Whether there was any. A river is sent on once at most, only then may a lake get its end back, and the other two take one away: so this comes to an end.
+    // The last basin has no way out. And how many run over that were left for the next look, or for good.
+    private bool RunOver(out int left)
+    {
+        var isAny = false;
+        left = 0;
+        var (cells, touched) = (new List<int>(), new HashSet<int>());
+        for (var k = Ends.Count - 1; k >= 0; k--)
+        {
+            var end = Ends[k];
+            cells.Clear();
+            var spread = Spread(end, 1, cells);
+
+            // Of two that would run into each other only one does so, and the next look sees what that makes of the other. Beside water that stands as high
+            // there is no dry cell for the way out, so that one stays as it is.
+            if (!spread.RunsOver)
+            {
+                continue;
+            }
+
+            if (touched.Contains(end) || touched.Contains(_endOf.Span[spread.Out]) || Math.Max(_height.Span[spread.Last], _height.Span[spread.Out]) < spread.Level)
+            {
+                left++;
+                continue;
+            }
+
+            isAny = true;
+            Own();
+            var ways = _ownReceiver.Span;
+            var surface = _ownSurface.Span;
+            touched.Add(end);
+            touched.Add(_endOf.Span[spread.Out]);
+            var isDry = _height.Span[spread.Last] >= spread.Level;
+            if (isDry && _sentOn.Add(spread.Last))
+            {
+                ways[spread.Last] = spread.Out;
+                continue;
+            }
+
+            Ends.RemoveAt(k);
+            if (!isDry)
+            {
+                // Lakes that stood lower within it are part of it. There are none if its floor is as high as the way out, beside a full lake of that height: then
+                // only the ways change.
+                var lake = cells.FindAll(cell => _ownSurface.Span[cell] < spread.Level);
+                var first = lake.Count > 0 ? lake.Min() : -1;
+                foreach (var cell in lake)
+                {
+                    (Full[cell], surface[cell]) = (first, (float)spread.Level);
+                }
+            }
+
+            for (var (cell, next) = (spread.Last, spread.Out); cell != Drainage.Outlet;)
+            {
+                (ways[cell], next, cell) = (next, cell, ways[cell]);
+            }
+        }
+
+        return isAny;
+    }
+
+    // Gives a lake that ran over an end again: its ways, which lead from the floor to the way out, are turned round once more.
+    private void Close(int floor)
+    {
+        var ways = _ownReceiver.Span;
+        var surface = _ownSurface.Span;
+        var lake = Full[floor];
+        for (var (cell, next) = (floor, Drainage.Outlet); cell >= 0 && Full[cell] == lake;)
+        {
+            (ways[cell], next, cell) = (next, cell, ways[cell]);
+        }
+
+        for (var cell = 0; cell < Full.Length; cell++)
+        {
+            if (Full[cell] == lake)
+            {
+                (Full[cell], surface[cell]) = (-1, _height.Span[cell]);
+            }
+        }
+
+        Ends.Add(floor);
+    }
+
+    // The ways and the surface to change: the drainage's own belong to whoever routes with it next.
+    private void Own()
+    {
+        if (_ownReceiver.IsEmpty)
+        {
+            (_ownReceiver, _ownSurface) = (_context.Rent<int>(_grid.Count), _context.Rent<float>(_grid.Count));
+            _receiver.CopyTo(_ownReceiver);
+            _surface.CopyTo(_ownSurface);
+            (_receiver, _surface) = (_ownReceiver, _ownSurface);
+        }
+    }
+
     // The water from the sources down, and the lowest cell of each lake that gets less than it loses.
     private List<int> Judge()
     {
-        var receiver = _drainage.Receiver.Span;
+        var receiver = _receiver.Span;
         var heights = _height.Span;
         var loss = _loss.Span;
         var lowest = _lowest.Span;
@@ -187,7 +314,7 @@ internal sealed class LakeBalance
     // The cell in which each one's water ends, from there up.
     private void FindEnds()
     {
-        var receiver = _drainage.Receiver.Span;
+        var receiver = _receiver.Span;
         var endOf = _endOf.Span;
         var order = _order.Span;
         for (var k = _ordered - 1; k >= 0; k--)
@@ -231,13 +358,13 @@ internal sealed class LakeBalance
 
     /// <summary>How far an end's water spreads: from its lowest cell outwards over what lies lowest, as long as the air takes no more than comes.</summary>
     /// <param name="end">One of <see cref="Ends"/>.</param>
-    /// <param name="times">So many times the water that comes.</param>
+    /// <param name="times">So many times the water that comes: 1 for what stands there, more for how far it reached in wetter times.</param>
     /// <param name="cells">Takes the cells wholly under water, the end first.</param>
-    /// <returns>The level, in metres, and what of the water is left for a part of the next cell: 0 to 1 of that one's loss.</returns>
-    public (double Level, double Part) Spread(int end, double times, List<int> cells) =>
+    /// <returns>The level.</returns>
+    public Reach Spread(int end, double times, List<int> cells) =>
         // A bed over the whole body loses less than this, the most that still is a whole number.
         Spread(
-            _grid, end, (long)Math.Min(_water.Span[end] * times, 9.2e18), cell => _drainage.Water.Span[cell], cell => Full[cell] >= 0 ? 0 : _loses.Span[cell], cell => _endOf.Span[cell], cells);
+            _grid, end, (long)Math.Min(_water.Span[end] * times, 9.2e18), cell => _surface.Span[cell], cell => Full[cell] >= 0 ? 0 : _loses.Span[cell], cell => _endOf.Span[cell], cells, isBed: times > 1);
 
     /// <summary>The same for who has the ways and no balance.</summary>
     /// <param name="grid">The cells.</param>
@@ -247,42 +374,92 @@ internal sealed class LakeBalance
     /// <param name="loses">What each loses under water, 0 in a lake that runs over.</param>
     /// <param name="endOf">Where each one's water ends.</param>
     /// <param name="cells">Takes the cells wholly under water, the end first.</param>
-    public static (double Level, double Part) Spread(
-        BodyGrid grid, int end, long left, Func<int, float> surface, Func<int, long> loses, Func<int, int> endOf, List<int> cells)
+    /// <param name="isBed">Whether it is asked for a bed, from which finer ground takes its lowest cells: that one needs all the land there is.</param>
+    /// <remarks>Water rises no higher than the lowest way over the divide, or it would fill all land from which it comes, up to the highest summit.</remarks>
+    public static Reach Spread(
+        BodyGrid grid, int end, long left, Func<int, float> surface, Func<int, long> loses, Func<int, int> endOf, List<int> cells, bool isBed = false)
     {
         var waiting = new PriorityQueue<int, (float Level, int Cell)>();
         var seen = new HashSet<int> { end };
         waiting.Enqueue(end, (surface(end), end));
         double level = surface(end);
+        var way = new Reach(double.PositiveInfinity, 0, -1, -1);
         while (left > 0 && waiting.TryDequeue(out var cell, out var at))
         {
+            if (at.Level > way.Level && !isBed)
+            {
+                return way;
+            }
+
             // A lake on the way has lost its share already.
             var takes = loses(cell);
             if (takes > left)
             {
                 var part = (double)left / takes;
-                return (level + ((at.Level - level) * part), part);
+                return new Reach(level + ((at.Level - level) * part), part, -1, -1);
             }
 
             (left, level) = (left - takes, Math.Max(level, at.Level));
             cells.Add(cell);
             for (var slot = 0; slot < BodyGrid.Slots; slot++)
             {
-                // Not over the divide: there other water stands lower.
-                if (grid.Neighbour(cell, slot) is >= 0 and var other && seen.Add(other) && endOf(other) == end)
+                if (grid.Neighbour(cell, slot) is not (>= 0 and var other) || grid.BodyCell(other) < 0)
                 {
-                    waiting.Enqueue(other, (Math.Max(surface(other), at.Level), other));
+                    continue;
+                }
+
+                // Not over the divide: there other water stands lower.
+                var rises = Math.Max(surface(other), at.Level);
+                if (endOf(other) != end)
+                {
+                    way = rises < way.Level ? new Reach(rises, 0, cell, other) : way;
+                }
+                else if (seen.Add(other))
+                {
+                    waiting.Enqueue(other, (rises, other));
                 }
             }
         }
 
-        return (level, 0);
+        // A hollow whose rim is all its neighbours' is full to the last cell, and what is left runs over the lowest of that.
+        return left > 0 && !isBed && way.RunsOver ? way : new Reach(level, 0, -1, -1);
     }
 
     /// <summary>Adds up along the ways found what each cell gives, as <see cref="Drainage.Accumulate"/> does.</summary>
     public ReadOnlyMemory<long> Drained(ReadOnlyMemory<long> amount)
     {
-        _drainage.Accumulate(amount);
-        return _drainage.Drained;
+        if (_receiver.Equals(_drainage.Receiver))
+        {
+            _drainage.Accumulate(amount);
+            return _drainage.Drained;
+        }
+
+        var receiver = _receiver.Span;
+        var sums = _context.Rent<long>(_grid.Count);
+        for (var cell = 0; cell < receiver.Length; cell++)
+        {
+            sums.Span[cell] = receiver[cell] == Drainage.Outlet ? 0 : amount.Span[cell];
+        }
+
+        foreach (var cell in _order.Span[.._ordered])
+        {
+            if (receiver[cell] is >= 0 and var next)
+            {
+                sums.Span[next] += sums.Span[cell];
+            }
+        }
+
+        return sums;
+    }
+
+    /// <summary>How far water spreads.</summary>
+    /// <param name="Level">Where it stands, in metres.</param>
+    /// <param name="Part">What of it is left for a part of the next cell, 0 to 1 of that one's loss.</param>
+    /// <param name="Last">Its last cell before the lowest way out, if more comes than it loses up to there; −1 if not.</param>
+    /// <param name="Out">The first cell beyond.</param>
+    public readonly record struct Reach(double Level, double Part, int Last, int Out)
+    {
+        /// <summary>Whether it runs over.</summary>
+        public bool RunsOver => Out >= 0;
     }
 }

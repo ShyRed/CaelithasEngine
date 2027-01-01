@@ -23,7 +23,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// (<c>docs/design/planet-drainage.md</c>). A bed never lies below the lake or the sea it runs to.
 /// </para>
 /// <para>
-/// <b>Lakes</b> keep the level the coarse map gives them; under water is what lies below it in the lake's own coarse cells.
+/// <b>Lakes</b> of a body whose ground has water in them reach as far as finer ground lets them (<see cref="LakeReach"/>). Elsewhere they keep the level the
+/// coarse map gives them, and under water is what lies below it in the lake's own coarse cells.
 /// </para>
 /// </remarks>
 [Deterministic]
@@ -49,6 +50,9 @@ internal sealed class HeldWaters
     private const int Fineness = BakeRegions.Fineness;
     private const int BlockCells = Fineness * Fineness;
 
+    /// <summary>A step that can't be cut counts as so many coarse cells' ways: some 50 ms, about a piece of its own.</summary>
+    public const int StepWays = 4_000;
+
     // The coarse cells one way may cross: its own and the next, those over the edges of its own, and those around the next. So a way
     // knows at most 224 fine cells.
     private const int MostBlocks = 2 + 4 + BodyGrid.Slots;
@@ -62,6 +66,13 @@ internal sealed class HeldWaters
     private FineGround _ground;
     private readonly double _noise;
     private Laying? _laying;
+
+    // How far lakes reach, null for a body whose lakes have no water in the ground, and what is to do once that is known.
+    private readonly LakeReach? _reach;
+    private Settling? _settling;
+
+    // The water of LakeReach that a coarse cell's lowest wet ground lies in, or for a dry one of a lake the lake's largest; −1 for none.
+    private readonly int[]? _waterIn;
     private readonly int[] _next;
     private readonly long[] _water;
     private readonly float[] _surface;
@@ -70,16 +81,16 @@ internal sealed class HeldWaters
     // The fine cells of a dry basin's bed that lie beside another lake's coarse cell, a bit each; null for a body without a dry basin.
     private readonly ushort[]? _beside;
 
-    // How high rivers end in a dry basin's bed, by coarse cell, and below what height its fine cells are of it; null for a body without one.
-    private readonly (float Ends, float Below)[]? _flat;
+    // Whether some dry basin has a bed.
+    private readonly bool _hasBeds;
 
     // Where a dry basin's water ends: no sea, though nothing goes on from there.
     private readonly bool[] _isDryEnd;
 
     // Low ground about basins under the sea's level that the land keeps from the sea, and the coarse cells of basins that the sea takes (LowGround); null for
     // a body without such a basin.
-    private readonly HashSet<int>? _dryLow;
-    private readonly HashSet<int>? _taken;
+    private HashSet<int>? _dryLow;
+    private HashSet<int>? _taken;
 
     // How far the sea reaches into the map's land; null for a body without a sea.
     private readonly SeaReach? _sea;
@@ -97,7 +108,7 @@ internal sealed class HeldWaters
     /// <param name="noise">The share of the ground's small hills that noise makes, 0 to 1 (1 − <see cref="RiverField.Share"/>).</param>
     /// <param name="lakes">The body, where its lakes lose water to the air (<see cref="LakeStage"/>); null where every hollow is full.</param>
     /// <param name="sea">How far the sea reaches into the map's land, worked out to its end; null for a body without a sea.</param>
-    /// <remarks>Rivers have no way yet: <see cref="Lay"/>.</remarks>
+    /// <remarks>Rivers have no way yet: <see cref="Lay(int)"/>.</remarks>
     public HeldWaters(BodyMap map, FineGround ground, HeightLimits limits, Seed seed, double noise, LakeParameters? lakes = null, SeaReach? sea = null)
     {
         (_coarse, _ground, _limits, _seed, _noise, _sea) = (map.Grid, ground, limits, seed, noise, sea);
@@ -169,7 +180,35 @@ internal sealed class HeldWaters
         Air = water ?? (lakes is { } own && (HasLakes || own.Lakes.Evaporation != 0) ? new OpenWater(own, map) : null);
         Loses = lakes is { Lakes.Evaporation: not 0 } ? Air : null;
         var loss = water is null ? null : DryBasins.LossOf(map, water, all);
-        var order = SourcesFirst();
+        _beside = closed.Count > 0 ? new ushort[_coarse.Count] : null;
+        WetTimes = HasLakes && Loses is not null ? lakes!.Value.Lakes.WetTimes : 1;
+        _hasBeds = closed.Count > 0 && WetTimes > 1;
+        foreach (var basin in all)
+        {
+            foreach (var cell in closed.GetValueOrDefault(basin.Id) ?? [])
+            {
+                _beside![cell] = BesideOthers(cell, inLake);
+            }
+        }
+
+        if (HasLakes)
+        {
+            foreach (var basin in all)
+            {
+                if (closed.TryGetValue(basin.Id, out var bed))
+                {
+                    var end = bed.Find(cell => _next[cell] < 0);
+                    _water[end] = (long)(runoff[end] * Erosion.UnitsPerMetre) * _coarse.Area(end);
+                }
+            }
+
+            _waterIn = new int[_coarse.Count];
+            _reach = new LakeReach(_coarse, _ground, inLake, all, _next, _isDryEnd, _water, cell => IsSeaAt(cell, _ground.At(cell)), water);
+            _settling = new Settling(all, closed, height, inLake, isSill, water);
+            return;
+        }
+
+        var order = SourcesFirst(_next);
         foreach (var cell in order)
         {
             if (_next[cell] >= 0)
@@ -183,10 +222,6 @@ internal sealed class HeldWaters
             }
         }
 
-        _beside = closed.Count > 0 ? new ushort[_coarse.Count] : null;
-        WetTimes = HasLakes && Loses is not null ? lakes!.Value.Lakes.WetTimes : 1;
-        _flat = closed.Count > 0 && WetTimes > 1 ? new (float, float)[_coarse.Count] : null;
-        _flat?.AsSpan().Fill((float.NaN, float.NaN));
         foreach (var basin in all)
         {
             if (!closed.TryGetValue(basin.Id, out var bed))
@@ -194,34 +229,139 @@ internal sealed class HeldWaters
                 continue;
             }
 
-            foreach (var cell in bed)
-            {
-                _beside![cell] = BesideOthers(cell, inLake);
-            }
-
             // Dry, or with water on some of its fine cells.
             var end = bed.Find(cell => _next[cell] < 0);
             _water[end] += (long)(runoff[end] * Erosion.UnitsPerMetre) * _coarse.Area(end);
             var (heights, losses) = DryBasins.CellsOf(_coarse, bed, water!, this, _ground);
             var level = (float)DryBasins.LevelOf(heights, losses, _water[end]);
-            if (_flat is not null && DryBasins.LevelOf(heights, losses, _water[end] * WetTimes) is var was && !double.IsNaN(was))
-            {
-                var ends = float.IsNaN(level) ? Math.Max(0, heights[0]) : level;
-                foreach (var cell in bed)
-                {
-                    _flat[cell] = (ends, (float)Math.Min(was, ends + (DryBasins.Filled * limits.Scale)));
-                }
-            }
-
             foreach (var cell in bed)
             {
                 (_isLake[cell], _surface[cell]) = float.IsNaN(level) ? (false, Math.Max(0, height[cell])) : (true, level);
             }
         }
 
-        (_taken, _dryLow, DryPieces) = LowGroundOf(height, inLake, limits, _taken);
         _laying = new Laying(order, height, isSill);
     }
+
+    // How far lakes reach, then what that makes of the coarse cells, and again if the sea takes a basin then. Whether all of it is done.
+    private bool Settle(Settling settling, ref int most)
+    {
+        for (var whole = most; ; settling.Step++)
+        {
+            if (settling.Step == 0)
+            {
+                if (!_reach!.Look(ref most))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            if (!MayStep(ref most, whole))
+            {
+                return false;
+            }
+
+            if (settling.Step == 1)
+            {
+                SettleLakes(settling);
+            }
+            else if (TakesABasin(settling.Height, settling.InLake, _limits))
+            {
+                settling.Step = -1;
+            }
+            else
+            {
+                (_laying, _settling) = (new Laying(_reach!.Order, settling.Height, settling.IsSill), null);
+                return true;
+            }
+        }
+    }
+
+    /// <summary>Whether one more step that can't be cut fits into a piece of the work: always as the first of it.</summary>
+    /// <param name="most">What is left of the piece, in coarse cells' ways. A step takes <see cref="StepWays"/> of it.</param>
+    /// <param name="whole">What there was at first.</param>
+    public static bool MayStep(ref int most, int whole)
+    {
+        if (most <= 0 || (most < whole && most < StepWays))
+        {
+            return false;
+        }
+
+        most = Math.Max(0, most - StepWays);
+        return true;
+    }
+
+    // Lakes as far as they reach, coarse cell by coarse cell, and the beds of those without a way out.
+    private void SettleLakes(Settling settling)
+    {
+        var (all, closed, height, isSill, water) = (settling.All, settling.Closed, settling.Height, settling.IsSill, settling.Water);
+        var (reach, largest) = (_reach!, new Dictionary<int, int>());
+        for (var block = 0; block < _next.Length; block++)
+        {
+            (_isLake[block], _surface[block], _waterIn![block]) = (false, IsTaken(block) ? 0 : Math.Max(0, height[block]), -1);
+        }
+
+        for (var k = 0; k < reach.Waters.Count; k++)
+        {
+            if (reach.Waters[k] is { Cells.Count: > 0 } one && (!largest.TryGetValue(one.Lake, out var other) || reach.Waters[other].Cells.Count < one.Cells.Count))
+            {
+                largest[one.Lake] = k;
+            }
+        }
+
+        foreach (var lake in all)
+        {
+            var number = largest.GetValueOrDefault(lake.Id, -1);
+            foreach (var block in reach.BlocksOf(lake.Id))
+            {
+                var hasWater = number >= 0 && !reach.BayBlocks.Contains(block);
+                (_isLake[block], _surface[block], _waterIn![block]) = hasWater ? (true, reach.Waters[number].Level, number) : (false, Math.Max(0, height[block]), -1);
+            }
+        }
+
+        // Where any of its ground is wet, the lowest says of which water.
+        var lowest = new Dictionary<int, (float Height, int Cell)>();
+        for (var k = 0; k < reach.Waters.Count; k++)
+        {
+            foreach (var cell in reach.Waters[k].Cells)
+            {
+                var (block, here) = (BlockOf(cell), (_ground.At(cell), cell));
+                if (!lowest.TryGetValue(block, out var before) || here.CompareTo(before) < 0)
+                {
+                    lowest[block] = here;
+                    (_isLake[block], _surface[block], _waterIn![block]) = (true, reach.Waters[k].Level, k);
+                }
+            }
+        }
+
+        for (var block = 0; block < _next.Length; block++)
+        {
+            if (reach.BayBlocks.Contains(block))
+            {
+                (_taken ??= []).Add(block);
+            }
+        }
+
+        // One that runs out elsewhere has no sill on the map.
+        Array.Clear(isSill);
+        foreach (var lake in all)
+        {
+            if (!lake.IsClosed)
+            {
+                isSill[lake.Spill] |= !reach.RunsOver(lake.Id);
+            }
+        }
+
+        if (_hasBeds)
+        {
+            reach.LayBeds(WetTimes, DryBasins.Filled * _limits.Scale);
+        }
+    }
+
+    // Whether a fine cell of no lake is under the sea.
+    private bool IsSeaAt(int cell, float height) => height < 0 && ((IsAtTheSea(BlockOf(cell)) && _sea?.IsOnlyCoarse(cell) != true) || _sea?.Reaches(cell) == true || _reach?.Bay.Contains(cell) == true);
 
     // The coarse cells of hollows that are part of the sea; null for none.
     private HashSet<int>? EndAtTheSea(SeaReach sea, BodyLayer<int> inLake)
@@ -262,73 +402,76 @@ internal sealed class HeldWaters
         return false;
     }
 
-    // What the sea takes loses its lake or bed, and then what hangs together may be another: so it is looked at until nothing more is taken.
-    private (HashSet<int>? Taken, HashSet<int>? Low, IReadOnlyList<(double Level, List<int> Cells)> Pieces) LowGroundOf(BodyLayer<float> height, BodyLayer<int> inLake, HeightLimits limits, HashSet<int>? taken)
+    // What the sea takes loses its lake or bed, and then what hangs together may be another: so it is asked again until nothing more is taken.
+    private bool TakesABasin(BodyLayer<float> height, BodyLayer<int> inLake, HeightLimits limits)
     {
-        while (HasLakes)
+        var basins = new List<int>();
+        for (var block = 0; block < _isLake.Length; block++)
         {
-            var basins = new List<int>();
-            for (var block = 0; block < _isLake.Length; block++)
+            if (_isLake[block] && _surface[block] < 0)
             {
-                if ((_isLake[block] && _surface[block] < 0) || (_flat is not null && _flat[block].Ends < 0))
+                var first = FirstCellOf(block);
+                for (var k = 0; k < BlockCells; k++)
                 {
-                    var first = FirstCellOf(block);
-                    for (var k = 0; k < BlockCells; k++)
+                    var cell = first + (k % Fineness) + (k / Fineness * _fine.Size);
+                    if (KindOf(cell) == LowKind.Basin)
                     {
-                        var cell = first + (k % Fineness) + (k / Fineness * _fine.Size);
-                        if (KindOf(cell) == LowKind.Basin)
-                        {
-                            basins.Add(cell);
-                        }
-                    }
-                }
-            }
-
-            if (basins.Count == 0)
-            {
-                break;
-            }
-
-            var pieces = new LowGround(_fine, KindOf, _ground.PointAt, limits.Scale).PiecesAbout(basins);
-            var ids = pieces.Where(piece => piece.IsReached).SelectMany(piece => piece.Cells).Where(cell => KindOf(cell) == LowKind.Basin).Select(cell => inLake[BlockOf(cell)]).ToHashSet();
-            if (ids.Count == 0)
-            {
-                // Under all of its ground, so that none of it is wet.
-                var dry = pieces.Select(piece => (piece.Cells.Min(_ground.At) - (UnderAll * limits.Scale), piece.Cells)).ToArray();
-                return (taken, [.. pieces.SelectMany(piece => piece.Cells).Where(cell => KindOf(cell) == LowKind.Low)], dry);
-            }
-
-            taken ??= [];
-            for (var block = 0; block < _isLake.Length; block++)
-            {
-                if (inLake[block] >= 0 && ids.Contains(inLake[block]))
-                {
-                    // Its rivers end in it as in the sea: in the first of its coarse cells that has any. From there on to the next one no river runs, or a piece
-                    // of it would lie on the land between two arms of the sea.
-                    taken.Add(block);
-                    _next[block] = HasLow(block) ? Drainage.Outlet : _next[block];
-                    (_isLake[block], _surface[block], _isDryEnd[block]) = (false, 0, false);
-                    if (_flat is not null)
-                    {
-                        _flat[block] = (float.NaN, float.NaN);
+                        basins.Add(cell);
                     }
                 }
             }
         }
 
-        return (taken, null, []);
+        var known = basins.ToHashSet();
+        foreach (var bed in _reach!.Beds)
+        {
+            basins.AddRange(bed.Cells.Where(cell => bed.Ends < 0 && KindOf(cell) == LowKind.Basin && known.Add(cell)));
+        }
+
+        if (basins.Count == 0)
+        {
+            return false;
+        }
+
+        var pieces = new LowGround(_fine, KindOf, _ground.PointAt, limits.Scale).PiecesAbout(basins);
+        var ids = pieces.Where(piece => piece.IsReached).SelectMany(piece => piece.Cells).Where(cell => KindOf(cell) == LowKind.Basin).Select(LakeOf).ToHashSet();
+        if (ids.Count == 0)
+        {
+            // Under all of its ground, so that none of it is wet.
+            var dry = pieces.Select(piece => (piece.Cells.Min(_ground.At) - (UnderAll * limits.Scale), piece.Cells)).ToArray();
+            (_dryLow, DryPieces) = ([.. pieces.SelectMany(piece => piece.Cells).Where(cell => KindOf(cell) == LowKind.Low)], dry);
+            return false;
+        }
+
+        _taken ??= [];
+        for (var block = 0; block < _isLake.Length; block++)
+        {
+            if ((inLake[block] >= 0 && ids.Contains(inLake[block])) || (_waterIn![block] is >= 0 and var number && ids.Contains(_reach!.Waters[number].Lake)))
+            {
+                // Its rivers end in it as in the sea: in the first of its coarse cells that has any. From there on to the next one no river runs, or a piece
+                // of it would lie on the land between two arms of the sea.
+                _taken.Add(block);
+                _next[block] = HasLow(block) ? Drainage.Outlet : _next[block];
+                (_isLake[block], _surface[block], _isDryEnd[block], _waterIn![block]) = (false, 0, false, -1);
+            }
+        }
+
+        _reach!.Take(ids);
+        return true;
+
+        int LakeOf(int cell) => _reach!.WaterOf.TryGetValue(cell, out var number) ? _reach.Waters[number].Lake : _reach.BedOf(cell)?.Lake ?? inLake[BlockOf(cell)];
 
         LowKind KindOf(int cell)
         {
             var (block, ground) = (BlockOf(cell), _ground.At(cell));
             if (IsInLake(cell, block, ground))
             {
-                return _surface[block] < 0 ? LowKind.Basin : LowKind.Land;
+                return LevelIn(cell, block) < 0 ? LowKind.Basin : LowKind.Land;
             }
 
-            return IsInBed(cell, ground) ? _flat![block].Ends < 0 ? LowKind.Basin : LowKind.Land
+            return _reach!.BedOf(cell) is { } bed ? bed.Ends < 0 ? LowKind.Basin : LowKind.Land
                 : ground >= 0 ? LowKind.Land
-                : (height[block] < 0 && inLake[block] < 0) || _sea?.Reaches(cell) == true ? LowKind.Sea : LowKind.Low;
+                : (height[block] < 0 && inLake[block] < 0) || _sea?.Reaches(cell) == true || _reach!.Bay.Contains(cell) ? LowKind.Sea : LowKind.Low;
         }
     }
 
@@ -340,7 +483,10 @@ internal sealed class HeldWaters
 
     /// <summary>The low ground about each basin under the sea's level, and that basin's cells, that the land keeps from the sea, with a level that lies under
     /// all of it.</summary>
-    public IReadOnlyList<(double Level, List<int> Cells)> DryPieces { get; }
+    public IReadOnlyList<(double Level, List<int> Cells)> DryPieces { get; private set; } = [];
+
+    /// <summary>The lakes on fine cells, each water by its own; none for a body whose lakes have no water in the ground.</summary>
+    public IReadOnlyList<LakeWater> LakeWaters => _reach?.Waters ?? [];
 
     /// <summary>What coarse cells lose under a lake; null where the body asks for none that lose anything.</summary>
     public OpenWater? Loses { get; }
@@ -352,13 +498,21 @@ internal sealed class HeldWaters
     public bool HasLakes { get; }
 
     /// <summary>Whether every river has its way. Before, nothing may be asked for but <see cref="BedOf(BodyLayer{float}, int)"/>.</summary>
-    public bool IsLaid => _laying is null;
+    public bool IsLaid => _laying is null && _settling is null;
 
-    /// <summary>Lays more rivers out, from the mouths upwards.</summary>
+    /// <summary>Goes on: first how far lakes reach (<see cref="LakeReach.Look"/>), then more rivers, from the mouths upwards.</summary>
     /// <param name="most">How many coarse cells' ways at most, one or more.</param>
     /// <returns><see cref="IsLaid"/>.</returns>
-    public bool Lay(int most)
+    public bool Lay(int most) => Lay(ref most);
+
+    /// <summary>The same, and what is left of <paramref name="most"/> afterwards.</summary>
+    public bool Lay(ref int most)
     {
+        if (_settling is { } settling && !Settle(settling, ref most))
+        {
+            return false;
+        }
+
         if (_laying is not { } laying)
         {
             return true;
@@ -372,7 +526,7 @@ internal sealed class HeldWaters
             var next = _next[cell];
             _isLarge[cell] = _water[cell] >= large && next >= 0;
             bed[cell] = next < 0 || _isLake[cell] || isSill[cell] ? _surface[cell] : BedOf(laying.Height, cell);
-            if (_isLarge[cell] && !(_isLake[cell] && _isLake[next] && HasWater(cell) && HasWater(next)))
+            if (_isLarge[cell] && !(IsOneLake(cell, next) && HasWater(cell) && HasWater(next)))
             {
                 _isLarge[cell] = TryLay(cell, bed[cell], bed[next]);
                 most--;
@@ -386,7 +540,7 @@ internal sealed class HeldWaters
 
         for (var cell = 0; cell < _leavesSmall.Length; cell++)
         {
-            _leavesSmall[cell] = _isLake[cell] && !_isLarge[cell] && _next[cell] >= 0 && !_isLake[_next[cell]] && HasWater(cell);
+            _leavesSmall[cell] = _isLake[cell] && !_isLarge[cell] && _next[cell] >= 0 && !IsOneLake(cell, _next[cell]) && HasWater(cell);
         }
 
         Level();
@@ -423,14 +577,15 @@ internal sealed class HeldWaters
     /// <summary>As <see cref="Lakes.WetTimes"/>: 1 where no basin has a bed.</summary>
     public double WetTimes { get; }
 
-    /// <summary>How high rivers end in the bed of a coarse cell's dry basin: at the level of its water, or on its lowest ground. NaN for one without a
-    /// bed, as where <see cref="Lakes.WetTimes"/> asks for none.</summary>
-    public float BedIn(int block) => _flat is null ? float.NaN : _flat[block].Ends;
+    /// <summary>The beds of dry basins; none where <see cref="Lakes.WetTimes"/> asks for none.</summary>
+    public IReadOnlyList<LakeBed> Beds => _reach?.Beds ?? [];
+
+    /// <summary>How high rivers end in the bed a fine cell lies in: at the level of its water, or on its lowest ground. NaN for one in none.</summary>
+    public float BedIn(int cell) => _reach?.BedOf(cell)?.Ends ?? float.NaN;
 
     /// <summary>Whether a fine cell lies in such a bed: water covered it when there was more. What stands there today does too.</summary>
     /// <param name="cell">The fine cell's number on the body.</param>
-    /// <param name="height">Coarse ground there.</param>
-    public bool IsInBed(int cell, float height) => _flat is not null && BlockOf(cell) is var block && height < _flat[block].Below && MayBeWet(cell, block);
+    public bool IsInBed(int cell) => _reach?.BedOf(cell) is not null;
 
     /// <summary>Whether a fine cell can have the water of its coarse cell's lake. One of a dry basin's bed beside another lake can't.</summary>
     /// <remarks>A bed may reach up to a full lake, or to another bed over the divide. The ground there goes down to that one, often below this one's
@@ -448,7 +603,12 @@ internal sealed class HeldWaters
         return (_beside[block] >> ((y % Fineness * Fineness) + (x % Fineness)) & 1) == 0;
     }
 
-    private bool IsInLake(int cell, int block, float height) => _isLake[block] && height < _surface[block] && MayBeWet(cell, block);
+    private bool IsInLake(int cell, int block, float height) => _reach is null ? _isLake[block] && height < _surface[block] && MayBeWet(cell, block) : _reach.WaterOf.ContainsKey(cell);
+
+    private float LevelIn(int cell, int block) => _reach is not null && _reach.WaterOf.TryGetValue(cell, out var number) ? _reach.Waters[number].Level : _surface[block];
+
+    // Two coarse cells of one lake, between which no river runs.
+    private bool IsOneLake(int block, int other) => _isLake[block] && _isLake[other] && (_waterIn is null || _waterIn[block] == _waterIn[other]);
 
     private ushort BesideOthers(int block, BodyLayer<int> inLake)
     {
@@ -479,7 +639,7 @@ internal sealed class HeldWaters
         var block = BlockOf(cell);
         if (IsInLake(cell, block, height))
         {
-            level = _surface[block];
+            level = LevelIn(cell, block);
             return Water.Lake;
         }
 
@@ -490,7 +650,7 @@ internal sealed class HeldWaters
         }
 
         level = 0;
-        return height < 0 && ((IsAtTheSea(block) && _sea?.IsOnlyCoarse(cell) != true) || _sea?.Reaches(cell) == true) && _dryLow?.Contains(cell) != true ? Water.Sea : Water.None;
+        return IsSeaAt(cell, height) && _dryLow?.Contains(cell) != true ? Water.Sea : Water.None;
     }
 
     /// <summary>The runoff of a coarse cell and all above it, in the units of <see cref="Erosion.Wear"/>.</summary>
@@ -562,11 +722,12 @@ internal sealed class HeldWaters
         return DepthPerRelief * limits.Scale * root * Math.Sqrt(root);
     }
 
-    // Every cell after all those above it.
-    private int[] SourcesFirst()
+    /// <summary>Every coarse cell after all those above it.</summary>
+    /// <param name="downstream">Where each one's water goes, below 0 where it ends.</param>
+    public static int[] SourcesFirst(ReadOnlySpan<int> downstream)
     {
-        var donors = new int[_next.Length];
-        foreach (var next in _next)
+        var donors = new int[downstream.Length];
+        foreach (var next in downstream)
         {
             if (next >= 0)
             {
@@ -574,7 +735,7 @@ internal sealed class HeldWaters
             }
         }
 
-        var order = new int[_next.Length];
+        var order = new int[downstream.Length];
         var (done, count) = (0, 0);
         for (var cell = 0; cell < donors.Length; cell++)
         {
@@ -586,7 +747,7 @@ internal sealed class HeldWaters
 
         for (; done < count; done++)
         {
-            if (_next[order[done]] is >= 0 and var next && --donors[next] == 0)
+            if (downstream[order[done]] is >= 0 and var next && --donors[next] == 0)
             {
                 order[count++] = next;
             }
@@ -599,7 +760,7 @@ internal sealed class HeldWaters
     // pond on the way.
     private bool IsAtTheSea(int block)
     {
-        if (IsSea(block) || _taken?.Contains(block) == true)
+        if (IsSea(block) || IsTaken(block))
         {
             return true;
         }
@@ -607,7 +768,7 @@ internal sealed class HeldWaters
         for (var slot = 0; slot < BodyGrid.Slots; slot++)
         {
             // One of the map's land that holds a piece of the sea says nothing of the ground around it.
-            if (_coarse.Neighbour(block, slot) is >= 0 and var other && IsSea(other) && !EndsAtTheSea(other) && _taken?.Contains(other) != true)
+            if (_coarse.Neighbour(block, slot) is >= 0 and var other && IsSea(other) && !EndsAtTheSea(other) && !IsTaken(other))
             {
                 return true;
             }
@@ -615,6 +776,8 @@ internal sealed class HeldWaters
 
         return false;
     }
+
+    private bool IsTaken(int block) => _taken?.Contains(block) == true || _reach?.BayBlocks.Contains(block) == true;
 
     private bool IsSea(int block) => _next[block] < 0 && !_isDryEnd[block];
 
@@ -721,10 +884,10 @@ internal sealed class HeldWaters
         foreach (ref var bed in beds)
         {
             var ground = _ground.At(bed.Cell);
-            if (IsInBed(bed.Cell, ground))
+            if (IsInBed(bed.Cell))
             {
                 // A dry basin's floor is flat, so a river has come down at its edge. One that only crosses it to a higher one doesn't.
-                bed.Level = BedIn(BlockOf(bed.Cell));
+                bed.Level = BedIn(bed.Cell);
                 if (bed.Down >= 0 && At(bed.Down, _ground.At(bed.Down), out var next) != Water.None)
                 {
                     bed.Level = Math.Max(bed.Level, next);
@@ -908,7 +1071,7 @@ internal sealed class HeldWaters
         }
 
         var block = BlockOf(cell);
-        return IsInLake(cell, block, _ground.At(cell)) && !(_isLake[start] && _surface[start] == _surface[block]);
+        return IsInLake(cell, block, _ground.At(cell)) && !(_isLake[start] && (_reach is null ? _surface[start] == _surface[block] : _waterIn![start] == _reach.WaterOf[cell]));
     }
 
     private bool IsWaterOf(int cell, int block)
@@ -942,6 +1105,18 @@ internal sealed class HeldWaters
         public PlaceKind Kind;
 
         public readonly bool IsBefore(in Place other) => Cost != other.Cost ? Cost < other.Cost : Cell < other.Cell;
+    }
+
+    // What it takes to settle the lakes, and how far that has come: how far they reach, the coarse cells, the sea.
+    private sealed class Settling(Lake[] all, Dictionary<int, List<int>> closed, BodyLayer<float> height, BodyLayer<int> inLake, bool[] isSill, OpenWater? water)
+    {
+        public readonly Lake[] All = all;
+        public readonly Dictionary<int, List<int>> Closed = closed;
+        public readonly BodyLayer<float> Height = height;
+        public readonly BodyLayer<int> InLake = inLake;
+        public readonly bool[] IsSill = isSill;
+        public readonly OpenWater? Water = water;
+        public int Step;
     }
 
     // How far the laying has come: the cells before Left in Order, sources first, are still to do.

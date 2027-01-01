@@ -37,3 +37,18 @@ The coarse map sent all of a river's water on below a bay. A river that had ende
 - **A hollow that the sea only touches keeps its water.** One of 28 cells of the map had the sea on 3 of its 448 fine cells, and its far end lies 383 km away. As a whole it becomes sea only if most of its low ground hangs together with the sea, and never where hollows hold water: no lake is lost.
 - **Small rivers** in ten coastal regions a planet: 834 strips before, 783 now.
 - **Left:** strips over low ground inland that the map calls land, 288 of the 438. The bank at a small river's mouth ends in a square corner, as before.
+
+## Rivers over low land
+
+The hills' noise is [held inland](../design/coarse-ground.md), and was let go beside any ground under the sea's level, hollows inland too. So low land beside a hollow dipped under 0 m in small spots, mostly one cell of 10 km and 17 to 19 m deep, which are drawn as sea, and rivers crossed them on dams. Now it is let go beside the real sea alone.
+
+| Strips of river land, 1 km and more | Before | Now |
+| --- | --- | --- |
+| On low ground that the map calls land | 288, 4,013 km | 125, 1,839 km |
+| All of them | 438, 4,906 km | 255, 2,645 km |
+
+- **Some land has gentler hills:** over 5% lower on 3.2% of River Country's land, 6.8% of Thousand Islands', 2.5% of One Continent's and 1.1% of Salt Lakes'. Under half as high on 0.3 to 1.2%. Nowhere are they higher.
+- **Rivers stay:** 8 of 2,537 mouths are gone, none of a river over five cells, and 16 are new.
+- **Most ponds at 0 m stay:** 1,406 before and 1,287 now on River Country. The larger ones go.
+- **What is left** lies at hollows' own edges, where the map is 4 to 7 m above the sea. With water in the lakes of all planets 895 km would be left on three of them, instead of 2,516 km with lakes alone.
+- **Holding the hollows' floors as well** took another 293 km from the strips on such land, but a quarter of the islands in Salt Lakes' lakes. So they are left as they are.

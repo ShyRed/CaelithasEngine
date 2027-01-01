@@ -57,6 +57,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-erosion.md](worlds-results-erosion.md): what W5b, the erosion of the whole body, measured: slopes, lakes, coasts, rivers against the grid, time.
 - [worlds-results-region-erosion.md](worlds-results-region-erosion.md): what W5c, the erosion of a region, measured: slopes and peaks at 10 km cells, edges, what was tried, waits, and its weak spots.
 - [worlds-results-lakes.md](worlds-results-lakes.md): what W5g, lakes and dry basins, built and measured: how full lakes are on nine bodies against Earth, what tests found of lakes in the ground, and why rivers ran uphill beside them.
+- [worlds-results-lake-shores.md](worlds-results-lake-shores.md): how far lakes reach on finer ground, before and after on four planets, and what it costs.
 - [worlds-results-many-bodies.md](worlds-results-many-bodies.md): what W2g built and measured: sizes of a body, memory and cache budgets.
 - [worlds-results-rivers.md](worlds-results-rivers.md): what W5d, the River Network, built and measured, part by part.
 - [worlds-results-rivers-sea.md](worlds-results-rivers-sea.md): where rivers meet the sea, before and after each of its rules.
