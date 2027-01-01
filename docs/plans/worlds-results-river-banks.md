@@ -58,12 +58,12 @@ River Country has 6,980 arms, Salt Lakes 9,729, most of them small. No arm lies 
 
 **First views.** The same as with uneven banks alone.
 
-**What it costs,** processor only, as ratios of both steps against the build before them, by turns and the least of three rounds:
+**What it costs,** processor only, as ratios of both steps against the build before them, by turns, alone on the machine, the least of five rounds:
 
 | | River Country | Salt Lakes |
 | --- | --- | --- |
-| Until the first view stands: map, regions, landing place and every Node it wants | 1.05 | 1.05 |
-| A flight of 60 km along the middle of a wide river, 300 m over it, a stop each kilometre | 1.13 over 2.5 km of water | 1.03 over 1.2 km |
+| Until the first view stands: map, regions, landing place and every Node it wants | 1.06, 13.3 to 14.1 s | 1.05, 18.0 to 18.8 s |
+| A flight of 60 km along the middle of a wide river, 300 m over it, a stop each kilometre | 1.12 over 2.5 km of water | 1.08 over 1.2 km |
 | Where side rivers end, once a body | 1.07 | 1.16 |
 
 A point of ground, for where that comes from:
@@ -88,6 +88,7 @@ Of the 1.2 the banks are some 1.06, the arms the rest: they are more rivers to l
 
 **What went wrong on the way**
 
+- Laying the arms took 0.4 s of a first view: each stretch of river was looked around, and the banks of each arm worked out, before the cheap reasons against it were asked. They come first now: 0.05 s and the same arms. Measured beside other jobs this had passed unseen, so only runs alone on the machine count.
 - Beside a river that took no notice of it an arm looked like a handle. The main arm gives way now, and the island is chosen before the arm.
 - One arm to each place that had room, all of nearly one length, looked like a chain from orbit: 33% of the way had more than one arm, at even steps. Calm and lively parts take turns now, and gaps and lengths are each arm's own.
 - With one bend on so short a way an arm had a corner. It winds only where there is room for some.
