@@ -77,7 +77,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 ## Budget
 
-Horse and rider together: at Low on the AMD integrated GPU 0.5 ms [calc], where one plain body took 0.19 [M]; at Ultra on the RTX 5090 under 0.25 ms [calc]; main thread 0.05 ms [A]. Near by 10,000 triangles at Low and 30,000 at Ultra, hair and saddle included.
+Horse and rider together: at Low on the AMD integrated GPU 0.5 ms [calc], where one plain body took 0.19 [M]; at Ultra on the RTX 5090 under 0.25 ms [calc]; main thread 0.08 ms [A], for the own work of both, without the 0.06 ms that is paid once a Frame as soon as anything moves. The horse takes 0.046 of it: gait 0.011, hair that swings 0.035 [M, 2027-01-01]. Measured again in piece 7. The first number, 0.05, was from before anything was built. Near by 10,000 triangles at Low and 30,000 at Ultra, hair and saddle included.
 
 **Open: the triangles' sum.** Near by the horse's body has 20,480, hair 7,540, eyes 2,900 and tack 4,500: 35,400 before a rider, where 30,000 were guessed before any of them was made. Milliseconds count, not triangles (orchestrator, 2027-01-01): piece 7 measures horse, tack and rider together and sets the sum, at Low with the coarser levels from nearer by.
 
