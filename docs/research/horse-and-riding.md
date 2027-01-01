@@ -127,6 +127,20 @@ Shares are of the withers' height, read off the CC0 side photograph of a saddled
 
 **What the skin does under it** (our horse, measured on her mesh in walk, trot and canter): from 15 cm before to 15 cm behind the middle of the back it moves by at most 1.2 cm against the bone there, and under 0.5 cm nearly everywhere on the head. A hand further ahead, and on flank and belly, it goes 3 to 11 cm with the legs. So a saddle may be stiff with a pad below it, a girth has a narrow place to lie in, and a flap has to go with the skin.
 
+## 7. Getting on, and hands that follow (2027-01-01)
+
+**In which order one gets on,** as a [US cavalry drill](http://www.mainecav.org/moa/mounting.html) has it [V], and riding schools much alike ([US Pony Club](https://blog.ponyclub.org/2021/02/18/how-to-mount-a-horse-safely/) [S]):
+
+1. Face the horse's left side. Left hand on a lock of mane with the reins, right hand on the saddle, left foot in the stirrup.
+2. Spring off the right foot, and steady the saddle with the hands.
+3. The right leg goes straight over the croup; sit down softly, the right foot takes its stirrup.
+
+Off is the same way back, with the left foot in its stirrup; many schools free both feet first and slide down. The right hand is on the cantle in the drill; the Pony Club warns that this pulls the saddle over and takes the front, as we do.
+
+**No times were found,** and no measured movement of somebody who gets on: the saddle's pressure alone was measured, and is highest as the leg swings over ([Geutjens 2008](https://www.researchgate.net/publication/6265339_Forces_and_pressures_beneath_the_saddle_during_mounting_from_the_ground_and_from_a_raised_mounting_platform) [S]).
+
+**Hands at a sitting trot,** seven riders and four of their horses on a treadmill ([Eisersiö, SLU, 2012](https://stud.epsilon.slu.se/4278/7/eisersio_m_120607.pdf) [V], means of one stride): the hand goes 3 to 4 cm back and forth and 7 cm up and down, the head 2 and 9.5 cm. The distance between them changes by 1 to 5 cm. So hands go along with the mouth, and the rein stays as long as it is.
+
 ## Reference Set
 
 15 photographs, 3 films and data for tests: [horse-reference-set.md](horse-reference-set.md).
@@ -135,5 +149,5 @@ Shares are of the withers' height, read off the CC0 side photograph of a saddled
 
 - A free recording of a horse's gallop, or any with thighs and shanks that may ship.
 - The intervals of plates 574, 596, 615 and 616: *Animals in Motion* lists some. Without them speed follows from the grid and the stride.
-- How riders get on, in numbers. How far a girth is from the elbow, from a vet.
+- How long getting on takes. How far a girth is from the elbow, from a vet.
 - Free pictures of a clothed rider close by without a face.

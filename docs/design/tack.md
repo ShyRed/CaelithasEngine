@@ -32,7 +32,7 @@ tackMesh.SetPose(pose.Bones);
 - **A saddle follows its rider** (`TackSaddle.Rider`, their height): seat, flaps, stirrups and where the hands are grow with it, leather and wool stay as thick.
 - **What sticks out of a back:** a saddle lies between spikes, a girth before, behind or beneath a wing, by their places. One that would run out along a leg, or along a wing that stands off, is refused, and says where.
 - **Colour and material** are each part's own, of three slots in one mesh: leather (wood goes with it), wool, iron.
-- **The Seat comes out of it:** `Seat.Of(tack, 1)` is the second rider's. Hips on the saddle, soles in the irons, hands at the reins. A game adds where one gets on and off.
+- **The Seat comes out of it:** `Seat.Of(tack, 1)` is the second rider's. Hips on the saddle, soles in the irons, hands at the reins, and the [way over the back](seats.md#over-a-back) from either side (`TackWayOn`): where one stands, how high cantle and croup are, how wide the side, where mane and pommel are. It is measured on the skin and the saddle as made, so a game types none of it in and changes what it likes.
 - **Starting plan:** `TackPlan.Riding`, plain brown working leather on a wool pad, for a horse of 1.5 m.
 
 ## Decisions
