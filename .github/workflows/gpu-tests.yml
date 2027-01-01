@@ -125,14 +125,14 @@ jobs:
             views)     args=(--project tests/$ns --filter-namespace $ns.Views --filter-not-class $ns.Views.ImpostorTests
                              --filter-not-class $ns.Views.GpuScatterTests --filter-not-class $ns.Views.MotionTests
                              --filter-not-class $ns.Views.TemporalAaTests) ;;
-            motion)    args=(--project tests/$ns --filter-method "$ns.Views.MotionTests.*" --filter-method "$hexagons") ;;
+            motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests) ;;
             impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-not-method "$switch") ;;
             far)       args=(--project tests/$ns --filter-method "$far" --filter-method "$switch") ;;
             terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-not-method "$far" --filter-not-method "$layers"
                              --filter-not-method "$classes" --filter-not-method "$sea" --filter-not-method "$rivers"
                              --filter-not-method "$textures" --filter-not-method "$hexagons") ;;
             ground)    args=(--project tests/$ns --filter-method "$layers") ;;
-            surface-classes) args=(--project tests/$ns --filter-method "$classes") ;;
+            surface-classes) args=(--project tests/$ns --filter-method "$classes" --filter-method "$hexagons") ;;
             sea)       args=(--project tests/$ns --filter-method "$sea" --filter-method "$rivers" --filter-method "$textures") ;;
             bodies)    args=(--project tests/$ns --filter-method "$ns.Bodies.*" --filter-method "$ns.Views.GpuScatterTests.*") ;;
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-namespace $ns.Noise) ;;

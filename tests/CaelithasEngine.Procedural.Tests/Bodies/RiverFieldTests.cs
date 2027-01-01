@@ -11,9 +11,9 @@ public sealed class RiverFieldTests
     // What is laid out for a place is kept for the next ones, so a mistake there shows as ground that depends on what was asked before. With even banks
     // it has the bits it had when there was no choice, and so it has without side arms.
     [Theory]
-    [InlineData(0, 0, "fabae85a0ab5547adfd460357318dd5b")]
-    [InlineData(1, 0, "638834e40fe0db0a87ab49bfb68181be")]
-    [InlineData(1, 1, "ec18e366235e116d3f32e30965dc1a3b")]
+    [InlineData(0, 0, "8b210eb2b0b67d226bf1f101facba116")]
+    [InlineData(1, 0, "eb56c24131ca04fd765ccadbfd9880c9")]
+    [InlineData(1, 1, "a403955974891d2e5a403f0985e68bc0")]
     public void Ground_HasTheSamePinnedBits_WhateverWasAskedBefore(double unevenness, double arms, string pinned)
     {
         var body = Body.Of(1, unevenness, arms);

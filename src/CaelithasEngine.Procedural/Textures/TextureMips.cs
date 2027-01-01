@@ -58,6 +58,9 @@ public static class TextureMips
     // The largest finite half float: BC6H can hold nothing larger.
     private const float MaxHalf = 65504f;
 
+    /// <summary>The width <see cref="Even"/> takes unless told otherwise: what is wider than about a sixteenth of the tile goes.</summary>
+    public const double EvenWidth = 0.06;
+
     /// <summary>Turns decoded RGBA8 texels into level 0 in the working form of <paramref name="kind"/>.</summary>
     public static MipLevel FromBytes(TextureKind kind, int width, int height, ReadOnlySpan<byte> rgba)
     {
@@ -118,6 +121,76 @@ public static class TextureMips
         }
 
         return new MipLevel(width, height, texels);
+    }
+
+    /// <summary>
+    /// Evens out a tiling colour or normal map: what is brighter, darker or tilted over about <paramref name="width"/> of the tile
+    /// comes to the tile's mean brightness, or level, and what is finer stays. Hue stays too.
+    /// </summary>
+    /// <remarks>
+    /// A tile's broad light and dark places, and its broad slopes in the light, are what draws a grid once it repeats many times in view. This takes them out
+    /// for good, so nothing more is read while drawing. It costs the contrast of anything wider than
+    /// <paramref name="width"/>, so a surface whose repeat is hidden in another way, such as by hex tiling, looks better without it
+    /// (docs/design/texture-repeat.md). The tile's edges are taken as meeting, as they do when it repeats. Transparent texels
+    /// don't count. Exact on every OS, as the rest of the chain.
+    /// </remarks>
+    /// <param name="kind">What the texels hold: colour or normals.</param>
+    /// <param name="level0">The first level, as <see cref="FromBytes"/> gives it.</param>
+    /// <param name="width">How wide the finest thing is that is evened out, in tiles: <see cref="EvenWidth"/> unless there is a reason.</param>
+    /// <exception cref="ArgumentException">Another kind, of which nobody sees light and dark.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The width isn't over 0 and at most half a tile.</exception>
+    public static MipLevel Even(TextureKind kind, MipLevel level0, double width = EvenWidth)
+    {
+        ArgumentNullException.ThrowIfNull(level0);
+        if (!(width > 0 && width <= 0.5))
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), width, "A width is a share of the tile, over 0 and at most 0.5.");
+        }
+
+        if (IsNormal(kind))
+        {
+            return Level(level0, width);
+        }
+
+        if (kind != TextureKind.Colour)
+        {
+            throw new ArgumentException($"Only colour and normals are evened out, not {kind}.", nameof(kind));
+        }
+
+        // Light and alpha apart, so that what is transparent weighs nothing.
+        var (texels, count) = (level0.Texels, level0.Width * level0.Height);
+        var (light, alpha) = (new double[count], new double[count]);
+        double allLight = 0, allAlpha = 0;
+        for (var t = 0; t < count; t++)
+        {
+            light[t] = (0.2126 * texels[t * 4]) + (0.7152 * texels[(t * 4) + 1]) + (0.0722 * texels[(t * 4) + 2]);
+            alpha[t] = texels[(t * 4) + 3];
+            (allLight, allAlpha) = (allLight + light[t], allAlpha + alpha[t]);
+        }
+
+        if (!(allLight > 0))
+        {
+            return level0;
+        }
+
+        Blur(light, level0.Width, level0.Height, width);
+        Blur(alpha, level0.Width, level0.Height, width);
+        var mean = allLight / allAlpha;
+        var (even, straight) = (new float[texels.Length], new float[texels.Length]);
+        for (var t = 0; t < count; t++)
+        {
+            // A black place has nothing to lift, and no place is lifted more than fourfold.
+            var factor = (float)(alpha[t] > 0 ? Math.Min(mean * alpha[t] / Math.Max(light[t], 1e-9), 4) : 1);
+            for (var c = 0; c < 3; c++)
+            {
+                even[(t * 4) + c] = Math.Min(texels[(t * 4) + c] * factor, texels[(t * 4) + 3]);
+                straight[(t * 4) + c] = Math.Min(level0.Straight![(t * 4) + c] * factor, 1f);
+            }
+
+            even[(t * 4) + 3] = texels[(t * 4) + 3];
+        }
+
+        return new MipLevel(level0.Width, level0.Height, even, straight);
     }
 
     /// <summary>The full chain from level 0 down to 1 × 1, level 0 first.</summary>
@@ -243,6 +316,68 @@ public static class TextureMips
         }
 
         return level with { Texels = texels };
+    }
+
+    // Normals less their own broad tilt.
+    private static MipLevel Level(MipLevel level0, double width)
+    {
+        var (texels, count) = ((float[])level0.Texels.Clone(), level0.Width * level0.Height);
+        var (x, y) = (new double[count], new double[count]);
+        for (var t = 0; t < count; t++)
+        {
+            (x[t], y[t]) = (texels[t * 4], texels[(t * 4) + 1]);
+        }
+
+        Blur(x, level0.Width, level0.Height, width);
+        Blur(y, level0.Width, level0.Height, width);
+        for (var t = 0; t < count; t++)
+        {
+            texels[t * 4] -= (float)x[t];
+            texels[(t * 4) + 1] -= (float)y[t];
+        }
+
+        var level = new MipLevel(level0.Width, level0.Height, texels);
+        Normalise(level);
+        return level;
+    }
+
+    // Three box filters in each direction, near a Gaussian whose standard deviation is half the width. The sides meet.
+    private static void Blur(double[] values, int width, int height, double share)
+    {
+        var line = new double[Math.Max(width, height)];
+        for (var pass = 0; pass < 3; pass++)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                Box(values, y * width, 1, width, share, line);
+            }
+
+            for (var x = 0; x < width; x++)
+            {
+                Box(values, x, width, height, share, line);
+            }
+        }
+    }
+
+    private static void Box(double[] values, int start, int stride, int count, double share, double[] line)
+    {
+        var reach = Math.Min((int)(share * count * 0.5), (count - 1) / 2);
+        for (var i = 0; i < count; i++)
+        {
+            line[i] = values[start + (i * stride)];
+        }
+
+        var sum = line[0];
+        for (var k = 1; k <= reach; k++)
+        {
+            sum += line[k] + line[count - k];
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            values[start + (i * stride)] = sum / ((2 * reach) + 1);
+            sum += line[(i + reach + 1) % count] - line[(i - reach + count) % count];
+        }
     }
 
     private static bool IsNormal(TextureKind kind) => kind is TextureKind.Normal or TextureKind.NormalDirectX;
