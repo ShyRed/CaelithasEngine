@@ -602,11 +602,27 @@ public sealed class SurfaceClassTests
 
         Assert.All(seen, count => Assert.True(count > 0, string.Join(", ", seen)));
 
-        void Build(SurfaceChunk chunk, NodeId node)
+        // Beside rivers too: at these edges the climate leaves no class open on one side, and the height over the water does.
+        var wet = new BodyRecipe { Seed = 3, OceanShare = 0.55, RainFactor = 1.5, Valleys = 1, SurfaceClasses = SurfaceClasses.Default.Before("river bed", new SurfaceClass("low") { OverWater = (null, 40), FromWater = (null, 2) }) };
+        using var launch = new BodyRegionsTests.Launch(isDrawn: true);
+        var body = launch.Regions.Of(wet, SharedBodies.Bake(wet), 1);
+        launch.Until(() => body.TryStep(out _) && body.Drawn is DrawnGround { HasItsRivers: true }, "the rivers are drawn", body);
+        foreach (var node in (NodeId[])[new(1, 5, 15, 30), new(1, 6, 38, 43), new(2, 7, 16, 123), new(2, 8, 31, 247), new(2, 9, 60, 493), new(3, 8, 23, 94)])
         {
-            ground.Build(node, chunk);
-            chunk.BuildLiquid(ground);
-            chunk.BuildClasses(ground);
+            Build(left, node, body.Drawn);
+            Build(right, new NodeId(node.Face, node.Level, node.X + 1, node.Y), body.Drawn);
+            for (var j = 0; j < SurfaceChunk.Samples; j++)
+            {
+                var (here, there) = (left.Classes[SurfaceChunk.IndexOf(SurfaceChunk.Quads, j)], right.Classes[SurfaceChunk.IndexOf(0, j)]);
+                Assert.True(here == there, $"{node}, {j}: {SurfaceChunk.UnpackClasses(here)} and {SurfaceChunk.UnpackClasses(there)}.");
+            }
+        }
+
+        void Build(SurfaceChunk chunk, NodeId node, ISurface? of = null)
+        {
+            (of ?? ground).Build(node, chunk);
+            chunk.BuildLiquid(of ?? ground);
+            chunk.BuildClasses(of ?? ground);
         }
     }
 
