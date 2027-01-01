@@ -10,6 +10,7 @@ using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Procedural.Wood;
 using CaelithasEngine.Procedural.Lookouts;
+using CaelithasEngine.Procedural.Weather;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Bodies;
@@ -19,6 +20,7 @@ using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.UI;
 using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
@@ -119,6 +121,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private DirectionalLight _menuLight;
     private Wind _menuWind;
     private Wind _wind;
+
+    // The same wind for whoever asks for the air at a place, and the seconds its gusts have passed in.
+    private SteadyWind? _air;
+    private double _gustSeconds;
     private double? _windSpeed;
     private ReferenceFrames? _frames;
 
@@ -572,7 +578,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         renderer.AutoExposure = null;
         renderer.Exposure = Exposure.Daylight;
         renderer.Light = _menuLight;
-        renderer.Wind = _menuWind;
+        (renderer.Wind, renderer.Air) = (_menuWind, null);
         renderer.Frames = null;
         _worlds?.Clear();
         (_worlds, _away, _trip, _tour, _descent, IsHeld) = (null, null, null, null, null, false);
@@ -607,6 +613,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var input = frame.Input;
         var seconds = Math.Min(frame.Delta.TotalSeconds, MaxFrameTime);
         var playing = ui.Current is null;
+        _gustSeconds += seconds;
         if (input.Pressed(KingdomsActions.Pause))
         {
             // Escape and Start are also the kit's Back: from Settings they return here, and only on the pause Screen
@@ -901,7 +908,20 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private void ApplyWind()
     {
         _wind = MorningWind(_world!.Recipe, _world.Point, IsOnBody ? _body : _home, _windSpeed);
-        _game.Rendering.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
+        var blows = _wind.Speed > 0;
+        _air = blows ? new SteadyWind(_world.Atmosphere) { Mean = _wind.Direction * (_wind.Speed / _wind.Direction.Length()), Seed = _world.Recipe.Terrain.Seed } : null;
+        SetWind();
+    }
+
+    // Swaying foliage fills the screen: reduced motion stills it, as it stills the stars.
+    private void SetWind()
+    {
+        var renderer = _game.Rendering;
+        renderer.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
+
+        // The morning's wind is the same all day, so its gusts are asked for at real pace: they pass as ever while the day is warped.
+        renderer.Air = _game.Ui.ReducedMotion || _air is null ? null
+            : new AirField(_wind.Frame, _air, WindTime.AtRealPace(new UniverseTime((long)(_gustSeconds * UniverseTime.MicrosecondsPerSecond))));
     }
 
     // Turns the player to face an azimuth in degrees, clockwise from north, and to look that many degrees above the horizon if set.
@@ -1787,7 +1807,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
 
             _game.Rendering.SkyObjects.Moon = null;
-            _game.Rendering.Wind = Wind.Still;
+            (_game.Rendering.Wind, _game.Rendering.Air) = (Wind.Still, null);
             return;
         }
 
@@ -1803,8 +1823,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             HomeAngularRadius = Math.Asin(world.Sky.Radius / world.Sky.MoonOrbit.PositionAt(now).Length()),
         };
 
-        // Swaying foliage fills the screen: reduced motion stills it, as it stills the stars.
-        renderer.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
+        SetWind();
     }
 
     // The stars once their worker has them, wherever the player is.
