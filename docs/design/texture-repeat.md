@@ -17,6 +17,14 @@ A ground texture of 4 m comes back 250 times in a kilometre. Under grass nobody 
 - **Medium, High and Ultra read through hexagons, Low doesn't** (`QualityLevel`). Low lets the far field's patches begin at 14 to 40 m instead of 128 and take the tint's place there, 70 to 90 m wide instead of 220: broad variation without a repeat, for less detail in the middle distance. In a desert a few faint rays stay there, from normals that haven't faded yet.
 - **A ground asks for it** (`TerrainMaterial.HexTiled`), and ground that doesn't pays nothing, as the shader has a pipeline of its own for it. The home doesn't ask: its grass hides the repeat.
 
+## Even copies
+
+Without hexagons it is the colour's broad places that draw the grid, not the relief: seen from so far that a 4 m repeat is 11 pixels wide, the sample's rock varied by 11.3 % in its colour, most of it in three regular lines, and by 2.8 % in the light on its normals [calc, on the files].
+
+So Cook makes an even copy of a colour that asks for one ([asset-cook.md](asset-cook.md#texture-and-ogg-import-slice-9)), and a game loads it where its ground has no hexagons: what is brighter or darker than the rest over more than a sixteenth of the tile comes to the mean. At 11 pixels a repeat both together then vary by 3.3 % in place of 11.7. The sample does so for its three photographs at Low. Nothing more is read while drawing.
+
+**It isn't for ground with hexagons:** close up it takes about a third of the contrast, which there hides nothing. So High keeps the full colours.
+
 ## Decisions
 
 | Topic | Decision | Why |
