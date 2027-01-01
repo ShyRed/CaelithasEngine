@@ -45,7 +45,7 @@ public sealed class HairGenerator : Generator<HairRecipe, HairBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 2;
+    public override int LookRevision => 3;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The animal's plan is broken, or a tuft grows on a part it hasn't or has a number out of its range.</exception>

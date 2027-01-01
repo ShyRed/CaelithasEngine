@@ -288,7 +288,7 @@ internal sealed class HairLay
 
         // As tiles on a roof: what grows higher up lies over what begins below it, so no root shows on top of other hair.
         var gap = Off + (Layer * tuft.Layers * (1 - (side == 0 ? way : beside)));
-        var all = Math.Max((int)MathF.Round(Math.Clamp(5 + (15 * patch.Longest), 4, MostRows) * rows), 2);
+        var all = Math.Max((int)MathF.Round(Math.Clamp(1 + (26 * patch.Longest), 4, MostRows) * rows), 2);
         var (path, outs) = (new Vector3[(all * Fine) + 1], new Vector3[(all * Fine) + 1]);
         if (!Fall(patch, way, around, length, new Fallen(gap, side, sway), path, outs))
         {
