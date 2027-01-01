@@ -21,7 +21,7 @@ Exact ground is what a generated body may be stood on, built on and saved with. 
 - The level of a river lies over the sum, so it can't be put into the change: `RiverField` gives it with the height. So is a lake's ([lakes.md](lakes.md#lakes-in-the-ground)).
 - A stage says how far it moves heights at most (`ChangeLimit`): at all, and between cells up to four apart. A solve that goes beyond counts as failed.
 
-**Level Error.** One table for the whole body, from the coarse map, the stages' limits and what hills and valleys are off by at most, so no region has to be looked at first and neighbours choose their Nodes alike. That last part is found by a search and not proven (`ValleyLimits`), and so are the `Bounds` of small Nodes: from the height of a Node's middle outwards.
+**Level Error.** One table for the whole body, from the coarse map, the stages' limits and what hills and valleys are off by at most, so no region has to be looked at first and neighbours choose their Nodes alike. That last part is found by a search and not proven (`ValleyLimits`), and so are the `Bounds` of small Nodes: from the height of a Node's middle outwards. It goes by the hills' height, so on a body whose highest hills stay under 320 m (`Relief` up to about 0.05) a river's own bed and banks count as well, in `NodeError` and `Bounds`: there flat, rainy land asks for about as many Nodes as Earth's. All others keep theirs.
 
 **What everybody must agree on.** Each stage has a version. `BodyRegions.Version` covers what no stage holds: the noise added live, how regions are cut and how they are mixed. A server and its clients need the same, and saved places depend on it.
 
