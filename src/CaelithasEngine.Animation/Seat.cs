@@ -153,12 +153,13 @@ public readonly record struct SeatHold(Vector3 At, Vector3? Facing = null)
 /// <param name="Most">How far it goes at most, in metres: a head that grazes is not followed.</param>
 public readonly record struct SeatPull(int Bone, Vector3 At, float Share = 0.7f, float Most = 0.12f);
 
-/// <summary>How somebody gives as their seat goes up and down: the trunk hangs on it as a weight on a spring. As the seat comes up the pelvis rolls back and the chest comes ahead, as it drops they stretch again, and the head stays calmer than the seat.</summary>
+/// <summary>How somebody gives as their seat goes up and down: the trunk hangs on it as a weight on a spring. As the seat comes up the pelvis rolls back, as it drops it comes ahead again, and the chest leans against that and against the seat's own pushes, so that the head stays over the hips and goes on evenly.</summary>
 /// <param name="Rate">How often a second the spring would swing by itself. Lower is softer.</param>
 /// <param name="Damping">How soon that dies out: 1 is at once, without swinging past.</param>
 /// <param name="Roll">How far the pelvis rolls for each metre that the trunk lags behind, in radians.</param>
+/// <param name="Steady">How much of the seat's pushes ahead and back the head stays out of, from 0 to 1. A steady push, as it sets off, still tips it a little.</param>
 /// <param name="Lift">How far the hips leave their place or sink in at most, in metres: clothes and a saddle give by so much.</param>
-public sealed record SeatGive(float Rate = 1.2f, float Damping = 0.7f, float Roll = 7, float Lift = 0.008f);
+public sealed record SeatGive(float Rate = 1.2f, float Damping = 0.7f, float Roll = 7, float Lift = 0.008f, float Steady = 1);
 
 /// <summary>Where one stands before sitting down and after getting up.</summary>
 /// <param name="At">The place between the feet; null for right before the seat, as far from it as the legs of whoever sits there want it.</param>

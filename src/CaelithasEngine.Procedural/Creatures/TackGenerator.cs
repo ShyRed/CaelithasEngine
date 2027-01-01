@@ -108,7 +108,7 @@ public sealed class TackGenerator : Generator<TackRecipe, TackBundle>
     public override int Version => 1;
 
     /// <inheritdoc/>
-    public override int LookRevision => 2;
+    public override int LookRevision => 3;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The animal's plan is broken, or the tack lies on a part it hasn't, has a number out of its range, or runs over something that sticks out.</exception>
