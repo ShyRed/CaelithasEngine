@@ -997,6 +997,10 @@ A machine that a character can control: a cart, boat, plane or ship.
 **Seat**:
 A place that a character can occupy, on a Mount, a Vehicle or a thing such as a bench. On a Mount or Vehicle it can have controls and a camera of its own.
 
+**Rider**:
+Somebody on a saddle with its reins and stirrups, of whatever wears it: a person on a horse, a second one behind them on a dragon. Where the Mount goes, and who may ride it, is no part of it.
+_Avoid_: jockey, driver (that is who controls a Vehicle), passenger
+
 **Dialogue**:
 A branching conversation with a non-player character, whether written or generated.
 _Avoid_: conversation tree, chat (chat is player-to-player)

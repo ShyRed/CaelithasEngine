@@ -58,6 +58,9 @@ public sealed record HandPose
     /// <remarks>Fitted to the skin of a gloved hand round a pole of 36 mm.</remarks>
     public static HandPose Pole { get; } = new() { Knuckles = 0.77f, MiddleJoints = 0.86f, EndJoints = 0.5f, Index = new Vector3(0.16f, 0.91f, 0.48f), Slant = 0.785f, Thumb = new Vector3(0.59f, 0.11f, 0.56f), ThumbJoints = 0 };
 
+    /// <summary>A closed fist round something thin and flat that comes in between ring and little finger and goes out over the index finger, such as a rein: the thumb lies on top of it, nearly straight.</summary>
+    public static HandPose Rein { get; } = new() { Knuckles = 1.05f, MiddleJoints = 1.6f, EndJoints = 0.85f, Thumb = new Vector3(0.88f, 0.34f, 0.32f), ThumbJoints = 0.12f };
+
     /// <summary>How far fingers are bent where they begin, in radians from straight.</summary>
     public required float Knuckles { get; init; }
 
