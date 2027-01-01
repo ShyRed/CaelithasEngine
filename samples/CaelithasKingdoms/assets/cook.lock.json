@@ -257,9 +257,16 @@
       "sha256": "57b8041bfe0d0f01430e4dbaad45e7ddddf0a9fc97317f90dbc51f7b0d9e1b5d",
       "importer": "texture",
       "importerVersion": 2,
-      "settings": "colour bc7-srgb box-mips",
-      "key": "c716fa5d6c80db987ab5e612c976c45d",
+      "settings": "colour bc7-srgb box-mips even-copy-0.06",
+      "key": "1d2fd47fdfbf6f719f1c4949573b59a2",
       "outputs": [
+        {
+          "name": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg.even.ktx2",
+          "compression": "stored",
+          "length": 1314060,
+          "hash": "b7fb12c176ce25dba0279a3ce0f524df",
+          "info": "Bc7Srgb, 1024 x 1024, 11 levels"
+        },
         {
           "name": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg.ktx2",
           "compression": "stored",
@@ -291,9 +298,16 @@
       "sha256": "df3f135c899f10a3b018738343b222cbc67d13e7c76c5d8da834a3d34c984417",
       "importer": "texture",
       "importerVersion": 2,
-      "settings": "colour bc7-srgb box-mips",
-      "key": "f75abfc80e9f6d88574be15a06fd429e",
+      "settings": "colour bc7-srgb box-mips even-copy-0.06",
+      "key": "ddeadcb11c0bdf86a97916066758a016",
       "outputs": [
+        {
+          "name": "terrain/brown-mud/brown_mud_diff_1k.jpg.even.ktx2",
+          "compression": "stored",
+          "length": 1080273,
+          "hash": "3d223cf4d679cbd004e504e92d64f749",
+          "info": "Bc7Srgb, 1024 x 1024, 11 levels"
+        },
         {
           "name": "terrain/brown-mud/brown_mud_diff_1k.jpg.ktx2",
           "compression": "stored",
@@ -325,9 +339,16 @@
       "sha256": "cce4b50517161264bdef196f5e247e328ca3739083cd6044ad3cc54d88cb82e2",
       "importer": "texture",
       "importerVersion": 2,
-      "settings": "colour bc7-srgb box-mips",
-      "key": "4b0eace4138e607b6458778c0a2f10da",
+      "settings": "colour bc7-srgb box-mips even-copy-0.06",
+      "key": "66ee81c5e7cd1c65991e25b978d427b4",
       "outputs": [
+        {
+          "name": "terrain/rock-face/rock_face_diff_1k.jpg.even.ktx2",
+          "compression": "stored",
+          "length": 1167647,
+          "hash": "aa483ad25872961661d5656c78e0e073",
+          "info": "Bc7Srgb, 1024 x 1024, 11 levels"
+        },
         {
           "name": "terrain/rock-face/rock_face_diff_1k.jpg.ktx2",
           "compression": "stored",

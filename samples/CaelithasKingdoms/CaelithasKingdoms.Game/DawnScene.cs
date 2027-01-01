@@ -51,6 +51,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double ModelSink = 0.1;
 
     private const double Degree = Math.PI / 180;
+    private const string Soil = "terrain/brown-mud/brown_mud";
+    private const string StonyGrass = "terrain/aerial-grass-rock/aerial_grass_rock";
+    private const string Rock = "terrain/rock-face/rock_face";
 
     // The morning's exposure in Anime: the Landscape's, but held near the open light's while a cloud's shadow darkens the
     // land, as Anime's tone curve has almost no shoulder and would show the sunlit clouds as flat white.
@@ -122,6 +125,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private Trip? _trip;
     private TerrainOptions? _groundOptions;
     private TerrainMaterial? _groundMaterial;
+    private TerrainMaterial? _evenGround;
     private DirectionalLight _menuLight;
     private Wind _menuWind;
     private Wind _wind;
@@ -437,15 +441,16 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var options = new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = SwingSeconds is not null, ChangeSeconds = SwingSeconds ?? 2 };
         var material = new TerrainMaterial
         {
-            Shore = Layer("terrain/brown-mud/brown_mud"),
-            Flat = Layer("terrain/aerial-grass-rock/aerial_grass_rock"),
-            Steep = Layer("terrain/rock-face/rock_face"),
+            Shore = Layer(Soil),
+            Flat = Layer(StonyGrass),
+            Steep = Layer(Rock),
 
             // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
             // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
             Sward = Meadow,
         };
-        (_groundOptions, _groundMaterial) = (options, material);
+        (_groundOptions, _groundMaterial, _evenGround) = (options, material, null);
+        material = GroundOf(QualityLevel.Of(DrawnGraphics));
 
         // At home nothing of the other worlds is drawn: from there the moon is a disc in the sky.
         _game.BodyDrawing.IsOn = IsOnBody;
@@ -807,10 +812,17 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             if (_terrain is { Material: { } material } terrain)
             {
                 // The far forest starts where this Quality's trees end.
-                terrain.Material = material with { FarField = FarField(quality) };
+                var ground = GroundOf(quality);
+                terrain.Material = material with { Shore = ground.Shore, Flat = ground.Flat, Steep = ground.Steep, FarField = FarField(quality) };
             }
         }
     }
+
+    // The ground's layers. A Quality without hexagons takes the even copies of the colours, whose repeat draws no grid (assets/cook.settings.json); loaded with
+    // the first that asks.
+    private TerrainMaterial GroundOf(in QualityLevel quality) => quality.HexTiling
+        ? _groundMaterial!
+        : _evenGround ??= _groundMaterial! with { Shore = Layer(Soil, isEven: true), Flat = Layer(StonyGrass, isEven: true), Steep = Layer(Rock, isEven: true) };
 
     // Another world's ground. Nothing grows there that would hide its textures' repeat, so they are read through hexagons where the Quality
     // does, and patches vary all of it from where the home's begin. Without hexagons the patches begin near by, in place of what repeats:
@@ -831,7 +843,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _grounds!.Want(world.Body.Recipe, world.Kind, fine: quality.HexTiling);
-        return _groundMaterial! with { Classes = _patterns!.On(_grounds.On(WorldGrounds.Of(world.Kind, _groundMaterial!))), FarField = far, HexTiled = true };
+        var ground = GroundOf(quality);
+        return ground with { Classes = _patterns!.On(_grounds.On(WorldGrounds.Of(world.Kind, ground))), FarField = far, HexTiled = true };
     }
 
     // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
@@ -1996,8 +2009,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private static bool Settled(Handle<Texture> texture) => texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);
 
-    private TerrainLayer Layer(string stem) =>
-        new(_game.Assets.Load<Texture>(stem + "_diff_1k.jpg.ktx2"), _game.Assets.Load<Texture>(stem + "_nor_gl_1k.jpg.ktx2"));
+    private TerrainLayer Layer(string stem, bool isEven = false) =>
+        new(_game.Assets.Load<Texture>(stem + (isEven ? "_diff_1k.jpg.even.ktx2" : "_diff_1k.jpg.ktx2")), _game.Assets.Load<Texture>(stem + "_nor_gl_1k.jpg.ktx2"));
 
     // A direction at an altitude and azimuth from a point, in the body-fixed frame: HomeSky's east and north there.
     private static double3 Horizontal(double3 point, double altitude, double azimuth)
