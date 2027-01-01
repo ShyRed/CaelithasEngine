@@ -54,7 +54,7 @@ By the same chains as everything else ([swinging-chains.md](swinging-chains.md))
 
 ## Quality
 
-A horse's hair has 6,900, 2,600, 770 and 230 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by, with the same chains. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
+A horse's hair has 7,500, 2,600, 760 and 240 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by, with the same chains. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
 
 ## Cost
 

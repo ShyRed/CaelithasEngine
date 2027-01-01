@@ -39,7 +39,7 @@ internal sealed class HairLay
     // The same for each bone of a chain, which is as long as some rows: it must hang as its strips do.
     private const int Finest = 12;
     private const float Close = 1.5f;
-    private const int MostRows = 14;
+    private const int MostRows = 13;
 
     // What the texture of hair darkens a colour to on average: a strip that begins in the coat is that much lighter there.
     private const float Grey = 0.68f;

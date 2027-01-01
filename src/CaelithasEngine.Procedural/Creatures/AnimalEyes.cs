@@ -19,7 +19,7 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     public float Opening { get; init; } = 0.95f;
 
     /// <summary>How far the upper lid is open, as a share of the ball's radius.</summary>
-    public float Above { get; init; } = 0.7f;
+    public float Above { get; init; } = 0.6f;
 
     /// <summary>How far the lower lid is open.</summary>
     public float Below { get; init; } = 0.45f;

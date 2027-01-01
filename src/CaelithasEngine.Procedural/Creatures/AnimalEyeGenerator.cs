@@ -158,7 +158,7 @@ internal sealed class AnimalEye
             var height = row < 0.5f ? ball - (0.02f * _radius) : float.Lerp(Math.Max(lid, skin + (0.03f * _radius)), skin - (0.02f * _radius), spread);
             var at = _centre + (_along * a) + (_up * b) + (_out * height);
             var coat = _paint is null ? Vector3.One : Coat(at);
-            return (at, default, Vector3.Lerp(_eyes.Edge, coat, Smooth(above > 0 ? (out1 - 0.16f) / 0.22f : (out1 - 0.04f) / 0.2f)));
+            return (at, default, Vector3.Lerp(_eyes.Edge, coat, Smooth(above > 0 ? (out1 - 0.1f) / 0.2f : (out1 - 0.04f) / 0.2f)));
         });
     }
 
