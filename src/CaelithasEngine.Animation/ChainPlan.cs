@@ -47,7 +47,7 @@ public sealed record ChainPlan
     public ChainJoint Joint { get; init; } = new();
 
     /// <summary>
-    /// The share of the screen's height below which the body is too small for its chains to swing: they go back to their pose and stay there, at no cost. 0 by default: they swing however far off.
+    /// The share of the screen's height below which the body is too small for its chains to swing: they go back to their pose and stay there, at no cost; one that is held at both ends (<see cref="Chain.Hold"/>) stays at them without a swing, at hardly any. 0 by default: they swing however far off.
     /// The game says how large the body is (<see cref="SwingingChains.ScreenHeight"/>).
     /// </summary>
     public float SwitchScreenHeight { get; init; }
@@ -132,7 +132,17 @@ public sealed record ChainPlan
 /// <param name="Bones">Their names, each one's parent before it.</param>
 /// <param name="Tip">From the last one's joint to where it ends, at rest, in metres. Left out, it is as long as the bone before it.</param>
 /// <param name="Joints">How each of them swings; left out, all as <see cref="ChainPlan.Joint"/> says.</param>
-public sealed record Chain(ImmutableArray<string> Bones, Vector3 Tip = default, ImmutableArray<ChainJoint> Joints = default);
+public sealed record Chain(ImmutableArray<string> Bones, Vector3 Tip = default, ImmutableArray<ChainJoint> Joints = default)
+{
+    /// <summary>Where its other end is held from the beginning: a rein on the front of a saddle, a rope on a boat's cleat. Null, the default, for one that hangs free. A game may hold it elsewhere at any time
+    /// (<see cref="SwingingChains.HoldAt"/>). Not for linked chains, nor for one of a single bone.</summary>
+    public ChainHold? Hold { get; init; }
+}
+
+/// <summary>A place on a bone at which a <see cref="Chain"/>'s other end is held.</summary>
+/// <param name="Bone">The bone's name: one of the same body that swings in no chain.</param>
+/// <param name="At">Where, from the bone's joint, in the body's axes at rest.</param>
+public readonly record struct ChainHold(string Bone, Vector3 At);
 
 /// <summary>How a bone of a <see cref="Chain"/> swings. By default as a rope does: it falls, and hardly anything holds it up.</summary>
 public readonly record struct ChainJoint()
