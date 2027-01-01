@@ -23,7 +23,9 @@ public sealed class HairTests
     [InlineData(1.3, 0)]
     [InlineData(3.3, 0)]
     [InlineData(4.28, 0)]
-    public void Of_AHorsesHair_StaysOutsideHerAndTakesTheWind(double speed, double wind, double behind = 0)
+    [InlineData(0, 0, 0, true)]
+    [InlineData(0, 7, 0, true)]
+    public void Of_AHorsesHair_StaysOutsideHerAndTakesTheWind(double speed, double wind, double behind = 0, bool grazes = false)
     {
         var recipe = AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
         var horse = new AnimalGenerator().Generate(recipe, Fresh());
@@ -40,6 +42,8 @@ public sealed class HairTests
 
         var driver = new GaitDriver(hair.Skeleton, strides);
         var swings = new SwingingChains(hair.Skeleton, hair.Names, ChainPlan.Of(horse, hair)!, Seed.From(3));
+        // With her head down to the grass her neck tilts by some 70 degrees, and mane and forelock hang on all the same.
+        var muzzle = new Reach(hair.Skeleton, hair.Names, new ReachPlan("neck", "head", new Vector3(0, -0.45f, 0.21f)) { Bend = new Vector3(0, 0.66f, 0.75f) });
         var ground = new HillySurface(6_371_000, height: 0, length: 22);
         var walk = new GaitDriverTests.Walk(6_371_000, speed);
         var (strips, names) = (hair.Mesh.Levels[1], hair.Names);
@@ -52,6 +56,12 @@ public sealed class HairTests
         {
             var motion = walk.Next(frame, 1 / 60.0);
             driver.Advance(ground, motion, 1 / 60.0);
+            if (grazes)
+            {
+                muzzle.Go(muzzle.Stretched(driver.Pose, 0, 0.2f, -Vector3.UnitY), -Vector3.UnitY, fade: 1.5);
+                muzzle.Apply(driver.Pose, 1 / 60.0);
+            }
+
             swings.Apply(driver.Pose, motion.Direction * -9.81, (double3.Cross(motion.Direction, motion.Heading) * wind) + (motion.Heading * behind), 1 / 60.0);
             if (frame < 240 || frame % 30 != 0)
             {
@@ -92,7 +102,7 @@ public sealed class HairTests
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"{speed} m/s, wind {wind}, {behind} from behind: {(double)inside / all:P1} of mane, forelock and tail is over 1 cm inside, {deepest * 100:F1} cm at the most in neck and head, {worst}; the tail is {aside * 100:F0} cm aside");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{speed} m/s, wind {wind}, {behind} from behind{(grazes ? ", grazing" : "")}: {(double)inside / all:P1} of mane, forelock and tail is over 1 cm inside, {deepest * 100:F1} cm at the most in neck and head, {worst}; the tail is {aside * 100:F0} cm aside");
         Assert.InRange((double)inside / all, 0, 0.01);
         Assert.InRange(deepest, 0, 0.05f);
         Assert.True(wind == 0 || aside > 0.1f, $"In a wind of {wind} m/s the tail hangs {aside * 100:F1} cm aside.");
