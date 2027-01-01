@@ -392,6 +392,29 @@ public sealed class LongBodyTests : IDisposable
         Assert.Empty(scene.LongBodies.ToArray());
     }
 
+    // A collider is added where it stands, as in CharacterTests: it comes out, and can go.
+    [Theory]
+    [InlineData("horse", -1, false)]
+    [InlineData("horse", 0, true)]
+    [InlineData("cart", 0.5, true)]
+    public void ThingAddedRoundIt_LetsItOut(string kind, double along, bool isAlong)
+    {
+        using var scene = Hall();
+        var body = scene.AddLongBody(At(new double3(along, 0, 0.1)), isAlong ? new double3(1, 0, 0) : North, Of(kind));
+        for (var i = 0; i < 300; i++)
+        {
+            if (i == 30)
+            {
+                scene.AddStatic(Heap.Of("towers"), At(default));
+            }
+
+            scene.Step();
+        }
+
+        Assert.True(scene.HasRoom(body.Position, body.Heading, Of(kind)) && body.Footing == Footing.Ground, $"At {body.Position.Offset}, {body.Footing}.");
+        GetFree(scene, body);
+    }
+
     // Tries one word after another, for four seconds each, until it is more than a metre away.
     private static void GetFree(PhysicsScene scene, LongBody body)
     {
