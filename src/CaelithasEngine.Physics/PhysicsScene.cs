@@ -473,6 +473,9 @@ public sealed partial class PhysicsScene : IDisposable
 
     internal float3 ToLocal(double3 place) => Axes.ToFloat(place - Origin.Offset);
 
+    // Whether the ground there is made; also without any, where nobody waits for it.
+    internal bool HasGroundAt(double3 place) => Ground is not { } ground || ground.Carries(place);
+
     internal double3 PlaceOf(in UniversePosition position) => position.Frame == Origin.Frame
         ? position.Offset
         : throw new ArgumentException($"{position} is in another frame than this Physics Scene, which is in {Origin.Frame}. Convert it first (ReferenceFrames.Convert).", nameof(position));
