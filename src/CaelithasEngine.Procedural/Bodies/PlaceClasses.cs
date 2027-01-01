@@ -39,6 +39,9 @@ internal sealed class PlaceClasses
     // dry ones.
     private const double RaggedBed = 0.02;
 
+    // Two weights that differ by less are the same.
+    private const double Alike = 1e-9;
+
     // As far from a river's water, in its widths, as a place with no bank lies: a number, as differences are taken of it.
     private const double NoBank = 1e9;
 
@@ -649,17 +652,18 @@ internal sealed class PlaceClasses
         }
     }
 
-    // The two that show most, in the table's order.
+    // The two that show most, in the table's order; of two alike the first. Two often are, as weights come in quarters. Each block adds them up in
+    // portions of its own, so the last digits may not decide, or Nodes side by side would differ.
     private static ushort Strongest(ReadOnlySpan<double> weights)
     {
         var (most, second) = (0, -1);
         for (var row = 1; row < weights.Length; row++)
         {
-            if (weights[row] > weights[most])
+            if (weights[row] > weights[most] + Alike)
             {
                 (most, second) = (row, most);
             }
-            else if (weights[row] > 0 && (second < 0 || weights[row] > weights[second]))
+            else if (weights[row] > 0 && (second < 0 || weights[row] > weights[second] + Alike))
             {
                 second = row;
             }
@@ -671,7 +675,7 @@ internal sealed class PlaceClasses
         }
 
         var (low, high) = (Math.Min(most, second), Math.Max(most, second));
-        return SurfaceChunk.PackClasses(low, high, weights[high] / (weights[low] + weights[high]));
+        return SurfaceChunk.PackClasses(low, high, (weights[high] / (weights[low] + weights[high])) + Alike);
     }
 
     private static UphillGround Near(ISurface ground)
@@ -862,7 +866,9 @@ internal sealed class PlaceClasses
     [HotPath]
     private bool IsNearABorder(in Spot spot, double slope, in Rows rows)
     {
-        if (rows.Known.Sure == rows.Known.Possible)
+        // Where the climate leaves no row open only the way to a river's water does. That is asked of the place and not of its block, or the Node beside
+        // this one, whose block holds other ground, would answer otherwise at a point of both.
+        if (rows.Known.Sure == rows.Known.Possible && double.IsNaN(spot.OverWater))
         {
             return rows.Rules != 0 && RowAt(spot, slope, rows) != RowAt(spot, slope, rows, _allRules);
         }
