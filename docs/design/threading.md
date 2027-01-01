@@ -32,9 +32,12 @@ A fine material map takes seconds, and while a few of them run nothing more urge
 
 - **Where:** at `GenContext.PausePoint`, at every check for a cancel (`ThrowIfCancelled`) and between the chunks of `GenContext.For`. A Generator with one of them at least every 0.5 s needs nothing else, a game's own too. `GenerationRun.LongestStretch` tells a sink how long a run went without.
 - **For whom:** a request of a higher band, or a run that takes several threads, if it waits for this very place. What would start there is asked of the functions that start every request. Never for a better priority in its own band: two would take turns, each with its memory held.
-- **How:** it goes back into the queue with its band, priority and age, and its thread sleeps with all it holds, scratch memory included. Whoever picks it wakes that thread. A thread made when first needed stands in for each that sleeps; at most as many sleep as runs could go in a menu, less the kept threads.
+- **How:** it goes back into the queue with its band, priority and age, and its thread sleeps with all it holds, scratch memory included. Whoever picks it wakes that thread. It rises with whoever waits for it: the same Recipe asked for in a higher band moves it there, queued, running or asleep.
+- **Why its thread sleeps** and doesn't run the urgent work itself: what is kept for each thread (`[ThreadStatic]`) would be overwritten in the middle of a run, and the run couldn't go on before that work has ended, though another thread is free. A thread made when first needed stands in for each that sleeps; at most as many sleep as runs could go in a menu, less the kept threads.
+- **Steady urgent work can't hold it for ever:** once it has slept for 10 s in all [A], it takes the next free place, ahead of everything, and goes to its end without a pause. One such run goes at a time. So the last of several ends after 10 s, the wait for a free place, and what was left of each before it, at most about 2 s for a fine material map. What has never started may still wait for as long as more urgent work comes.
 - **Its end:** a cancel wakes it at once, whatever the limits. A pool that ends lets it go on to its end, as everything queued.
-- **Never while holding a lock** that other work may want: that work would wait for a run that waits for it.
+- **Never while holding a lock** that other work may want: that work would wait for a run that waits for it. `CE0009` reports the plain cases.
+- **Never inside a loop's body:** there `PausePoint` only looks for a cancel. Of a run that takes several threads a helper leaves between two chunks and never sleeps, so nobody waits for it at the loop's end.
 - **The bits don't depend on it:** nothing a run reads can change while it sleeps.
 - **What has no `GenContext`,** such as a game's own work on a lane, doesn't pause. Keep it short, or make it a Generator.
 

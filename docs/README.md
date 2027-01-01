@@ -84,6 +84,6 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/roadmap.md](design/roadmap.md) | Milestones, spikes and sample slices |
 
 - [adr/](adr/): decisions that are hard to reverse, one per file.
-- [analyzers/](analyzers/): one page per analyzer rule (`CE0002`, `CE0003`, `CE0005`, `CE0007`, `CE0008`), each with a bad and a good snippet.
+- [analyzers/](analyzers/): one page per analyzer rule (`CE0002`, `CE0003`, `CE0005`, `CE0007`, `CE0008`, `CE0009`), each with a bad and a good snippet.
 - [plans/README.md](plans/README.md): the plan of each milestone and phase, with its slices, session briefs and measured results.
 - [research/README.md](research/README.md): cited research behind the decisions, with one index per milestone or phase.

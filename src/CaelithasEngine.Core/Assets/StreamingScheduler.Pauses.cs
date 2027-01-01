@@ -13,12 +13,22 @@ internal interface IPausableWork : IStreamingWork
 // - It pauses only if its place is what the other one waits for. What would start there is asked of the functions that start
 //   everything, so no second rule can disagree with them.
 // - For a higher band only, never for a better priority: two of a band would take turns, each with its memory held.
+// - Its band and priority may change while it runs or sleeps: it rises with whoever waits for it.
+// - Once it has slept for MostAsleep in all, it takes the next free place and goes to its end without a pause, one such run at
+//   a time. Otherwise a steady stream of urgent work would hold it for ever, as it does what has never started.
+// - It sleeps on its own thread rather than running the urgent work on its stack: what Generators keep for each thread stays
+//   its own, and it can go on as soon as any place is free, not only once that work has ended.
 // - A thread of its own stands in for each that sleeps, so as many as ever look for work. They are made when first needed.
 // - Runs that take several threads have their own rules (StreamingScheduler.Teams.cs).
 public sealed partial class StreamingScheduler
 {
+    private static readonly TimeSpan MostAsleep = TimeSpan.FromSeconds(10);
+
     private readonly List<Thread> _standIns = [];
-    private int _paused;
+    private readonly List<PoolRun> _paused = [];
+
+    // The run that has slept long enough and goes to its end.
+    private PoolRun? _last;
 
     // The band of the best queued request that isn't a team's, for a look without the lock.
     private int _headBand;
@@ -37,9 +47,9 @@ public sealed partial class StreamingScheduler
                 return;
             }
 
-            if (_paused == _standIns.Count)
+            if (_paused.Count == _standIns.Count)
             {
-                var thread = NewThread(_threads.Length + SpareThreads + _paused);
+                var thread = NewThread(_threads.Length + SpareThreads + _paused.Count);
                 _standIns.Add(thread);
                 thread.Start();
             }
@@ -47,8 +57,9 @@ public sealed partial class StreamingScheduler
             ref var slot = ref _slots[run.Slot];
             LeavePlace(ref slot);
             slot.State = State.Queued;
-            slot.Paused = run;
-            _paused++;
+            run.IsPaused = true;
+            run.AsleepSince = _time.GetTimestamp();
+            _paused.Add(run);
             AddToHeap(run.Slot);
             Monitor.PulseAll(_lock);
         }
@@ -72,20 +83,30 @@ public sealed partial class StreamingScheduler
         CountBusy();
         _running--;
         _runningOther -= slot.RunsKept ? 0 : 1;
+        if (_last is not null && _last == slot.Run)
+        {
+            _last = null;
+        }
     }
 
     // Under the lock, for a request that was queued and has its place again.
     private bool WakesPaused(int index)
     {
-        ref var slot = ref _slots[index];
-        if (slot.Paused is not { } run)
+        if (_slots[index].Run is not { IsPaused: true } run)
         {
             return false;
         }
 
-        slot.Paused = null;
-        _paused--;
-        run.Band = slot.Band;
+        run.IsPaused = false;
+        _paused.Remove(run);
+        run.Asleep = AsleepOf(run);
+        run.Band = _slots[index].Band;
+        if (_last is null && run.Asleep >= MostAsleep)
+        {
+            _last = run;
+            run.GoesToItsEnd = true;
+        }
+
         run.Signal();
         return true;
     }
@@ -94,7 +115,7 @@ public sealed partial class StreamingScheduler
     private bool GivesWay(int index)
     {
         // At most one asleep for each place such runs can have, as in a menu: each holds its memory.
-        if (_held || _stopping || _slots[index].RunsKept || _paused >= _threads.Length - _kept || Next(out _, out _, out _))
+        if (_held || _stopping || _slots[index].RunsKept || _paused.Count >= _threads.Length - _kept || Next(out _, out _, out _))
         {
             return false; // or a free thread is about to take what waits
         }
@@ -103,7 +124,7 @@ public sealed partial class StreamingScheduler
         var (running, other) = (_running, _runningOther);
         _running = Math.Min(running, _active) - 1;
         _runningOther = Math.Min(other, _active - _kept) - 1;
-        var waits = Next(out var at, out var run, out var start);
+        var waits = NextByRank(out var at, out var run, out var start);
         (_running, _runningOther) = (running, other);
         if (!waits)
         {
@@ -119,6 +140,40 @@ public sealed partial class StreamingScheduler
 
     // What a free thread does next: join or wake a team run, start a team request, or start the heap's request at a position.
     private bool Next(out int at, out TeamRun? run, out int start)
+    {
+        if (LongestAsleep() is { } late)
+        {
+            (at, run, start) = (_slots[late.Slot].HeapIndex, null, -1);
+            return true;
+        }
+
+        return NextByRank(out at, out run, out start);
+    }
+
+    // The run that has slept for too long, if it may have a place now.
+    private PoolRun? LongestAsleep()
+    {
+        if (_paused.Count == 0 || _last is not null || _held || _stopping || IsFull || _runningOther >= _active - _kept)
+        {
+            return null;
+        }
+
+        PoolRun? longest = null;
+        var most = MostAsleep;
+        foreach (var run in _paused)
+        {
+            if (AsleepOf(run) is var asleep && asleep >= most)
+            {
+                (longest, most) = (run, asleep);
+            }
+        }
+
+        return longest;
+    }
+
+    private TimeSpan AsleepOf(PoolRun run) => run.Asleep + _time.GetElapsedTime(run.AsleepSince);
+
+    private bool NextByRank(out int at, out TeamRun? run, out int start)
     {
         at = _heapCount == 0 ? -1 : _stopping ? 0 : _held || IsFull || !Fits(_heap[0]) ? -1 : Startable();
         (run, start) = (null, -1);
@@ -144,8 +199,18 @@ internal class PoolRun(StreamingScheduler scheduler, int slot, int band)
 
     public int Slot { get; } = slot;
 
-    // Written under the scheduler's lock while the run sleeps.
+    // Written under the scheduler's lock, at any time: read by the run without it, for a look only.
     public int Band { get; set; } = band;
+
+    // Under the scheduler's lock: whether it sleeps at a pause point since then, and how long it has in all before.
+    public bool IsPaused { get; set; }
+
+    public long AsleepSince { get; set; }
+
+    public TimeSpan Asleep { get; set; }
+
+    // Written while the run sleeps: it pauses no more.
+    public bool GoesToItsEnd { get; set; }
 
     // Written under the scheduler's lock, read at every edge.
     public bool IsCancelled
@@ -213,7 +278,7 @@ internal class PoolRun(StreamingScheduler scheduler, int slot, int band)
     // Whether the run slept and lost its helpers.
     protected virtual bool Look()
     {
-        if (Scheduler.PauseMustLook(Band))
+        if (!GoesToItsEnd && Scheduler.PauseMustLook(Band))
         {
             Scheduler.Pause(this);
         }

@@ -625,9 +625,13 @@ public sealed partial class GenerationSchedulerTests
                 for (var loop = 0; loop < Loops; loop++)
                 {
                     var (read, write, add) = (before, after, (ulong)loop);
+                    var inside = context;
                     context.For(Cells, 16, (from, to) =>
                     {
                         Wait(seed, Environment.CurrentManagedThreadId == owner);
+
+                        // No pause in here, or the others would wait for this thread at the loop's end.
+                        inside.PausePoint();
                         var source = read.Span;
                         var target = write.Span;
                         for (var i = from; i < to; i++)

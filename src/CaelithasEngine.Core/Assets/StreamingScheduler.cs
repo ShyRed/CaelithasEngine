@@ -408,6 +408,18 @@ public sealed partial class StreamingScheduler : IDisposable
                 return slot.State == State.Queued;
             }
 
+            if (slot.State == State.Running)
+            {
+                // Too late to start sooner, but not for what it gives way to at its next pause point.
+                (slot.Band, slot.Priority) = (band ?? slot.Band, priority);
+                if (slot.Run is { } run)
+                {
+                    run.Band = slot.Band;
+                }
+
+                return false;
+            }
+
             if (slot.State != State.Queued)
             {
                 return false;
@@ -467,7 +479,7 @@ public sealed partial class StreamingScheduler : IDisposable
                     }
 
                     return true;
-                case State.Queued when slot.Paused is { } paused:
+                case State.Queued when slot.Run is { } paused:
                     // It unwinds on its own thread, whatever the limits: it holds a place until it has.
                     slot.Cancelled = paused.IsCancelled = true;
                     RemoveQueued(request.Slot);
@@ -685,7 +697,8 @@ public sealed partial class StreamingScheduler : IDisposable
                     action = slot.Action;
                     if (work is IPausableWork pausable)
                     {
-                        pausable.Join(start >= 0 ? StartRun(index) : new PoolRun(this, index, slot.Band));
+                        slot.Run = start >= 0 ? StartRun(index) : new PoolRun(this, index, slot.Band);
+                        pausable.Join(slot.Run);
                     }
 
                     // Another thread may fit the next request too.
@@ -805,6 +818,7 @@ public sealed partial class StreamingScheduler : IDisposable
     private void Ended(int index)
     {
         LeavePlace(ref _slots[index]);
+        _slots[index].Run = null;
         if (_runs.Count > 0)
         {
             EndRun(index);
@@ -1036,8 +1050,8 @@ public sealed partial class StreamingScheduler : IDisposable
         public IStreamingWork? Work;
         public Action? Action;
 
-        // Queued again in the middle of its run, which sleeps (StreamingScheduler.Pauses.cs).
-        public PoolRun? Paused;
+        // From its start to its end, also while it is queued again in the middle (StreamingScheduler.Pauses.cs).
+        public PoolRun? Run;
         public float Priority;
         public long Sequence;
         public long Position;

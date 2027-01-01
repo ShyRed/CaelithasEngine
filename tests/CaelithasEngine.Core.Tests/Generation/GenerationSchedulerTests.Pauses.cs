@@ -1,4 +1,5 @@
 using CaelithasEngine.Core.Generation;
+using Microsoft.Extensions.Time.Testing;
 
 namespace CaelithasEngine.Core.Tests.Generation;
 
@@ -93,6 +94,103 @@ public sealed partial class GenerationSchedulerTests
         }
 
         Eventually.Until(() => Drain(ordinary, sink) + Drain(team, bakes) == 3, "all integrate");
+    }
+
+    // Who waits for a run may be more urgent than who asked first: it rises with them, before its start, while it goes and
+    // while it sleeps, or it would stand behind what it holds up.
+    [Theory]
+    [InlineData("queued")]
+    [InlineData("running")]
+    [InlineData("asleep")]
+    public void Request_SameRecipeInAHigherBand_RaisesTheRunWhereverItStands(string state)
+    {
+        var generator = new LoopGenerator { IsStepped = true };
+        using var pool = Pool(1, kept: 0, team: 1);
+        using var scheduler = new GenerationScheduler(OneThread with { CoarseBand = GenerationBand.Ground }, pool: pool);
+        using var placement = pool.AddLane(GenerationBand.Placement);
+        var (first, second) = (new GatedWork(), new GatedWork());
+        var sink = new RecordingSink();
+        var queue = scheduler.Add(generator, sink);
+        try
+        {
+            if (state == "queued")
+            {
+                placement.Enqueue(first, 1f);
+                Eventually.Until(() => first.HasStarted, "the only thread is taken");
+            }
+
+            queue.Request(Recipe(1), 1f, out _);
+            if (state != "queued")
+            {
+                Eventually.Until(() => generator.Inside == 1, "the run goes");
+            }
+
+            if (state == "asleep")
+            {
+                placement.Enqueue(first, 1f);
+                generator.Step();
+                Eventually.Until(() => first.HasStarted, "the run sleeps");
+            }
+
+            // A Ladder's only rung runs in the coarse band.
+            queue.RequestLadder([Recipe(1)], 0f, out _);
+            placement.Enqueue(second, 1f);
+            first.Open();
+            generator.Run();
+            Eventually.Until(() => generator.Left == 1, "the run goes to its end");
+            Eventually.Until(() => second.HasStarted, "and then the placement");
+            Assert.Equal(1, Drain(scheduler, sink));
+        }
+        finally
+        {
+            Array.ForEach([first, second], work => work.Open());
+            generator.Run();
+        }
+    }
+
+    // However much urgent work keeps coming, a run that has slept for ten seconds in all goes to its end.
+    [Fact]
+    public void PausePoint_UrgentWorkNeverEnds_TheRunEndsAfterTenSecondsAsleep()
+    {
+        var time = new FakeTimeProvider();
+        var generator = new LoopGenerator();
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 1, Priority = ThreadPriority.Normal, Time = time });
+        using var scheduler = new GenerationScheduler(OneThread, pool: pool);
+        using var ground = pool.AddLane(GenerationBand.Ground);
+        var (now, next) = (new GatedWork(), new GatedWork());
+        var sink = new RecordingSink();
+        generator.InChunk = () =>
+        {
+            generator.InChunk = null;
+            ground.Enqueue(now, 1f);
+        };
+        scheduler.Add(generator, sink).Request(Recipe(1), 1f, out _);
+        Eventually.Until(() => now.HasStarted, "the run sleeps");
+        try
+        {
+            for (var second = 0; second < 9; second++)
+            {
+                time.Advance(TimeSpan.FromSeconds(1));
+                ground.Enqueue(next, 1f);
+                now.Open();
+                Eventually.Until(() => next.HasStarted, "the next urgent work starts");
+                (now, next) = (next, new GatedWork());
+                Assert.Equal(0, generator.Left);
+            }
+
+            time.Advance(TimeSpan.FromSeconds(1));
+            ground.Enqueue(next, 1f);
+            now.Open();
+            Eventually.Until(() => next.HasStarted, "the last urgent work starts after the run");
+            Assert.Equal(1, generator.Left);
+        }
+        finally
+        {
+            now.Open();
+            next.Open();
+        }
+
+        Eventually.Until(() => Drain(scheduler, sink) == 1, "the run integrates");
     }
 
     // While it sleeps at a pause point a run can be cancelled, and ends at once though its place is taken. When the pool

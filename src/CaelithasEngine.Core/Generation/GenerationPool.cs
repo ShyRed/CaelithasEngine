@@ -287,6 +287,10 @@ public sealed class GenerationLane : IDisposable
     [HotPath]
     public bool SetPriority(StreamingRequest request, float priority) => _pool.Scheduler.SetPriority(request, band: null, priority);
 
+    // Moves a request to another band as well. One that runs gives way by its new band from then on.
+    [HotPath]
+    internal bool SetPriority(StreamingRequest request, float priority, int band) => _pool.Scheduler.SetPriority(request, band, priority);
+
     /// <summary>Cancels a request, so it never finishes; its work's <see cref="IStreamingWork.Cancelled"/> runs once,
     /// now when it is not running, or on its thread at the next stage edge.</summary>
     /// <returns>False when it already ended.</returns>
