@@ -88,6 +88,42 @@ internal sealed unsafe class PipelineRecording
     public static byte[] WithExtras(byte[] recording, IEnumerable<string> modules) =>
         [.. recording, .. modules.SelectMany(module => (byte[])[Extra, .. BitConverter.GetBytes(SHA256.HashSizeInBytes), .. Convert.FromHexString(module)])];
 
+    /// <summary>The recording with each pipeline of one shader once more, made of another form of it that this device doesn't take but another may.</summary>
+    /// <param name="recording">What <see cref="ToArray"/> gave.</param>
+    /// <param name="module">The recorded form's SPIR-V, by SHA-256.</param>
+    /// <param name="spirv">The other form's.</param>
+    public static byte[] WithForm(byte[] recording, string module, ReadOnlySpan<byte> spirv)
+    {
+        // A pipeline names its modules by their hashes, which are all of one length.
+        var (from, to) = (Encoding.UTF8.GetBytes(module), Encoding.UTF8.GetBytes(Convert.ToHexString(SHA256.HashData(spirv))));
+        using var file = new MemoryStream();
+        using var writer = new BinaryWriter(file);
+        writer.Write(recording);
+        Write(Module, spirv);
+        foreach (var (kind, body) in Entries(recording).Where(entry => entry.Kind is Compute or Graphics))
+        {
+            var isOf = false;
+            for (int at; (at = body.AsSpan().IndexOf(from)) >= 0; isOf = true)
+            {
+                to.CopyTo(body, at);
+            }
+
+            if (isOf)
+            {
+                Write(kind, body);
+            }
+        }
+
+        return file.ToArray();
+
+        void Write(byte kind, ReadOnlySpan<byte> body)
+        {
+            writer.Write(kind);
+            writer.Write(body.Length);
+            writer.Write(body);
+        }
+    }
+
     /// <summary>The SHA-256 of each stage's SPIR-V in a recording, without those noted as a test's own.</summary>
     public static HashSet<string> ModulesOf(byte[] recording)
     {
