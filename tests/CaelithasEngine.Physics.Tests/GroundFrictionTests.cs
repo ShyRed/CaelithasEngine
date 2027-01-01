@@ -96,11 +96,15 @@ public sealed class GroundFrictionTests : IDisposable
     {
         using var scene = Scene(ground, Math.Tan(degrees * Math.PI / 180), 9.81, false);
         var stands = scene.AddCharacter(At(Up * (Radius + 0.1)));
+
+        // It comes down on a slope, and slides on a little before that holds it.
         Run(scene, 4);
+        var from = stands.Position.Offset.X;
+        Run(scene, 2);
+        var went = from - stands.Position.Offset.X;
         Assert.Equal(Footing.Ground, stands.Footing);
         Assert.Equal(slides, stands.IsSlipping);
-        Assert.Equal(slides, stands.Position.Offset.X < -1);
-        Assert.True(slides || Math.Abs(stands.Position.Offset.X) < 0.05, $"It crept {stands.Position.Offset.X:F3} m.");
+        Assert.True(slides ? went > 1 : Math.Abs(went) < 1e-3, $"It went {went:F4} m down in two seconds.");
     }
 
     private static UniversePosition At(double3 place) => new(default, place);
