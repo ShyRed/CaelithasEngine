@@ -518,10 +518,11 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
     }
 }
 
-// What a surface takes under TAA that something has just uncovered or moves past, or that came into the View, while the history holds
-// nothing of its occlusion to average: so many slices, where it is new for half of so many Frames, fading over the other half to what every other texel takes
-// (AmbientOcclusion.SlicesAndSteps). Share of the View may take them all at once; where more is new, each takes less, so the
-// pass has a most it can cost. Temporal SSAO starts with four times the samples (docs/research/nature-temporal-dither.md).
+// What a surface takes under TAA that something has just uncovered or moves past, or that came into the View, while the history
+// holds nothing of its occlusion to average: so many slices, and where it is new for half of so many Frames, fading over the
+// other half to what every other texel takes (AmbientOcclusion.SlicesAndSteps). Share of the View may take them all at once;
+// where more would, each takes less, so the pass has a most it can cost. Temporal SSAO starts with four times the samples
+// (docs/research/nature-temporal-dither.md).
 internal readonly record struct FreshSurfaces(uint Frames, uint Slices, float Share)
 {
     public static FreshSurfaces Of(OcclusionQuality quality) => quality switch
