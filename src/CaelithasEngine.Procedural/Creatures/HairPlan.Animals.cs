@@ -12,7 +12,7 @@ public sealed partial record HairPlan
         [
             new("mane")
             {
-                From = 0.15f, To = 5.9f, Width = 0.2f, Length = 0.1f, MiddleLength = 0.41f, EndLength = 0.25f, Thins = 0.25f, Strips = 154, Layers = 3, Rise = 0.1f, Falls = 0.75f, Side = -1, Astray = 0.07f,
+                From = 0.15f, To = 5.9f, Width = 0.2f, Length = 0.1f, MiddleLength = 0.44f, EndLength = 0.25f, Thins = 0.25f, Strips = 154, Layers = 3, Rise = 0.1f, Falls = 0.75f, Side = -1, Astray = 0.07f,
                 Locks = 16, Uneven = 0.28f, Wave = 0.035f, Root = Flaxen, Tip = Pale, Core = 0.55f, Swing = new(Chains: 7, Bones: 4, PullBack: 4.4f, Air: 0.3f),
             },
             // The forelock grows on the head, which nods without the neck.

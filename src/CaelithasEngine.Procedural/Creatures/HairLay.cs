@@ -310,7 +310,7 @@ internal sealed class HairLay
         }
 
         downs[++most] = length;
-        var (half, tone) = (0.5f * tuft.StripWidth * _height * wider, 1 + (0.1f * Even(own, 5)));
+        var (half, tone) = (0.5f * tuft.StripWidth * _height * wider, 1 + (0.07f * Even(own, 5)));
         var (left, wide) = (own.At(6).ToUnitSingle(), 2 * half * HairGenerator.TilesPerMetre / wider);
         // A lock waves as one, each of its strips a little before or after the others.
         var beat = locks.Length > 0 ? patch.Seed.At((ulong)Math.Min((int)(way * locks.Length), locks.Length - 1) + 2_000_000).ToUnitSingle() + (0.12f * Even(own, 7)) : own.At(7).ToUnitSingle();
@@ -332,7 +332,7 @@ internal sealed class HairLay
             var normal = Vector3.Normalize(Vector3.Cross(across, going) + (0.8f * outHere));
             var colour = Vector3.Lerp(tuft.Root, tuft.Tip, Smooth(1.25f * v)) * tone;
             colour = tuft.FromCoat > 0 ? Vector3.Lerp(coat, colour, Smooth(v / tuft.FromCoat)) : colour;
-            var weights = Weights(patch, here, way, v * length, isAstray);
+            var weights = Weights(patch, here, way, downs[r] + parts, isAstray);
             // A lock is narrower at both of its ends.
             var wideHere = (0.65f + (0.35f * Smooth(4 * v))) * (1 - (0.4f * v));
             foreach (var edge in (ReadOnlySpan<float>)[-1, 1])
@@ -497,8 +497,8 @@ internal sealed class HairLay
         var end = tuft.EndLength > 0 ? tuft.EndLength : tuft.Length;
         var middle = tuft.MiddleLength > 0 ? tuft.MiddleLength : (tuft.Length + end) / 2;
 
-        // Through all three, rounded in the middle.
-        var half = way < 0.5f ? float.Lerp(tuft.Length, middle, MathF.Sin(MathF.PI * way)) : float.Lerp(end, middle, MathF.Sin(MathF.PI * way));
+        // Through all three, and slowly at the ends as in the middle.
+        var half = float.Lerp(way < 0.5f ? tuft.Length : end, middle, Smooth(way < 0.5f ? 2 * way : 2 - (2 * way)));
         return (tuft.MiddleLength > 0 ? half : float.Lerp(tuft.Length, end, way)) * _height * thin;
     }
 
