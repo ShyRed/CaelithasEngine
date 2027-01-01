@@ -38,6 +38,10 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
     private double3 _place = place;
     private double3 _heading = heading;
 
+    // Whether the scene is stepped in this Frame, and whether it was before the last pose: the body keeps its speed when nobody steps it, and the horse would go on the spot.
+    private bool _isStepped;
+    private bool _goes;
+
     public WholeHorse Kind => horse;
 
     public HorseTack Tack => _tack;
@@ -60,7 +64,7 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
 
     public double3 Heading => Body?.ViewHeading ?? _heading;
 
-    public double Speed => Body?.Speed ?? 0;
+    public double Speed => _goes ? Body?.Speed ?? 0 : 0;
 
     // Whether it stands in who walks. Not while somebody sits on it, who would be inside.
     public bool IsSolid { get; set; } = true;
@@ -69,6 +73,7 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
     public void Prepare(PlayerBody player, ISurface ground)
     {
         Make();
+        _isStepped = true;
         if (Body is null || !player.Has(Body))
         {
             (_solid, Body) = (null, player.AddHorse(_place * ((ground.Radius + ground.Sample(_place * (1 / _place.Length())).Height + 0.05) / _place.Length()), _heading, s_body));
@@ -99,13 +104,14 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
     [HotPath]
     public void Advance(ISurface ground, double seconds)
     {
+        (_goes, _isStepped) = (_isStepped, false);
         if (!IsMade)
         {
             return;
         }
 
         (_place, _heading) = (Place, Heading);
-        _driver!.Advance(ground, new CreatureMotion(_place * (1 / _place.Length()), _heading, Speed, Body?.TurnRate ?? 0), seconds);
+        _driver!.Advance(ground, new CreatureMotion(_place * (1 / _place.Length()), _heading, Speed, _goes ? Body?.TurnRate ?? 0 : 0), seconds);
         _wears ??= _tack.Show(horse.Animal!.Skeleton.Bones.Length);
     }
 
