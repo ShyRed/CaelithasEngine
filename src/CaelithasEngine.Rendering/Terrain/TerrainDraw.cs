@@ -452,7 +452,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             }
 
             // Lit by its tiles, unless a View took on a preset whose pipeline is still to come.
-            var isLit = !prepass && batch.Textured && batch.Terrain is { Light: not null } && !_litPipelines[pipeline].IsNull();
+            var isLit = !prepass && batch.Textured && batch.Terrain is { Light.Pool.IsMade: true } && !_litPipelines[pipeline].IsNull();
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, isLit ? _litPipelines[pipeline] : _pipelines[pipeline]);
 
             if (isLit)
@@ -915,7 +915,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 if (terrain.Light is { } light)
                 {
                     var lit = light.Tiles.Of(node, node.Bounds.DistanceTo(eye.Position));
-                    record.Change = record.Change with { W = LightCode(lit) };
+                    record.Change = record.Change with { Y = record.Change.Y | LightEdges(lit), W = LightCode(lit) };
                 }
             }
         }
@@ -1094,9 +1094,21 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         };
     }
 
-    // As terrain.slang's litTerrainVertex reads it: the slot, 0 without a tile, how much of it shows and how much of the parent's, and the edges where each ends.
-    private static uint LightCode(in NodeLight light) =>
-        (uint)Math.Max(light.Slot, 0) | ((uint)Math.Round(light.Own * 63) << 11) | ((uint)Math.Round(light.Coarser * 63) << 17) | ((uint)light.OwnEnds << 23) | ((uint)light.CoarserEnds << 27);
+    // As terrain.slang's litTerrainVertex reads it: the slot, 0 without a tile, how much of it shows and how much of the parent's, and how much of the parent's
+    // is gone at the one edge along x that the Node shares with it and at the one along y.
+    private static uint LightCode(in NodeLight light)
+    {
+        var lost = light.CoarserLost;
+        return (uint)Math.Max(light.Slot, 0) | ((uint)Math.Round(light.Own * 63) << 11) | ((uint)Math.Round(light.Coarser * 31) << 17) | (Edge(lost.X, lost.Y) << 22) | (Edge(lost.Z, lost.W) << 27);
+
+        static uint Edge(float min, float max) => (max > 0 ? 1u : 0) | (Lost(Math.Max(min, max)) << 1);
+    }
+
+    // And how much of the tile itself is gone at each edge, above the edges' codes.
+    private static uint LightEdges(in NodeLight light) =>
+        (Lost(light.OwnLost.X) << 16) | (Lost(light.OwnLost.Y) << 20) | (Lost(light.OwnLost.Z) << 24) | (Lost(light.OwnLost.W) << 28);
+
+    private static uint Lost(float share) => (uint)MathF.Round(share * 15);
 
     // Above the rules.
     private const int StepShift = 24;

@@ -67,13 +67,23 @@ public sealed class TerrainLightTests
         Assert.Equal((0, 1), (light.Of(below, 1_000).Own, light.Of(below, 1_000).Coarser));
         light.EndFrame(integrate: true, 1);
 
-        // Beside a Node of its level without a tile, here one that nobody has made yet, it ends, and so does what its children end in, or a line would show between them.
+        // Beside a Node of its level without a tile, here one that nobody has made yet, it ends, and so does what its children end in, or a line would show
+        // between them. As the other's comes in both show as much at every moment, so nothing jumps.
         var beside = Rough.Neighbour(NodeEdges.MaxX);
+        var edgeChild = Node(Rough.Child(1)) with { Coarser = new CoarserTile(1, false, false, 0) };
         light.BeginFrame(ground, null, 0, clock: 4);
         light.Of(Node(Rough), 1_000);
         light.Of(Node(beside), 1_000);
-        Assert.Equal((0, NodeEdges.MaxX), (light.Of(Node(beside), 1_000).Own, light.Of(Node(Rough), 1_000).OwnEnds));
-        Assert.Equal((NodeEdges.None, NodeEdges.MaxX), (light.Of(below, 1_000).CoarserEnds, light.Of(Node(Rough.Child(1)) with { Coarser = new CoarserTile(1, false, false, 0) }, 1_000).CoarserEnds));
+        Assert.Equal((0, new float4(0, 1, 0, 0), default, new float4(0, 1, 0, 0)), (light.Of(Node(beside), 1_000).Own, light.Of(Node(Rough), 1_000).OwnLost, light.Of(below, 1_000).CoarserLost, light.Of(edgeChild, 1_000).CoarserLost));
+        Settle(light, ground, clock: 4.1, Rough, beside);
+        foreach (var clock in (double[])[4.15, 4.3, 4.6])
+        {
+            light.BeginFrame(ground, null, 0, clock);
+            var (own, other, child) = (light.Of(Node(Rough), 1_000), light.Of(Node(beside), 1_000), light.Of(edgeChild, 1_000));
+            Assert.True(other.Own > 0);
+            Assert.Equal(other.Own, own.Own * (1 - own.OwnLost.Y), 1e-6);
+            Assert.Equal(other.Own, child.Coarser * (1 - child.CoarserLost.Y), 1e-6);
+        }
 
         // Nothing more is built for what is known, whether it has a tile or not.
         var built = ground.Built;
@@ -83,6 +93,19 @@ public sealed class TerrainLightTests
         }
 
         Assert.Equal(built, ground.Built);
+
+        // Ground that says it is rough but gains by no tile of a level is asked no longer: after 32, and what was under way by then. Here the children's, one after another.
+        var next = node;
+        var row = new List<NodeId>();
+        for (var i = 0; i < 80; i++)
+        {
+            next = next.Neighbour(i % 20 == 19 ? NodeEdges.MinY : (i / 20 % 2) == 0 ? NodeEdges.MinX : NodeEdges.MaxX);
+            row.Add(next);
+        }
+
+        Settle(light, ground, clock: 6, [.. row]);
+        Assert.InRange((ground.Built - built) / 4, 1, 32 + 16);
+        Assert.All(Frame(light, ground, 7, [.. row]), one => Assert.Equal(0, one.Own));
     }
 
     // A tile fades out with the ground it was made of and comes again for the new one, only where the ground changes; and one Node's place goes to another

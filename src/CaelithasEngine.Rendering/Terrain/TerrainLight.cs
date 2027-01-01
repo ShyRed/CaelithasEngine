@@ -17,9 +17,9 @@ internal interface ILightUploads
     void Write(int slot, ReadOnlySpan<uint> normals);
 }
 
-// Which Light Tile a Node is lit by, and how much: Own of its own tile, 0 without one, and Coarser of its parent's. OwnEnds and CoarserEnds: the edges
-// where that tile fades out, as the Node beside it has none.
-internal readonly record struct NodeLight(int Slot, double Own, double Coarser, NodeEdges OwnEnds = NodeEdges.None, NodeEdges CoarserEnds = NodeEdges.None);
+// Which Light Tile a Node is lit by, and how much: Own of its own tile, 0 without one, and Coarser of its parent's. OwnLost and CoarserLost:
+// how much of that tile is gone at each edge, by NodeEdges' order, as the Node beside it shows less of its own or has none.
+internal readonly record struct NodeLight(int Slot, double Own, double Coarser, float4 OwnLost = default, float4 CoarserLost = default);
 
 // The Light Tiles of one terrain (TerrainOptions.LightTiles): the normals of a drawn Node at half the spacing of its points, for the light alone.
 //
@@ -29,7 +29,8 @@ internal readonly record struct NodeLight(int Slot, double Own, double Coarser, 
 // behind everything that stands on it; and a tile whose light hardly differs is thrown away and not made again while the Node is in use.
 //
 // No seam where Nodes of two levels meet: at the end of its morph a Node whose parent has a tile is lit by its own points' normals, not its parent's, and
-// those are what the parent's tile holds. Where a Node with a tile meets one of its level without, the tile fades out along that edge.
+// those are what the parent's tile holds. Where a Node with a tile meets one of its level that shows less of its own, or has none, the
+// tile fades to as much along that edge: so both are lit alike there at every moment, also while one comes in.
 //
 // Owned by the main thread, but for the builds. Allocates nothing once its table has grown to what is in view.
 internal sealed partial class TerrainLight : IDisposable
@@ -44,6 +45,11 @@ internal sealed partial class TerrainLight : IDisposable
 
     // A tile stays where its light differs from the Node's by at least this, as a root mean square in radians: 3 degrees.
     private const double LeastGain = 0.05;
+
+    // Whether tiles of a level are worth making is asked of the ground itself: once so many of them have been made, and not one in so many gained, no more
+    // of that level are. Its error alone can't tell: on a cratered moon every Node from 42 m between points down to 3 m is rough by it, and none gains.
+    private const int Tries = 32;
+    private const int OneIn = 16;
 
     // Tiles being made at once, each some 0.4 MB.
     private const int Builds = 16;
@@ -72,6 +78,8 @@ internal sealed partial class TerrainLight : IDisposable
     private readonly (NodeId Node, double Priority)[] _wanted = new (NodeId, double)[Builds];
     private int _freeCount;
     private int _wantedCount;
+    private readonly int[] _tried = new int[NodeId.MaxLevel + 1];
+    private readonly int[] _gained = new int[NodeId.MaxLevel + 1];
     private ISurface _surface;
     private IGroundStep? _step;
     private double _toCome;
@@ -137,35 +145,35 @@ internal sealed partial class TerrainLight : IDisposable
         var own = Share(node.Node, distance, node.IsStep, out var slot);
         if (node.Coarser is not { } coarser)
         {
-            return new NodeLight(slot, own, 0, own > 0 ? Ends(node.Node) : NodeEdges.None);
+            return new NodeLight(slot, own, 0, Lost(node.Node, own));
         }
 
         // The parent isn't drawn here, but beside: there its tile has to be, or this Node would end its morph in light the other doesn't have.
         var parent = node.Node.Parent;
         var theirs = Share(parent, 2 * distance, coarser.IsStep, out _);
-        return new NodeLight(slot, own, theirs, own > 0 ? Ends(node.Node) : NodeEdges.None, theirs > 0 ? Ends(parent) & Outer(node.Node) : NodeEdges.None);
+        return new NodeLight(slot, own, theirs, Lost(node.Node, own), Lost(parent, theirs) * Outer(node.Node));
     }
 
-    // A Node's edges that lie on its parent's.
-    private static NodeEdges Outer(NodeId node) => ((node.X & 1) == 0 ? NodeEdges.MinX : NodeEdges.MaxX) | ((node.Y & 1) == 0 ? NodeEdges.MinY : NodeEdges.MaxY);
+    // 1 for each of a Node's edges that lies on its parent's.
+    private static float4 Outer(NodeId node) => new((node.X & 1) == 0 ? 1 : 0, node.X & 1, (node.Y & 1) == 0 ? 1 : 0, node.Y & 1);
 
-    // The edges across which a Node in use, or the parent of one, has no tile.
-    private NodeEdges Ends(NodeId node)
+    // How much of a Node's tile, of which share shows, is gone at each edge: what the Node across it, in use or the parent of one that is, shows less.
+    private float4 Lost(NodeId node, double share)
     {
-        var ends = NodeEdges.None;
-        for (var k = 0; k < 4; k++)
+        if (share <= 0)
         {
-            var edge = (NodeEdges)(1 << k);
-            if (_nodes.TryGetValue(node.Neighbour(edge), out var beside) && beside.State != State.Shown)
-            {
-                ends |= edge;
-            }
+            return default;
         }
 
-        return ends;
+        return new float4(Across(NodeEdges.MinX), Across(NodeEdges.MaxX), Across(NodeEdges.MinY), Across(NodeEdges.MaxY));
+
+        float Across(NodeEdges edge) => _nodes.TryGetValue(node.Neighbour(edge), out var beside) ? (float)Math.Max(1 - (ShownOf(beside) / share), 0) : 0;
     }
 
-    // Whether any Node of a Surface may be rough enough for a tile, by its level's error or by its own. No Node is rougher than the one above it.
+    // How much of a tile has come in.
+    private double ShownOf(in Entry entry) => entry.State == State.Shown ? Math.Clamp(Math.Max((_clock - entry.Since) / ComesIn, (_frame - entry.From) / ComesInFrames), 0, 1) : 0;
+
+    // Whether it is worth asking a Surface at all: whether any Node of it may be rough enough for a tile, by its level's error or by its own. No Node is rougher than the one above it.
     public static bool MayGain(ISurface surface)
     {
         for (var face = 0; face < 6; face++)
@@ -245,9 +253,14 @@ internal sealed partial class TerrainLight : IDisposable
         if (entry.State == State.Shown)
         {
             slot = entry.Slot;
-            var share = Math.Clamp(Math.Max((_clock - entry.Since) / ComesIn, (_frame - entry.From) / ComesInFrames), 0, 1);
+            var share = ShownOf(entry);
             _shownInFull &= share >= 1;
             return share * (isStep ? _toCome : 1);
+        }
+
+        if (entry.State == State.Missing && _tried[node.Level] >= Tries && _gained[node.Level] * OneIn < _tried[node.Level])
+        {
+            entry.State = State.Plain;
         }
 
         if (entry.State == State.Missing && _frame >= _fullUntil && (_step is null || !_step.Differs(node)))
@@ -308,6 +321,8 @@ internal sealed partial class TerrainLight : IDisposable
             LogBuildFailed(_logger, failure, build.Node);
         }
 
+        _tried[build.Node.Level]++;
+        _gained[build.Node.Level] += build.Failure is null && build.Gain >= LeastGain ? 1 : 0;
         if (build.Failure is not null || build.Gain < LeastGain)
         {
             entry.State = State.Plain;
@@ -362,6 +377,8 @@ internal sealed partial class TerrainLight : IDisposable
     // What a step changed, or everything: also what was found plain, as other ground may be rough.
     private void Forget(IGroundStep? step)
     {
+        Array.Clear(_tried);
+        Array.Clear(_gained);
         foreach (var (node, entry) in _nodes)
         {
             if (step is not null && !step.Differs(node))

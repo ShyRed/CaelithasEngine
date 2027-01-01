@@ -57,8 +57,8 @@ float3 lightNormal(uint packed)
 [[vk::binding(0, 2)]] StructuredBuffer<uint> lightTiles;
 
 // The normal the ground is lit by: that of its points, and as much of its Light Tile's as place.z says. place.xy: where in the tile, in its samples.
-// A Node without a tile has 0 of slot 0.
-float3 litNormal(float3 own, float3 place, uint slot)
+// A Node without a tile has 0 of slot 0. up: from high up the light leans to level (normalFromHigh), a tile's as the points', which own has done.
+float3 litNormal(float3 own, float3 place, uint slot, float3 up)
 {
     float3 normal = own;
     if (place.z > 0.0)
@@ -68,7 +68,7 @@ float3 litNormal(float3 own, float3 place, uint slot)
         uint index = (slot * LightTexels) + (at.y * (LightQuads + 1u)) + at.x;
         float3 low = lerp(lightNormal(lightTiles[index]), lightNormal(lightTiles[index + 1u]), between.x);
         float3 high = lerp(lightNormal(lightTiles[index + LightQuads + 1u]), lightNormal(lightTiles[index + LightQuads + 2u]), between.x);
-        normal = lerp(normalize(own), normalize(lerp(low, high, between.y)), place.z);
+        normal = lerp(normalize(own), normalFromHigh(normalize(lerp(low, high, between.y)), up), place.z);
     }
 
     return normal;
@@ -256,13 +256,29 @@ TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     return placedTerrain(vertex, instance);
 }
 
-// How much is left of a tile towards the edges it ends at, as the Node beside them has none (TerrainLight.Ends): NodeEdges' four bits. A tile's light goes
-// over into the points' within an eighth of the Node.
-float tileLeft(NodeVertex place, uint ends)
+// How much is left of a tile at a vertex, where the Node beside shows less of its own or has none (TerrainLight.Lost): lost says how much is gone at each
+// edge, at the smallest and the largest x, then y. Within an eighth of the Node it is whole again.
+float tileLeft(NodeVertex place, float4 lost)
 {
     float4 away = float4(float(place.i), float(LightQuads / 2u) - float(place.i), float(place.j), float(LightQuads / 2u) - float(place.j));
-    float4 left = select(bool4((ends & 1u) != 0u, (ends & 2u) != 0u, (ends & 4u) != 0u, (ends & 8u) != 0u), saturate(away * (1.0 / 8.0)), float4(1.0, 1.0, 1.0, 1.0));
+    float4 left = 1.0 - (lost * (1.0 - saturate(away * (1.0 / 8.0))));
     return min(min(left.x, left.y), min(left.z, left.w));
+}
+
+// What TerrainDraw.LightEdges packed above the edges' codes, and what LightCode did for the parent's tile.
+float4 ownLost(NodeRecord node)
+{
+    uint code = node.change.y >> 16;
+    return float4(float(code & 15u), float((code >> 4) & 15u), float((code >> 8) & 15u), float(code >> 12)) * (1.0 / 15.0);
+}
+
+float4 coarserLost(NodeRecord node)
+{
+    uint x = (node.change.w >> 22) & 31u;
+    uint y = node.change.w >> 27;
+    float2 share = float2(float(x >> 1), float(y >> 1)) * (1.0 / 15.0);
+    bool2 isMax = bool2((x & 1u) != 0u, (y & 1u) != 0u);
+    return float4(isMax.x ? 0.0 : share.x, isMax.x ? share.x : 0.0, isMax.y ? 0.0 : share.y, isMax.y ? share.y : 0.0);
 }
 
 // A vertex's normal where the parent's tile shows, as placedTerrainOf works it out where none does. Such a parent shows this Node's own normals: they are
@@ -273,12 +289,12 @@ float3 litVertexNormal(NodeRecord node, NodeVertex place)
     float3 a;
     float3 b;
     normalsOf(node, place, own, a, b);
-    float towards = place.k * (1.0 - (float((node.change.w >> 17) & 63u) * (1.0 / 63.0) * tileLeft(place, node.change.w >> 27)));
+    float towards = place.k * (1.0 - (float((node.change.w >> 17) & 31u) * (1.0 / 31.0) * tileLeft(place, coarserLost(node))));
     return normalFromHigh(normalize(own + ((normalize(a + b) - own) * towards)), upOf(place.own));
 }
 
 // change.w of a Node's record, as TerrainDraw.LightCode packs it: its Light Tile's slot in 11 bits, how much of that shows in 6,
-// how much of its parent's in 6, and the edges where each of them ends in 4.
+// how much of its parent's in 5, and how much of that is gone at the two edges they share in 5 each.
 [shader("vertex")]
 TerrainOut litTerrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
@@ -287,9 +303,7 @@ TerrainOut litTerrainVertex(uint vertex : SV_VertexID, uint instance : SV_Instan
     TerrainOut o = placedTerrainOf(node, place, false);
     o.bodyNormal = litVertexNormal(node, place);
 
-    // From high up the light leans to level (normalFromHigh), and a tile's would not.
-    float low = 1.0 - smoothstep(FlatterFrom * 0.5, FlatterFrom, length(eyeHigh.xyz) - model0.w);
-    float shows = float((node.change.w >> 11) & 63u) * (1.0 / 63.0) * tileLeft(place, node.change.w >> 23) * (1.0 - place.k) * low;
+    float shows = float((node.change.w >> 11) & 63u) * (1.0 / 63.0) * tileLeft(place, ownLost(node)) * (1.0 - place.k);
     o.viewPosition = float3(float(place.i) * 2.0, float(place.j) * 2.0, shows);
     o.terrain |= (node.change.w & 2047u) << 16;
     return o;
@@ -1668,7 +1682,7 @@ float4 litTexturedFragment(TerrainOut input) : SV_Target
     TerrainOut ground = input;
     ground.terrain = input.terrain & 0xFFFFu;
     ground.viewPosition = toView(turned(input.relative) + view->origin.xyz);
-    ground.bodyNormal = litNormal(input.bodyNormal, input.viewPosition, input.terrain >> 16);
+    ground.bodyNormal = litNormal(input.bodyNormal, input.viewPosition, input.terrain >> 16, normalize(eyeHigh.xyz + input.relative));
     return texturedFragment(ground);
 }
 #endif

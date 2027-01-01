@@ -8,57 +8,47 @@ using CaelithasEngine.Rendering.Swapchains;
 namespace CaelithasEngine.Rendering.Terrain;
 
 // The Light Tiles of one terrain on the GPU (TerrainLight): one device-local storage buffer of slots of 129 x 129 packed normals, 66,564 bytes each, which
-// terrain.slang reads by the slot in each Node's record. Uploads go as the Tile Pool's do, and for its reasons. Owned by the main thread.
+// terrain.slang reads by the slot in each Node's record. Made with the first tile: ground that gains by none takes no memory. Uploads go as the Tile Pool's do, and for its reasons. Owned by the main thread.
 internal sealed unsafe class LightPool : ILightUploads, IDisposable
 {
     public const int SlotBytes = TerrainLight.Texels * sizeof(uint);
 
     private readonly GpuDevice _gpu;
-    private readonly VkBuffer _pool;
-    private readonly VmaAllocation _memory;
-    private readonly VkDescriptorPool _sets;
+    private readonly VkDescriptorSetLayout _layout;
     private readonly long _bytes;
+    private readonly int _most;
     private readonly Staging[] _staging = new Staging[Swapchain.FramesInFlight];
-    private readonly uint[] _pending;
     private readonly int[] _pendingSlots;
+    private uint[] _pending = [];
+    private VkBuffer _pool;
+    private VmaAllocation _memory;
+    private VkDescriptorPool _sets;
     private bool _disposed;
 
     // most: tiles written between two Records.
     public LightPool(GpuDevice gpu, int slots, int most, VkDescriptorSetLayout layout)
     {
-        (_gpu, _bytes) = (gpu, (long)slots * SlotBytes);
-        (_pending, _pendingSlots) = (new uint[most * TerrainLight.Texels], new int[most]);
-        var info = new VkBufferCreateInfo
-        {
-            Size = (Brutal.ByteSize64)_bytes,
-            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit,
-            SharingMode = VkSharingMode.Exclusive,
-        };
-        GpuDevice.Check(gpu.Allocator.CreateBuffer(info, new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto }, out _pool, out _memory, out _), "vmaCreateBuffer");
-        try
-        {
-            (_sets, Set) = CreateSet(layout);
-            for (var i = 0; i < _staging.Length; i++)
-            {
-                _staging[i] = CreateStaging(most * SlotBytes);
-            }
-        }
-        catch
-        {
-            Dispose();
-            throw;
-        }
+        (_gpu, _bytes, _most, _layout) = (gpu, (long)slots * SlotBytes, most, layout);
+        _pendingSlots = new int[most];
     }
+
+    // Whether any tile was ever written.
+    public bool IsMade { get; private set; }
 
     // Tiles written and not yet recorded.
     public int PendingCount { get; private set; }
 
-    // The whole buffer, as terrain.slang's lightTiles; each slot lies SlotBytes on.
-    public VkDescriptorSet Set { get; }
+    // The whole buffer, as terrain.slang's lightTiles; each slot lies SlotBytes on. Once it IsMade.
+    public VkDescriptorSet Set { get; private set; }
 
     [HotPath]
     public void Write(int slot, ReadOnlySpan<uint> normals)
     {
+        if (!IsMade)
+        {
+            Make();
+        }
+
         normals.CopyTo(_pending.AsSpan(PendingCount * TerrainLight.Texels));
         _pendingSlots[PendingCount++] = slot;
     }
@@ -129,7 +119,30 @@ internal sealed unsafe class LightPool : ILightUploads, IDisposable
         }
 
         _gpu.Device.PInvoke.vkDestroyDescriptorPool.Invoke(_gpu.Device.Handle, _sets, null);
-        _gpu.Allocator.DestroyBuffer(_pool, _memory);
+        if (!_pool.IsNull())
+        {
+            _gpu.Allocator.DestroyBuffer(_pool, _memory);
+        }
+    }
+
+    // What a failure leaves is destroyed with the rest (Dispose).
+    private void Make()
+    {
+        var info = new VkBufferCreateInfo
+        {
+            Size = (Brutal.ByteSize64)_bytes,
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit,
+            SharingMode = VkSharingMode.Exclusive,
+        };
+        GpuDevice.Check(_gpu.Allocator.CreateBuffer(info, new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto }, out _pool, out _memory, out _), "vmaCreateBuffer");
+        (_sets, Set) = CreateSet(_layout);
+        for (var i = 0; i < _staging.Length; i++)
+        {
+            _staging[i] = CreateStaging(_most * SlotBytes);
+        }
+
+        _pending = new uint[_most * TerrainLight.Texels];
+        IsMade = true;
     }
 
     private (VkDescriptorPool Pool, VkDescriptorSet Set) CreateSet(VkDescriptorSetLayout layout)
