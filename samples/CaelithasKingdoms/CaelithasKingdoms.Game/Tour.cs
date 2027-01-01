@@ -1,33 +1,35 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using Brutal.Numerics;
 
 namespace CaelithasKingdoms.Game;
 
 // What the player does at set times while a clip or a measurement runs: --tour 3:go,7:down:15,26:home. Seconds from its start, then
-// go (to the world asked for last), down with the seconds the way takes, land (at once) or home; or use, as the key for using things.
-internal sealed record Tour(ImmutableArray<(double At, string What, double Seconds)> Steps)
+// go (to the world asked for last), down with the seconds the way takes, land (at once) or home; use, as the key for using things; ride, the horse goes to the places of --ride; or to with a bearing and metres from the start, where they walk.
+internal sealed record Tour(ImmutableArray<(double At, string What, double Seconds, double Bearing)> Steps)
 {
     private double _time;
     private int _next;
 
     public static Tour Parse(string value)
     {
-        var steps = ImmutableArray.CreateBuilder<(double, string, double)>();
+        var steps = ImmutableArray.CreateBuilder<(double, string, double, double)>();
         var last = 0.0;
         foreach (var part in value.Split(','))
         {
             var words = part.Split(':');
-            var takes = 0.0;
-            if (words.Length is < 2 or > 3
+            var (takes, bearing) = (0.0, 0.0);
+            if (words.Length is < 2 or > 4
                 || !double.TryParse(words[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var at) || !(at >= last)
-                || words[1] is not ("go" or "down" or "land" or "home" or "use")
-                || (words.Length == 3) != (words[1] == "down")
+                || words[1] is not ("go" or "down" or "land" or "home" or "use" or "ride" or "to")
+                || words.Length != words[1] switch { "down" => 3, "to" => 4, _ => 2 }
+                || (words.Length == 4 && !(double.TryParse(words[2], NumberStyles.Float, CultureInfo.InvariantCulture, out bearing) && double.IsFinite(bearing) && double.TryParse(words[3], NumberStyles.Float, CultureInfo.InvariantCulture, out takes) && takes is >= 0 and <= 300))
                 || (words.Length == 3 && !(double.TryParse(words[2], NumberStyles.Float, CultureInfo.InvariantCulture, out takes) && takes is >= 1 and <= 600)))
             {
-                throw new ArgumentException($"--tour needs times in seconds, each with go, down and its seconds, land, home or use, such as --tour 3:go,7:down:15,26:home, not '{part}'.", nameof(value));
+                throw new ArgumentException($"--tour needs times in seconds, each with go, down and its seconds, land, home, use, ride, or to with a bearing in degrees and metres, such as --tour 3:go,7:down:15,26:home, not '{part}'.", nameof(value));
             }
 
-            steps.Add((at, words[1], takes));
+            steps.Add((at, words[1], takes, bearing));
             last = at;
         }
 
@@ -40,7 +42,7 @@ internal sealed record Tour(ImmutableArray<(double At, string What, double Secon
         _time += delta;
         while (_next < Steps.Length && Steps[_next].At <= _time && !scene.IsGoing)
         {
-            var (_, what, seconds) = Steps[_next++];
+            var (_, what, seconds, bearing) = Steps[_next++];
             switch (what)
             {
                 case "go":
@@ -51,6 +53,13 @@ internal sealed record Tour(ImmutableArray<(double At, string What, double Secon
                     break;
                 case "use":
                     scene.Use();
+                    break;
+                case "ride":
+                    scene.Ride?.Goes = true;
+                    break;
+                case "to":
+                    var (sin, cos) = Math.SinCos(bearing * Math.PI / 180);
+                    scene.WalksTo = new double2(sin, cos) * seconds;
                     break;
                 case "land":
                     scene.Land();

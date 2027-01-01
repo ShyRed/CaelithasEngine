@@ -1,0 +1,147 @@
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Animation;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Physics;
+using CaelithasEngine.Rendering;
+using CaelithasEngine.Rendering.Views;
+using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasKingdoms.Game;
+
+// The horse that waits saddled by the tower: a Long Body in the player's Physics Scene (docs/design/long-bodies.md), so that trees, rocks, the wall and the tower are in its way as they are in theirs, and the horse by its clips where that is.
+// It goes as it is told (Input), by whoever rides it or by a run, and stays where it was left. Owned by the main thread; a Frame allocates nothing once it is made.
+internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClothes clothes, double3 place, double3 heading) : IDisposable
+{
+    private const float HoofRadius = 0.1f;
+
+    // As wide as its barrel, for who walks into it.
+    private const float Barrel = 0.3f;
+    private static readonly LongBodySettings s_body = new() { Will = 0.7f };
+    private static readonly PhysicsDescription s_solid = new(0, default, capsules: [new CapsuleCollider(new Vector3(0, 0.95f, -0.55f), new Vector3(0, 0.95f, 0.75f), Barrel)]);
+
+    private readonly HorseTack _tack = new(game, clothes, horse.Kind);
+    private Task<GaitDriver>? _fitting;
+    private GaitDriver? _driver;
+    private SwingingChains? _loose;
+    private HorseShown? _shown;
+    private TackShown? _wears;
+    private MovingBody? _solid;
+    private double3 _place = place;
+    private double3 _heading = heading;
+
+    public WholeHorse Kind => horse;
+
+    public HorseTack Tack => _tack;
+
+    // Whether it can be seen.
+    public bool IsMade => horse.IsReady && _tack.IsReady && _driver is not null;
+
+    // Whether it stands in the player's scene too.
+    public bool IsReady => IsMade && Body is { Footing: Footing.Ground };
+
+    public LongBody? Body { get; private set; }
+
+    public Pose Pose => _driver!.Pose;
+
+    // Its reins and stirrups.
+    public SwingingChains Lines => _wears!.Lines;
+
+    // Where it is to be seen, from the body's centre, and which way it faces.
+    public double3 Place => Body?.ViewPosition.Offset ?? _place;
+
+    public double3 Heading => Body?.ViewHeading ?? _heading;
+
+    public double Speed => Body?.Speed ?? 0;
+
+    // Whether it stands in who walks. Not while somebody sits on it, who would be inside.
+    public bool IsSolid { get; set; } = true;
+
+    // Each Frame before the scene's step: makes it, and puts it into the player's scene, a new one too.
+    public void Prepare(PlayerBody player, ISurface ground)
+    {
+        Make();
+        if (Body is null || !player.Has(Body))
+        {
+            (_solid, Body) = (null, player.AddHorse(_place * ((ground.Radius + ground.Sample(_place * (1 / _place.Length())).Height + 0.05) / _place.Length()), _heading, s_body));
+        }
+
+        if (!IsSolid && _solid is not null)
+        {
+            player.TakeSolid(_solid);
+            _solid = null;
+        }
+        else if (IsSolid && Body is { } body)
+        {
+            _solid = player.PutSolid(_solid, s_solid, body.Position, body.Rotation);
+        }
+    }
+
+    // Goes somewhere at once.
+    public void PutAt(double3 at, double3 faces)
+    {
+        (_place, _heading) = (at, faces);
+        if (Body is { } body)
+        {
+            body.Teleport(new UniversePosition(body.Position.Frame, at), faces);
+        }
+    }
+
+    // After the scene's step: its pose by its clips where its body is.
+    [HotPath]
+    public void Advance(ISurface ground, double seconds)
+    {
+        if (!IsMade)
+        {
+            return;
+        }
+
+        (_place, _heading) = (Place, Heading);
+        _driver!.Advance(ground, new CreatureMotion(_place * (1 / _place.Length()), _heading, Speed, Body?.TurnRate ?? 0), seconds);
+        _wears ??= _tack.Show(horse.Animal!.Skeleton.Bones.Length);
+    }
+
+    // And after the pose of who sits on it, or its reins lag behind their hands. gravity: how hard it is pulled there, in m/s².
+    [HotPath]
+    public void Show(FrameId frame, double3 gravity, double seconds)
+    {
+        if (!IsMade || _wears is null)
+        {
+            return;
+        }
+
+        var at = new UniversePosition(frame, Pose.Origin);
+        var wind = game.Rendering.WindAt(at);
+        _loose?.Apply(Pose, default, wind, seconds);
+        (_shown ??= horse.Show()).Put(at, Pose);
+        _wears.Put(at, Pose, gravity, wind, seconds);
+        foreach (ref readonly var hoof in _driver!.Feet)
+        {
+            if (hoof.IsDown)
+            {
+                game.Rendering.GrassContacts.TryAdd(new GrassContact(new UniversePosition(frame, hoof.Position), default, HoofRadius));
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        _shown?.Dispose();
+        _wears?.Dispose();
+        _tack.Dispose();
+        (_shown, _wears, Body) = (null, null, null);
+    }
+
+    private void Make()
+    {
+        horse.Make();
+        _tack.Make();
+        _fitting ??= horse.Drive();
+        if (_driver is null && _fitting is { IsCompleted: true } && horse.Swing(horse.Kind.Recipe.Seed) is { } loose)
+        {
+            (_driver, _loose) = (_fitting.GetAwaiter().GetResult(), loose);
+        }
+    }
+}

@@ -32,6 +32,15 @@ internal static class KingdomsActions
     /// <summary>Run while held.</summary>
     public static readonly ButtonAction Sprint = new(OnFoot, "Sprint", Key.ShiftLeft, PadButton.LeftStick);
 
+    /// <summary>On a horse: one gait faster for each press, as sprinting is on foot.</summary>
+    public static readonly ButtonAction Faster = new(OnFoot, "Faster", Key.ShiftLeft);
+
+    /// <summary>On a horse: one gait slower for each press.</summary>
+    public static readonly ButtonAction Slower = new(OnFoot, "Slower", Key.S);
+
+    /// <summary>On a horse: how far this stick is tilted picks the gait.</summary>
+    public static readonly Axis2DAction Gait = new(OnFoot, "Gait", DeviceInput.LeftStick);
+
     /// <summary>Open the Realm's map.</summary>
     public static readonly ButtonAction OpenMap = new(OnFoot, "Map", Key.M, PadButton.North);
 
