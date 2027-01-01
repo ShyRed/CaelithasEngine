@@ -28,14 +28,11 @@ namespace CaelithasEngine.Procedural.Structures;
 [Deterministic]
 public sealed class StoneBuildingGenerator : Generator<StoneBuildingRecipe, StoneBuildingBundle>
 {
-    // Below this height a wall is rubble one can step over: it has no collider.
-    private const float LeastStanding = 0.25f;
-
     /// <inheritdoc/>
     public override string Id => "stone-building";
 
     /// <inheritdoc/>
-    public override int Version => 1;
+    public override int Version => 2;
 
     /// <inheritdoc/>
     public override int LookRevision => 1;
@@ -226,7 +223,7 @@ public sealed class StoneBuildingGenerator : Generator<StoneBuildingRecipe, Ston
         {
             var piece = PieceAt((a + b) * 0.5f);
             var standing = piece.IsBroken ? piece.Standing : plan.Built(range.Wall, Math.Min((a + b) * 0.5f, wall.Length));
-            if (b - a < 0.01f || standing < LeastStanding)
+            if (b - a < 0.01f || standing < BuildingPlan.LeastStanding)
             {
                 return;
             }
@@ -287,18 +284,28 @@ public sealed class StoneBuildingGenerator : Generator<StoneBuildingRecipe, Ston
             var hulls = new List<HullCollider>();
             for (var i = 0; i < plan.Piles.Length;)
             {
-                // To the pile after the next, to the wall's last one, or from that round the corner to the next wall's first.
+                // To the pile after the next, to the wall's last one, or from that round the corner to the next wall's first. Never over
+                // a place where nothing lies, such as a doorway.
                 var next = i + 1;
-                if (next < plan.Piles.Length && plan.Piles[next].Wall == plan.Piles[i].Wall)
+                if (next < plan.Piles.Length && plan.Piles[next].Wall == plan.Piles[i].Wall && plan.Piles[next].Peak > 0)
                 {
                     next += next + 1 < plan.Piles.Length && plan.Piles[next + 1].Wall == plan.Piles[i].Wall ? 1 : 0;
                 }
 
-                Tent(plan.Piles[i], plan.Piles[next % plan.Piles.Length]);
+                var (a, b) = (plan.Piles[i], plan.Piles[next % plan.Piles.Length]);
+                Tent(Reached(a, b), Reached(b, a));
                 i = next;
             }
 
             return new PhysicsDescription(0, Vector3.Zero, hulls: [.. hulls]);
+
+            // Where nothing lies at one end the tent ends where the other pile does.
+            static BuildingPlan.Pile Reached(in BuildingPlan.Pile pile, in BuildingPlan.Pile other)
+            {
+                var way = pile.At - other.At;
+                var length = MathF.Sqrt((way.X * way.X) + (way.Y * way.Y));
+                return pile.Peak > 0 ? pile : pile with { At = other.At + (way * Math.Min(1, other.Peak / (BuildingPlan.MoundSlope * length))) };
+            }
 
             void Tent(in BuildingPlan.Pile a, in BuildingPlan.Pile b)
             {

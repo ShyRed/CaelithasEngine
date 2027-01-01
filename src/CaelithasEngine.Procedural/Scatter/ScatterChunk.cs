@@ -1,4 +1,5 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Scatter;
@@ -22,6 +23,10 @@ public sealed class ScatterChunk
     private readonly int[] _aroundStart;
     private readonly int[] _aroundCount;
 
+    // The axes of the instances of layers that lean, two snorm16 each: along Stand's x and z. Where each such layer's begin, else -1.
+    private readonly uint[] _axes;
+    private readonly int[] _axesStart;
+
     /// <summary>Creates the buffer for <paramref name="scatter"/>'s Nodes.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="scatter"/> is null.</exception>
     public ScatterChunk(SurfaceScatter scatter)
@@ -32,12 +37,22 @@ public sealed class ScatterChunk
         _start = new int[layers.Length];
         _count = new int[layers.Length];
         Windows = new ScatterWindow[layers.Length];
-        var capacity = 0;
+        _axesStart = new int[layers.Length];
+        Array.Fill(_axesStart, -1);
+        var (capacity, axes) = (0, 0);
         for (var i = 0; i < scatter.CpuLayers; i++)
         {
+            if (layers[i].Lean.Length > 0)
+            {
+                _axesStart[i] = axes;
+                axes += layers[i].Cells * layers[i].Cells;
+            }
+
             capacity += layers[i].Cells * layers[i].Cells;
             Windows[i] = new ScatterWindow(layers[i].Window);
         }
+
+        _axes = new uint[axes];
 
         _instances = new ScatterInstance[capacity];
         _keys = new ulong[capacity];
@@ -72,12 +87,113 @@ public sealed class ScatterChunk
     /// body's centre in the body-fixed frame.</summary>
     public double3 Origin { get; internal set; }
 
-    /// <summary>The up axis every instance turns about: the unit direction of <see cref="Origin"/>.</summary>
+    /// <summary>The up axis every upright instance turns about: the unit direction of <see cref="Origin"/>.</summary>
     public double3 Up { get; internal set; }
 
     /// <summary>The unit axis a turn of 0 faces: the Node's <c>s</c> direction at <see cref="Origin"/>, square to
     /// <see cref="Up"/>.</summary>
     public double3 East { get; internal set; }
+
+    /// <summary>The turn from a mesh's axes, x <see cref="East"/>, y <see cref="Up"/>, into the body's.</summary>
+    internal doubleQuat Stand { get; set; }
+
+    /// <summary>
+    /// How an instance stands: the turn from its mesh's axes, y up, into the body's. What draws it and what collides with it take
+    /// this one, so they agree: its <see cref="ScatterInstance.Turn"/>, and the way it leans where its layer does
+    /// (<see cref="ScatterLayer.Lean"/>).
+    /// </summary>
+    /// <param name="layer">A layer of the Recipe.</param>
+    /// <param name="index">The instance's place in <see cref="Layer"/>.</param>
+    /// <returns>A quaternion of length 1 but for rounding.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">There is no such layer or instance.</exception>
+    [HotPath]
+    public doubleQuat TurnOf(int layer, int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)layer, (uint)_start.Length, nameof(layer));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)_count[layer], nameof(index));
+        var (s, c) = MathF.SinCos(_instances[_start[layer] + index].Turn * MathF.PI);
+        var b = _axesStart[layer] < 0 ? Stand : Leaning(_axes[_axesStart[layer] + index]);
+        return new doubleQuat((b.X * c) - (b.Z * s), (b.W * s) + (b.Y * c), (b.X * s) + (b.Z * c), (b.W * c) - (b.Y * s));
+    }
+
+    /// <summary>The unit axis an instance turns about, in the body's axes: <see cref="Up"/>, or where its layer leans its own.</summary>
+    /// <param name="layer">A layer of the Recipe.</param>
+    /// <param name="index">The instance's place in <see cref="Layer"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">There is no such layer or instance.</exception>
+    [HotPath]
+    public double3 AxisOf(int layer, int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)layer, (uint)_start.Length, nameof(layer));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)_count[layer], nameof(index));
+        if (_axesStart[layer] < 0)
+        {
+            return Up;
+        }
+
+        var axis = Unpack(_axes[_axesStart[layer] + index]);
+        return (East * axis.X) + (Up * axis.Y) + (double3.Cross(East, Up) * axis.Z);
+    }
+
+    /// <summary>Whether a layer's instances have axes of their own.</summary>
+    internal bool Leans(int layer) => _axesStart[layer] >= 0;
+
+    // Stand after the shortest turn from y to the axis.
+    private doubleQuat Leaning(uint packed)
+    {
+        var axis = Unpack(packed);
+        var (x, z, w) = (axis.Z, -axis.X, 1 + axis.Y);
+        var unit = 1 / Math.Sqrt((x * x) + (z * z) + (w * w));
+        (x, z, w) = (x * unit, z * unit, w * unit);
+        var b = Stand;
+        return new doubleQuat(
+            (b.W * x) + (b.X * w) + (b.Y * z),
+            (b.Y * w) + (b.Z * x) - (b.X * z),
+            (b.W * z) + (b.Z * w) - (b.Y * x),
+            (b.W * w) - (b.X * x) - (b.Z * z));
+    }
+
+    // Never below the chunk's level: ground is at most upright.
+    private static double3 Unpack(uint packed)
+    {
+        var (x, z) = ((short)packed / 32767.0, (short)(packed >> 16) / 32767.0);
+        return new double3(x, Math.Sqrt(Math.Max(0, 1 - (x * x) - (z * z))), z);
+    }
+
+    /// <summary>The turn from a mesh's axes into the body's: x east, y up, z east × up.</summary>
+    /// <param name="east">A unit direction.</param>
+    /// <param name="up">A unit direction square to it.</param>
+    /// <returns>A unit quaternion, rounded to single precision as a GPU takes it.</returns>
+    public static doubleQuat StandOf(double3 east, double3 up)
+    {
+        var z = double3.Cross(east, up);
+        double m00 = east.X, m10 = east.Y, m20 = east.Z;
+        double m01 = up.X, m11 = up.Y, m21 = up.Z;
+        double m02 = z.X, m12 = z.Y, m22 = z.Z;
+        var trace = m00 + m11 + m22;
+        double4 q;
+        if (trace > 0)
+        {
+            var s = Math.Sqrt(trace + 1) * 2;
+            q = new double4((m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4);
+        }
+        else if (m00 > m11 && m00 > m22)
+        {
+            var s = Math.Sqrt(1 + m00 - m11 - m22) * 2;
+            q = new double4(s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s);
+        }
+        else if (m11 > m22)
+        {
+            var s = Math.Sqrt(1 + m11 - m00 - m22) * 2;
+            q = new double4((m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s);
+        }
+        else
+        {
+            var s = Math.Sqrt(1 + m22 - m00 - m11) * 2;
+            q = new double4((m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s);
+        }
+
+        return new doubleQuat((float)q.X, (float)q.Y, (float)q.Z, (float)q.W);
+    }
 
     /// <summary>Every instance, layer after layer, each layer in its cells' order.</summary>
     public ReadOnlySpan<ScatterInstance> Instances => _instances.AsSpan(0, _start[^1] + _count[^1]);
@@ -151,8 +267,15 @@ public sealed class ScatterChunk
     }
 
     /// <summary>Adds an instance to the layer begun last.</summary>
-    internal void Add(int layer, in ScatterInstance instance, ulong key)
+    internal void Add(int layer, in ScatterInstance instance, ulong key, double3 axis)
     {
+        if (_axesStart[layer] >= 0)
+        {
+            // Zero, which stands for up, packs as up.
+            var (x, z) = (double3.Dot(axis, East), double3.Dot(axis, double3.Cross(East, Up)));
+            _axes[_axesStart[layer] + _count[layer]] = (ushort)(short)Math.Round(x * 32767) | ((uint)(ushort)(short)Math.Round(z * 32767) << 16);
+        }
+
         var at = _start[layer] + _count[layer]++;
         _instances[at] = instance;
         _keys[at] = key;
