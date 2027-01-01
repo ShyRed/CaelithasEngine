@@ -64,6 +64,18 @@ What others do where a surface has just been uncovered and there is nothing to a
 - [A] All four keep a count per pixel and do more while it is small: more samples, a wider blur, or both. More samples keep detail that a blur loses, and the pixels are few, so samples come first here.
 - [A] TAA's own test ([temporal-aa.md](../design/temporal-aa.md#disocclusion)) can't serve. It counts a surface as uncovered only from 10% of the distance on, and an arm passes 10 cm before a body 3 m away. A plug-in upscaler shows its history to nobody, either.
 
+**Why not simply more slices for every texel?** Measured on the RTX 5090 at High, as the error against the same Frames with 64 slices. "Beside the arm" is less what the calm cloth has anyway:
+
+| Error | 2 slices, before | 3 | 4 | 6 | 2, and up to 12 where something moves past |
+| --- | --- | --- | --- | --- | --- |
+| A walking person's cloth, levels of 255 | 0.68 | 0.50 | 0.43 | 0.34 | 0.31 |
+| Beside the arm | 0.52 | 0.53 | 0.47 | 0.38 | 0.26 |
+| Test, behind an arm / before it | 4.5% / 7.7% | 3.3% / 5.0% | 3.0% / 3.1% | 2.2% / 4.0% | 1.6% / 3.4% |
+| Test, behind a hand on the cloth / before it | 2.3% / 2.5% | 1.7% / 1.8% | 1.4% / 1.6% | 0.9% / 1.1% | 0.8% / 1.5% |
+| Test, uncovered by parallax | 1.3% | 1.1% | 1.0% | 0.8% | 1.0% |
+
+More slices everywhere mostly calm the cloth that was calm, and do little where the grain is.
+
 ## Decisions for N2b
 
 - [A] Under TAA, offset the per-pixel cut-out threshold (IGN) and the Detail Level fade dither (R2 in 7-bit fixed point) by a stratified offset per jitter phase, period 8 to match TAA's 8 Halton phases. A still pixel then cycles through 8 stratified thresholds and TAA's history average approaches the coverage. Without TAA the offset is 0 and the dither is unchanged, bit for bit; only the fade-band depth nudge below applies there too.
