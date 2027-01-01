@@ -13,10 +13,11 @@ namespace CaelithasEngine.Bench.Benchmarks;
 /// <summary>
 /// Physics among the bench's forest on an Earth-sized terrain: every tree has its trunk's capsules and every rock its hull, on
 /// Surface Chunks of 76 m. <c>Physics.StepInForest</c> is one Character's step, of ten that run to and fro among the trunks; it
-/// allocates nothing. <c>Physics.ForestChunk</c> is a chunk's whole way from being asked for to standing there, on one Generation
+/// allocates nothing. <c>Physics.LongBodyInForest</c> is the same for a horse's Long Body at up to 4.5 m/s without a Will, and
+/// <c>Physics.LongBodyWithWillInForest</c> for one that looks for its way round the trunks. <c>Physics.ForestChunk</c> is a chunk's whole way from being asked for to standing there, on one Generation
 /// thread: the ground around, placing, all shapes and the scene's own part.
 /// </summary>
-internal sealed class PhysicsInForest(bool arrives) : Benchmark
+internal sealed class PhysicsInForest(bool arrives, float? will = null) : Benchmark
 {
     private const int Walkers = 10;
 
@@ -27,7 +28,7 @@ internal sealed class PhysicsInForest(bool arrives) : Benchmark
     private GroundColliders _ground = null!;
     private int _step;
 
-    public override string Name => arrives ? "Physics.ForestChunk" : "Physics.StepInForest";
+    public override string Name => arrives ? "Physics.ForestChunk" : will switch { null => "Physics.StepInForest", 0 => "Physics.LongBodyInForest", _ => "Physics.LongBodyWithWillInForest" };
 
     public override int OperationsPerInvoke => arrives ? 1 : Walkers;
 
@@ -58,7 +59,14 @@ internal sealed class PhysicsInForest(bool arrives) : Benchmark
         for (var i = 0; i < (arrives ? 1 : Walkers); i++)
         {
             _ways[i] = double3.Normalize(new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5));
-            _scene.AddCharacter(At(_places[0]));
+            if (will is { } own)
+            {
+                _scene.AddLongBody(At(_places[0]), _ways[i], new LongBodySettings { Will = own });
+            }
+            else
+            {
+                _scene.AddCharacter(At(_places[0]));
+            }
         }
 
         Await();
@@ -74,7 +82,12 @@ internal sealed class PhysicsInForest(bool arrives) : Benchmark
             return;
         }
 
-        for (var i = 0; i < Walkers; i++)
+        foreach (var body in _scene.LongBodies)
+        {
+            body.Input = new LongBodyInput { Way = body.Heading + (_ways[_step / 200 % Walkers] * 0.5), Speed = 4.5f };
+        }
+
+        for (var i = 0; i < _scene.Characters.Length; i++)
         {
             _scene.Characters[i].Input = new CharacterInput { Move = _ways[i] * (_step % 600 < 300 ? 1 : -1), Run = true };
         }

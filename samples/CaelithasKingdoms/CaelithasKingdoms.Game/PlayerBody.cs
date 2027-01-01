@@ -178,6 +178,12 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Whether somebody has room to stand at a place, in the body-fixed frame.
     public bool HasRoom(double3 place) => _scene is { } scene && scene.HasRoom(new UniversePosition(scene.Origin.Frame, place), s_person);
 
+    // A horse in the same scene, so that what is in the player's way is in its way. It goes with the scene: a new one needs a new horse.
+    public LongBody? AddHorse(double3 place, double3 heading, LongBodySettings settings) =>
+        _scene?.AddLongBody(new UniversePosition(_scene.Origin.Frame, place), heading, settings);
+
+    public bool Has(LongBody horse) => _scene is { } scene && scene.LongBodies.Contains(horse);
+
     // None is drawn any more.
     public void TakeWalkers()
     {
