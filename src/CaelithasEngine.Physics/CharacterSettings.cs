@@ -47,6 +47,10 @@ public sealed record CharacterSettings
     /// <summary>How rough steep ground is to slide on: 0 is ice. A slope slows a slide by this times its share of the pull.</summary>
     public float SlideFriction { get; init; } = 0.4f;
 
+    /// <summary>Times the hold that slippery ground gives it (<see cref="GroundFriction"/>): 1 for boots, some 5 for spikes, less than 1 for bare soles or a
+    /// clumsy one. Infinite for who never slips.</summary>
+    public float Grip { get; init; } = 1;
+
     /// <summary>The depth from which on it floats, in metres over its feet; 0.72 of its height when null. Infinite for
     /// somebody who walks on the bottom.</summary>
     public float? FloatDepth { get; init; }
@@ -76,6 +80,7 @@ public sealed record CharacterSettings
         Check(Acceleration, 0.01f, 100_000, nameof(Acceleration));
         Check(AirControl, 0, 1, nameof(AirControl));
         Check(SlideFriction, 0, 100, nameof(SlideFriction));
+        Check(Grip, 0.01f, float.PositiveInfinity, nameof(Grip));
         Check(DepthToFloat, 0.001f, float.PositiveInfinity, nameof(FloatDepth));
         Check(WadeSlowdown, 0, 1, nameof(WadeSlowdown));
         Check(Drift, 0, 1, nameof(Drift));

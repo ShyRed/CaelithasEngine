@@ -55,8 +55,11 @@ public sealed partial class LongBody
 
         _open -= Math.Abs(_speed) * StepSeconds;
         Look(told);
-        return (_aside == 0 ? told : Turned(told, _aside), Math.Sqrt(2 * Counts * _settings.Braking * Math.Max(_open, 0)));
+        return (_aside == 0 ? told : Turned(told, _aside), Math.Sqrt(2 * Counts * Brakes * Math.Max(_open, 0)));
     }
+
+    // How quickly it can stop here: farther ahead on slippery ground.
+    private double Brakes => _slip > 0 ? Math.Min(_settings.Braking, Holds) : _settings.Braking;
 
     private void Look(double3 told)
     {
@@ -64,7 +67,7 @@ public sealed partial class LongBody
         var steps = (int)Math.Ceiling(most / Apart);
         var aside = _look == 0 ? 0 : most * ((_look + 1) / 2) / steps * (_look % 2 == 1 ? _side : -_side);
         var gap = (_squeezes ? Squeezes * _settings.Gap : _settings.Gap) + (_look == 0 && _aside != 0 ? Surely : 0);
-        var far = Math.Max(LooksAhead, Math.Max(LooksSeconds * _speed, LooksStops * _speed * _speed / (2 * _settings.Braking)));
+        var far = Math.Max(LooksAhead, Math.Max(LooksSeconds * _speed, LooksStops * _speed * _speed / (2 * Brakes)));
         var open = OpenAlong(aside == 0 ? told : Turned(told, aside), far, gap);
         if (open >= far)
         {

@@ -62,6 +62,10 @@ public sealed record LongBodySettings
     /// <summary>The most it is pushed sideways in a bend, in m/s²: a bend's radius is at least the speed's square over this. 2.9 gives 7 m at 4.5 m/s.</summary>
     public float SideGrip { get; init; } = 2.9f;
 
+    /// <summary>Times the hold that slippery ground gives its feet or wheels (<see cref="GroundFriction"/>): 1 as for boots, some 4 for a horse with studs, less for iron
+    /// wheels. Infinite for what never slips. Where the ground holds less than <see cref="Acceleration"/>, <see cref="Braking"/> or <see cref="SideGrip"/> asks, it has only that.</summary>
+    public float Grip { get; init; } = 1;
+
     /// <summary>How fast what it rubs along may push it aside, in m/s. It never goes sideways by itself. With 0 it can't turn away from a wall it stands along.</summary>
     public float Give { get; init; } = 0.3f;
 
@@ -112,6 +116,7 @@ public sealed record LongBodySettings
         Check(TurnAcceleration, 0.01f, 100_000, nameof(TurnAcceleration));
         Check(LeastBend, 0.01f, 10_000, nameof(LeastBend));
         Check(SideGrip, 0.01f, 1_000, nameof(SideGrip));
+        Check(Grip, 0.01f, float.PositiveInfinity, nameof(Grip));
         Check(Give, 0, 100, nameof(Give));
         Check(MaxSlope, 0.01f, 1.2f, nameof(MaxSlope));
         Check(SlowSlope, 0, MaxSlope, nameof(SlowSlope));

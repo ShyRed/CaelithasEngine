@@ -78,6 +78,10 @@ public sealed partial class LongBody
     private bool _isPlaced;
     private bool _isStranded;
     private bool _isAhead;
+
+    // One over the friction of the ground below it, 0 where that holds; and how hard it is pulled, in m/s².
+    private double _slip;
+    private double _pull;
     private Stand _stand;
     private WayOut _wayOut;
     private (double3 Place, double3 Heading, double Pitch, double Roll) _before;
@@ -210,6 +214,13 @@ public sealed partial class LongBody
     /// <summary>The unit normal of the ground between its feet; <see cref="Up"/> without any.</summary>
     public double3 GroundNormal { get; private set; }
 
+    /// <summary>The friction of the ground between its feet, its own <see cref="LongBodySettings.Grip"/> counted in; positive infinity where that holds whatever it asks
+    /// (<see cref="GroundFriction"/>).</summary>
+    public double Friction => _slip > 0 ? _settings.Grip / _slip : double.PositiveInfinity;
+
+    /// <summary>Whether its feet or wheels slide, as the ground holds them less than it asks to gain or lose speed, or to keep to a slope.</summary>
+    public bool IsSlipping { get; private set; }
+
     /// <summary>How deep its deeper end is in liquid, in metres; 0 on dry ground.</summary>
     public double LiquidDepth => _stand.Depth;
 
@@ -223,6 +234,9 @@ public sealed partial class LongBody
 
     // The steepest ground it goes onto, as rise over run.
     private double Steepest => DetMath.Sin(_settings.MaxSlope) / DetMath.Cos(_settings.MaxSlope);
+
+    // The most the ground takes up along itself, in m/s²: to push off, to brake or to lean into a bend.
+    private double Holds => Friction * _pull * double3.Dot(GroundNormal, _up);
 
     // How far the ground may be below its place and still carry it: level on a slope its front rests on that long before its feet do.
     private double Hangs => Math.Max(_settings.StepHeight, 0.3) + (_settings.Length / 2 * Steepest);
@@ -239,6 +253,7 @@ public sealed partial class LongBody
         (Place, _pitch, _roll, _speed, _turnRate, _falls, _stand, Footing) = (place, 0, 0, 0, 0, 0, default, Footing.Air);
         _before = (Place, _heading, 0, 0);
         GroundNormal = _up;
+        (_slip, IsSlipping) = (0, false);
         _isPlaced = false;
         _isAhead = !_scene.HasGroundAt(Place);
         _wayOut = default;
@@ -285,6 +300,7 @@ public sealed partial class LongBody
         }
 
         var pull = _scene.Gravity.At(Place);
+        (_pull, IsSlipping) = (pull.Length(), false);
         TurnUp(pull);
         _heading = Level(_heading) ?? _heading;
         _body.SetUp(Axes.ToFloat(_up));
@@ -299,7 +315,7 @@ public sealed partial class LongBody
 
         if (_stand.Feet == 0)
         {
-            Fall(pull.Length());
+            Fall(_pull);
         }
         else
         {
@@ -385,6 +401,9 @@ public sealed partial class LongBody
         var normal = _up - (_heading * stand.Along) - (Left * stand.Across);
         GroundNormal = normal * (1 / normal.Length());
         Footing = stand.Feet > 0 ? Footing.Ground : Footing.Air;
+
+        // What it stands on may be a bridge over the ground.
+        _slip = stand.Feet > 0 && _scene.Ground is { } ground && ground.SlipAt(Place) is > 0 and var slip && _scene.IsGroundBelow(Place, _up, _settings.StepHeight + 0.1, Hangs, Foot, _filter) ? slip : 0;
     }
 
     // Not onto ground that is too steep, too deep or not there, unless it is on such ground already and this leads out of it. Who was put onto a steep slope may go down it.
@@ -409,8 +428,18 @@ public sealed partial class LongBody
         asked *= (1 - ((1 - _settings.SteepPace) * climbs)) * (1 - ((1 - _settings.WadePace) * wades));
 
         var slows = Math.Abs(asked) < Math.Abs(_speed) || asked * _speed < 0;
-        var change = (slows ? _settings.Braking : _settings.Acceleration) * StepSeconds;
-        _speed += Math.Clamp(asked - _speed, -change, change);
+        var quickest = (slows ? _settings.Braking : _settings.Acceleration) * StepSeconds;
+        var change = Math.Clamp(asked - _speed, -quickest, quickest);
+        if (_slip > 0)
+        {
+            // Its feet hold it on the slope and change its speed, both together no more than the ground takes.
+            var falls = -_pull * _stand.Along / Math.Sqrt(1 + (_stand.Along * _stand.Along)) * StepSeconds;
+            var (pushes, holds) = (change - falls, Holds * StepSeconds);
+            IsSlipping = Math.Abs(pushes) > holds;
+            change = falls + Math.Clamp(pushes, -holds, holds);
+        }
+
+        _speed += change;
     }
 
     // How far it turns in this step.
@@ -431,7 +460,7 @@ public sealed partial class LongBody
     private double FastestTurn(double speed)
     {
         var turns = Math.Max(_settings.SpotTurn * Math.Max(1 - (speed / Rolls), 0), speed / _settings.LeastBend);
-        return speed > 0 ? Math.Min(turns, _settings.SideGrip / speed) : turns;
+        return speed > 0 ? Math.Min(turns, (_slip > 0 ? Math.Min(_settings.SideGrip, Holds) : _settings.SideGrip) / speed) : turns;
     }
 
     private void Turn(double angle)
