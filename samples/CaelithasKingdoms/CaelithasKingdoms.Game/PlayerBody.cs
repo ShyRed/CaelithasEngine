@@ -57,6 +57,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     private double3 _heading;
     private double _pitch;
 
+    // How far their eyes are lower than as they stand, in metres.
+    private double _lower;
+
     // For the log: the steps the scene took for the main thread, the longest of them and which it was, those over a millisecond, how far
     // the player came, and how often their ground wasn't there any more.
     private TimeSpan _longest;
@@ -147,7 +150,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         _scene?.Dispose();
         Array.Clear(_walkers);
         (_scene, _ground, _character, _eyes, _behind, _standsFor, _structures, _built, _coming) = (null, null, null, null, null, null, null, 0, null);
-        (_wood, _woodVersion) = (null, 0);
+        (_wood, _woodVersion, _lower) = (null, 0, 0);
         _logs.Clear();
     }
 
@@ -171,6 +174,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
             _walkers[walker] = _scene.AddMoving(trunk, place, turn);
         }
     }
+
+    // Whether somebody has room to stand at a place, in the body-fixed frame.
+    public bool HasRoom(double3 place) => _scene is { } scene && scene.HasRoom(new UniversePosition(scene.Origin.Frame, place), s_person);
 
     // A horse in the same scene, so that what is in the player's way is in its way. It goes with the scene: a new one needs a new horse.
     public LongBody? AddHorse(double3 place, double3 heading, LongBodySettings settings) =>
@@ -212,8 +218,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     }
 
     // The player's own step. move: x right and y ahead. mouse: in pixels. stick: −1 to 1. turn: to the right, in radians, for a run that pans.
-    // behind: how far behind the player the camera stands, in metres; null for their eyes.
-    public void Frame(GroundCamera walker, float2 move, bool runs, bool jumps, float2 mouse, float2 stick, double turn, LookSettings look, double? behind, double seconds)
+    // behind: how far behind the player the camera stands, in metres; null for their eyes. goes: where to in place of move, as CharacterInput has it, while something else walks them. lower: how far their eyes are down, in metres, as of who sits.
+    public void Frame(GroundCamera walker, float2 move, bool runs, bool jumps, float2 mouse, float2 stick, double turn, LookSettings look, double? behind, double seconds, double3? goes = null, double lower = 0)
     {
         _wasReady = true;
         GoWhere(walker);
@@ -227,7 +233,12 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
         eyes.LookBy(mouse, stick, seconds);
         eyes.Turn(turn, 0);
-        body.Input = new CharacterInput { Move = eyes.WayOf(move), Run = runs, Jump = jumps };
+        body.Input = goes is { } way ? new CharacterInput { Move = way } : new CharacterInput { Move = eyes.WayOf(move), Run = runs, Jump = jumps };
+        if (lower != _lower)
+        {
+            (eyes.EyeHeight, _lower) = (eyes.EyeHeight + _lower - lower, lower);
+        }
+
         Advance(seconds);
         eyes.Follow(body.ViewPosition, body.Up, body.Footing == Footing.Ground ? body.GroundNormal : null, seconds);
         StandBehind(eyes, walker, behind, seconds);
@@ -360,7 +371,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         }
 
         // Made with the player's next own step: who only follows needs none.
-        (_eyes, _behind) = (null, null);
+        (_eyes, _behind, _lower) = (null, null, 0);
         (_heading, _pitch) = (walker.Heading, walker.Pitch);
     }
 

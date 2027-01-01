@@ -30,6 +30,16 @@ The view goes behind the player by V, a press on the right stick, or Settings, C
 - **While the player has no body,** on a new world or in a run without `--on-foot`, the view stays at their eyes.
 - **A Scripted Run** looks from behind with `--behind 3.5`, whatever the settings say, and goes back with `--behind off`.
 
+## On the bench by the fire
+
+Within 2.2 m of the tower's bench the key for using things (E, or the pad's left button) sits the traveller down: they walk before it, turn their back to it with steps, wait until both feet are still, and sit (`BenchSeat`, over the engine's [Seat](seats.md)). The same key, or the keys to walk, gets them up. Who never presses it notices nothing.
+
+- **They sit alive:** breath, a trunk that shifts now and then, glances (`BenchSeat.AtEase`, a `RestPlan`).
+- **The cloak lies on plank, logs and ground,** which it is told of while the traveller is near.
+- **A torch stays in the right hand,** as its arm is a layer over the Seat; the left hand lies on its thigh.
+- **The player's body goes on standing before the bench.** So nobody else can take that place, and the way up is always free. The camera comes down with the hips, at the player's own eyes too, and may look round freely.
+- **No hint on the screen:** the sample has none for anything yet.
+
 ## A horse that goes by itself
 
 Only a run has it, with `--on-foot` before it: nobody rides yet ([m4-horse.md](../plans/m4-horse.md)). `HorseRide` puts a [Long Body](long-bodies.md) into the player's Physics Scene and draws the horse by its three clips where that is.

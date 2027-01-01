@@ -478,13 +478,13 @@ internal sealed class RiverField
                 }
             }
 
-            // Metres over the ground as it was. The bed is a parabola; a bank leads from the water to that ground, no steeper than earth holds.
+            // Metres over the ground as it was. The bed is a parabola, as much shallower as it is wider than usual; a bank leads from the water to that ground, no steeper than earth holds.
             var level = v[7] + (v[8] * along);
             level = (lake.IsAny ? Vector256.Max((level * lake.Times) + Vector256.Create(lake.Plus), (level * lake.TimesUp) + Vector256.Create(lake.PlusUp)) : level) - ground;
             var isIn = Vector256.LessThan(off, zero);
             var beside = Vector256.Max(off, zero);
             var share = far / half;
-            var bed = level - (deep * half * (one - (share * share)));
+            var bed = level - (deep * half * (v[12] + (v[13] * along)) * (one - (share * share)));
             var low = level + (Vector256.Min(beside, Vector256.Create(2f)) * 0.1f) - (Vector256.Max(zero, beside - Vector256.Create(25f)) * 0.4f);
             var high = level + (banks * 1.3f) + (Vector256.Max(zero, beside - Vector256.Create(4f)) * 0.6f);
             var dry = Vector256.Min(high, Vector256.Max(low, level - (level * Eased(beside / (banks * 5f)))));
