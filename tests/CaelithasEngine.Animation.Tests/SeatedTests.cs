@@ -263,6 +263,42 @@ public sealed class SeatedTests
         }
     }
 
+    // A seat goes up and down as a horse's back does at a trot. With a back that gives the head goes along with less of it than without, the hips stay on the seat, and at 30 and 240 Frames a second it is the same ride.
+    [Fact]
+    public void Apply_OnASeatThatHeaves_KeepsTheHeadCalmerAtAnyRateOfFrames()
+    {
+        var (stiff, slow, fast) = (Ride(null, 120), Ride(new SeatGive(), 30), Ride(new SeatGive(), 240));
+        Assert.InRange(stiff.Head, 0.055, 0.065);
+        Assert.InRange(fast.Head, 0.02, 0.8 * stiff.Head);
+        Assert.InRange(Math.Abs(fast.Head - slow.Head), 0, 0.006);
+        Assert.InRange(Math.Max(fast.Off, slow.Off), 0, 0.01);
+        Assert.InRange(Math.Abs(fast.Last - slow.Last), 0, 0.006);
+
+        static (double Head, double Off, double Last) Ride(SeatGive? give, int rate)
+        {
+            var (skeleton, names, _) = Body(1.74f);
+            var (seated, pose, stands) = (new Seated(skeleton, names, new Seat(default) { Give = give, Pelvis = 0, Chest = 0 }), new Pose(skeleton), new Pose(skeleton));
+            var (low, high, off, last) = (double.MaxValue, 0.0, 0.0, 0.0);
+            seated.Put();
+            for (var frame = 0; frame <= 5 * rate; frame++)
+            {
+                var t = frame / (double)rate;
+                var thing = new double3(0, Radius + 1.5 + (0.03 * Math.Sin(Math.Tau * 2.7 * t)), 0);
+                pose.Follow(stands, stands.Bones.Length);
+                pose.PutAt(seated.Stand(0, thing, doubleQuat.Identity).Place, new double3(0, 0, 1));
+                seated.Apply(pose, thing, doubleQuat.Identity, 1.0 / rate);
+                if (t > 3)
+                {
+                    last = pose.Place(skeleton.Head, default, Quaternion.Identity).Position.Y - Radius;
+                    (low, high) = (Math.Min(low, last), Math.Max(high, last));
+                    off = Math.Max(off, Math.Abs(Middle(pose).Y - thing.Y - seated.Under));
+                }
+            }
+
+            return (high - low, off, last);
+        }
+    }
+
     [Fact]
     public void New_ASeatThatFitsNobody_SaysWhy()
     {

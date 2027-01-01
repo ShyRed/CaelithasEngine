@@ -290,9 +290,9 @@ public sealed class GrassFieldTests
     {
         var forest = new ScatterRecipe(Seed.From((ulong)seed), (body ?? Ground).Radius,
         [
-            new ScatterLayer("trees", 4) { Density = 0.5, MaxSlope = 35, MinAltitude = 0, MinScale = 0.8f, MaxScale = 1.2f },
-            new ScatterLayer("bushes", 1.5) { Density = 0.2, Clearance = 1, MaxSlope = 40 },
-            new ScatterLayer("rocks", 3) { Density = 0.15, Clearance = 1.5, MinScale = 0.5f, MaxScale = 2 },
+            new ScatterLayer("trees", 4) { Density = 0.25, MaxSlope = 35, MinAltitude = 0, MinScale = 0.8f, MaxScale = 1.2f },
+            new ScatterLayer("bushes", 1.5) { Density = 0.1, Clearance = 1, MaxSlope = 40 },
+            new ScatterLayer("rocks", 3) { Density = 0.075, Clearance = 1.5, MinScale = 0.5f, MaxScale = 2 },
         ]);
         var scatter = new ScatterGenerator().Generate(forest, Context);
         grass = new GrassFieldGenerator().Generate(Field(seed, crown), Context);

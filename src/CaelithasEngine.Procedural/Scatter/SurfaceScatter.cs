@@ -207,6 +207,7 @@ public sealed class SurfaceScatter
         along -= up * Dot(along, up);
         output.Up = up;
         output.East = along * (1 / Math.Sqrt(Dot(along, along)));
+        output.Stand = ScatterChunk.StandOf(output.East, up);
 
         // The lattice's axes at the Node's centre in East and North, for an Edge instance's turn: a step along x is
         // East, of length |along|, and a step along y is (yEast, yNorth), on the same scale.
@@ -453,9 +454,9 @@ public sealed class SurfaceScatter
             var radius = plan.Spacing / cell;
             slots.RadiusLimit[index] = (long)Math.Ceiling(radius * radius * ((double)One * One));
             var side = Radius * scale / plan.Cells;
-            slots.DensityLimit[index] = plan.CandidatesPerSquareMetre is { } wanted
-                ? (int)Math.Min(Math.Round(wanted * area * side * side * 4096), 4096)
-                : (int)Math.Round(plan.Density * (CubeLattice.MinArea / area) * 4096);
+            // A larger cell keeps its candidate more often, so a square metre holds as many anywhere.
+            var kept = plan.CandidatesPerSquareMetre is { } wanted ? wanted * area * side * side : plan.Density * (area / CubeLattice.MaxArea);
+            slots.DensityLimit[index] = (int)Math.Min(Math.Round(kept * 4096), 4096);
             slots.SlopeS[index] = (float)(1 / (quadS * quadS));
             slots.SlopeT[index] = (float)(1 / (quadT * quadT));
             var context = plan.Context is { } light ? light.Radius / cell : 0;
@@ -697,9 +698,9 @@ public sealed class SurfaceScatter
                     light = Light(plan, window, w, contextLimit, contextReach, frame, out turn);
                 }
 
-                if (TryInstance(plan, window.Key[w], ground, s, t, origin, light, turn, out var instance))
+                if (TryInstance(plan, window.Key[w], ground, s, t, origin, light, turn, out var instance, out var axis))
                 {
-                    output.Add(layer, instance, window.Key[w]);
+                    output.Add(layer, instance, window.Key[w], axis);
                 }
             }
         }
@@ -863,7 +864,7 @@ public sealed class SurfaceScatter
                 var v = (int)((hash >> 24) & 0xFFFFF);
                 var point = GroundPoint(ground.Chunk(slot)!.Points, cells, cx, cy, u, v, out var s, out var t);
                 // Context-free: its Light Context would need instances past the window.
-                if (TryInstance(plan, key, point, s, t, origin, LightContext.Interior, -1, out var instance))
+                if (TryInstance(plan, key, point, s, t, origin, LightContext.Interior, -1, out var instance, out _))
                 {
                     output.AddAround(layer, instance);
                 }
@@ -936,17 +937,30 @@ public sealed class SurfaceScatter
     /// it reads up to 1.41 times too shallow. A layer with footprints leaves out what is steeper than its limit; it was
     /// thinned with the rest, so no neighbour moves, and later layers still keep their clearance of its place.
     /// </remarks>
-    /// <returns>Whether the ground is within the layer's slope.</returns>
-    private static bool TryInstance(LayerPlan plan, ulong key, double3 ground, double3 s, double3 t, double3 origin, LightContext light, int turn, out ScatterInstance instance)
+    /// <returns>Whether the ground is within the layer's slope; with the unit axis the instance turns about, zero for the chunk's up.</returns>
+    private static bool TryInstance(LayerPlan plan, ulong key, double3 ground, double3 s, double3 t, double3 origin, LightContext light, int turn, out ScatterInstance instance, out double3 axis)
     {
+        axis = default;
         var attributes = new Seed(plan.Seed.At(key).Value).At(0).Value;
         var variant = plan.Variant((int)(attributes >> 48), light);
         turn = turn >= 0 ? turn : (int)((attributes >> 38) & 0x3FF);
         var scale = plan.MinScale + (plan.ScaleRange * ((attributes >> 14) & 0xFFFFFF) * (1f / (1 << 24)));
-        if (plan.Sinks)
+        var lean = plan.Lean.Length > 0 ? plan.Lean[variant] : 0;
+        if (plan.Sinks || lean > 0)
         {
             var up = ground / Math.Sqrt(Dot(ground, ground));
             var depth = plan.Sink;
+            var stands = up;
+            if (lean > 0)
+            {
+                // Between the way up and the ground's normal by the share: no angle, so nothing but + - x / and roots.
+                var normal = Cross(s, t);
+                normal *= (Dot(normal, up) < 0 ? -1 : 1) / Math.Sqrt(Dot(normal, normal));
+                stands = (up * (1 - lean)) + (normal * lean);
+                stands *= 1 / Math.Sqrt(Dot(stands, stands));
+                axis = stands;
+            }
+
             if (plan.Footprints.Length > 0)
             {
                 // tan² = |n × up|² / (n · up)²: never negative, as |n|² − (n · up)² is by rounding on level ground.
@@ -960,10 +974,18 @@ public sealed class SurfaceScatter
                     return false;
                 }
 
+                if (lean > 0)
+                {
+                    // What is left of the slope between its base and the ground.
+                    across = Cross(normal, stands);
+                    along = Dot(normal, stands);
+                    tanSquared = Dot(across, across) / (along * along);
+                }
+
                 depth += plan.Footprints[variant] * Math.Sqrt(tanSquared);
             }
 
-            ground -= up * (depth * scale);
+            ground -= stands * (depth * scale);
         }
 
         var offset = ground - origin;
@@ -1014,6 +1036,7 @@ public sealed class SurfaceScatter
             Sink = layer.Sink;
             Footprints = layer.Footprints.IsDefaultOrEmpty ? [] : [.. layer.Footprints];
             Sinks = Sink > 0 || Footprints.Length > 0;
+            Lean = layer.Lean.IsDefaultOrEmpty ? [] : [.. layer.Lean];
 
             _variantLimits = Limits(layer.Weights);
             Context = layer.Context;
@@ -1102,6 +1125,9 @@ public sealed class SurfaceScatter
 
         /// <summary>Whether any instance sinks.</summary>
         public bool Sinks { get; }
+
+        /// <summary>Each variant's share of the slope it leans by; empty for none.</summary>
+        public double[] Lean { get; }
 
         /// <summary>Whether cell <c>(x, y)</c> of <paramref name="face"/> lies in a cube corner's square that another face
         /// owns.</summary>

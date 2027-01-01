@@ -125,9 +125,9 @@ public sealed partial class Seated
             farStood, hangs + new Vector3(0.05f * size, -0.95f * length, -0.14f * size), Behind(lifts, outside, highest - (0.04f * size)), Behind(crosses, 0.03f, highest + (0.05f * size)),
             Behind(falls, -outside, highest - (0.05f * size)), new(-outside - (0.05f * size), farIron.Y + (0.14f * size), farIron.Z - (0.2f * size)), farIron,
         ];
-        Foot(bones, near, nearFrom, nearTo, Out(Spline(nearAt, nearTos, u)), Over(u, Lifts, Steps), 0);
+        Foot(bones, near, nearFrom, nearTo, Out(Spline(nearAt, nearTos, u)), _feet[near] = Over(u, Lifts, Steps), 0);
         var swings = MathF.Min(Over(u, Springs, 0.55f), 1 - Over(u, 0.78f, Lands));
-        Foot(bones, far, farFrom, farTo, Out(Spline(farAt, farTos, u)), Over(u, 0.6f, Lands), swings);
+        Foot(bones, far, farFrom, farTo, Out(Spline(farAt, farTos, u)), _feet[far] = Over(u, 0.6f, Lands), swings);
         CarryLegs(bones);
 
         void Foot(Span<BoneTransform> bones, int i, in BoneTransform from, in BoneTransform to, Vector3 place, float gone, float free)
@@ -161,8 +161,9 @@ public sealed partial class Seated
             }
 
             var isNear = hand == near;
-            var (sat, satFaces) = Seat.Hands.Length > hand ? (frame.At + Vector3.Transform(Seat.Hands[hand].At, turn), Seat.Hands[hand].Facing is { } w ? Vector3.Transform(w, turn) : (Vector3?)null) : ThighOf(bones, hand, yaw);
+            var (sat, satFaces) = HandOf(bones, hand, yaw, frame);
             var takes = Over(u, isNear ? 0.72f : 0.66f, isNear ? 0.97f : 0.9f);
+            _hands[hand] = takes;
             var held = sat;
             var holds = takes;
             if (over.Holds.Length > (isNear ? 0 : 1))
@@ -196,7 +197,7 @@ public sealed partial class Seated
             {
                 var (low, high) = (Math.Clamp(along, 0, 1), Math.Clamp(along - 1, 0, 1));
                 var tips = Mix(1, TipsChest, 0);
-                var pitch = (Mix(0.9f, 1, 0.35f) * ahead) + (Mix(-Seat.Pelvis, Seat.Chest, 0) * share) + (_pitch.Value * share * tips);
+                var pitch = (Mix(0.9f, 1, 0.35f) * ahead) + (Mix(-Seat.Pelvis, Seat.Chest, 0) * share) + (Seat.Give is null ? _pitch.Value * share * tips : 0) + Mix(_gives, _leans, 0);
                 _deltas[i] = Quaternion.Normalize(facing * About(new Vector3(pitch, 0, (Mix(1, 0.6f, 0.1f) * aside) + (_roll.Value * share * tips))));
 
                 float Mix(float pelvis, float chest, float head) => ((pelvis + ((chest - pelvis) * low)) * (1 - high)) + (head * high);

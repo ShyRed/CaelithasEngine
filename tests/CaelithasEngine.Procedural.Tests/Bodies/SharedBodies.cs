@@ -8,11 +8,12 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// <summary>Body Maps that several tests read, each stage of each body made once a process: a bake is most of such a test's
 /// time.</summary>
 /// <remarks>A map never changes once made, so any number of tests read one at once. A test asks for no more stages than it reads: rain
-/// and drainage are a third of a bake and leave the ground as it is.</remarks>
+/// and drainage are a third of a bake and leave the ground as it is. Stages are kept by what they read, as the engine keys them, so bodies that
+/// differ only in their lakes, valleys or Surface Classes share all that comes before.</remarks>
 internal static class SharedBodies
 {
     private static readonly BodyStage[] Stages = BodyBakes.DefaultStages();
-    private static readonly ConcurrentDictionary<(BodyRecipe Recipe, int Size, int Stages), Lazy<BodyMap>> Made = new();
+    private static readonly ConcurrentDictionary<UInt128, Lazy<BodyMap>> Made = new();
 
     /// <summary>The whole map of <paramref name="recipe"/>'s body with <paramref name="size"/> cells along a face, as
     /// <see cref="BodyBakes.BakeNow"/> gives it.</summary>
@@ -37,18 +38,31 @@ internal static class SharedBodies
         return map!;
     }
 
-    private static BodyMap Of(BodyRecipe recipe, int size, int stages) => stages == 0 ? new BodyMap(BodyGrid.Whole(size)) : Made.GetOrAdd(
-        (recipe, size, stages),
-        static asked => new Lazy<BodyMap>(() =>
+    private static BodyMap Of(in BodyRecipe recipe, int size, int stages)
+    {
+        var body = new BodyInput(recipe.Nearest(nameof(recipe)));
+        var (key, map) = ((UInt128)0, new Lazy<BodyMap>(() => new BodyMap(BodyGrid.Whole(size))));
+        for (var stage = 0; stage < stages; stage++)
         {
-            var before = asked.Stages == 1 ? null : Of(asked.Recipe, asked.Size, asked.Stages - 1);
-            return Add(asked.Recipe, asked.Size, asked.Stages - 1, before, new GenScratch(1 << 20));
-        })).Value;
+            // Each asks for the one before only if nobody has made it yet.
+            var (generator, before) = (new BodyStageGenerator(Stages[stage]), stage == 0 ? null : map);
+            var work = new BodyStageRecipe { Work = Stages[stage].For(body), Size = size, BeforeKey = key, CoarserKey = 0 };
+            key = generator.Key(work);
+            map = Made.GetOrAdd(key, _ => new Lazy<BodyMap>(() => Run(generator, work, before?.Value, new GenScratch(1 << 20))));
+        }
+
+        return map.Value;
+    }
 
     private static BodyMap Add(in BodyRecipe recipe, int size, int stage, BodyMap? before, GenScratch scratch)
     {
-        var work = new BodyStageRecipe { Work = Stages[stage].For(new BodyInput(recipe.Nearest(nameof(recipe)))), Size = size, BeforeKey = 0, CoarserKey = 0, Before = before };
-        var made = new BodyStageGenerator(Stages[stage]).Generate(work, new GenContext(scratch));
+        var work = new BodyStageRecipe { Work = Stages[stage].For(new BodyInput(recipe.Nearest(nameof(recipe)))), Size = size, BeforeKey = 0, CoarserKey = 0 };
+        return Run(new BodyStageGenerator(Stages[stage]), work, before, scratch);
+    }
+
+    private static BodyMap Run(BodyStageGenerator generator, in BodyStageRecipe work, BodyMap? before, GenScratch scratch)
+    {
+        var made = generator.Generate(work with { Before = before }, new GenContext(scratch));
         return before is null ? made : before.Overlay(made);
     }
 
