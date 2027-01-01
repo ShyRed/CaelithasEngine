@@ -339,6 +339,51 @@ public sealed class CharacterTests : IDisposable
         Assert.True(double3.Distance(walker.Position.Offset, post.Place) > 2.5);
     }
 
+    // A collider is added where somebody stands or has just landed: one box, or hulls that overlap, each of which would push them into the next. They come out on top, or beside it where a roof is too low
+    // for that or it is taller than they are, in small steps, and can go.
+    [Theory]
+    [InlineData("box", 0, false, false)]
+    [InlineData("box", 0.3, true, false)]
+    [InlineData("tents", 0.3, false, false)]
+    [InlineData("tents", 0.3, true, false)]
+    [InlineData("blocks", 0.75, false, false)]
+    [InlineData("blocks", 0.75, true, false)]
+    [InlineData("blocks", 0.75, true, true)]
+    [InlineData("towers", 0.75, false, true)]
+    public void ThingAddedRoundSomebody_LetsThemOut(string what, double along, bool lands, bool isBeside)
+    {
+        using var scene = Hall();
+        var isLow = isBeside && what == "blocks";
+        if (isLow)
+        {
+            scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(new Vector3(0, 3.1f, 0), Quaternion.Identity, new Vector3(20, 1, 20))]), At(default));
+        }
+
+        var walker = scene.AddCharacter(At(new double3(along, lands ? 2 : 0, 0.1)));
+        Eventually.Until(() => Landed(scene, walker), "the floor below the Character");
+        scene.AddStatic(Heap.Of(what), At(default));
+        var (before, longest) = (walker.Position.Offset, 0.0);
+        for (var i = 0; i < 180; i++)
+        {
+            scene.Step();
+            longest = Math.Max(longest, double3.Distance(walker.Position.Offset, before));
+            before = walker.Position.Offset;
+        }
+
+        Assert.True(scene.HasRoom(walker.Position) && (isBeside ? before.Y < 0.05 : before.Y > 0.3), $"At {before}, {walker.Footing}.");
+        Assert.Equal((Footing.Ground, 0.0), (walker.Footing, Math.Round(walker.Velocity.Length(), 1)));
+        Assert.InRange(longest, 0.01, 0.25);
+        walker.Input = new CharacterInput { Move = new double3(before.X < 0 ? -1 : 1, 0, 0) };
+        Run(scene, 2);
+        Assert.True(Math.Abs(walker.Position.Offset.X - before.X) > 2, $"From {before} to {walker.Position.Offset}.");
+
+        static bool Landed(PhysicsScene scene, Character walker)
+        {
+            scene.Step();
+            return walker.Footing == Footing.Ground;
+        }
+    }
+
     // Too many bodies: what doesn't fit is said once and given up, so the scene doesn't try for ever.
     [Fact]
     public void GroundThatDoesNotFit_CountsAsFailed()
@@ -353,20 +398,26 @@ public sealed class CharacterTests : IDisposable
         Assert.Equal(1, ground.Count);
     }
 
-    // Put there above where the ground then is, or below it, as by a coarser look at it: either way they stand on it, and so does a horse. Who was put into a mine stays there.
+    // Put there above where the ground then is, or below it, as by a coarser look at it: either way they stand on it, and so does a horse. Who was put into a mine stays there,
+    // and who comes up inside a heap of hulls gets out on top of it.
     [Theory]
-    [InlineData(2, false)]
-    [InlineData(-3, false)]
-    [InlineData(-3, true)]
-    public void GroundThatIsNotThere_HoldsACharacterUntilItIs_AndSaysWhenItNeverWill(double above, bool isMine)
+    [InlineData(2, "nothing")]
+    [InlineData(-3, "nothing")]
+    [InlineData(-3, "mine")]
+    [InlineData(-3, "heap")]
+    public void GroundThatIsNotThere_HoldsACharacterUntilItIs_AndSaysWhenItNeverWill(double above, string what)
     {
         const double Radius = 6_371_000;
         var place = At(new double3(0, Radius + above, 0));
         var body = new LateGround(new TestGround(Radius, _ => 0));
         using var scene = new PhysicsScene(place, Gravity.OnSurface(Radius, 9.81));
         var ground = scene.AddGround(body, _pool);
-        var floor = isMine ? Radius - 4 : Radius;
-        if (isMine)
+        var floor = what == "mine" ? Radius - 4 : Radius;
+        if (what == "heap")
+        {
+            scene.AddStatic(Heap.Of("blocks"), At(new double3(-0.75, Radius, 0)));
+        }
+        else if (what == "mine")
         {
             scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(new Vector3(0, -1, 0), Quaternion.Identity, new Vector3(20, 1, 20))]), At(new double3(0, floor, 0)));
         }
@@ -383,7 +434,7 @@ public sealed class CharacterTests : IDisposable
         Await(scene, ground);
         Run(scene, 2);
         Assert.Equal((Footing.Ground, GroundState.Exact), (walker.Footing, ground.StateAt(walker.Position)));
-        Assert.Equal(floor, walker.Position.Offset.Y, 0.05);
+        Assert.Equal(what == "heap" ? floor + 0.72 : floor, walker.Position.Offset.Y, 0.05);
         Assert.Equal((Footing.Ground, floor), (horse.Footing, Math.Round(horse.Position.Offset.Y, 1)));
 
         // It goes with the last who needs it.
