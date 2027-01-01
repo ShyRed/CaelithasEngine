@@ -82,6 +82,9 @@ public sealed record HairTuft(string Part)
     /// <summary>How long it is where it begins.</summary>
     public required float Length { get; init; }
 
+    /// <summary>How long it is halfway, as a mane that is longest in the middle of the neck; between its ends' lengths if 0.</summary>
+    public float MiddleLength { get; init; }
+
     /// <summary>How long it is where it ends; as at its beginning if 0.</summary>
     public float EndLength { get; init; }
 
@@ -118,7 +121,7 @@ public sealed record HairTuft(string Part)
     /// <summary>How much longer or shorter than the others a lock or a strip may be, as a share.</summary>
     public float Uneven { get; init; } = 0.15f;
 
-    /// <summary>How far it waves to and fro, as a share of its length.</summary>
+    /// <summary>How far it waves to and fro, as a share of its length: hardly at the root, most at the tips, and a lock as one.</summary>
     public float Wave { get; init; } = 0.02f;
 
     /// <summary>Its colour at the root, as a linear albedo.</summary>
@@ -143,7 +146,7 @@ public sealed record HairTuft(string Part)
             throw new ArgumentException($"Hair grows on \"{Part}\", and the plan has no such part. It has {string.Join(", ", plan.Parts.Select(static part => part.Name))}.", nameof(plan));
         }
 
-        var isRight = From >= 0 && To > From && Width is >= 0 and <= 1 && float.IsFinite(Around) && Length is > 0 and <= 2 && EndLength is >= 0 and <= 2 && Thins is >= 0 and <= 1
+        var isRight = From >= 0 && To > From && Width is >= 0 and <= 1 && float.IsFinite(Around) && Length is > 0 and <= 2 && EndLength is >= 0 and <= 2 && MiddleLength is >= 0 and <= 2 && Thins is >= 0 and <= 1
             && Strips is >= 1 and <= 1_000 && StripWidth is > 0 and <= 0.2f && Layers is >= 1 and <= 4 && Rise is >= 0 and <= 1 && Falls is >= 0 and <= 1 && Side is >= -1 and <= 1 && Ahead is >= -1 and <= 1 && Astray is >= 0 and <= 1
             && Locks is >= 0 and <= 60 && Uneven is >= 0 and <= 0.6f && Wave is >= 0 and <= 0.3f && FromCoat is >= 0 and <= 1 && Core is >= 0.2f and <= 1;
         if (!isRight)
@@ -160,7 +163,7 @@ public sealed record HairTuft(string Part)
     internal void Write(ref RecipeWriter writer)
     {
         writer.Write(Part);
-        foreach (var number in (ReadOnlySpan<float>)[From, To, Around, Width, Length, EndLength, Thins, StripWidth, Rise, Falls, Side, Ahead, Astray, Uneven, Wave, Root.X, Root.Y, Root.Z, Tip.X, Tip.Y, Tip.Z, FromCoat, Core])
+        foreach (var number in (ReadOnlySpan<float>)[From, To, Around, Width, Length, MiddleLength, EndLength, Thins, StripWidth, Rise, Falls, Side, Ahead, Astray, Uneven, Wave, Root.X, Root.Y, Root.Z, Tip.X, Tip.Y, Tip.Z, FromCoat, Core])
         {
             writer.Write(number);
         }
