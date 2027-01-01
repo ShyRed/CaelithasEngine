@@ -129,6 +129,15 @@ internal sealed class RiverShape
     /// <summary>A river's mean depth in metres for cubic metres a second.</summary>
     public static double DepthOf(double discharge) => discharge > 0 ? 0.27 * DetMath.Pow(discharge, 0.4) : 0;
 
+    /// <summary>The discharge that is so deep: the other way round.</summary>
+    public static double DischargeOfDepth(double depth) => depth > 0 ? DetMath.Pow(depth / 0.27, 2.5) : 0;
+
+    /// <summary>How many times as deep as on average it is where it is deepest, without uneven banks.</summary>
+    public const double DeepestPerDepth = 1.5;
+
+    /// <summary>How high its banks stand over the water, by its depth.</summary>
+    public static double BanksOf(double depth) => 0.4 + (0.25 * depth);
+
     /// <summary>How a river's banks stray between two nodes.</summary>
     /// <param name="from">How uneven they are at the upper one (<see cref="UnevenAt"/>), and its fine cell's number.</param>
     /// <param name="to">The lower one's.</param>
@@ -295,7 +304,7 @@ internal readonly struct RiverReach
     }
 
     /// <summary>How deep its bed is at most, in metres.</summary>
-    internal double Deepest => 1.5 * RiverShape.DepthOf(Most) * (Banks.IsAny ? Banks.DeepestOf(InWidths, Steps) : 1);
+    internal double Deepest => RiverShape.DeepestPerDepth * RiverShape.DepthOf(Most) * (Banks.IsAny ? Banks.DeepestOf(InWidths, Steps) : 1);
 
     /// <summary>How many whole bends it has, one to each side.</summary>
     public int Bends { get; }

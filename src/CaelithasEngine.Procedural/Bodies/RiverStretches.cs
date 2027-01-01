@@ -1222,7 +1222,7 @@ internal sealed class RiverStretches
 
         private static double HalfAt(in RiverReach reach, double t) => RiverShape.WidthOf(reach.DischargeAt(t)) / 2;
 
-        private static double BanksOf(in RiverReach reach) => 0.4 + (0.25 * RiverShape.DepthOf(reach.Most));
+        private static double BanksOf(in RiverReach reach) => RiverShape.BanksOf(RiverShape.DepthOf(reach.Most));
 
         private static double Distance(double3 place, double3 from, double3 to) => RiverStretches.Distance(place, from, to);
 
