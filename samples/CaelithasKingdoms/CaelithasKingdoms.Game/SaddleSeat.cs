@@ -19,6 +19,9 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
     // How slow it is before somebody gets off, in m/s.
     private const double Stands = 0.05;
 
+    // How far from the stirrup somebody may come to stand where there is no room right below it, in metres.
+    private const double Reach = 1.25;
+
     // How much higher the player's eyes are on it than on their feet, in metres.
     private const double Lifts = 0.68;
 
@@ -32,7 +35,6 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
     public SightSteering Sight { get; } = new();
 
     private readonly Paces _paces = new(new PacePlan([1.5f, 3.3f, 4.5f]));
-    private readonly ExitRoom _hasRoom = (at, _) => player.HasRoom(at);
     private Rider? _rider;
     private int _bone;
     private Vector3 _joint;
@@ -40,6 +42,9 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
     private double _time;
     private bool _wantsOff;
     private bool _rises;
+    private double _reach;
+    private double3? _room;
+    private ExitRoom? _hasRoom;
     private FootPlace _stood;
 
     // Whether the player is on it, and neither gets on nor off.
@@ -83,6 +88,7 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
         }
 
         _rider = new Rider(skeleton, names, tack);
+        _hasRoom = HasRoom;
         (_at, _bone) = (tack.Seats[0], tack.Names.IndexOf(tack.Seats[0].Bone));
         _joint = tack.Skeleton.Bones[_bone].Position;
         Walk = new SeatWalk(_rider.Seated);
@@ -165,13 +171,28 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
         if (_wantsOff && Math.Abs(body.Speed) < Stands)
         {
             _wantsOff = false;
-            if (walk.Seated.GetUp(_hasRoom))
+            _reach = 0;
+            if (walk.Seated.GetUp(_hasRoom) || GetUpFarther(walk.Seated))
             {
-                var (place, axes) = horse.Pose.Place(_bone, default, Quaternion.Identity);
                 (_rises, _paces.Stands) = (true, true);
-                player.GetOff(walk.Seated.Stand(walk.Seated.Exit, place, axes, ground).Place);
+                _rider!.EndAt(_room!.Value);
+                player.GetOff(_room.Value);
             }
         }
+    }
+
+    // Beside a wall or among rocks they come down where there is some room, rather than not at all.
+    private bool GetUpFarther(Seated seated)
+    {
+        _reach = Reach;
+        return seated.GetUp(_hasRoom);
+    }
+
+    // Seen from over the saddle's middle, with their legs out of the way.
+    private bool HasRoom(double3 at, double3 heading)
+    {
+        _room = player.RoomNear(at, OnSaddle + (horse.Place * (0.5 / horse.Place.Length())), _reach);
+        return _room is not null;
     }
 
     // Which pace a stick means that is tilted so far, and which is nearest to a speed.
