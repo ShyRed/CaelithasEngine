@@ -129,6 +129,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // The ground's material as High has it, and as Low does (GroundOf).
     private TerrainMaterial? _fullGround;
     private TerrainMaterial? _evenGround;
+    private bool _groundComes;
     private DirectionalLight _menuLight;
     private Wind _menuWind;
     private Wind _wind;
@@ -694,6 +695,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         // Under a Screen too: the ground goes on changing there, and the eye must stay over it.
         FollowGround();
+        ChangeGround();
         if (playing && !_game.ScriptedRun.IsActive)
         {
             // Never in a run: it would take the mouse of whoever works at the machine. A Screen and Alt+Tab let go of it by themselves.
@@ -811,11 +813,13 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     }
 
     // The ground with its layers. A Quality without hexagons takes the even copies, whose repeat draws no grid (assets/cook.settings.json); mud's relief
-    // draws none.
-    // Each is loaded with the first Quality that asks.
+    // draws none. Each is loaded with the first Quality that asks. Until it is there in full the ground wears what it wore (ChangeGround), as ground
+    // without its textures is one plain colour.
     private TerrainMaterial GroundOf(in QualityLevel quality)
     {
-        return quality.HexTiling ? _fullGround ??= Layered(isEven: false) : _evenGround ??= Layered(isEven: true);
+        var (wanted, other) = quality.HexTiling ? (_fullGround ??= Layered(isEven: false), _evenGround) : (_evenGround ??= Layered(isEven: true), _fullGround);
+        _groundComes = other is not null && !IsThere(wanted);
+        return _groundComes ? other! : wanted;
 
         TerrainMaterial Layered(bool isEven) => new()
         {
@@ -827,6 +831,60 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
             Sward = Meadow,
         };
+    }
+
+    // After a change of Quality while playing: the ground takes its new layers once they are there. Nothing that is drawn asks for them until then.
+    private void ChangeGround()
+    {
+        if (!_groundComes)
+        {
+            return;
+        }
+
+        var quality = QualityLevel.Of(DrawnGraphics);
+        var coming = quality.HexTiling ? _fullGround! : _evenGround!;
+        foreach (var layer in (ReadOnlySpan<TerrainLayer>)[coming.Shore, coming.Flat, coming.Steep])
+        {
+            Want(layer.Colour);
+            Want(layer.Normal);
+        }
+
+        if (!IsThere(coming))
+        {
+            return;
+        }
+
+        if (IsAtHome)
+        {
+            _terrain?.Material = GroundOf(quality) with { FarField = FarField(quality) };
+        }
+        else if (_away is { } away && Terrain is { } ground)
+        {
+            ground.Material = MaterialOf(away, quality);
+        }
+
+        _groundComes = false;
+
+        void Want(Handle<Texture> texture)
+        {
+            if (texture.IsReady)
+            {
+                _game.Rendering.Streaming.Want(texture.Value, float.MaxValue);
+            }
+        }
+    }
+
+    private static bool IsThere(TerrainMaterial material)
+    {
+        foreach (var layer in (ReadOnlySpan<TerrainLayer>)[material.Shore, material.Flat, material.Steep])
+        {
+            if (!Settled(layer.Colour) || !Settled(layer.Normal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Another world's ground. Nothing grows there that would hide its textures' repeat, so they are read through hexagons where the Quality
@@ -1995,13 +2053,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private bool IsResident()
     {
-        var material = Terrain!.Material!;
-        foreach (var layer in (ReadOnlySpan<TerrainLayer>)[material.Shore, material.Flat, material.Steep])
+        if (_groundComes || !IsThere(Terrain!.Material!))
         {
-            if (!Settled(layer.Colour) || !Settled(layer.Normal))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (!IsAtHome && (_patterns is { IsAwaited: true } || _grounds is { IsAwaited: true }))
