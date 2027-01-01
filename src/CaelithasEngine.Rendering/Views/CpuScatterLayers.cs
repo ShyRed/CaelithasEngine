@@ -350,27 +350,20 @@ public sealed class CpuScatterLayers
         var scales = node.Scales;
         Array.Clear(scales);
 
-        // A turn about the mesh's up axis by the instance's turn, then the base from the mesh's axes (x east, y up,
-        // z east × up) into the body's: the GPU Scatter's convention (scatter.slang), so a variant faces alike in both.
-        var b = GpuScatter.BaseOf(placed.East, placed.Up);
+        // Turned as the colliders are; upright instances by the GPU Scatter's convention (scatter.slang), so a variant faces alike in both.
         var count = 0;
         for (var layer = 0; layer < Scatter.CpuLayers; layer++)
         {
             var first = _firstVariant[layer];
-            foreach (ref readonly var instance in placed.Layer(layer))
+            var instances = placed.Layer(layer);
+            for (var i = 0; i < instances.Length; i++)
             {
+                ref readonly var instance = ref instances[i];
                 var variant = first + instance.Variant;
                 var slot = _slots[variant];
                 slot.Placed++;
                 scales[variant] = MathF.Max(scales[variant], instance.Scale);
-                var half = instance.Turn * MathF.PI;
-                var (s, c) = MathF.SinCos(half);
-                var q = new doubleQuat(
-                    (b.W * 0) + (b.X * c) + (b.Y * 0) - (b.Z * s),
-                    (b.W * s) - (b.X * 0) + (b.Y * c) + (b.Z * 0),
-                    (b.W * 0) + (b.X * s) - (b.Y * 0) + (b.Z * c),
-                    (b.W * c) - (b.X * 0) - (b.Y * s) - (b.Z * 0));
-                _records[count++] = new InstanceRecord(instance.Position, q, instance.Scale, slot.Row, new float3(1), foliage: slot.VertexKind == VertexKind.Foliage);
+                _records[count++] = new InstanceRecord(instance.Position, placed.TurnOf(layer, i), instance.Scale, slot.Row, new float3(1), foliage: slot.VertexKind == VertexKind.Foliage);
             }
         }
 

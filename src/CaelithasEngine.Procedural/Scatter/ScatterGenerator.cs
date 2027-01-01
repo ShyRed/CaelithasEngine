@@ -306,6 +306,23 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
             }
         }
 
+        if (!layer.Lean.IsDefaultOrEmpty)
+        {
+            // As for footprints: a lean goes by the variant.
+            if (layer.Gpu || layer.Context is not null || layer.Lean.Length != weights.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(layer), layer.Lean.Length, $"Layer '{layer.Name}': leaning needs a CPU layer without a Light Context and one share for each of its {weights.Length} variants.");
+            }
+
+            foreach (var lean in layer.Lean)
+            {
+                if (!(lean >= 0 && lean <= 1))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(layer), lean, $"Layer '{layer.Name}': expected leans from 0, upright, to 1, square to the ground.");
+                }
+            }
+        }
+
         if (layer.Context is { } light)
         {
             if (layer.Gpu)

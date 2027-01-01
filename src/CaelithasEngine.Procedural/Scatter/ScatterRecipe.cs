@@ -73,6 +73,15 @@ public sealed record ScatterLayer(string Name, double Spacing)
     public ImmutableArray<double> Footprints { get; init; } = [];
 
     /// <summary>
+    /// How much each variant leans with the ground it stands on, one share per <see cref="Weights"/> entry from 0, upright as
+    /// trees grow, to 1, square to the slope as a slab lies; empty, the default, for upright. It is drawn and collided with so
+    /// (<see cref="ScatterChunk.TurnOf"/>).
+    /// </summary>
+    /// <remarks>A leaning instance sinks along its own axis, and <see cref="Footprints"/> count only the slope that is left
+    /// between that axis and the ground: none at 1. CPU layers without a <see cref="Context"/> only.</remarks>
+    public ImmutableArray<double> Lean { get; init; } = [];
+
+    /// <summary>
     /// Whether the renderer's GPU Scatter places it, as visual-only instances such as grass and flowers, instead of
     /// <see cref="SurfaceScatter.Place"/>. GPU layers come after every CPU layer and keep their clearance from the CPU
     /// layers only; nothing keeps clear of them.
@@ -134,6 +143,16 @@ public sealed record ScatterLayer(string Name, double Spacing)
         {
             writer.Write(nameof(MinSlope));
             writer.Write(MinSlope);
+        }
+
+        if (!Lean.IsDefaultOrEmpty)
+        {
+            writer.Write(nameof(Lean));
+            writer.Write(Lean.Length);
+            foreach (var lean in Lean)
+            {
+                writer.Write(lean);
+            }
         }
 
         if (Clumps is { } clumps)

@@ -115,33 +115,54 @@ public sealed class ScatterTests
     }
 
     // Measured on the Surface itself, not on the triangle the sink came from: all round its base's rim each instance is in
-    // the ground, and none is deeper than the steepest slope asks.
+    // the ground, and none is deeper than the steepest slope asks. That holds for upright ones and for those that lean with the ground:
+    // flat on it, or by a third as a post that gave way, each variant by its own share of the slope.
     [Theory]
     [MemberData(nameof(Patches))]
     public void Place_SunkLayer_KeepsEachBaseInTheGroundAndNoDeeperThanItsSlopeAsks(string patch)
     {
+        double[] upright = [0, 0], leaning = [1, 1 / 3.0];
+        AssertBasesInTheGround(patch, upright);
+        AssertBasesInTheGround(patch, leaning);
+    }
+
+    private static void AssertBasesInTheGround(string patch, double[] leans)
+    {
         const double Sink = 0.08, Limit = 14;
         double[] footprints = [0.3, 0.5];
-        var rocks = new ScatterLayer("rocks", 1.2) { MaxSlope = Limit, MinScale = 0.5f, MaxScale = 1.6f, Weights = [2, 1], Sink = Sink, Footprints = [.. footprints] };
+        var rocks = new ScatterLayer("rocks", 1.2) { MaxSlope = Limit, MinScale = 0.5f, MaxScale = 1.6f, Weights = [2, 1], Sink = Sink, Footprints = [.. footprints], Lean = [.. leans] };
         var scatter = new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [rocks]), new GenContext(new GenScratch(0)));
         var ground = new ScatterGround();
         var chunk = new ScatterChunk(scatter);
-        var steepest = 0.0;
+        var (steepest, lean) = (0.0, 0.0);
         foreach (var node in Patch(patch))
         {
             ground.Build(Ground, node);
             scatter.Place(ground, chunk);
-            foreach (var instance in chunk.Layer(0))
+            for (var i = 0; i < chunk.Layer(0).Length; i++)
             {
+                var instance = chunk.Layer(0)[i];
                 var point = chunk.Origin + new double3(instance.Position.X, instance.Position.Y, instance.Position.Z);
                 var up = point / Length(point);
+
+                // The axis leans from up towards the ground's normal by the share, and a mesh's own y goes there. The triangle it
+                // stands on is a little steeper or less steep than the Surface right there.
+                var axis = chunk.AxisOf(0, i);
+                var slope = Angle(Ground.Sample(up).Normal, up);
+                Assert.Equal(leans[instance.Variant] * slope, Angle(axis, up), 0.05);
+                Assert.True(leans[instance.Variant] < 1 || Angle(axis, Ground.Sample(up).Normal) < 0.05, "It doesn't lie along the slope.");
+                var turn = chunk.TurnOf(0, i);
+                var (v, w) = (new double3(turn.X, turn.Y, turn.Z), turn.W);
+                var y = new double3(0, 1, 0);
+                Assert.Equal(0, Angle(axis, y + (Cross(v, y) * (2 * w)) + (Cross(v, Cross(v, y)) * 2)), 0.001);
+                lean = Math.Max(lean, Angle(axis, up));
                 var radius = footprints[instance.Variant];
                 var depth = Above(point) / -instance.Scale;
                 Assert.True(depth <= Sink + (radius * Math.Tan(Limit * Math.PI / 180)) + 0.02, $"{depth} m deep at scale 1, on {node}");
                 steepest = Math.Max(steepest, (depth - Sink) / radius);
 
-                var east = chunk.East - (up * Dot(chunk.East, up));
-                var north = Cross(up, east);
+                var east = chunk.East - (axis * Dot(chunk.East, axis));
+                var north = Cross(axis, east);
                 for (var k = 0; k < 16; k++)
                 {
                     var (sin, cos) = Math.SinCos(k * Math.PI / 8);
@@ -151,7 +172,10 @@ public sealed class ScatterTests
             }
         }
 
-        Assert.True(steepest > 0.2, $"The {patch} patch's steepest rock stands on a tangent of {steepest}; expected a slope that sinks one.");
+        Assert.True(leans[1] > 0 || steepest > 0.2, $"The {patch} patch's steepest rock stands on a tangent of {steepest}; expected a slope that sinks one.");
+        Assert.True(leans[0] == 0 ? lean < 0.001 : lean > 0.15, $"The {patch} patch's rocks lean by {lean} at most.");
+
+        static double Angle(double3 a, double3 b) => Math.Acos(Math.Clamp(Dot(a, b) / (Length(a) * Length(b)), -1, 1));
 
         static double Above(double3 point) => Length(point) - Ground.Radius - Ground.Sample(point / Length(point)).Height;
     }
