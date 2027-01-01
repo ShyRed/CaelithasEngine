@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
-using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
@@ -120,19 +119,17 @@ public sealed partial class ScatterColliders : IGroundColliderSource
             var chunk = buffers.Chunk;
             _scatter.Place(buffers.Ground, chunk);
 
-            // From the mesh's axes to the chunk's: x east, y up, z the third.
-            var (x, y) = (ToVector(chunk.East), ToVector(chunk.Up));
-            var z = Vector3.Cross(x, y);
-            var stand = Quaternion.CreateFromRotationMatrix(new Matrix4x4(x.X, x.Y, x.Z, 0, y.X, y.Y, y.Z, 0, z.X, z.Y, z.Z, 0, 0, 0, 0, 1));
             foreach (var layer in _layers)
             {
-                foreach (ref readonly var instance in chunk.Layer(layer.Index))
+                var instances = chunk.Layer(layer.Index);
+                for (var i = 0; i < instances.Length; i++)
                 {
+                    ref readonly var instance = ref instances[i];
                     if (instance.Scale >= layer.Wanted.SmallestScale && layer.ShapeOf(instance.Variant, buffers) is { } shape)
                     {
-                        var turn = stand * Quaternion.CreateFromAxisAngle(Vector3.UnitY, instance.Turn * MathF.Tau);
+                        var turn = chunk.TurnOf(layer.Index, i);
                         var at = instance.Position;
-                        into.Add(shape, chunk.Origin + new double3(at.X, at.Y, at.Z), new floatQuat(turn.X, turn.Y, turn.Z, turn.W), instance.Scale, layer.Wanted.On);
+                        into.Add(shape, chunk.Origin + new double3(at.X, at.Y, at.Z), new floatQuat((float)turn.X, (float)turn.Y, (float)turn.Z, (float)turn.W), instance.Scale, layer.Wanted.On);
                     }
                 }
             }
@@ -144,8 +141,6 @@ public sealed partial class ScatterColliders : IGroundColliderSource
             _free.Add(buffers);
         }
     }
-
-    private static Vector3 ToVector(double3 v) => new((float)v.X, (float)v.Y, (float)v.Z);
 
     // One worker's at a time; as many as ever worked at once.
     private sealed class Buffers(SurfaceScatter scatter)

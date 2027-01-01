@@ -209,7 +209,7 @@ public sealed record ForestRecipe
         [
             new ScatterLayer("trees", 2.0)
             {
-                Density = 0.7 * density,
+                Density = 0.74406 * density,
                 MinAltitude = TreeLine,
                 MaxAltitude = TreeTop,
                 MaxSlope = TreeMaxSlope,
@@ -220,7 +220,7 @@ public sealed record ForestRecipe
             },
             new ScatterLayer("shrubs", 1.5)
             {
-                Density = 0.03 * density,
+                Density = 0.03189 * density,
                 MinAltitude = TreeLine - ShrubFringe,
                 MaxAltitude = TreeTop,
                 MaxSlope = 35,
@@ -233,17 +233,17 @@ public sealed record ForestRecipe
             },
             new ScatterLayer("rocks", 4.0)
             {
-                Density = 0.02 * density,
+                Density = 0.02126 * density,
                 Clearance = 1.5,
                 MaxSlope = 35,
                 Weights = [.. Enumerable.Repeat(2, Individuals), .. Enumerable.Repeat(1, Individuals)],
                 MinScale = 0.5f,
                 MaxScale = 1.6f,
-                // The radius a rock stands on: a boulder's flanks curve clear of the ground. A slab's base is nearly as wide
-                // as the slab, about 0.52 m, but an upright slab sunk by that is all but buried at 25 degrees, so it takes
-                // less and a corner may stand a few centimetres clear past 20 (#315). A test holds both against the meshes.
+                // The radius a rock stands on: a boulder's flanks curve clear of the ground, and it stands upright. A slab's
+                // base is nearly as wide as the slab, about 0.52 m, so it lies along the slope. A test holds both against the meshes.
                 Sink = 0.08,
-                Footprints = [.. Enumerable.Repeat(0.3, Individuals), .. Enumerable.Repeat(0.3, Individuals)],
+                Footprints = [.. Enumerable.Repeat(0.3, Individuals), .. Enumerable.Repeat(0.52, Individuals)],
+                Lean = [.. Enumerable.Repeat(0.0, Individuals), .. Enumerable.Repeat(1.0, Individuals)],
             },
             // The edge's mantle, after the rocks so that the layers before it stand where they did. So dense a layer's
             // count follows its spacing, not its density, so a lower density spaces it wider too.
@@ -260,7 +260,7 @@ public sealed record ForestRecipe
             },
             new ScatterLayer("mantle", 1.4 / Math.Sqrt(density))
             {
-                Density = mantle ? 0.9 * density : 0,
+                Density = mantle ? 0.9566 * density : 0,
                 MinAltitude = TreeLine - MantleFringe,
                 MaxAltitude = TreeLine + MantleDepth,
                 MaxSlope = 35,

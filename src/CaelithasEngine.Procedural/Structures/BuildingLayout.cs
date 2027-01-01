@@ -594,7 +594,7 @@ internal sealed class BuildingLayout
         }
     }
 
-    // Loose stones: many where the mound is bare, few where sod has grown over it.
+    // Loose stones: many where the mound is bare, few where sod has grown over it, none in the way through a doorway.
     private void Fallen()
     {
         if (_recipe.Ruin is null || _plan.Piles.IsEmpty)
@@ -622,7 +622,7 @@ internal sealed class BuildingLayout
                 var chance = mound < -0.4f ? 0 : mound < 0.02f ? 0.09f : float.Lerp(0.95f, 0.1f, sod);
                 var (roll, size) = (dice.In(0, 1), new Vector3(dice.In(0.2f, 0.52f), dice.In(0.11f, 0.24f), dice.In(0.16f, 0.32f)));
                 var (turned, bits) = (dice.In(0, MathF.Tau), dice.Bits());
-                if (roll < chance)
+                if (roll < chance && _plan.FromDoorway(at) > size.X * 0.5f)
                 {
                     var bottom = _plan.Ground(at) + Math.Max(mound, 0);
                     _stones.Add(new LaidStone(
