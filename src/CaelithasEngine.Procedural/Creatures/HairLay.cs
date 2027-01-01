@@ -23,6 +23,9 @@ internal sealed class HairLay
     // How far off the skin a chain hangs: in the middle of the hair about it and a little more, as strips lie on both its sides.
     private const float Thick = 0.022f;
 
+    // How much higher than its own stance another part may lift a strip, in metres.
+    private const float Climb = 0.015f;
+
     // Over how many sections of a part a capsule goes at the most.
     private const float Piece = 1.5f;
 
@@ -325,7 +328,7 @@ internal sealed class HairLay
         }
     }
 
-    // The way of a strip from its root: it gives way to its weight step by step and slides along the skin. False where another part has grown over its root.
+    // The way of a strip from its root: it gives way to its weight step by step and slides along the skin. False where another part has grown over its root or lifts it.
     private bool Fall(Patch patch, float way, float around, float length, in Fallen fallen, Span<Vector3> path, Span<Vector3> outs)
     {
         var (tuft, steps) = (patch.Tuft, path.Length - 1);
@@ -344,7 +347,7 @@ internal sealed class HairLay
         var (at, step) = (root - (0.003f * outward), length / steps);
 
         // As much over the whole length, however many steps it has.
-        var falls = 1 - MathF.Pow(1 - tuft.Falls, 9f / steps);
+        var (falls, highest) = (1 - MathF.Pow(1 - tuft.Falls, 9f / steps), root.Y);
         for (var r = 0; r <= steps; r++)
         {
             outs[r] = outward;
@@ -353,12 +356,14 @@ internal sealed class HairLay
                 at = Clear(at, fallen.Gap * Math.Min(1, 0.2f + (3f * r / steps)), out outs[r]);
             }
 
+            highest = Math.Max(highest, at.Y);
             path[r] = at;
             going = Vector3.Normalize((going * (1 - falls)) + ((fallen.Sway - Vector3.UnitY) * falls));
             at += going * step;
         }
 
-        return true;
+        // Hair that an ear or a horn lifts had better not grow.
+        return highest <= root.Y + (tuft.Rise * length) + Climb;
     }
 
     // A place moved out of the body until it is so far off, and which way is out there.
