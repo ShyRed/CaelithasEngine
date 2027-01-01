@@ -42,7 +42,7 @@ public sealed class TextureImporter : IImporter
     private const string EvenChoice = "+even";
 
     // In the settings, with the width behind it.
-    private const string EvenSettings = " even-mips-";
+    private const string EvenSettings = " even-copy-";
 
     /// <inheritdoc/>
     public string Id => "texture";
@@ -205,7 +205,7 @@ public sealed class TextureImporter : IImporter
         using var ldr = new StbBytes(Stb.LoadFromMemory(image, 4));
         CheckSize(ldr.Image.Width, ldr.Image.Height);
         var level0 = TextureMips.FromBytes(kind, ldr.Image.Width, ldr.Image.Height, ldr.Image.AsSpan());
-        var levels = TextureMips.Chain(kind, level0, evenWidth: evenWidth);
+        var levels = TextureMips.Chain(kind, evenWidth is { } width ? TextureMips.Even(kind, level0, width) : level0);
         var blocks = new List<byte[]>(levels.Count);
         for (var i = 0; i < levels.Count; i++)
         {

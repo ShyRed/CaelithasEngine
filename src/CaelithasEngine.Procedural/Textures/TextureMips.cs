@@ -198,10 +198,8 @@ public static class TextureMips
     /// <param name="level0">The first level, in the working form of <paramref name="kind"/>.</param>
     /// <param name="coverageReference">For colour only: the alpha-test cut-off whose coverage every level keeps, such
     /// as 0.5; <c>null</c> to filter alpha plainly.</param>
-    /// <param name="evenWidth">Evens the tile out first (<see cref="Even"/>), from this width on. Levels whose texels are as wide as
-    /// that hold the mean alone: what is left in them is the tile's repeat.</param>
     /// <exception cref="ArgumentException">A coverage reference for another kind than colour, or outside (0, 1).</exception>
-    public static List<MipLevel> Chain(TextureKind kind, MipLevel level0, float? coverageReference = null, double? evenWidth = null)
+    public static List<MipLevel> Chain(TextureKind kind, MipLevel level0, float? coverageReference = null)
     {
         if (coverageReference is { } check && (kind != TextureKind.Colour || !(check > 0f && check < 1f)))
         {
@@ -209,7 +207,6 @@ public static class TextureMips
                 $"A coverage reference ({check}) needs colour texels and a cut-off between 0 and 1, such as 0.5.", nameof(coverageReference));
         }
 
-        level0 = evenWidth is { } from ? Even(kind, level0, from) : level0;
         var chain = new List<MipLevel> { level0 };
         var coverage = coverageReference is { } reference ? Coverage(level0.Texels, reference) : 0f;
         var level = level0;
@@ -224,28 +221,7 @@ public static class TextureMips
             chain.Add(coverageReference is { } cutOff ? KeepCoverage(level, cutOff, coverage) : level);
         }
 
-        if (evenWidth is { } width)
-        {
-            var mean = chain[^1];
-            for (var i = 1; i < chain.Count - 1; i++)
-            {
-                if (Math.Max(chain[i].Width, chain[i].Height) * width <= 1)
-                {
-                    Fill(chain[i].Texels, mean.Texels);
-                    Fill(chain[i].Straight, mean.Straight);
-                }
-            }
-        }
-
         return chain;
-
-        static void Fill(float[]? texels, float[]? with)
-        {
-            for (var i = 0; i < (texels?.Length ?? 0); i++)
-            {
-                texels![i] = with![i % 4];
-            }
-        }
     }
 
     /// <summary>The share of texels whose alpha is above <paramref name="reference"/>.</summary>
