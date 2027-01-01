@@ -23,7 +23,7 @@ public sealed record BannerBundle(MeshBundle Mesh, Skeleton Skeleton, BoneNames 
 /// <param name="Tip">From the last one's joint to where it ends.</param>
 public readonly record struct BannerStrip(ImmutableArray<string> Bones, Vector3 Tip);
 
-/// <summary>The Generator of banners, flags and pennants (docs/design/swinging-chains.md, "Banners").</summary>
+/// <summary>The Generator of banners, flags and pennants (docs/design/banners.md).</summary>
 /// <remarks>
 /// A <see cref="Sheet"/> of cloth for every stretch between two <see cref="BannerBand"/>s, edge to edge, so their borders are sharp at every
 /// Detail Level. Each vertex hangs on the two Strips beside it.
