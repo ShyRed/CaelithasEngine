@@ -24,6 +24,15 @@ A game lists what lies and grows on a generated body: `BodyLook.Scatter`, empty 
 
 **River beds** are to be the next such rule, once small rivers are in the ground.
 
+## Leaning with the ground
+
+`ScatterLayer.Lean` says how far each variant of a CPU layer leans: 0, the default, upright, 1 square to its own triangle, between them part of the way.
+
+- **Worked out once,** where the triangle is at hand for the sink, and kept beside the instances: 4 B for each of a leaning layer. Taken again from the ground by whoever draws or collides, the two could drift apart. Layers that stand upright pay nothing.
+- **`ScatterChunk.TurnOf` gives drawing and colliders the same whole turn.** No shader knows of it: the GPU's record holds a whole rotation anyway.
+- **It sinks along its own axis,** and a footprint counts only the slope that is left.
+- **Limits:** later layers keep clear of the instance's point, not its outline, and the grass's bare spot stays round. An Impostor has no view from below its own horizon.
+
 ## Stones
 
 `StoneRecipe` says which kinds, how large, how much of the ground they cover and where: slope, clumps, below steeper ground. A body can have several.
@@ -31,7 +40,7 @@ A game lists what lies and grows on a generated body: `BodyLook.Scatter`, empty 
 - **Sizes as measured.** Stones of diameter D and larger cover `k · exp(−q · D)` of the ground, with `q = 1.79 + 0.152 / k` and k the cover of all of them: measured at the Viking landers and on stony ground on Earth ([Golombek and Rapp 1997](https://doi.org/10.1029/96JE03319), as [Golombek et al. 2012](http://www.marsjournal.org/contents/2012/0001/files/golombek_mars_2012_0001.pdf) give it). So a game sets the cover, and the few large and many small follow. `Falloff` sets q by hand.
 - **A layer for each halving of the size,** its spacing and `ScatterLayer.PerSquareMetre` worked out from the cover. `Density` can't say it: it is a share of the most candidates there can be, which depends on the spacing.
 - **Scree lies at 32 to 38°** ([Evans and Hungr 1993](https://doi.org/10.1139/t93-054)), so `StoneRecipe.Scree` lies from 12° to 42°, below ground of 40° and more. More level ground has none, as looking uphill from all of it would cost too much for the gravel under it. `Rockfall` goes on past that. On photographs of it blocks of 0.2 to 0.6 m close the ground, so it covers all of it at the foot. `Rockfall` adds the few large blocks that roll out farther, as real scree is sorted.
-- **Slabs lie along the ground,** boulders stand as they are: `StoneKind.Lean`, 1 for the slabs of `StonyDesert` and `Scree` and 0 unless set ([procedural-content.md](procedural-content.md#cpu-scatter)).
+- **Slabs lie along the ground,** boulders stand as they are: `StoneKind.Lean`, 1 for the slabs of `StonyDesert` and `Scree` and 0 unless set.
 - **Colour is the game's to give,** best the ground's own rock.
 
 | Starting Recipe | Where | Used by the sample |
