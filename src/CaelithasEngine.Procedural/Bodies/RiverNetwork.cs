@@ -486,6 +486,9 @@ internal sealed class RiverNetwork
     /// <summary>The water's surface, in metres above the sea.</summary>
     public float LevelOf(int node) => _levels[node];
 
+    /// <summary>Whether a river leaves a lake there: its source is the next node up, in the lake.</summary>
+    public bool IsFromLake(int node) => _fromLakes.BinarySearch(node + 1) >= 0;
+
     /// <summary>The river a node belongs to, by its place in <see cref="Rivers"/>.</summary>
     [HotPath]
     public int RiverOf(int node)

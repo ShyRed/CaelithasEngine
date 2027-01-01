@@ -15,7 +15,7 @@ namespace CaelithasEngine.Preview.Generators;
 /// cells along a cube face's edge, 64 for the shape and 256 for the coarse map. <c>World</c> is a starting point:
 /// <c>temperate</c>, <c>desert</c>, <c>ocean</c> or <c>frozen</c>. Any of <c>Light</c> to <c>Year</c> gives the body an orbit,
 /// Earth's but for what is said: watts per square metre, degrees, hours and Earth's days. <c>Natural</c> gives it the volcanoes and
-/// old ranges it would have by itself, but for what is said.
+/// old ranges it would have by itself, but for what is said, and <c>Lakes</c> the lakes its Climate would.
 /// </summary>
 internal sealed record BodyFile(
     string Layer = "height",
@@ -49,6 +49,7 @@ internal sealed record BodyFile(
     double? OldRanges = null,
     double? YoungRanges = null,
     bool Natural = false,
+    bool Lakes = false,
     double? Light = null,
     double? Tilt = null,
     double? Eccentricity = null,
@@ -63,7 +64,8 @@ internal sealed record BodyFile(
 /// the more land they drain. <c>temperature</c> is the yearly mean on the ground and <c>season</c> how far summer lies above it,
 /// each with the coasts. <c>rain</c> is the year's rain and snow and <c>runoff</c> what rivers get of it, both with arrows for the
 /// year's mean wind, longer the stronger it is. <c>hardness</c> is how well rock withstands rivers, light where it is hard.
-/// <c>class</c> is the Surface Class, each of the default table in a colour like its ground's.
+/// <c>class</c> is the Surface Class, each of the default table in a colour like its ground's. <c>rivers</c> makes every Bake Region,
+/// a minute of work, and shows all rivers as they are in the game, with each place where one loses water in red, larger the more.
 /// </summary>
 internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 {
@@ -71,6 +73,10 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 
     private const string Water = "water";
     private const string Season = "season";
+    private const string AllRivers = "rivers";
+
+    // Regions made at once for that, beside the Seeds that run side by side.
+    private const int RegionsAtOnce = 4;
 
     // Degrees Celsius: white at freezing, so blue is ice and yellow to red is warm.
     private static readonly (float Height, Rgba Colour)[] Warmth =
@@ -121,7 +127,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     // The Bake is Gameplay Output: its picture must match exactly.
     public override bool ExactPictures => true;
 
-    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness" | "class", "width": 512, "size": 64 | 256, "relief": 1, "oceanShare": 0.7, "plates": 24, "drift": 0.8, "volcanoChains": 3, "steepVolcanoes": 1, "oldRanges": 1, "youngRanges": 1, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "natural": true for the volcanoes and old ranges it would have; "world": "temperate" | "desert" | "ocean" | "frozen" | "rocky" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
+    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness" | "class" | "rivers", "width": 512, "size": 64 | 256, "relief": 1, "oceanShare": 0.7, "plates": 24, "drift": 0.8, "volcanoChains": 3, "steepVolcanoes": 1, "oldRanges": 1, "youngRanges": 1, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "natural": true for the volcanoes and old ranges it would have; "lakes": true for its Climate's lakes; "world": "temperate" | "desert" | "ocean" | "frozen" | "rocky" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
 
     protected override JsonTypeInfo<BodyFile> FileType => File;
 
@@ -137,9 +143,9 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             throw new RecipeException($"A body map has 64 or 256 cells along a cube face's edge, not {file.Size}.");
         }
 
-        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water or ClimateStage.Temperature or Season or RainStage.Rain or RainStage.Runoff or ErosionStage.Hardness or SurfaceClassStage.Layer))
+        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water or ClimateStage.Temperature or Season or RainStage.Rain or RainStage.Runoff or ErosionStage.Hardness or SurfaceClassStage.Layer or AllRivers))
         {
-            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature', 'season', 'rain', 'runoff', 'hardness' or 'class', not '{file.Layer}'.");
+            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature', 'season', 'rain', 'runoff', 'hardness', 'class' or 'rivers', not '{file.Layer}'.");
         }
 
         if (file.World is not (null or "temperate" or "desert" or "ocean" or "frozen" or "rocky"))
@@ -180,6 +186,12 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 
                 writer.Write(file.Size);
                 For(seed).Write(ref writer);
+                if (file.Layer == AllRivers)
+                {
+                    writer.Write(BodyRegions.Version);
+                    writer.Write(new RegionErosionStage().Version);
+                }
+
                 return writer.Hash();
             }
             finally
@@ -192,7 +204,8 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
         {
             var map = BodyBakes.BakeNow(For(seed), file.Size, scratch);
             var climate = new BodyClimate(map, For(seed));
-            var image = Draw(map, climate, WindInput.Of(For(seed), BodyNature.Of(For(seed))), new GenContext(scratch));
+            var sums = file.Layer == AllRivers ? RiverSums.Of(For(seed), map, RegionsAtOnce) : null;
+            var image = Draw(map, climate, sums, WindInput.Of(For(seed), BodyNature.Of(For(seed))), new GenContext(scratch));
             var (rain, runoff) = (map.Layer<float>(RainStage.Rain), map.Layer<float>(RainStage.Runoff));
             var height = map.Layer<float>(HeightStage.Layer).Values;
             var (land, all, low, high) = (0L, 0L, float.MaxValue, float.MinValue);
@@ -212,7 +225,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             {
                 Image = image,
                 Hash = ContentHash.Of(image),
-                Metrics = [new("landPercent", Math.Round(land * 100.0 / all, 2)), new("highest", Math.Round(high)), new("lowest", Math.Round(low)), new("meanCelsius", Math.Round((warmth / all) - 273.15, 2)), new("meanRain", Math.Round(fallen / all, 3)), new("landRunoff", Math.Round(left / Math.Max(1, land), 3))],
+                Metrics = sums is not null ? MetricsOf(sums) : [new("landPercent", Math.Round(land * 100.0 / all, 2)), new("highest", Math.Round(high)), new("lowest", Math.Round(low)), new("meanCelsius", Math.Round((warmth / all) - 273.15, 2)), new("meanRain", Math.Round(fallen / all, 3)), new("landRunoff", Math.Round(left / Math.Max(1, land), 3))],
             };
         }
 
@@ -256,6 +269,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                     Day = file.Day * 3_600 ?? earth.Day,
                     Year = file.Year * 86_400 ?? earth.Year,
                 },
+                Lakes = file.Lakes ? Procedural.Bodies.Lakes.Natural : recipe.Lakes,
                 Tectonics = tectonics with
                 {
                     Style = file.NoPlates ? TectonicStyle.None : TectonicStyle.Plates,
@@ -270,7 +284,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             };
         }
 
-        private RgbaImage Draw(BodyMap map, BodyClimate climate, WindInput wind, GenContext context)
+        private RgbaImage Draw(BodyMap map, BodyClimate climate, RiverSums? sums, WindInput wind, GenContext context)
         {
             var (width, lines) = (file.Width, file.Width / 2);
             var image = new RgbaImage(width, lines);
@@ -314,7 +328,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                         ClimateStage.Temperature => Outlined(Ramp(Warmth, climate.MeanAt(place, Math.Max(0, metres)) - 273.15), IsCoast(map.Grid, heights, cell)),
                         Season => Outlined(Ramp(Swing, climate.SwingAt(place)), IsCoast(map.Grid, heights, cell)),
                         RainStage.Rain or RainStage.Runoff => Outlined(Ramp(Wetness, water!.Sample(place, out _)), IsCoast(map.Grid, heights, cell)),
-                        Water => Lit(Ramp(Atlas, metres), light),
+                        Water or AllRivers => Lit(Ramp(Atlas, metres), light),
                         ErosionStage.Hardness => Outlined(new Rgba(hardness[cell], hardness[cell], hardness[cell]), IsCoast(map.Grid, heights, cell)),
                         SurfaceClassStage.Layer => Lit(Classes[classes[cell]], light),
                         HeightStage.Uplift => Lit(Ramp(Raised, uplift[cell]), metres < 0 ? 0.6 * light : light),
@@ -323,7 +337,11 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                 }
             }
 
-            if (file.Layer == Water)
+            if (sums is not null)
+            {
+                DrawSums(sums, BodyGrid.Whole(map.Grid.Size * BakeRegions.Fineness), image);
+            }
+            else if (file.Layer == Water)
             {
                 DrawRivers(map, image);
             }
@@ -333,6 +351,46 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             }
 
             return image;
+        }
+
+        // Losses by cause, and of those a player sees, a river a tenth narrower or more: how many, how long and how wide.
+        private static Metric[] MetricsOf(RiverSums sums)
+        {
+            var metrics = new List<Metric> { new("cellsSmall", sums.Cells.Small), new("cellsLarge", sums.Cells.Large), new("endDry", sums.Dry) };
+            foreach (var cause in Enum.GetValues<RiverSums.Cause>())
+            {
+                var name = char.ToLowerInvariant(cause.ToString()[0]) + cause.ToString()[1..];
+                var losses = sums.Gaps.Where(gap => gap.Cause == cause && gap.IsLoss).ToArray();
+                var seen = losses.Where(gap => gap.Width < 0.9 * gap.Widest).OrderBy(gap => gap.Width / gap.Widest).ToArray();
+                metrics.Add(new($"{name}Losses", losses.Length));
+                metrics.Add(new($"{name}Narrower", seen.Length));
+                metrics.Add(new($"{name}Halved", seen.Count(gap => gap.Width < 0.5 * gap.Widest)));
+                metrics.Add(new($"{name}NarrowerCells", seen.Sum(gap => gap.Length)));
+                metrics.Add(new($"{name}WidestLost", losses.Length == 0 ? 0 : Math.Round(losses.Max(gap => gap.Widest - gap.Width), 1)));
+                metrics.Add(new($"{name}Gains", sums.Gaps.Count(gap => gap.Cause == cause && !gap.IsLoss)));
+            }
+
+            return [.. metrics];
+        }
+
+        // Every river, and over them the places where one loses water.
+        private static void DrawSums(RiverSums sums, BodyGrid grid, RgbaImage image)
+        {
+            foreach (var (cell, down, width, isLarge) in sums.Ways.OrderBy(way => way.Width))
+            {
+                var (x, y) = OnMap(grid.Direction(cell), image);
+                var (toX, toY) = down < 0 ? (x, y) : OnMap(grid.Direction(down), image);
+                if (Math.Abs(toX - x) < image.Width / 4)
+                {
+                    DrawLine(image, x, y, toX, toY, (isLarge ? 1.5 : 0.7) * image.Width / 2400.0, RiverColour);
+                }
+            }
+
+            foreach (var gap in sums.Gaps.Where(gap => gap.IsLoss && gap.Width < 0.9 * gap.Widest))
+            {
+                var (x, y) = OnMap(grid.Direction(gap.Cell), image);
+                DrawLine(image, x, y, x, y, Math.Clamp((gap.Widest - gap.Width) / 10, 2, 9) * image.Width / 2400.0, new Rgba(220, 30, 30));
+            }
         }
 
         // From each cell that drains enough land to the next one, thin rivers first.

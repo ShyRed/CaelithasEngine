@@ -7,8 +7,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <summary>A Bake Region's rivers and small lakes, on its finished ground, with some rows around it.</summary>
 /// <remarks>
 /// <para>
-/// <b>What a cell holds follows from the cell alone,</b> whichever region asks: its water is the mean of the solves that share in it, as
-/// its ground is; its way is the one its own region's solve gives, or the steepest where finished ground doesn't fall that way; a
+/// <b>What a cell holds follows from the cell alone,</b> whichever region asks: its way and its water are those its own region's solve gives, so they
+/// add up, or the steepest way where finished ground doesn't fall that way; a
 /// lake has the level it has in the solve of the region that holds the lowest-numbered of its cells. So neighbours read one river
 /// where it goes from one into the other: within two rows of their edge every reach has the same bits.
 /// </para>
@@ -46,6 +46,10 @@ internal sealed class RegionRivers
     // Ground where two solves are mixed may leave a hollow on a river's way, or a lake's outflow higher than the lake. The river cuts through
     // what lies ahead, so many cells far: no longer hollow was found among 7.9 million reaches on six bodies.
     private const int Ahead = 12;
+
+    /// <summary>Over so many cells water that only the solve before knows of seeps away at most: as many as a reach looks around itself for its level
+    /// (<see cref="Looks"/>).</summary>
+    public const int Carried = Below + 1 + Ahead;
 
     // How many of the next cells say how far one may come down to the hills' foot (HillsFoot), the one after them not at all.
     private const int Below = 2;
@@ -228,6 +232,7 @@ internal sealed class RegionRivers
                 }
             }
 
+            CarryOn();
             CutThrough();
             ComeDown(waters.Foot, change);
         }
@@ -263,6 +268,59 @@ internal sealed class RegionRivers
                 _level[cell] = (float)(levels[cell] - down);
             }
         }
+
+        // Inside a region way and water are one solve's, so they add up. Where a river crosses into the next one, or its way was turned, less may go on than
+        // comes, as the other solve drains some land elsewhere. What is missing goes on with the river, until that has as much by itself or it has seeped away
+        // evenly over so many cells: to follow it farther a region's middle would have to wait for its neighbours.
+        private void CarryOn()
+        {
+            var own = new long[_flow.Length];
+            for (var cell = 0; cell < own.Length; cell++)
+            {
+                own[cell] += _flow[cell];
+                if (NextStream(cell) is >= 0 and var next)
+                {
+                    own[next] -= _flow[cell];
+                }
+            }
+
+            // Of each cell what it adds itself, which what comes from above may use up; less than nothing where some is missing.
+            var (front, comes) = (new SortedDictionary<int, long>(), new SortedDictionary<int, long>());
+            for (var cell = 0; cell < own.Length; cell++)
+            {
+                // A solve keeps floats, whose sums are off by less than a millionth.
+                if (own[cell] < -(_flow[cell] >> 20) && IsStream(cell))
+                {
+                    (front[cell], own[cell]) = (-own[cell], 0);
+                }
+            }
+
+            for (var left = Carried; left > 0 && front.Count > 0; left--)
+            {
+                comes.Clear();
+                foreach (var (cell, more) in front)
+                {
+                    _flow[cell] += more;
+                    if (NextStream(cell) is >= 0 and var next)
+                    {
+                        comes[next] = comes.GetValueOrDefault(next) + (more / left * (left - 1));
+                    }
+                }
+
+                front.Clear();
+                foreach (var (cell, more) in comes)
+                {
+                    var used = Math.Min(more, own[cell]);
+                    own[cell] -= used;
+                    if (more > used)
+                    {
+                        front[cell] = more - used;
+                    }
+                }
+            }
+        }
+
+        private int NextStream(int cell) => IsStream(cell) && _down[cell] is >= 0 and var next && IsStream(next) ? next : -1;
 
         // No cell on a river's way stands higher than one before it, nor than the lake the river leaves. Only water it runs into can't be cut: that
         // holds it up.
@@ -624,21 +682,19 @@ internal sealed class RegionRivers
                 return;
             }
 
-            var flow = 0.0;
+            // Its finished ground is known once all are there that share in it.
             var count = _cut.Shares(number, who, shares);
             for (var k = 0; k < count; k++)
             {
-                if (SolveOf(who[k]) is not { } sharing)
+                if (SolveOf(who[k]) is null)
                 {
                     return;
                 }
-
-                flow += shares[k] * sharing.FlowOf(sharing.Grid.IndexOfBody(number));
             }
 
             var own = SolveOf(_cut.RegionOf(number))!;
             var way = own.WayOf(own.Grid.IndexOfBody(number));
-            _flow[cell] = (long)flow;
+            _flow[cell] = (long)own.FlowOf(own.Grid.IndexOfBody(number));
             _down[cell] = (way & 15) == Ends ? -1 : _grid.Neighbour(cell, way & 15);
             _isEnd[cell] = (way & 15) == Ends;
             _level[cell] = (float)((double)ground + change);
