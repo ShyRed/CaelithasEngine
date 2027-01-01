@@ -20,6 +20,10 @@ internal sealed class HairLay
     private const float Off = 0.004f;
     private const float Layer = 0.005f;
 
+    // Half of how much lower one edge lies than the other, and how far down from where the hair parts it is off the skin in full.
+    private const float Tile = 0.001f;
+    private const float Lifts = 0.06f;
+
     // How far off the skin a chain hangs: in the middle of the hair about it and a little more, as strips lie on both its sides.
     private const float Thick = 0.022f;
 
@@ -35,6 +39,7 @@ internal sealed class HairLay
     // The same for each bone of a chain, which is as long as some rows: it must hang as its strips do.
     private const int Finest = 12;
     private const float Close = 1.5f;
+    private const int MostRows = 14;
 
     // What the texture of hair darkens a colour to on average: a strip that begins in the coat is that much lighter there.
     private const float Grey = 0.68f;
@@ -66,7 +71,7 @@ internal sealed class HairLay
                 if (_plan.Parts[_layout.Limbs[l].Part].Name == _hair.Tufts[t].Part)
                 {
                     var last = _plan.Parts[_layout.Limbs[l].Part].Sections.Length - 1;
-                    _patches.Add(new Patch(_hair.Tufts[t], l, AnimalMeshGenerator.LoftOf(recipe.Animal, _layout.Limbs[l], _hair.CoreOf(_hair.Tufts[t].Part)), Math.Min(_hair.Tufts[t].From, last), Math.Min(_hair.Tufts[t].To, last), _seed.At((ulong)((t * 64) + l))));
+                    _patches.Add(new Patch(_hair.Tufts[t], l, AnimalMeshGenerator.LoftOf(recipe.Animal, _layout.Limbs[l], _hair.CoreOf(_hair.Tufts[t].Part)), Math.Min(_hair.Tufts[t].From, last), Math.Min(_hair.Tufts[t].To, last), _seed.At((ulong)((t * 64) + l))) { Longest = LongestOf(_hair.Tufts[t]) });
                 }
             }
         }
@@ -283,13 +288,28 @@ internal sealed class HairLay
 
         // As tiles on a roof: what grows higher up lies over what begins below it, so no root shows on top of other hair.
         var gap = Off + (Layer * tuft.Layers * (1 - (side == 0 ? way : beside)));
-        var most = Math.Max((int)MathF.Round(Math.Clamp(3 + (14 * length), 3, 11) * rows), 2);
-        var (path, outs) = (new Vector3[(most * Fine) + 1], new Vector3[(most * Fine) + 1]);
+        var all = Math.Max((int)MathF.Round(Math.Clamp(3 + (14 * patch.Longest), 3, MostRows) * rows), 2);
+        var (path, outs) = (new Vector3[(all * Fine) + 1], new Vector3[(all * Fine) + 1]);
         if (!Fall(patch, way, around, length, new Fallen(gap, side, sway), path, outs))
         {
             return;
         }
 
+        // All strips of a tuft have their rows as far from where it parts, or straight pieces of one would cut through its neighbour's.
+        var parts = side == 0 ? 0 : Vector3.Distance(path[0], patch.Loft.Skin(float.Lerp(patch.From, patch.To, way), tuft.Around * MathF.PI));
+        Span<float> downs = stackalloc float[MostRows + 1];
+        var (most, least) = (0, 0.3f * patch.Longest / all);
+        downs[0] = 0;
+        for (var r = 1; r < all; r++)
+        {
+            var down = (patch.Longest * MathF.Pow(r / (float)all, Close)) - parts;
+            if (down > downs[most] + Math.Min(least, 0.01f) && down < length - least)
+            {
+                downs[++most] = down;
+            }
+        }
+
+        downs[++most] = length;
         var (half, tone) = (0.5f * tuft.StripWidth * _height * wider, 1 + (0.1f * Even(own, 5)));
         var (left, wide) = (own.At(6).ToUnitSingle(), 2 * half * HairGenerator.TilesPerMetre / wider);
         // A lock waves as one, each of its strips a little before or after the others.
@@ -299,23 +319,26 @@ internal sealed class HairLay
         var first = points.Count;
         for (var r = 0; r <= most; r++)
         {
-            var step = (int)MathF.Round(MathF.Pow(r / (float)most, Close) * (path.Length - 1));
-            var (v, going) = (step / (float)(path.Length - 1), Vector3.Normalize(path[Math.Min(step + 1, path.Length - 1)] - path[Math.Max(step - 1, 0)]));
-            var across = Vector3.Cross(going, outs[step]);
+            var v = downs[r] / length;
+            var (step, part) = (Math.Min((int)(v * (path.Length - 1)), path.Length - 2), 0f);
+            part = (v * (path.Length - 1)) - step;
+            var (here, outHere) = (Vector3.Lerp(path[step], path[step + 1], part), Vector3.Normalize(Vector3.Lerp(outs[step], outs[step + 1], part)));
+            var going = Vector3.Normalize(path[Math.Min(step + 2, path.Length - 1)] - path[Math.Max(step - 1, 0)]);
+            var across = Vector3.Cross(going, outHere);
             across = across.LengthSquared() > 1e-8f ? Vector3.Normalize(across) : patch.Ahead;
-            var at = path[step] + (across * (wave * Smooth(1.3f * v) * MathF.Sin(phase + (11 * v))));
+            var at = here + (across * (wave * Smooth(1.3f * v) * MathF.Sin(phase + (11 * v))));
 
             // Hair is lit as the shape it lies on and not as so many cards.
-            var normal = Vector3.Normalize(Vector3.Cross(across, going) + (0.8f * outs[step]));
+            var normal = Vector3.Normalize(Vector3.Cross(across, going) + (0.8f * outHere));
             var colour = Vector3.Lerp(tuft.Root, tuft.Tip, Smooth(1.25f * v)) * tone;
             colour = tuft.FromCoat > 0 ? Vector3.Lerp(coat, colour, Smooth(v / tuft.FromCoat)) : colour;
-            var weights = Weights(patch, path[step], way, v * length, isAstray);
+            var weights = Weights(patch, here, way, v * length, isAstray);
             // A lock is narrower at both of its ends.
             var wideHere = (0.65f + (0.35f * Smooth(4 * v))) * (1 - (0.4f * v));
             foreach (var edge in (ReadOnlySpan<float>)[-1, 1])
             {
                 // One edge lies a little lower, under the next strip, as a tile does.
-                var place = Clear(at + (edge * half * wideHere * across), (0.75f + (0.25f * edge)) * gap * Math.Min(1, 3 * v), out _);
+                var place = Clear(at + (edge * half * wideHere * across), (gap - (Tile * (1 - edge))) * Math.Min(1, (downs[r] + parts) / Lifts), out _);
                 points.Add((new MeshFileVertex(place, Vector3.Normalize(normal + (0.35f * edge * across)), default, new Vector2(left + (0.5f * edge * wide * wideHere), 0.004f + (0.49f * v)), default, AnimalMeshGenerator.Paint.Rgba(colour), 0), weights));
             }
 
@@ -353,7 +376,7 @@ internal sealed class HairLay
             outs[r] = outward;
             if (r > 0)
             {
-                at = Clear(at, fallen.Gap * Math.Min(1, 0.2f + (3f * r / steps)), out outs[r]);
+                at = Clear(at, fallen.Gap * Math.Min(1, 0.2f + (r * step / Lifts)), out outs[r]);
             }
 
             highest = Math.Max(highest, at.Y);
@@ -456,6 +479,18 @@ internal sealed class HairLay
         return best;
     }
 
+    // No strip of a tuft is longer.
+    private float LongestOf(HairTuft tuft)
+    {
+        var longest = 0f;
+        for (var i = 0; i <= 16; i++)
+        {
+            longest = Math.Max(longest, LengthAt(tuft, i / 16f));
+        }
+
+        return longest * (1 + tuft.Uneven) * (1 + (0.6f * tuft.Uneven));
+    }
+
     private float LengthAt(HairTuft tuft, float way)
     {
         var thin = tuft.Thins > 0 ? 0.3f + (0.7f * Smooth(way / tuft.Thins)) : 1;
@@ -517,6 +552,8 @@ internal sealed class HairLay
         public Vector3 Ahead { get; } = Vector3.Normalize(loft.Skin(to, tuft.Around * MathF.PI) - loft.Skin(from, tuft.Around * MathF.PI));
 
         public float Long { get; } = Vector3.Distance(loft.Skin(to, tuft.Around * MathF.PI), loft.Skin(from, tuft.Around * MathF.PI));
+
+        public float Longest { get; init; }
 
         public int FirstBone { get; set; }
 
