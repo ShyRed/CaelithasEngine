@@ -7,8 +7,8 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <summary>A Bake Region's rivers and small lakes, on its finished ground, with some rows around it.</summary>
 /// <remarks>
 /// <para>
-/// <b>What a cell holds follows from the cell alone,</b> whichever region asks: its water is the mean of the solves that share in it, as
-/// its ground is; its way is the one its own region's solve gives, or the steepest where finished ground doesn't fall that way; a
+/// <b>What a cell holds follows from the cell alone,</b> whichever region asks: its way and its water are those its own region's solve gives, so they
+/// add up, or the steepest way where finished ground doesn't fall that way; a
 /// lake has the level it has in the solve of the region that holds the lowest-numbered of its cells. So neighbours read one river
 /// where it goes from one into the other: within two rows of their edge every reach has the same bits.
 /// </para>
@@ -46,6 +46,11 @@ internal sealed class RegionRivers
     // Ground where two solves are mixed may leave a hollow on a river's way, or a lake's outflow higher than the lake. The river cuts through
     // what lies ahead, so many cells far: no longer hollow was found among 7.9 million reaches on six bodies.
     private const int Ahead = 12;
+
+    /// <summary>What two solves disagree about seeps away over this stretch, in cells: where a river comes into the next region, or its way was turned, that
+    /// one's solve may know of less water than comes. As many cells as a reach looks around itself for its level, as no region may look farther: its middle
+    /// would have to wait for its neighbours' solves (<see cref="Looks"/>).</summary>
+    public const int Carried = Below + 1 + Ahead;
 
     // How many of the next cells say how far one may come down to the hills' foot (HillsFoot), the one after them not at all.
     private const int Below = 2;
@@ -97,6 +102,10 @@ internal sealed class RegionRivers
     /// (<see cref="BodyWaters.Ends"/>) have to be found before.</summary>
     public RiverEnds RiverEnds { get; }
 
+    /// <summary>The cells, by their number on the body, to which more water comes than their own solve knows of (<see cref="Carried"/>): some dozens on a whole
+    /// body.</summary>
+    public IReadOnlyList<int> Missing { get; private init; } = [];
+
     /// <summary>What it keeps in memory.</summary>
     public long Bytes => Rivers.Bytes + RiverEnds.Bytes + (_nodes.Length * (long)(sizeof(int) + sizeof(bool))) + (_lakes.Length * 12L);
 
@@ -135,11 +144,12 @@ internal sealed class RegionRivers
         BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters, double least, double wet = 0, RegionRivers? before = null)
     {
         var cells = new Cells(cut, region, change, solves, shape, waters);
-        var rivers = cells.Rivers(least);
+        var rivers = cells.Rivers(least, wet);
         var (all, field) = cells.Lakes(rivers);
         var isFinal = cells.Final();
+        var missing = cells.Missing.ToArray();
         var ends = new RiverEnds(rivers, waters.Shape.Radius, waters.Ends, wet > least ? RiverShape.DischargeOf(wet) : 0, before is null ? null : Known);
-        return new RegionRivers(cut, region, rivers, ends, (all, field), isFinal);
+        return new RegionRivers(cut, region, rivers, ends, (all, field), isFinal) { Missing = missing };
 
         (float End, float Level)? Known(int last)
         {
@@ -170,6 +180,8 @@ internal sealed class RegionRivers
         private readonly Water[] _held;
         private readonly SortedDictionary<(int Id, int Region), (RegionLake Lake, bool IsLake)> _hollows = [];
 
+        public List<int> Missing { get; } = [];
+
         // The region whose solve gave a hollow its level.
         private readonly int[] _home;
 
@@ -186,6 +198,9 @@ internal sealed class RegionRivers
         private readonly Dictionary<int, int> _bedOf = [];
         private readonly int[] _bed;
         private readonly FineGround _ground;
+
+        // The least water of a river that has any.
+        private long _brook;
 
         public Cells(BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters)
         {
@@ -228,6 +243,7 @@ internal sealed class RegionRivers
                 }
             }
 
+            CarryOn();
             CutThrough();
             ComeDown(waters.Foot, change);
         }
@@ -263,6 +279,60 @@ internal sealed class RegionRivers
                 _level[cell] = (float)(levels[cell] - down);
             }
         }
+
+        // Inside a region way and water are one solve's, so they add up. Where a river crosses into the next one, or its way was turned, less may go on than
+        // comes, as the other solve drains some land elsewhere. What is missing goes on with the river until that has as much by itself. What two solves disagree
+        // about seeps away evenly over this stretch (Carried).
+        private void CarryOn()
+        {
+            var own = new long[_flow.Length];
+            for (var cell = 0; cell < own.Length; cell++)
+            {
+                own[cell] += _flow[cell];
+                if (NextStream(cell) is >= 0 and var next)
+                {
+                    own[next] -= _flow[cell];
+                }
+            }
+
+            // Of each cell what it adds itself, which what comes from above may use up; less than nothing where some is missing.
+            var (front, comes) = (new SortedDictionary<int, long>(), new SortedDictionary<int, long>());
+            for (var cell = 0; cell < own.Length; cell++)
+            {
+                // A solve keeps floats, whose sums are off by less than a millionth.
+                if (own[cell] < -(_flow[cell] >> 20) && IsStream(cell))
+                {
+                    (front[cell], own[cell]) = (-own[cell], 0);
+                    Missing.Add(_grid.BodyCell(cell));
+                }
+            }
+
+            for (var left = Carried; left > 0 && front.Count > 0; left--)
+            {
+                comes.Clear();
+                foreach (var (cell, more) in front)
+                {
+                    _flow[cell] += more;
+                    if (NextStream(cell) is >= 0 and var next)
+                    {
+                        comes[next] = comes.GetValueOrDefault(next) + (more / left * (left - 1));
+                    }
+                }
+
+                front.Clear();
+                foreach (var (cell, more) in comes)
+                {
+                    var used = Math.Min(more, own[cell]);
+                    own[cell] -= used;
+                    if (more > used)
+                    {
+                        front[cell] = more - used;
+                    }
+                }
+            }
+        }
+
+        private int NextStream(int cell) => IsStream(cell) && _down[cell] is >= 0 and var next && IsStream(next) ? next : -1;
 
         // No cell on a river's way stands higher than one before it, nor than the lake the river leaves. Only water it runs into can't be cut: that
         // holds it up.
@@ -438,8 +508,10 @@ internal sealed class RegionRivers
             }
         }
 
-        public RiverNetwork Rivers(double least)
+        public RiverNetwork Rivers(double least, double wet)
         {
+            _brook = (long)Math.Ceiling(RiverShape.DischargeOf(Math.Max(least, wet)) / _waters.Shape.CubicMetres);
+
             // Wide enough, or what one that is runs to: that takes no look farther than one cell.
             var enough = RiverShape.DischargeOf(least) / _waters.Shape.CubicMetres;
             var isRiver = new bool[_grid.Count];
@@ -453,6 +525,12 @@ internal sealed class RegionRivers
                         isRiver[next] = true;
                     }
                 }
+            }
+
+            // And what goes on as a large river, however little that is.
+            for (var cell = 0; cell < isRiver.Length; cell++)
+            {
+                isRiver[cell] |= GoesOnAsLarge(cell);
             }
 
             if (_steep is not null)
@@ -498,6 +576,29 @@ internal sealed class RegionRivers
             return network;
         }
 
+        // Whether a cell's river goes on as a large one, from that one's spring: the one with most water of all that come there. A large river has all its water
+        // from its spring on, and mostly more than small ones bring. So this one widens to it evenly on its last stretch, from a brook where next to nothing
+        // comes: a large river that begins as wide as it is would stand there out of nowhere.
+        private bool GoesOnAsLarge(int cell)
+        {
+            if (!IsStream(cell) || _down[cell] is not (>= 0 and var spring) || _held[spring] != Water.River
+                || _waters.NodeIn(_grid.BodyCell(spring)) is not (>= 0 and var node) || _waters.Rivers.AboveOf(node) >= 0)
+            {
+                return false;
+            }
+
+            for (var slot = 0; slot < BodyGrid.Slots; slot++)
+            {
+                if (_grid.Neighbour(spring, slot) is >= 0 and var other && other != cell && IsStream(other) && _down[other] == spring
+                    && (_flow[other], _grid.BodyCell(other)).CompareTo((_flow[cell], _grid.BodyCell(cell))) > 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         // A steep volcano has gullies of its own, and a river's valley would take the place of its flank. So none begins on one: rain sinks into it
         // and comes out at its foot. One that comes from beyond goes on over it.
         private void BeginAtTheFoot(bool[] isRiver)
@@ -536,14 +637,16 @@ internal sealed class RegionRivers
         private RiverCell Made(int cell, bool[] isRiver, int[] place, double enough)
         {
             var next = _down[cell];
-            var made = new RiverCell(_grid.BodyCell(cell), next >= 0 && isRiver[next] ? place[next] : -1, _flow[cell], _level[cell]);
+            var goesOn = GoesOnAsLarge(cell);
+            var water = goesOn ? Math.Max(_flow[cell], Math.Min(_brook, _waters.Rivers.WaterOf(_waters.NodeIn(_grid.BodyCell(next))))) : _flow[cell];
+            var made = new RiverCell(_grid.BodyCell(cell), next >= 0 && isRiver[next] ? place[next] : -1, water, _level[cell]) { GoesOn = goesOn };
             if (next >= 0 && (_held[next] != Water.None || IsInLake(next)))
             {
                 var node = _held[next] == Water.River ? _waters.NodeIn(_grid.BodyCell(next)) : -1;
                 made = made with { Mouth = _grid.BodyCell(next), MouthLevel = _level[next] };
                 if (node >= 0)
                 {
-                    var joint = _waters.Rivers.JointAt(node, _whole.Direction(_grid.BodyCell(cell)), _flow[cell] * _waters.Shape.CubicMetres);
+                    var joint = _waters.Rivers.JointAt(node, _whole.Direction(_grid.BodyCell(cell)), goesOn ? double.PositiveInfinity : _flow[cell] * _waters.Shape.CubicMetres);
                     made = made with { MouthLevel = (float)joint.Level, Joint = joint };
                 }
             }
@@ -624,21 +727,19 @@ internal sealed class RegionRivers
                 return;
             }
 
-            var flow = 0.0;
+            // Its finished ground is known once all are there that share in it.
             var count = _cut.Shares(number, who, shares);
             for (var k = 0; k < count; k++)
             {
-                if (SolveOf(who[k]) is not { } sharing)
+                if (SolveOf(who[k]) is null)
                 {
                     return;
                 }
-
-                flow += shares[k] * sharing.FlowOf(sharing.Grid.IndexOfBody(number));
             }
 
             var own = SolveOf(_cut.RegionOf(number))!;
             var way = own.WayOf(own.Grid.IndexOfBody(number));
-            _flow[cell] = (long)flow;
+            _flow[cell] = (long)own.FlowOf(own.Grid.IndexOfBody(number));
             _down[cell] = (way & 15) == Ends ? -1 : _grid.Neighbour(cell, way & 15);
             _isEnd[cell] = (way & 15) == Ends;
             _level[cell] = (float)((double)ground + change);
