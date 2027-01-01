@@ -15,11 +15,6 @@ public sealed partial record HairPlan
                 From = 0.15f, To = 5.9f, Width = 0.2f, Length = 0.1f, MiddleLength = 0.44f, EndLength = 0.34f, Thins = 0.25f, Strips = 154, Layers = 3, Rise = 0.1f, Falls = 0.75f, Side = -1, Astray = 0.07f,
                 Locks = 16, Uneven = 0.28f, Wave = 0.035f, Root = Flaxen, Tip = Pale, Core = 0.55f, Swing = new(Chains: 7, Bones: 4, PullBack: 4.4f, Air: 0.3f),
             },
-            // What of it falls to her left: short hair from the crest, which covers the mane's root there.
-            new("mane")
-            {
-                From = 0.1f, To = 5.9f, Width = 0.3f, Length = 0.05f, MiddleLength = 0.085f, EndLength = 0.07f, Strips = 104, StripWidth = 0.03f, Layers = 1, Rise = 0.1f, Falls = 0.75f, Side = 1, Uneven = 0.35f, Wave = 0.02f, Root = Flaxen, Tip = Pale,
-            },
             // The forelock grows on the head, which nods without the neck.
             new("head")
             {
@@ -32,6 +27,17 @@ public sealed partial record HairPlan
                 Core = 0.85f,
             },
             .. Fetlocks("hind leg", 8.4f, 10.4f, 11), .. Fetlocks("foreleg", 8.3f, 10.2f, 11),
+            // What of the mane falls to her left. It begins under the mane, a little to the right of the crest, so that no root shows: short hair all along, and longer strands among it. Last, as a tuft's own chance hangs on its place here.
+            new("mane")
+            {
+                From = 0.1f, To = 5.9f, Around = 0.06f, Width = 0.08f, Length = 0.06f, MiddleLength = 0.1f, EndLength = 0.085f, Strips = 130, StripWidth = 0.019f, Layers = 1, Rise = 0.02f, Falls = 0.78f, Side = 1,
+                Uneven = 0.5f, UnevenWidth = 0.6f, Wave = 0.03f, Root = Flaxen, Tip = Pale,
+            },
+            new("mane")
+            {
+                From = 0.3f, To = 5.7f, Around = 0.06f, Width = 0.08f, Length = 0.14f, MiddleLength = 0.22f, EndLength = 0.13f, Strips = 34, StripWidth = 0.016f, Layers = 2, Rise = 0.02f, Falls = 0.78f, Side = 1,
+                Locks = 12, Uneven = 0.5f, UnevenWidth = 0.5f, Wave = 0.035f, Root = Flaxen, Tip = Pale,
+            },
         ],
     };
 

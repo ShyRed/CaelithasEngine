@@ -9,7 +9,7 @@ public sealed class HairGeneratorTests
     // The same Recipe gives the same hair, on a horse with chains and on a donkey without; and each Detail Level has far fewer triangles than the one before it, down to a few hundred.
     [Theory]
     [Trait("Category", "Slow")]
-    [InlineData("horse", 1.5f, 8_000)]
+    [InlineData("horse", 1.5f, 9_000)]
     [InlineData("donkey", 1.1f, 3_000)]
     public void Hair_is_pure_and_gets_lighter_with_distance(string kind, float height, int most)
     {
