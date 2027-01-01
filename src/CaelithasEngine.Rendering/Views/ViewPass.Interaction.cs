@@ -56,7 +56,15 @@ internal sealed unsafe partial class ViewPass
         foreach (ref readonly var contact in _content.Contacts.Added)
         {
             var toLayer = _content.ToCamera(contact.Position.Frame, centre.Frame);
-            field.Press(toLayer.Apply(contact.Position.Offset) - centre.Offset, toLayer.ApplyDirection(contact.Velocity), contact.Radius, contact.Weight);
+            var place = toLayer.Apply(contact.Position.Offset) - centre.Offset;
+
+            // On a bridge or a roof, or in a cave, it isn't in the grass.
+            if (!grass.Reaches(centre, place))
+            {
+                continue;
+            }
+
+            field.Press(place, toLayer.ApplyDirection(contact.Velocity), contact.Radius, contact.Weight);
         }
     }
 }

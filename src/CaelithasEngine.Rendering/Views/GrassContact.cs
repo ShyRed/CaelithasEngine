@@ -5,7 +5,7 @@ using CaelithasEngine.Universe;
 namespace CaelithasEngine.Rendering.Views;
 
 /// <summary>What presses on the grass in one Frame: a foot, a body lying down, a wheel (<see cref="Renderer.GrassContacts"/>).</summary>
-/// <param name="Position">Where it meets the ground.</param>
+/// <param name="Position">Where it meets the ground. Farther above or below the ground than the grass is high there, and than 0.25 m, it presses nothing: on a bridge or a roof, or in a cave.</param>
 /// <param name="Velocity">How it moves over the ground in m/s, along the axes of <paramref name="Position"/>'s Reference
 /// Frame: the grass under it lies along this, and a fast contact presses the ground it crossed since the last Frame, a quarter of a
 /// second's at most. Zero for one that jumped.</param>
@@ -21,8 +21,8 @@ public readonly record struct GrassContact(UniversePosition Position, double3 Ve
 /// <remarks>
 /// Owned by the main thread, and allocates nothing. The renderer takes the contacts and empties the list each Frame, so a
 /// game adds every contact again each Frame while it touches the ground. Contacts further than
-/// <see cref="Reach"/> from the first View's camera leave no mark. Only what stands on the ground the grass grows on belongs
-/// here: a contact's height is not tested, so one on a bridge or in a cave presses the grass above or below it. The bending is Visual Output: add contacts from
+/// <see cref="Reach"/> from the first View's camera leave no mark, and neither do those on a bridge above the grass or in a cave below
+/// it: a game need not tell them apart. The bending is Visual Output: add contacts from
 /// replicated state, and never read the grass back.
 /// </remarks>
 /// <example>
