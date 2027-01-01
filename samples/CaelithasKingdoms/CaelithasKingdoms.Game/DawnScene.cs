@@ -105,6 +105,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private readonly PauseScreen _pause;
     private readonly PlayerBody _player;
     private readonly PersonClothes _clothes;
+    private HomeHorses? _horses;
     private readonly PlayerFigure _figure;
     private WalkedGround? _walked;
 
@@ -238,6 +239,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // What people's clothes, and a horse's tack, are made of.
     public PersonClothes Clothes => _clothes;
+
+    // The home's horses, for all that show one. Made when somebody first wants them.
+    public HomeHorses Horses => _horses ??= new HomeHorses(_game);
 
     // Whether the traveller seen from behind wears their cloak (--cloak).
     public bool WearsCloak { get => _figure.WearsCloak; set => _figure.WearsCloak = value; }
@@ -1385,6 +1389,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public void Dispose()
     {
         EndRide();
+        _horses?.Dispose();
         _player.Dispose();
         _figure.Dispose();
         _forest?.Dispose();
