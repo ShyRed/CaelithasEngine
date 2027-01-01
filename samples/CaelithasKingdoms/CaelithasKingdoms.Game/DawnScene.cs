@@ -90,8 +90,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // How much farther behind a rider the camera stands than behind somebody on foot: 5 m for 3.5.
     private const double FartherOnHorse = 1.5;
 
-    // How far round to the right it stands there, in degrees: straight behind, the tail hides how the horse goes.
-    private const double RoundOnHorse = 12;
+    // How far round to the right it stands there, in degrees. Straight behind, by the maintainer's choice: to a side one sees more of the horse, but steers worse. A run that looks for faults asks for an angle (--behind 3.5:18).
+    private const double RoundOnHorse = 0;
 
     private const long Minute = 60_000_000;
 

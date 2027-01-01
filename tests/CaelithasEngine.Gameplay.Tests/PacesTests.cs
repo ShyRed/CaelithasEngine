@@ -48,7 +48,10 @@ public sealed class PacesTests
                 Assert.Equal(speeds[^2], body.Speed, 0.01);
             }
 
+            // Without a way it stops straight on, wherever its rider looks.
+            var faces = body.Heading;
             Go(default, 4);
+            Assert.InRange(double3.Dot(body.Heading, faces), 0.9999, 1.0001);
             Assert.Equal(0, body.Speed, 1e-6);
             Assert.Equal(0, paces.Pace);
             return body.Position.Offset;
