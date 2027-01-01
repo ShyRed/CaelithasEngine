@@ -70,6 +70,10 @@ public sealed partial class Seated
     // How much of what the pelvis tips goes on into the chest.
     private const float TipsChest = 0.3f;
 
+    // How far the pelvis rolls at most as the back gives, in radians, and how much of that the chest goes the other way.
+    private const float MostGive = 0.2f;
+    private const float GivesChest = 0.8f;
+
     // How quickly it goes over into the other way when somebody changes their mind, a second, and after how many seconds nothing is left of the old one.
     private const double Yields = 6;
     private const double Yielded = 1.5;
@@ -116,6 +120,12 @@ public sealed partial class Seated
     private ISurface? _ground;
     private Tip _pitch;
     private Tip _roll;
+    private Spring _give;
+    private float _gives;
+    private readonly Vector3[] _pulls = new Vector3[2];
+
+    private readonly float[] _feet = new float[2];
+    private readonly float[] _hands = new float[2];
     private float _lean;
 
     /// <summary>A body that stands.</summary>
@@ -217,6 +227,18 @@ public sealed partial class Seated
 
     /// <summary>How far the hips are on their way from where they stand to the seat, from 0 to 1.</summary>
     public float Share { get; private set; }
+
+    /// <summary>How far a foot is on its way to its place on the seat, from 0, where it stands, to 1.</summary>
+    /// <param name="leg">Which one, as the skeleton lists them.</param>
+    public float FootOn(int leg) => _feet[leg & 1];
+
+    /// <summary>How far a hand is on its way to its place on the seat, from 0 to 1: on a thigh, at a rein.</summary>
+    /// <param name="side">0 for the left one, 1 for the right.</param>
+    public float HandOn(int side) => _hands[side];
+
+    /// <summary>What of a foot stands on its place of <see cref="Seat.Feet"/>: from the foot's joint, in the body's axes at rest.</summary>
+    /// <param name="leg">Which one.</param>
+    public Vector3 HoldOf(int leg) => _skeleton.Legs[leg].Sole - _skeleton.Bones[_skeleton.Legs[leg].Foot].Position + new Vector3(0, 0, Seat.Ball * _size);
 
     /// <summary>How far the hips' joints are over the seat's top, in metres: by the body's size, for one in ordinary clothes.</summary>
     /// <exception cref="ArgumentOutOfRangeException">It is negative or not finite.</exception>
@@ -398,6 +420,30 @@ public sealed partial class Seated
         }
 
         var (place, axes) = on.Place(bone, default, Quaternion.Identity);
+        var (rest, carries) = (on.Skeleton.Bones, on.Bones[bone]);
+        for (var side = 0; side < Seat.Hands.Length; side++)
+        {
+            _pulls[side] = default;
+            if (Seat.Hands[side].Pull is { } pull)
+            {
+                if (pull.Bone < 0 || pull.Bone >= rest.Length)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(on), pull.Bone, "A hand goes along with a bone that the body one sits on doesn't have.");
+                }
+
+                var pulls = on.Bones[pull.Bone];
+                var now = Vector3.Transform(pulls.Position + Vector3.Transform(pull.At, pulls.Rotation) - carries.Position, Quaternion.Conjugate(carries.Rotation));
+                var way = (now - (rest[pull.Bone].Position + pull.At - rest[bone].Position)) * pull.Share;
+
+                // Ahead and up, not across: the head turned aside, a hand that followed it would draw its rein through the neck.
+                way -= Side(Seat.Facing) * Vector3.Dot(way, Side(Seat.Facing));
+
+                // Softly up to the most, or a hand would stop dead there.
+                var far = way.Length();
+                _pulls[side] = far < 1e-6f || pull.Most <= 0 ? default : way * (pull.Most * MathF.Tanh(far / pull.Most) / far);
+            }
+        }
+
         Apply(pose, place, axes, seconds, ground);
     }
 
@@ -430,6 +476,12 @@ public sealed partial class Seated
         }
 
         Advance(seconds);
+        if (!IsActive || _doing == Doing.LetsGo)
+        {
+            Array.Clear(_feet);
+            Array.Clear(_hands);
+        }
+
         if (!IsActive)
         {
             return;
@@ -466,6 +518,14 @@ public sealed partial class Seated
         // The hips, and the back over them.
         var hips = _from[0].Position + Vector3.Transform(_hipsToMiddle, _from[0].Rotation);
         var sits = frame.At + Vector3.Transform(Seat.At + new Vector3(0, Under, 0), turn);
+        if (Seat.Give is { } give)
+        {
+            // The trunk lags behind by so much; the little that saddle and clothes give, the hips do.
+            _give.Advance((place + Turned(axes, Wide(Seat.At))).Length(), give, seconds, _begins);
+            sits.Y += give.Lift * MathF.Tanh(_give.Behind * 0.4f / MathF.Max(give.Lift, 1e-4f)) * moment.Hips;
+        }
+
+        _gives = Seat.Give is { } rolls ? MathF.Tanh(_give.Behind * rolls.Roll / MostGive) * MostGive * moment.Hips : 0;
         if (_begins)
         {
             Begin(pose, ground, yaw, sits, frame);
@@ -479,15 +539,14 @@ public sealed partial class Seated
             return;
         }
 
+        (_feet[0], _feet[1], _hands[0], _hands[1]) = (moment.First, moment.Second, moment.Hands, moment.Hands);
         Lean(bones, moment, yaw, Vector3.Lerp(hips, sits, moment.Hips));
         Bend(bones, moment, yaw, frame);
         for (var side = 0; side < 2; side++)
         {
             if (_arms[side] is { } arm && moment.Hands > 0)
             {
-                var (palm, faces) = Seat.Hands.Length > side
-                    ? (frame.At + Vector3.Transform(Seat.Hands[side].At, turn), Seat.Hands[side].Facing is { } way ? Vector3.Transform(way, turn) : (Vector3?)null)
-                    : ThighOf(bones, side, yaw);
+                var (palm, faces) = HandOf(bones, side, yaw, frame);
                 arm.Hold(palm, faces, moment.Hands);
                 arm.Apply(pose, 0);
             }
@@ -626,7 +685,7 @@ public sealed partial class Seated
     private BoneTransform OnPlace(int i, in Frame frame, Quaternion yaw)
     {
         var leg = _skeleton.Legs[i];
-        return new BoneTransform(frame.At + Vector3.Transform(Seat.Feet[i], frame.Turn) + Vector3.Transform(_skeleton.Bones[leg.Foot].Position - leg.Sole, yaw), yaw);
+        return new BoneTransform(frame.At + Vector3.Transform(Seat.Feet[i], frame.Turn) + Vector3.Transform(-HoldOf(i), yaw), yaw);
     }
 
     // A foot on the ground before the seat, or that hangs where the leg doesn't reach it.
@@ -700,7 +759,7 @@ public sealed partial class Seated
                 var (low, high) = (Math.Clamp(along, 0, 1), Math.Clamp(along - 1, 0, 1));
                 var tips = Mix(1, TipsChest, 0);
                 var pitch = Mix(LeanAtPelvis, 1, LeanAtHead) * lean;
-                pitch += (Mix(-Seat.Pelvis, Seat.Chest, 0) * moment.Hips) + (tipsAhead * tips);
+                pitch += (Mix(-Seat.Pelvis, Seat.Chest, 0) * moment.Hips) + (tipsAhead * tips) + (Mix(1, -GivesChest, 0) * _gives);
                 _deltas[i] = Quaternion.Normalize(facing * About(new Vector3(pitch, 0, tipsAside * tips)));
 
                 float Mix(float pelvis, float chest, float head) => ((pelvis + ((chest - pelvis) * low)) * (1 - high)) + (head * high);
@@ -763,6 +822,14 @@ public sealed partial class Seated
             _deltas[i] = IsLeg(i) ? Quaternion.Normalize(bones[i].Rotation * Quaternion.Conjugate(_from[i].Rotation)) : _deltas[on];
         }
     }
+
+    // Where the seat has a hand in this Frame, and which way its palm faces.
+    private (Vector3 At, Vector3? Facing) HandOf(ReadOnlySpan<BoneTransform> bones, int side, Quaternion yaw, in Frame frame) => Seat.Hands.Length > side
+        ? (frame.At + Vector3.Transform(Seat.Hands[side].At + _pulls[side], frame.Turn), Seat.Hands[side].Facing is { } way ? Vector3.Transform(way, frame.Turn) : null)
+        : ThighOf(bones, side, yaw);
+
+    // To the left of somebody who faces this way.
+    private static Vector3 Side(Vector3 facing) => Vector3.Normalize(Vector3.Cross(Vector3.UnitY, facing));
 
     private bool IsLeg(int bone)
     {
@@ -866,6 +933,19 @@ public sealed partial class Seated
             }
         }
 
+        if (seat.Give is { } give && !(give.Rate > 0 && give.Damping >= 0 && give.Roll >= 0 && give.Lift >= 0 && float.IsFinite(give.Rate + give.Damping + give.Roll + give.Lift)))
+        {
+            throw new ArgumentException("A back gives at a rate above 0, and its damping, roll and lift are 0 or more.", nameof(seat));
+        }
+
+        foreach (var hand in seat.Hands)
+        {
+            if (hand.Pull is { } pull && !(pull.Share is >= 0 and <= 1 && pull.Most >= 0))
+            {
+                throw new ArgumentException("A hand goes along with a pull by a share from 0 to 1, and 0 metres or more.", nameof(seat));
+            }
+        }
+
         foreach (var number in (ReadOnlySpan<float>)[moves.Down, moves.Up, moves.Over, moves.Back, moves.LeanDown, moves.LeanUp, seat.Pitch.Seconds, seat.Roll.Seconds, seat.Pitch.Share, seat.Roll.Share])
         {
             if (!(number >= 0 && float.IsFinite(number)) || seat.Pitch.Share > 1 || seat.Roll.Share > 1)
@@ -934,6 +1014,34 @@ public sealed partial class Seated
         public BoneTransform In(in BoneTransform bone) => new(Vector3.Transform(bone.Position - At, Quaternion.Conjugate(Turn)), Quaternion.Normalize(Quaternion.Conjugate(Turn) * bone.Rotation));
 
         public BoneTransform Out(in BoneTransform bone) => new(At + Vector3.Transform(bone.Position, Turn), Quaternion.Normalize(Turn * bone.Rotation));
+    }
+
+    // How far a trunk is behind its seat going up or down, below 0 as it is pushed up: a weight on a spring, worked out exactly for a seat that goes evenly within a Frame, so that it is the same at any rate of Frames.
+    private struct Spring
+    {
+        private double _seat;
+        private double _speed;
+
+        public float Behind;
+
+        public void Advance(double seat, SeatGive give, double seconds, bool begins)
+        {
+            if (begins || seconds <= 0 || Math.Abs(seat - _seat) > 1)
+            {
+                (_speed, Behind, _seat) = (begins ? 0 : _speed, begins ? 0 : Behind, begins ? seat : _seat);
+                return;
+            }
+
+            var goes = (seat - _seat) / seconds;
+            var (pull, loss) = (Math.Tau * give.Rate, Math.Min(give.Damping, 0.999));
+            var (dies, swings) = (pull * loss, pull * Math.Sqrt(1 - (loss * loss)));
+            var (off, speed) = ((double)Behind, _speed - goes);
+            var (sin, cos) = Math.SinCos(swings * seconds);
+            var (left, side) = (Math.Exp(-dies * seconds), (speed + (dies * off)) / swings);
+            Behind = (float)(left * ((off * cos) + (side * sin)));
+            _speed = goes + (left * ((((side * swings) - (dies * off)) * cos) - (((off * swings) + (dies * side)) * sin)));
+            _seat = seat;
+        }
     }
 
     // One way a seat tips, as the pelvis goes along with it: a share of it, behind it over a spring that never swings past.

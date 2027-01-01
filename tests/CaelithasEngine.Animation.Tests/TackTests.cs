@@ -56,7 +56,7 @@ public sealed class TackTests
             driver = new GaitDriver(animal.Skeleton, [animal.Gait, .. animal.Faster]);
         }
 
-        Rider[] riders = [.. wears.Saddles.Where(static saddle => saddle.Seat is not null).Select((saddle, seat) => new Rider(tack, seat, saddle.Rider))];
+        Ridden[] riders = [.. wears.Saddles.Where(static saddle => saddle.Seat is not null).Select((saddle, seat) => new Ridden(tack, seat, saddle.Rider))];
         var (pose, swings) = (new Pose(tack.Skeleton), new SwingingChains(tack.Skeleton, tack.Names, ChainPlan.Of(tack)!));
         var ground = new HillySurface(6_371_000, height: 0, length: 22);
         var walk = new GaitDriverTests.Walk(6_371_000, speed);
@@ -73,7 +73,7 @@ public sealed class TackTests
             pose.Follow(driver.Pose, bones);
             foreach (var rider in riders)
             {
-                rider.Sit(driver.Pose, tack, swings);
+                rider.Sit(driver.Pose, swings);
             }
 
             swings.Apply(pose, motion.Direction * -9.81, default, 1 / 60.0);
@@ -143,14 +143,14 @@ public sealed class TackTests
         var seat = Seat.Of(tack, at);
         seat = seat with { Exits = [.. seat.Exits.Select(one => one with { At = one.At + new Vector3(0, block, 0) })] };
         var skin = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe), Fresh()).Levels[1];
-        var rider = new Rider(tack, at, wears.Saddles[at].Rider, seat);
+        var rider = new Ridden(tack, at, wears.Saddles[at].Rider, seat);
         var mount = new Pose(tack.Skeleton);
         var ground = new double3(0, 6_371_000, 0);
         mount.PutAt(ground, new double3(0, 0, 1));
         Assert.True(rider.Reaches(mount, exit));
         if (kind == "horse")
         {
-            Assert.False(new Rider(tack, at, 1.4f, seat).Reaches(mount, exit));
+            Assert.False(new Ridden(tack, at, 1.4f, seat).Reaches(mount, exit));
         }
 
         rider.Begin(exit);
@@ -219,6 +219,50 @@ public sealed class TackTests
         Assert.InRange(head.Most, 0, 20);
     }
 
+    // A rider whose right hand is busy has both reins in the left one, and lays them down where the plan has them once they get off. Nothing of it allocates.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void OneHand_WithTheOtherOneBusy_HoldsAllReinsUntilTheyGetOff()
+    {
+        var tack = new TackGenerator().Generate(new TackRecipe(AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(1)), TackPlan.Riding), Fresh());
+        var human = new HumanGenerator().Generate(HumanRecipe.From(1.75f, Seed.From(7)), Fresh());
+        var (rider, mount, lines) = (new Rider(human.Skeleton, human.Names, tack) { OneHand = 0 }, new Pose(tack.Skeleton), new SwingingChains(tack.Skeleton, tack.Names, ChainPlan.Of(tack)!));
+        var (pose, stands) = (new Pose(human.Skeleton), new Pose(human.Skeleton));
+        mount.PutAt(new double3(0, 6_371_000, 0), new double3(0, 0, 1));
+        rider.Seated.Put();
+        Frames(60);
+        Assert.All(Reins(), static far => Assert.InRange(far, 0, 0.12));
+        rider.OneHand = null;
+        Frames(60);
+        Assert.InRange(Reins()[1], 0.12, 0.3);
+        Allocations.AssertNone(() => Frames(1), runs: 50);
+        Assert.True(rider.Seated.GetUp());
+        Frames(300);
+        Assert.False(rider.Seated.IsActive);
+        foreach (var line in tack.Lines.Where(static line => line.HeldOn is not null))
+        {
+            var lies = mount.Place(tack.Names.IndexOf(line.HeldOn!), line.HeldAt, Quaternion.Identity).Position;
+            Assert.InRange(double3.Distance(mount.Place(tack.Names.IndexOf(line.Bones[^1]), line.Tip, Quaternion.Identity).Position, lies), 0, 0.01);
+        }
+
+        void Frames(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                pose.Follow(stands, stands.Bones.Length);
+                rider.Apply(pose, mount, lines, 1 / 60.0);
+                lines.Apply(mount, new double3(0, -9.81, 0), default, 1 / 60.0);
+            }
+        }
+
+        // How far the ends of both are from the left hand's knuckles.
+        double[] Reins()
+        {
+            var knuckle = pose.Place(human.Names.IndexOf(HumanoidBones.LeftMiddleProximal), default, Quaternion.Identity).Position;
+            return [.. tack.Lines.Where(static line => !line.IsStirrup).Select(line => double3.Distance(mount.Place(tack.Names.IndexOf(line.Bones[^1]), line.Tip, Quaternion.Identity).Position, knuckle))];
+        }
+    }
+
     // How high each of its places is over the skin nearest to it.
     private static (float Height, int Skin)[] Heights(DetailLevel tack, DetailLevel skin, Pose pose, Skeleton animal)
     {
@@ -241,9 +285,10 @@ public sealed class TackTests
     private static GenContext Fresh() => new(new GenScratch(64 << 20));
 
     // Somebody on the saddle, by the seat the tack itself gives.
-    private sealed class Rider
+    private sealed class Ridden
     {
         private readonly Human _human;
+        private readonly Rider _rider;
         private readonly Seated _seated;
         private readonly Pose _pose;
         private readonly Pose _stands;
@@ -256,12 +301,15 @@ public sealed class TackTests
         private double _feet;
         private double _reins;
         private double _ends;
+        private double _near = double.MaxValue;
+        private double _far;
 
-        public Rider(TackBundle tack, int seat, float height, Seat? sits = null)
+        public Ridden(TackBundle tack, int seat, float height, Seat? sits = null)
         {
             (_seat, _at) = (seat, tack.Seats[seat]);
             _human = new HumanGenerator().Generate(HumanRecipe.From(height, Seed.From(7)), Fresh());
-            (_pose, _stands, _seated, _bone) = (new Pose(_human.Skeleton), new Pose(_human.Skeleton), new Seated(_human.Skeleton, _human.Names, sits ?? Seat.Of(tack, seat)), tack.Names.IndexOf(_at.Bone));
+            _rider = new Rider(_human.Skeleton, _human.Names, tack, seat, sits);
+            (_pose, _stands, _seated, _bone) = (new Pose(_human.Skeleton), new Pose(_human.Skeleton), _rider.Seated, tack.Names.IndexOf(_at.Bone));
             _hands = [_human.Names.IndexOf(HumanoidBones.LeftHand), _human.Names.IndexOf(HumanoidBones.RightHand)];
             string[] knuckles = [HumanoidBones.LeftMiddleProximal, HumanoidBones.RightMiddleProximal];
             for (var side = 0; side < 2; side++)
@@ -301,13 +349,11 @@ public sealed class TackTests
         public void Show(Pose mount)
         {
             _pose.Follow(_stands, _stands.Bones.Length);
-            var (place, axes) = mount.Place(_bone, default, Quaternion.Identity);
-            var (at, heading) = _seated.Stand(_seated.Exit, place, axes);
-            _pose.PutAt(at, heading);
-            _seated.Apply(_pose, mount, _bone, 1 / 60.0);
+            _rider.Apply(_pose, mount, null, 1 / 60.0);
         }
 
-        public double3 Sole(int leg) => _pose.Place(_human.Skeleton.Legs[leg].Foot, _human.Skeleton.Legs[leg].Sole - _human.Skeleton.Bones[_human.Skeleton.Legs[leg].Foot].Position, Quaternion.Identity).Position;
+        // What of a foot stands in its iron.
+        public double3 Sole(int leg) => _pose.Place(_human.Skeleton.Legs[leg].Foot, _seated.HoldOf(leg), Quaternion.Identity).Position;
 
         // How far hips, soles and palms are off their places.
         public double Off(Pose mount)
@@ -316,7 +362,7 @@ public sealed class TackTests
             for (var side = 0; side < 2; side++)
             {
                 most = Math.Max(most, double3.Distance(Sole(side), On(_at.Feet[side])));
-                most = _at.Hands.IsEmpty ? most : Math.Max(most, double3.Distance(_pose.Place(_hands[side], _palms[side], Quaternion.Identity).Position, On(_at.Hands[side])));
+                most = _at.Hands.IsEmpty ? most : Math.Max(most, double3.Distance(_pose.Place(_hands[side], _palms[side], Quaternion.Identity).Position, On(_seated.Seat.Hands[side].At)));
             }
 
             return most;
@@ -354,23 +400,13 @@ public sealed class TackTests
 
         private double3 At(int bone) => _pose.Place(bone, default, Quaternion.Identity).Position;
 
-        public string Worst => $"The rider's hips are {_hips * 1000:F1} mm off the {_at.Saddle} at most, feet {_feet * 1000:F1} off the stirrups, hands {_reins * 1000:F1} off the reins' place; what they hold is {_ends * 1000:F1} off them.";
+        public string Worst => $"The rider's hips are {_hips * 1000:F1} mm off the {_at.Saddle} at most, feet {_feet * 1000:F1} off the stirrups, reins {_reins * 1000:F1} off the middle knuckle and {(_far - _near) * 1000:F0} longer and shorter between hand and mouth; the irons are {_ends * 1000:F1} off them.";
 
         // Sits, and takes reins and stirrups.
-        public void Sit(Pose animal, TackBundle tack, SwingingChains swings)
+        public void Sit(Pose animal, SwingingChains swings)
         {
             _pose.Follow(_stands, _stands.Bones.Length);
-            var (place, axes) = animal.Place(_bone, default, Quaternion.Identity);
-            var (at, heading) = _seated.Stand(0, place, axes);
-            _pose.PutAt(at, heading);
-            _seated.Apply(_pose, animal, _bone, 1 / 60.0);
-            for (var line = 0; line < tack.Lines.Length; line++)
-            {
-                if (tack.Lines[line].Seat == _seat)
-                {
-                    swings.HoldAt(line, Holds(tack.Lines[line]));
-                }
-            }
+            _rider.Apply(_pose, animal, swings, 1 / 60.0);
         }
 
         public void Check(Pose pose, TackBundle tack)
@@ -385,25 +421,25 @@ public sealed class TackTests
                     continue;
                 }
 
-                var holds = Holds(hanging);
-                var place = pose.Place(_bone, (hanging.IsStirrup ? _at.Feet : _at.Hands)[hanging.Side > 0 ? 0 : 1], Quaternion.Identity).Position;
+                var side = hanging.Side > 0 ? 0 : 1;
                 var end = pose.Place(tack.Names.IndexOf(hanging.Bones[^1]), hanging.Tip, Quaternion.Identity).Position;
-                ref var worst = ref hanging.IsStirrup ? ref _feet : ref _reins;
-                worst = Math.Max(worst, double3.Distance(holds, place));
-                _ends = Math.Max(_ends, double3.Distance(end, holds));
+                if (hanging.IsStirrup)
+                {
+                    _feet = Math.Max(_feet, double3.Distance(Sole(side), pose.Place(_bone, _at.Feet[side], Quaternion.Identity).Position));
+                    _ends = Math.Max(_ends, double3.Distance(end, Sole(side)));
+                    continue;
+                }
+
+                // A rein comes in at the little finger, and is as long as it was: the hand goes along with the mouth.
+                _reins = Math.Max(_reins, double3.Distance(end, At(_human.Names.IndexOf((side == 0 ? "left" : "right") + "MiddleProximal"))));
+                var far = double3.Distance(end, pose.Place(tack.Names.IndexOf(hanging.Bones[0]), default, Quaternion.Identity).Position);
+                (_near, _far) = (Math.Min(_near, far), Math.Max(_far, far));
             }
 
             Assert.InRange(_hips, 0, 0.01);
             Assert.InRange(_feet, 0, 0.01);
-            Assert.InRange(_reins, 0, 0.01);
+            Assert.InRange(_reins, 0, 0.12);
             Assert.InRange(_ends, 0, 0.01);
-        }
-
-        private double3 Holds(TackHanging line)
-        {
-            var side = line.Side > 0 ? 0 : 1;
-            var leg = _human.Skeleton.Legs[side];
-            return line.IsStirrup ? _pose.Place(leg.Foot, leg.Sole - _human.Skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position : _pose.Place(_hands[side], _palms[side], Quaternion.Identity).Position;
         }
     }
 
