@@ -46,6 +46,12 @@ public sealed record ChainPlan
     /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
     public ChainJoint Joint { get; init; } = new();
 
+    /// <summary>
+    /// The share of the screen's height below which the body is too small for its chains to swing: they go back to their pose and stay there, at no cost; one that is held at both ends (<see cref="Chain.Hold"/>) stays at them without a swing, at hardly any. 0 by default: they swing however far off.
+    /// The game says how large the body is (<see cref="SwingingChains.ScreenHeight"/>).
+    /// </summary>
+    public float SwitchScreenHeight { get; init; }
+
     /// <summary>What of an animal hangs loose by its plan, such as its tail and its ears: each about its place in the pose. Null if nothing does.</summary>
     /// <param name="animal">The animal.</param>
     public static ChainPlan? Of(Animal animal)
@@ -129,7 +135,7 @@ public sealed record ChainPlan
 public sealed record Chain(ImmutableArray<string> Bones, Vector3 Tip = default, ImmutableArray<ChainJoint> Joints = default)
 {
     /// <summary>Where its other end is held from the beginning: a rein on the front of a saddle, a rope on a boat's cleat. Null, the default, for one that hangs free. A game may hold it elsewhere at any time
-    /// (<see cref="SwingingChains.HoldAt"/>). Not for linked chains.</summary>
+    /// (<see cref="SwingingChains.HoldAt"/>). Not for linked chains, nor for one of a single bone.</summary>
     public ChainHold? Hold { get; init; }
 }
 

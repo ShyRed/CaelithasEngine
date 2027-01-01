@@ -95,7 +95,7 @@ Launches of one build differ by up to 0.15 ms. Close up the tower hides grass an
 
 `HomeTower` pins a ruined watchtower beyond the wall by the same rules: 76 m from the start, 11 m high at its highest corner, on ground that falls less than 27% from side to side. The maintainer chose the place from three on 2026-12-28. From the start one sees its outline, a window and the broken edge over the wall. The corner towards the start's right has come down, one walks in over its rubble, and in the lee of the high corner is a place for a campfire (`--light fire:tower`), which shows through the door. The fire is an Effect, `EffectRecipes.Campfire` at `HomeTowerPlace.Fire`; three tenths of the wind reach it there ([effects.md](effects.md)). It lies on six logs ([wood.md](wood.md)). Behind it, before the back wall, a bench is a plank on two logs (`HomeBench`), and a clay jug stands beside it ([vessels.md](vessels.md)). No grass grows under the walls, about the fire, at the jug or under the bench.
 
-Both share one stone and one lime (`HomeStructures`). They stand in a game started plainly, or with `--structures`. So does the banner on the tower's mast ([swinging-chains.md](swinging-chains.md#banners)): `--banner 0`, `1` or `2` hangs another pattern, `--banner off` takes it down. A run started with other flags goes without, so stills and measurements from before them still compare.
+Both share one stone and one lime (`HomeStructures`). They stand in a game started plainly, or with `--structures`. So does the banner on the tower's mast ([banners.md](banners.md)): `--banner 0`, `1` or `2` hangs another pattern, `--banner off` takes it down. A run started with other flags goes without, so stills and measurements from before them still compare.
 
 ## Limits
 

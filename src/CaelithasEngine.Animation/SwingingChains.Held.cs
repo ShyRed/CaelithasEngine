@@ -25,13 +25,13 @@ public sealed partial class SwingingChains
     /// <summary>Holds a chain's end somewhere: a hand, a ring in a wall. Call it each Frame if that moves, before <see cref="Apply"/>. It takes the place of where the plan holds it, if it does (<see cref="Chain.Hold"/>).</summary>
     /// <remarks>
     /// The chain hangs between its two ends and is straight when they are as far apart as it is long. It never stretches: beyond that its end stays short of the place, by as much as <see cref="Missing"/> says,
-    /// for the game to let a hand or a head give way.
+    /// for the game to let a hand or a head give way. To hold it somewhere else, far from where it is held now, let go of it first (<see cref="LetGo"/>): a place that moves is followed at once.
     /// </remarks>
     /// <param name="chain">Which one, as <see cref="ChainPlan.Chains"/> lists them, from 0. One whose bones the body doesn't have is passed over.</param>
     /// <param name="place">Where its end is, from the body's centre in the axes of <see cref="Pose.Origin"/>, in metres.</param>
     /// <param name="fade">How long it takes to get there from where its end was before, in seconds.</param>
     /// <exception cref="ArgumentOutOfRangeException">The plan has no such chain, or a number is negative or not finite.</exception>
-    /// <exception cref="InvalidOperationException">The chains are linked.</exception>
+    /// <exception cref="InvalidOperationException">The chains are linked, or this one has a single bone.</exception>
     [HotPath]
     public void HoldAt(int chain, double3 place, double fade = 0.2)
     {
@@ -88,7 +88,9 @@ public sealed partial class SwingingChains
             throw new ArgumentOutOfRangeException(nameof(fade), fade, "A fade takes 0 seconds or more.");
         }
 
-        return !_isLinked ? _lineOf[chain] : throw new InvalidOperationException("Linked chains can't be held at their other end: the threads between them would pull them off it.");
+        var line = _lineOf[chain];
+        return _isLinked ? throw new InvalidOperationException("Linked chains can't be held at their other end: the threads between them would pull them off it.")
+            : line >= 0 && _lines[line].Count < 2 ? throw new InvalidOperationException("A chain of one bone can't be held at its other end: it can't get shorter.") : line;
     }
 
     private void Begin(ref Hold hold, By by, double fade)
@@ -226,15 +228,60 @@ public sealed partial class SwingingChains
         }
     }
 
-    // The same for what is drawn: from where it hangs now to where it is held now.
+    // The same for what is drawn: from where it hangs now to where it is held now. What doesn't show of its swing is the shape its pose has. Returns whether somebody holds it.
     [HotPath]
-    private void BringDrawn(int number)
+    private bool BringDrawn(int number, ReadOnlySpan<BoneTransform> bones, Quaternion axes, float shown)
     {
         ref readonly var hold = ref _holds[number];
-        if (hold.By != By.None)
+        if (hold.By == By.None)
         {
-            ref readonly var line = ref _lines[number];
-            Bring(line, hold.To + (hold.Off * hold.Share) - line.Place);
+            return false;
+        }
+
+        ref readonly var line = ref _lines[number];
+        var posed = bones[line.On].Rotation;
+        for (var i = 0; i < line.Count && shown < 1; i++)
+        {
+            ref readonly var link = ref _links[line.First + i];
+            posed = Quaternion.Normalize(posed * _turns[link.Bone]);
+            var (pose, swung) = (Vector3.Transform(Vector3.Transform(link.Rest, posed), axes) / link.Length, _ways[i].Length());
+            _ways[i] = shown > 0 && swung > 1e-6f ? Vector3.Lerp(pose, _ways[i] / swung, shown) : pose;
+        }
+
+        Bring(line, hold.To + (hold.Off * hold.Share) - line.Place);
+        return true;
+    }
+
+    private bool HasHolds()
+    {
+        foreach (ref readonly var hold in _holds.AsSpan())
+        {
+            if (hold.By != By.None)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // On a body too small for its chains to swing those that are held still go where their ends go, without a step. The others stay as they are posed.
+    [HotPath]
+    private void KeepHolds(Pose pose, double seconds)
+    {
+        var bones = pose.Writable;
+        TakeTurns(bones);
+        var axes = Single(pose.Axes);
+        var moved = Single(pose.Origin - _origin);
+        Hang(bones, axes, moved);
+        Grip(bones, pose.Origin, axes, moved, seconds, isJump: true);
+        _origin = pose.Origin;
+        for (var l = 0; l < _lines.Length; l++)
+        {
+            if (_holds[l].By != By.None)
+            {
+                Draw(l, bones, Quaternion.Conjugate(axes), 0);
+            }
         }
     }
 
@@ -305,7 +352,9 @@ public sealed partial class SwingingChains
 
         for (var i = 0; i < ways.Length; i++)
         {
-            ways[i] = Vector3.Normalize(ways[i] + pull);
+            // One that points right against the pull stays as it is: which way it would go nobody can say.
+            var way = ways[i] + pull;
+            ways[i] = way.LengthSquared() > 1e-10f ? Vector3.Normalize(way) : ways[i];
         }
 
         if (off.Length() > 10 * Near * line.Span)

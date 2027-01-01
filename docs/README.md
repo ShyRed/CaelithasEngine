@@ -58,8 +58,9 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/seats.md](design/seats.md) | Who sits down, sits and gets up: a bench, a thwart, a horse's back; the way there for any height, feet that stay, exits |
 | [design/standing.md](design/standing.md) | Who stays where they are: breathing, shifting the weight, looking round and at who comes |
 | [design/staffs.md](design/staffs.md) | Spears, glaives, paddles and sticks from numbers: a shaft and an outline; how a guard holds one that stands on the ground |
-| [design/swinging-chains.md](design/swinging-chains.md) | What hangs and swings: ropes, banners, tails; how a step works, the air at a place |
 | [design/held-chains.md](design/held-chains.md) | Chains held at their other end too: reins, ropes, leashes; slack, taut, taken and let go |
+| [design/swinging-chains.md](design/swinging-chains.md) | What hangs and swings: ropes, tails, linked cloth; how a step works, the air at a place, when a far body stops |
+| [design/banners.md](design/banners.md) | Banners, flags and pennants: how they are made, their wind, and what they do far away |
 | [design/posed-meshes.md](design/posed-meshes.md) | Meshes that bend on bones: the posing pass, their motion, shadows and Detail Levels |
 | [design/networking.md](design/networking.md) | Sessions, Transports, Replication, Interest, prediction, Voice Chat transport |
 | [design/audio.md](design/audio.md) | Emitters and Playbacks, Room Acoustics, Speech, music, Voice Chat |

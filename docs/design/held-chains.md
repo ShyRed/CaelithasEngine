@@ -18,7 +18,7 @@ if (swinging.Missing(0) > 0.02f) { /* too short by that much: let the hand, or t
 - **Slack it hangs as a real rope does, taut it is straight, and it never stretches.** When its ends are further apart than it is long, its end stays short of the place, and `Missing` says by how much. Who gives way is the game's to say.
 - **A tug is a number:** `Missing` is how far somebody pulls a rope beyond its length. A game may make a hand, a head or a boat feel it, or play a sound; the engine makes no rule of it.
 - **Both ends are where they are held in the very Frame that is drawn,** at any rate of Frames, however fast either moves.
-- **Taken or laid down,** its end goes there over a fifth of a second, and not at once (`fade`).
+- **Taken or laid down,** its end goes there over a fifth of a second, and not at once (`fade`). From one held place to another far off, from a hand to a ring in the wall, a game calls `LetGo` before `HoldAt`: a place that moves is followed at once.
 - **Optional:** a chain that nobody holds takes the same steps and gives the same bits as before.
 
 ## Order in a Frame
@@ -41,11 +41,13 @@ If the hand is to give way by what is `Missing`, that is known after step 4: it 
 | The last bit | One pull, the same for all bones, is added to their directions, and is found by Newton's steps on a convex function | Nearly straight, nobody can say which bone pulls how hard, and the solve above gives way a little. This doesn't: 0.01 mm off after two or three steps, about ten when a slack rope is pulled taut at once |
 | A straight rope whose ends come nearer | Is given the sag it then has | One pull leaves a straight rope straight |
 | What is drawn | The last bit once more, from where it hangs now to where it is held now | The steps lie up to a hundredth of a second back, in which a hand at a canter goes 4 cm |
+| A body too small to see (`ChainPlan.SwitchScreenHeight`) | It stops to swing and keeps both its ends: in every Frame the shape its pose has, brought between them, without a step | Gone over to its pose alone a rein would come off bit and hand when the head nods |
+| A single bone | Refused | It can't reach a place nearer than it is long |
 | Linked chains | Refused | The threads between them would pull an end off its place; a hammock or a sail would need more |
 
 ## Tests
 
-`HeldChainsTests`: a mooring rope between a boat that rolls, heaves and drifts and somebody who walks about with its end, slack and taut by turns, at 30 and at 240 Frames a second: both ends within 1 mm, every bone within 0.1 mm of its length, and let go it falls. Two posts of the same and of unlike height, and a lantern of 400 times the rope's weight: at rest every bone within 1 degree of where the forces balance. No allocation.
+`HeldChainsTests`: a mooring rope between a boat that rolls, heaves and drifts and somebody who walks about with its end, slack and taut by turns, at 30 and at 240 Frames a second: both ends within 1 mm, every bone within 0.1 mm of its length, and let go it falls. Too small on the screen to swing, it still has both ends. Two posts of the same and of unlike height, and a lantern of 400 times the rope's weight: at rest every bone within 1 degree of where the forces balance. No allocation.
 
 ## Limits
 

@@ -13,14 +13,16 @@ public sealed class HeldChainsTests
     private static readonly double3 Down = new(0, -9.81, 0);
 
     // The boat rolls, heaves and drifts to and fro, so that its rope is slack and taut by turns, and after 6 s a sailor takes the rope's end off the bollard and walks about with it. At any rate of Frames both ends are
-    // where they are held in that very Frame, no bone is longer or shorter, and a rope that is too short says by how much. Let go, it falls.
+    // where they are held in that very Frame, no bone is longer or shorter, and a rope that is too short says by how much. Let go, it falls. Far off, where the boat is too small for its rope to swing, both ends hold too.
     [Theory]
     [InlineData(30)]
     [InlineData(240)]
-    public void HoldAt_BothEndsMove_KeepsThemAndItsLength(int rate)
+    [InlineData(60, 0.01f)]
+    [InlineData(60, 1, 5)]
+    public void HoldAt_BothEndsMove_KeepsThemAndItsLength(int rate, float small = 1, double leaves = double.MaxValue)
     {
         var (skeleton, names, rope) = Rope();
-        var chains = new SwingingChains(skeleton, names, new ChainPlan { Chains = [rope, new Chain(["sheet"])], Joint = new ChainJoint { Mass = 1, Drag = 0.5f } });
+        var chains = new SwingingChains(skeleton, names, new ChainPlan { Chains = [rope, new Chain(["sheet"])], Joint = new ChainJoint { Mass = 1, Drag = 0.5f }, SwitchScreenHeight = 0.05f }) { ScreenHeight = small };
         var pose = new Pose(skeleton);
         var (wasTaut, wasSlack, off, longer) = (false, false, 0.0, 0f);
         for (var frame = 0; frame < rate * 12; frame++)
@@ -32,6 +34,7 @@ public sealed class HeldChainsTests
             pose.Axes = new doubleQuat(Math.Sin(0.1 * Math.Sin(2.3 * time)), 0, 0, Math.Cos(0.1 * Math.Sin(2.3 * time)));
             var held = time < 6 ? new double3(0, 6_371_000.3, 1.7) : new double3(0.5 * Math.Sin(2 * time), 6_371_000.9, 1.5 + (0.3 * Math.Cos(3 * time)));
             chains.HoldAt(0, held);
+            chains.ScreenHeight = time > leaves ? 0.01f : small;
             chains.Apply(pose, Down, default, 1.0 / rate);
             longer = MathF.Max(longer, Stretched(skeleton, pose));
             var (apart, missing) = (double3.Distance(held, pose.Place(0, skeleton.Bones[1].Position, Quaternion.Identity).Position), chains.Missing(0));
@@ -50,6 +53,11 @@ public sealed class HeldChainsTests
         Assert.True(wasTaut && wasSlack, "The rope was never taut, or never slack.");
         Assert.InRange(off, -0.001, 0.001);
         Assert.InRange(longer, 0, 1e-4f);
+
+        if (small < 1 || leaves < 12)
+        {
+            return;
+        }
 
         chains.LetGo(0);
         for (var frame = 0; frame < rate * 20; frame++)
