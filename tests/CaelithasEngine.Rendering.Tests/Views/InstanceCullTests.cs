@@ -87,6 +87,34 @@ public sealed class InstanceCullTests
         Assert.Equal(shows, string.Join(' ', shown));
     }
 
+    // MeshInstance.DetailBias over the picture's: every level, fade and the Impostor come where a picture with the sum for its bias has them, whatever that is, and the sum has its ends.
+    [Theory]
+    [InlineData(1f, -2f, -1f)]
+    [InlineData(-0.5f, 2f, 1.5f)]
+    [InlineData(3f, 5f, 3f)]
+    [InlineData(-2f, -100f, -4f)]
+    public void An_instances_own_bias_switches_as_a_picture_with_the_sum_does(float pictures, float own, float sum)
+    {
+        var scale = InstanceCull.SwitchScale(pictures, own);
+        var mesh = new MeshRow { Sphere = new float4(0, 0, 0, 1), SwitchHeight = new float4(0.5f, 0.25f, 0.14f, 0.09f), Levels = 4, Impostor = 0x10C0Cu };
+        var biased = mesh with { SwitchHeight = mesh.SwitchHeight * scale };
+        var view = new CameraView(new Camera { Position = new UniversePosition(Frame, default), VerticalFieldOfView = 1 }, 1.5);
+        var (mine, other) = (new CullView(view, MathF.Pow(2, -pictures)), new CullView(view, MathF.Pow(2, -sum)));
+        var record = new InstanceRecord(default, doubleQuat.Identity, 1, 0, default);
+        var seen = 0;
+        for (var distance = 2.0; distance < 2_000; distance *= 1.01)
+        {
+            var group = new GroupView(view.Relative(FrameTransform.Identity, new double3(0, 0, -distance), doubleQuat.Identity, 1), 1);
+            var (pick, like) = (InstanceCull.Pick(mine, group, record, biased), InstanceCull.Pick(other, group, record, mesh));
+            Assert.Equal(like.Level, pick.Level);
+            Assert.InRange(pick.Fade - like.Fade, -1, 1);
+            seen |= 1 << pick.Level;
+        }
+
+        Assert.True(seen >> 4 == 1, "The Impostor never came.");
+        Assert.Equal(1, InstanceCull.SwitchScale(pictures, 0));
+    }
+
     private static void AssertPicks(Scene scene)
     {
         var camera = new Camera

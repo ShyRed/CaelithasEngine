@@ -8,6 +8,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Materials;
@@ -309,6 +310,84 @@ public sealed unsafe class ViewTests : IDisposable
         var skipped = Check("Past a skipped level", 0);
         Assert.Multiple(() => Assert.Null(off), () => Assert.Null(on), () => Assert.Null(skipped));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // Three of one shape side by side at a size where it draws its coarse level, green: one with a detail bias keeps the finer red one, rigid or posed, and the one without draws to the bit as it does
+    // beside them without any. The bias can go again, and with it what it took.
+    [Fact]
+    public void An_instance_with_a_detail_bias_keeps_its_finer_level_rigid_or_posed_and_the_others_draw_as_before()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " bias", folder, new int2(96, 96));
+        var renderer = host.Game.Rendering;
+        MeshVertex[] vertices = [.. Quad(0xFF0000FF), .. Quad(0xFF00FF00)];
+        uint[] indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+        MeshDetailLevel[] levels = [new(0, 6, 0.5f), new(6, 6, 0.1f)];
+        var mesh = renderer.CreateMesh(vertices, indices, levels);
+        var bending = renderer.CreateMesh(vertices, indices, levels, Material.Default, new MeshBones([default], [.. Enumerable.Repeat(BoneWeights.On(0), vertices.Length)]));
+        var frame = new ReferenceFrames().Root;
+        var camera = new Camera { Position = new UniversePosition(frame, default), VerticalFieldOfView = 1.0 };
+        renderer.AddView(camera).SkyColor = new float3(0, 0, 0.5f);
+        var distance = mesh.Sphere.W / Math.Tan(0.5) / 0.4;
+        MeshInstance[] instances = [Add(mesh, -2.2), Add(mesh, 0), Add(bending, 2.2)];
+        instances[2].SetPose([new BoneTransform(default, System.Numerics.Quaternion.Identity)]);
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+
+        var size = renderer.MainSwapchain.Extent;
+        using var readback = new TargetReadback(renderer.Gpu, size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
+        renderer.Graph.AddPass("scene readback", RenderPhase.Capture, TargetReadback.Record, readback)
+            .Use(renderer.SceneTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
+        host.Client.RunFrame();
+
+        var (none, before) = Shoot();
+        (instances[1].DetailBias, instances[2].DetailBias) = (-1, -1);
+        var (two, biased) = Shoot();
+        (instances[1].DetailBias, instances[2].DetailBias) = (0, 0);
+        var (gone, after) = Shoot();
+
+        Assert.Equal(("green green green", "green red red", "green green green"), (none, two, gone));
+        Assert.Equal(before, after);
+        Assert.Equal(Left(before), Left(biased));
+        Assert.Equal(0, renderer.ViewPass!.BiasedRows);
+
+        // Each Frame another bias, and no Frame allocates once the first rows are there.
+        var turn = 0;
+        Allocations.AssertNone(
+            () =>
+            {
+                instances[1].DetailBias = -1 - (0.01f * (turn++ % 50));
+                host.Client.RunFrame();
+            },
+            runs: 10);
+        Assert.Equal(1, renderer.ViewPass!.BiasedRows);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        MeshInstance Add(Mesh mesh, double x) => renderer.AddMesh(mesh, new UniversePosition(frame, new double3(x, 0, -distance)));
+
+        (string Colours, ushort[] Picture) Shoot()
+        {
+            host.Client.RunFrame();
+            readback.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.WaitIdle();
+            var halves = readback.Read<ushort>().ToArray();
+            return (string.Join(' ', new[] { -2.2, 0, 2.2 }.Select(x =>
+            {
+                var at = 4 * ((size.Y / 2 * size.X) + (int)((0.5 + (x / (2 * distance * Math.Tan(0.5)))) * size.X));
+                return (float)BitConverter.UInt16BitsToHalf(halves[at]) > (float)BitConverter.UInt16BitsToHalf(halves[at + 1]) ? "red" : "green";
+            })), halves);
+        }
+
+        // The columns of the first one.
+        ushort[] Left(ushort[] picture) => [.. picture.Where((_, i) => i / 4 % size.X < size.X / 3)];
+
+        static MeshVertex[] Quad(uint colour) =>
+        [
+            new(new float3(-1, -1, 0), float3.UnitZ, Color: colour), new(new float3(1, -1, 0), float3.UnitZ, Color: colour),
+            new(new float3(1, 1, 0), float3.UnitZ, Color: colour), new(new float3(-1, 1, 0), float3.UnitZ, Color: colour),
+        ];
     }
 
     // The depth pre-pass's thin G-buffer against a CPU ray cast: a cube turned off every axis, seen by a camera turned too,

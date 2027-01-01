@@ -209,6 +209,10 @@ internal static class InstanceCull
             : raised;
     }
 
+    // The factor on all of an instance's switch heights for its own bias (MeshInstance.DetailBias) over the picture's, which the View's
+    // Detail holds already: the sum of both counts from -4 to 3.
+    public static float SwitchScale(float pictures, float own) => own == 0 ? 1 : MathF.Pow(2, Math.Clamp(pictures + own, -4, 3) - pictures);
+
     // The level whose mesh level draws: itself, or the next one that shows if it switches no lower than Level 0.
     [HotPath]
     public static int ShownLevel(ReadOnlySpan<MeshDetailLevel> levels, int level, float farScale)
