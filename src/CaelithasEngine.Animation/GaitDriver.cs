@@ -630,6 +630,7 @@ public sealed partial class GaitDriver
     private void Ride(in CreatureMotion motion, in BodyFrame body, double rate, double seconds)
     {
         var (height, pitch, roll) = Footing(body);
+        height += Leads(motion.Speed);
         var pace = Math.Min(1.3, rate * _gait.Stride / _gait.Speed);
         var (across, along) = Weight(rate);
         var (yaw, nod) = Look(motion, body);
@@ -642,7 +643,7 @@ public sealed partial class GaitDriver
         {
             var step = Math.Min(left, SpringStep);
             _activity += (pace - _activity) * (1 - Math.Exp(-step * 5));
-            _height.Advance(height, 13, 1, step);
+            _height.Advance(height, HeightPull, 1, step);
             _pitch.Advance(pitch, 7, 1, step);
             _roll.Advance(roll, 7, 1, step);
             var push = _thud * (1 - Math.Exp(-step * 15));
@@ -657,6 +658,9 @@ public sealed partial class GaitDriver
     }
 
     private const double BobPull = 13;
+
+    // How quickly the body's height follows its feet.
+    private const double HeightPull = 13;
 
     // By which share of a slope's angle a body on two legs leans into it, uphill ahead and downhill back. More by clips: somebody who runs is recorded leaning ahead, and downhill seemed to fall.
     private const double LeansIn = 0.35;
