@@ -77,6 +77,7 @@ public sealed partial class LongBody
     private double _falls;
     private bool _isPlaced;
     private bool _isStranded;
+    private bool _isAhead;
     private Stand _stand;
     private WayOut _wayOut;
     private (double3 Place, double3 Heading, double Pitch, double Roll) _before;
@@ -86,6 +87,7 @@ public sealed partial class LongBody
         settings.Validate();
         (_scene, _settings, Place) = (scene, settings, place);
         SurveyedAt = new double3(double.NaN, double.NaN, double.NaN);
+        _isAhead = !scene.HasGroundAt(place);
         TurnUp(scene.Gravity.At(place));
         _heading = Level(heading) ?? throw new ArgumentException($"A Long Body faces along the ground, which {heading} doesn't.", nameof(heading));
         _before = (Place, _heading, 0, 0);
@@ -238,6 +240,7 @@ public sealed partial class LongBody
         _before = (Place, _heading, 0, 0);
         GroundNormal = _up;
         _isPlaced = false;
+        _isAhead = !_scene.HasGroundAt(Place);
         _wayOut = default;
         ForgetWay();
         _body.SetUp(Axes.ToFloat(_up));
@@ -261,10 +264,24 @@ public sealed partial class LongBody
     internal void Step()
     {
         _before = (Place, _heading, _pitch, _roll);
-        if (_scene.Ground is { } ground && !ground.Carries(Place))
+        if (_scene.Ground is { } ground)
         {
-            Footing = Footing.Waiting;
-            return;
+            if (!ground.Carries(Place))
+            {
+                (Footing, _isAhead) = (Footing.Waiting, true);
+                return;
+            }
+
+            if (_isAhead)
+            {
+                // As a Character: it was put there before anybody knew how high the ground is.
+                _isAhead = false;
+                if (ground.OutOfGround(Place, _filter) is var free && free != Place)
+                {
+                    _before.Place = Place = free;
+                    _wayOut = default;
+                }
+            }
         }
 
         var pull = _scene.Gravity.At(Place);

@@ -10,7 +10,7 @@ namespace CaelithasEngine.Procedural.Creatures;
 [VisualOutput]
 internal sealed class TackLay
 {
-    // How far a strap's underside is off the skin, and each later one off the one before, so that none shines through another where they cross.
+    // How far a strap's underside is off the skin, and how much higher each later one lies where it crosses one before it, so that none shines through another.
     private const float Off = 0.0035f;
     private const float Layer = 0.0012f;
 
@@ -25,12 +25,18 @@ internal sealed class TackLay
     private readonly TackPlan _tack;
     private readonly TackWearer _on;
     private readonly bool _hasHair;
+    private readonly List<(Vector3[] Way, Vector3[] Ups)> _straps = [];
     private readonly List<Saddled> _saddles = [];
     private readonly List<Rope> _ropes = [];
 
     public TackLay(TackPlan tack, TackWearer wearer, bool hasHair)
     {
         (_tack, _on, _hasHair) = (tack, wearer, hasHair);
+        foreach (var strap in tack.Straps)
+        {
+            _straps.Add(Way(strap));
+        }
+
         foreach (var plan in tack.Saddles)
         {
             var saddle = plan.Fitted();
@@ -57,7 +63,7 @@ internal sealed class TackLay
                 var (end, away) = IsOutline(place) ? Middle(place) : Side(place);
 
                 // Two that are laid down in the middle lie side by side.
-                to = end + (away * gap) + (isMiddle || !IsOutline(place) ? default : new Vector3(1.5f * line.Width, 0, 0));
+                to = end + (away * Math.Max(gap, line.ToOff)) + (isMiddle || !IsOutline(place) ? default : new Vector3(1.5f * line.Width, 0, 0));
                 heldOn = Holder(end);
             }
 
@@ -153,7 +159,7 @@ internal sealed class TackLay
         var pieces = new TackPieces();
         for (var s = 0; s < _tack.Straps.Length; s++)
         {
-            Strap(pieces, _tack.Straps[s], Off + (s * Layer), level);
+            Strap(pieces, _tack.Straps[s], _straps[s], level);
         }
 
         foreach (var saddle in _saddles)
@@ -171,7 +177,7 @@ internal sealed class TackLay
 
     // ---- Straps
 
-    private void Strap(TackPieces pieces, TackStrap strap, float off, int level)
+    private void Strap(TackPieces pieces, TackStrap strap, (Vector3[] Way, Vector3[] Ups) laid, int level)
     {
         // Farthest off a narrow one is thinner than a pixel. But something is always left, of a bridle alone too.
         if (level == 3 && strap.Width < 0.02f * _on.Size && _saddles.Count + _ropes.Count > 0)
@@ -180,7 +186,7 @@ internal sealed class TackLay
         }
 
         var mark = pieces.Mark();
-        var (way, ups) = Way(strap, off);
+        var (way, ups) = laid;
         var ring = strap.Ring;
         var (end, endUp) = (way[^1], ups[^1]);
         var length = LengthOf(way) - (ring?.Radius ?? 0);
@@ -219,7 +225,7 @@ internal sealed class TackLay
     }
 
     // A strap's way over the left side: where its underside is, and which way off the skin.
-    private (Vector3[] Way, Vector3[] Ups) Way(TackStrap strap, float off)
+    private (Vector3[] Way, Vector3[] Ups) Way(TackStrap strap)
     {
         const int Each = 40;
         var (raw, places) = (new List<Vector3>(), strap.Way);
@@ -242,7 +248,7 @@ internal sealed class TackLay
         }
 
         IsWhole(raw, $"The strap \"{strap.Name}\"");
-        return Taut([.. raw], off, strap.Width, strap.Loose, IsOutline(places[0]), IsOutline(places[^1]));
+        return Taut([.. raw], Off, strap.Width, strap.Loose, IsOutline(places[0]), IsOutline(places[^1]));
 
         Vector3 Turned(Vector3 centre, Vector3 top, float angle)
         {
@@ -252,7 +258,7 @@ internal sealed class TackLay
     }
 
     // Evenly spaced, straight over hollows, and so far off the skin all across its width.
-    private (Vector3[] Way, Vector3[] Ups) Taut(Vector3[] raw, float off, float width, float loose, bool goesOnBefore, bool goesOnAfter)
+    private (Vector3[] Way, Vector3[] Ups) Taut(Vector3[] raw, float off, float width, float loose, bool goesOnBefore, bool goesOnAfter, bool isStrap = true)
     {
         const int Count = 64;
         var (way, ups) = (new Vector3[Count + 1], new Vector3[Count + 1]);
@@ -288,6 +294,7 @@ internal sealed class TackLay
             var side = Vector3.Normalize(Vector3.Cross(going, ups[i])) * (width / 2);
             lifts[i] = Math.Max(0, off - Math.Min(Distance(way[i] + side), Distance(way[i] - side)));
             lifts[i] += loose * Smooth((i / (float)Count * 1.6f) - 0.6f);
+            lifts[i] += isStrap ? Layer * Crosses(way[i], width) : 0;
         }
 
         for (var i = 0; i <= Count; i++)
@@ -302,6 +309,18 @@ internal sealed class TackLay
         }
 
         return (way, ups);
+    }
+
+    // How many of the straps laid before lie beneath one there.
+    private int Crosses(Vector3 at, float width)
+    {
+        var count = 0;
+        for (var s = 0; s < _straps.Count; s++)
+        {
+            count += Array.Exists(_straps[s].Way, place => Vector3.Distance(place, at) < ((_tack.Straps[s].Width + width) / 2) + 0.01f) ? 1 : 0;
+        }
+
+        return count;
     }
 
     // ---- The saddle
@@ -791,7 +810,7 @@ internal sealed class TackLay
                     throw new ArgumentException($"The saddle \"{saddle.Name}\" reaches {down:F2} m down the side, and the body is only {length:F2} m round there. Make pad and flaps shorter.");
                 }
 
-                var (way, ups) = lay.Taut([.. raw], 0, 0.01f, 0, goesOnBefore: true, goesOnAfter: false);
+                var (way, ups) = lay.Taut([.. raw], 0, 0.01f, 0, goesOnBefore: true, goesOnAfter: false, isStrap: false);
                 for (var k = 0; k <= Rows; k++)
                 {
                     _skin[s, k] = Along(way, ups, k * _step);

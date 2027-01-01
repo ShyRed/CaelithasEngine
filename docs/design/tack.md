@@ -48,11 +48,13 @@ tackMesh.SetPose(pose.Bones);
 | A mane | Where a crest carries [hair](hair.md) straps lie beneath it; over bare spikes they go | A headpiece over the mane stuck up behind the ears |
 | Left and right | All is laid on the left and mirrored | The halves meet in the middle without a step |
 | The iron hangs turned out | By a right angle, as on broad old leathers; a number (`Turn`) | A chain doesn't twist, and a foot goes in from the side |
-| Reins as long as ridden | From the bit to the hand, not to the buckle behind it | The rest would lie in the hand |
+| Reins as long as ridden | From the bit to the hand, not to the buckle behind it, with slack enough to go round the neck in a bend | The rest would lie in the hand. 10 cm shorter, the outer one went 10 cm into the neck as the horse turned her head |
+| Laid down over the pommel | `ToOff` | Before the saddle they hung so low that the shoulder kicked them up by 12 cm in every stride; now it is 5 to 7 |
+| Straps that cross | The later one lies higher, and only there | Higher all along, a noseband stood off the nose |
 
 ## Cost
 
-One mesh in three draws: 4,500 triangles near by on a horse, then 2,100, 600 and 240; on the dragon, with two saddles, 7,900. One to two seconds of a worker, most of it asking the body's Shape how far away it is: about 0.6 s for the back under a saddle, 0.4 s for a bridle's straps and a girth, and hardly any for the lines. The lines swing by 26 bones that bump against neck and trunk; what that costs, and the sum of horse, tack and rider, is for the ride to measure.
+One mesh in three draws: 4,500 triangles near by on a horse, then 2,100, 600 and 240; on the dragon, with two saddles, 7,900. One to two seconds of a worker, most of it asking the body's Shape how far away it is: about 0.6 s for the back under a saddle, less for a bridle's straps and a girth, and hardly any for the lines. The lines swing by 26 bones that bump against neck and trunk; what that costs, and the sum of horse, tack and rider, is for the ride to measure.
 
 ## Tests
 
@@ -62,6 +64,7 @@ One mesh in three draws: 4,500 triangles near by on a horse, then 2,100, 600 and
 
 - **What runs along the body** isn't there: a crupper, a breast strap, breeching. A strap's line may already run along a side; what is missing is one that crosses over at the front of a chest or behind a rump.
 - **Behind the hands** no loop of rein hangs.
+- **A shoulder bumps a slack rein** in a rider's hands once a stride, by up to 10 cm: hands that stay put can't take the slack up. Hands that go along with the head could hold it shorter.
 - **Hair doesn't know of it:** reins lie over a mane by how far off the skin each is, and press nothing down.
 - **A grazing head is out of reach** for reins that lie before the saddle: they go straight and stay short ([held-chains.md](held-chains.md)). Let go of them, or take them off.
 - **A back steeper than about 20 degrees** isn't tried: a saddle stands level.

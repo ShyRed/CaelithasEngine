@@ -22,7 +22,7 @@ public sealed partial record TackPlan
             new("throatlash", [new("head", 0.2f, 0.5f), new("head", 0.34f, 1)]) { Width = 0.014f, Loose = 0.04f },
         ],
         Saddles = [new("saddle", new("trunk", 0.5f))],
-        Lines = [new("rein", Mouth, 1.12f) { To = new("trunk", 0.8f), HeldBy = "saddle" }],
+        Lines = [new("rein", Mouth, 1.14f) { To = new("trunk", 0.68f), ToOff = 0.13f, HeldBy = "saddle" }],
     };
 
     private static TackPlace Mouth => new("head", 0.83f, 0.72f);

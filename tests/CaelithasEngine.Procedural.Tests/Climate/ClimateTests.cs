@@ -190,6 +190,20 @@ public sealed class ClimateTests
 
         Assert.Equal(6.5, climate.MeanAt(new double3(0, 1, 0), 1_000) - climate.MeanAt(new double3(0, 1, 0), 2_000), 0.01);
         Assert.Equal(0, bare.MeanAt(new double3(0, 1, 0), 1_000) - bare.MeanAt(new double3(0, 1, 0), 2_000), 0.01);
+
+        // No factor takes a place below what empty space has: not in the mean, nor in the coldest season.
+        var cold = new BodyRecipe
+        {
+            Seed = 0x9c87e2e0b69ab2ac, Radius = 20_000, Relief = 0, OceanShare = 0.4858611165755691, TemperatureContrast = 3, SeasonSwing = 3,
+            Orbit = new BodyOrbit { Light = 6000, Tilt = 0.07162235539277642, Midsummer = 4.8469788034283, Day = 100_000_000, Year = 48_998_533.46978112 },
+        };
+        var coldMap = SharedBodies.Through<ClimateStage>(cold, 32);
+        var (means, cosines, sines) = (coldMap.Layer<float>(ClimateStage.Temperature), coldMap.Layer<float>(ClimateStage.Cosine), coldMap.Layer<float>(ClimateStage.Sine));
+        var coldest = Enumerable.Range(0, coldMap.Grid.Count).Min(cell => means[cell] - Swing(cosines[cell], sines[cell]));
+        Assert.Equal(BodyClimate.Least, means.Values.ToArray().Min());
+        Assert.Equal(BodyClimate.Least, coldest, 1e-3);
+        Assert.True(SharedBodies.Ground(cold, 32).Layer<float>(ClimateStage.Temperature).Values.ToArray().Min() >= BodyClimate.Least);
+        Assert.True(cold.Check().Coldest >= BodyClimate.Least);
     }
 
     // Midsummer by the sun of the Rails, which the sky shows too: the north is warmest within a quarter of a year after it, the

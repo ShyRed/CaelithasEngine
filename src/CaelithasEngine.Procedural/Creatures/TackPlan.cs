@@ -46,7 +46,7 @@ public sealed partial record TackPlan
         foreach (var line in Lines)
         {
             Place(line.From, line.Name);
-            Check(line is { Length: > 0 and <= 100, Width: > 0 and <= 1, Thickness: > 0 and <= 0.5f, Bones: >= 2 and <= 24, Off: >= 0 and <= 1, Material: <= TackGenerator.Iron }, $"The line \"{line.Name}\" has a length, a width, a thickness, a number of bones (2 to 24), a way off the skin or a material out of range.");
+            Check(line is { Length: > 0 and <= 100, Width: > 0 and <= 1, Thickness: > 0 and <= 0.5f, Bones: >= 2 and <= 24, Off: >= 0 and <= 1, ToOff: >= 0 and <= 1, Material: <= TackGenerator.Iron }, $"The line \"{line.Name}\" has a length, a width, a thickness, a number of bones (2 to 24), a way off the skin or a material out of range.");
             Check(line.HeldBy is not { } saddle || Saddles.Any(one => one.Name == saddle && one.Hands is not null), $"The line \"{line.Name}\" is held by who sits on \"{line.HeldBy}\": a saddle of this plan that says where its rider's hands are.");
             if (line.To is { } to)
             {
@@ -394,6 +394,9 @@ public sealed record TackLine(string Name, TackPlace From, float Length)
     /// <summary>Where its other end lies as long as no one holds it: reins before a saddle. Null, the default, for one that hangs free.</summary>
     public TackPlace? To { get; init; }
 
+    /// <summary>How far off the skin that end lies, in metres: on top of a pommel. 0, the default, for as far as the rest of it.</summary>
+    public float ToOff { get; init; }
+
     /// <summary>The <see cref="TackSaddle.Name"/> of the saddle whose rider holds it. Null, the default, for one that no rider holds.</summary>
     public string? HeldBy { get; init; }
 
@@ -419,7 +422,7 @@ public sealed record TackLine(string Name, TackPlace From, float Length)
         writer.Write(To is not null);
         To?.Write(ref writer);
         writer.Write(HeldBy ?? "");
-        foreach (var number in (ReadOnlySpan<float>)[Length, Off, Width, Thickness, Bones, Material, Colour.X, Colour.Y, Colour.Z])
+        foreach (var number in (ReadOnlySpan<float>)[Length, Off, ToOff, Width, Thickness, Bones, Material, Colour.X, Colour.Y, Colour.Z])
         {
             writer.Write(number);
         }
