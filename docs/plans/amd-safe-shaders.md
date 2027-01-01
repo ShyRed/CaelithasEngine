@@ -1,6 +1,6 @@
 # Plan: shaders that AMD's compiler can't break
 
-Status: **accepted** by the maintainer, 2026-12-31. No job runs on any GPU until they say so again. Evidence: [amd-shader-compiler.md](../research/amd-shader-compiler.md) and [our SPIR-V](../research/amd-shader-compiler-spirv.md).
+Status: **accepted** by the maintainer, 2026-12-31. Steps 1 to 6 are built, and [the AMD integrated GPU draws again](#the-first-run-2027-01-01). Evidence: [amd-shader-compiler.md](../research/amd-shader-compiler.md) and [our SPIR-V](../research/amd-shader-compiler-spirv.md).
 
 **Goal:** no shader of ours hangs an RDNA 1 or 2 GPU, and a bad one is found before it is drawn. One way of working for every shader instead of one workaround per crash.
 
@@ -107,11 +107,11 @@ The proof showed that a null device compiles as the chip's driver does, and that
 | `skyCloudsMain` | 33 | Registers ran out, so addresses wait in single lanes of vector registers (`v_writelane`) |
 | `skyCloudsTraceMain` | 1 | A product stands between the two halves of a sum. It leaves the carry alone, as AMD's manual says |
 | `reduceSamples` | 1 | A multisampled image's second descriptor lies in a window of its own, whose upper half the driver writes into the shader as a number |
-| The noise probe, a test's | 136 | Spilled registers in the thread's own memory, which is no device address |
+| The noise probe, which runs at every start | 136 | Spilled registers in the thread's own memory, which is no device address |
 
 The reader had a hole too: a comparison between the two halves of a sum destroys the carry, and it didn't see that. Main has no such place.
 
-**Not covered:** RDNA 1, the shaders of ImGui and FSR, a game's own, and indices.
+**Not covered:** RDNA 1, FSR's shaders, a game's own, and indices. ImGui has none of its own: `ui.slang` draws its lists.
 
 **Later runs:** the same check for the very commit that will be drawn, whenever a new or changed shader first draws on an AMD GPU.
 
@@ -125,6 +125,17 @@ Only once steps 1 to 6 are in main, and with the maintainer's yes for that day. 
 4. One pass more each time: terrain, sky, water, trees, grass. Each in its own process, started by hand after the one before ended well.
 5. New shaders only after all of main has passed.
 6. **At the first loss, hang or report, everything stops.** No second try, not even of another scene. The computer is restarted before that chip draws again.
+
+### The first run, 2027-01-01
+
+**The chip draws again.** All 13 steps were good at a170ef00, on an AMD integrated GPU (RDNA 2), driver 26.12.1: the compiler alone, the menu, a generated body's ground, sea and orbit, the stars from space and from the ground, trees, shadows and flat clouds, the grass, then Low as a whole at 1280 x 720, and a walk without careful submits. No hang, no new report. Each picture was compared with the RTX 5090's.
+
+**What it showed:**
+
+- **The null device compiles as the chip does:** of 473 stages 471 were the same text. `reduceSamples` differed in the driver's own number, as foreseen. The noise probe was another shader: this GPU keeps denormals, which CI's software renderer doesn't offer, so the recording had only the other form. It has both since, and the chip's text was read before anything drew.
+- **The grass with the gusts draws** in modules of their own. Together with the proof that makes the shared module the likeliest cause of the hang of 2026-12-31. It isn't shown by a counter-test, as nobody draws the old form again.
+
+**What it didn't:** Medium and above on this chip, RDNA 1, other drivers, fires and people near by, and long play. What Low costs there is measured next.
 
 ## Decided by the maintainer, 2026-12-31
 

@@ -291,13 +291,19 @@ public sealed class ShaderCodeTests
         // Written down for a machine with AMD's driver (NullDeviceTests), and whole: this device makes all of them again from the recording alone.
         var extraHashes = Stages(extras).Select(stage => stage.Hash).Distinct().ToList();
         var (written, count, forms) = (PipelineRecording.WithExtras(recording.ToArray(), extraHashes), recording.Count, new List<string>());
-        var output = Path.Combine(ArtifactsFolder(), "pipelines", "pipelines.bin");
-        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        File.WriteAllBytes(output, written);
         var (pipelines, stages, refused) = PipelineRecording.Replay(written, host.Game.Rendering.Gpu.Device, forms.Add);
         TestContext.Current.TestOutputHelper?.WriteLine($"{pipelines} pipelines of {stages} stages recorded, {written.Length >> 20} MiB:\n{string.Join('\n', forms)}");
         Assert.Empty(refused);
         Assert.Equal(count, pipelines);
+
+        // The noise probe takes the form that the GPU offers, and an AMD GPU offers what CI's software renderer doesn't. So its other form goes into the file unmade here.
+        var probes = Stages(EngineShaders.CompileNoiseProbe(folder.Combine("cache")).Where(shader => shader.Layout.EntryPoints[0].Name == "probeMain")).ToList();
+        var taken = probes.Single(form => made.Contains(form.Hash));
+        written = PipelineRecording.WithForm(written, taken.Hash, probes.Single(form => form.Hash != taken.Hash).Spirv.Span);
+        Assert.Equal(stages + 1, PipelineRecording.StagesOf(written).Count);
+        var output = Path.Combine(ArtifactsFolder(), "pipelines", "pipelines.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+        File.WriteAllBytes(output, written);
 
         // A pass makes another form of its shaders by a constant. One that only ever has one value here is a form that nobody made.
         var files = Stages(shaders.Concat(EngineShaders.CompileNoiseProbe(folder.Combine("cache"))).Concat(extras)).DistinctBy(stage => stage.Hash).ToDictionary(stage => stage.Hash);
