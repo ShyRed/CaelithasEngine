@@ -192,6 +192,36 @@ public sealed class RegionErosionTests
         }
     }
 
+    // No river's water falls downstream by more than seeps or the air takes: inside a region and where small rivers join a large one by nothing at all, and where
+    // one crosses into the next region, whose solve drains some land another way, by little a cell. Two such places on one river may add up. Before, these bodies
+    // had 182, 145 and 1,516 joints where the large river had less, and up to 99 of 100 parts were lost at one.
+    [Theory]
+    [InlineData("Earth's size", 47)]
+    [InlineData("Earth's size", 338112)]
+    [InlineData("small and wet", 4)]
+    [InlineData("with lakes the air takes water from", 12)]
+    [Trait("Category", "Slow")]
+    public void Water_OnEveryWayToTheSea_FallsByNoMoreThanSeeps(string world, ulong seed)
+    {
+        const double Seeps = 2.0 / RegionRivers.Carried;
+        var recipe = world switch
+        {
+            "small and wet" => new BodyRecipe { Radius = 1_000_000, OceanShare = 0.4, RainFactor = 2, SmallestRiver = 2 },
+            "with lakes the air takes water from" => new BodyRecipe { Lakes = Lakes.Natural },
+            _ => new BodyRecipe(),
+        } with { Seed = seed };
+        var sums = RiverSums.Of(recipe, SharedBodies.Bake(recipe), threads: 4);
+        Assert.True(sums.Cells is { Small: > 20_000, Large: > 1_000 }, $"{sums.Cells} cells of rivers.");
+
+        var losses = sums.Gaps.Where(gap => gap.IsLoss).ToArray();
+        var joints = losses.Where(gap => gap.Cause is RiverSums.Cause.Joint or RiverSums.Cause.Source && gap.Lost > (recipe.Lakes.Evaporation > 0 ? Seeps : 0)).ToArray();
+        Assert.True(joints.Length == 0, $"Large rivers have less than small ones bring: {string.Join("; ", joints.Take(8))}.");
+        var inside = losses.Where(gap => gap.Cause == RiverSums.Cause.Other && recipe.Lakes.Evaporation == 0 && gap.Lost > Seeps).ToArray();
+        Assert.True(inside.Length == 0, $"Inside a region water is lost: {string.Join("; ", inside.Take(8))}.");
+        var ways = losses.Where(gap => gap.Cause == RiverSums.Cause.Large ? gap.Width < gap.Widest * 0.99999 : gap.Lost > Seeps).ToArray();
+        Assert.True(ways.Length == 0, $"Rivers lose more than seeps: {string.Join("; ", ways.Take(8))}.");
+    }
+
     private static IEnumerable<string> Ahead(RiverNetwork rivers, int node)
     {
         for (; node >= 0; node = rivers.DownOf(node))
@@ -258,8 +288,8 @@ public sealed class RegionErosionTests
     // The region at a cube corner, on one thread and on a team of four as in a game. Without lakes, and with those the air takes water from:
     // less comes down the large rivers then, so the ground differs too.
     [Theory]
-    [InlineData(false, "edf35d63f9aeb2d718f1492e203c51ce", "5b4f83a59e2011a56b08668adbae86d5")]
-    [InlineData(true, "7d58f43540290fdf54fc3bf8bcdf4cc0", "c369aea5522d4304430a34dade0c9b97")]
+    [InlineData(false, "edf35d63f9aeb2d718f1492e203c51ce", "38bbf14976d854a612db9deb73063303")]
+    [InlineData(true, "7d58f43540290fdf54fc3bf8bcdf4cc0", "8c2e9916564abc99deb31a2ba55f1046")]
     public void Ground_OnAnyThreads_HasThePinnedBits(bool hasLakes, string pinnedGround, string pinnedRivers)
     {
         var recipe = new BodyRecipe { Seed = 1, Lakes = hasLakes ? Lakes.Natural : new Lakes() };

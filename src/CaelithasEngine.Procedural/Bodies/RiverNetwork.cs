@@ -72,7 +72,7 @@ internal sealed class RiverNetwork
     private readonly Dictionary<int, (double First, double Last)> _inLakes = [];
     private readonly List<int> _fromLakes = [];
 
-    // The last nodes of those that go on as a river of the other network: of all that come to its source, or bring more than it has, the largest.
+    // The last nodes of those that go on as a river of the other network: the largest of all that come to its source (RiverCell.GoesOn), or to its mouth with more than it has.
     private readonly HashSet<int> _feeds = [];
 
     // The side arms of all reaches that have any, and by node which are its own.
@@ -145,6 +145,10 @@ internal sealed class RiverNetwork
                 if (mouth.Joint is { } on)
                 {
                     _onOthers.Add(count, on);
+                    if (mouth.GoesOn)
+                    {
+                        _feeds.Add(count + 1);
+                    }
                 }
 
                 Add(mouth.Mouth, mouth.Water, 0, mouth.MouthLevel);
@@ -190,7 +194,7 @@ internal sealed class RiverNetwork
         {
             var last = group.MaxBy(on => (_water[on.Last], _cells[on.Last])).Last;
             var isAtNode = others!.PlaceOfJoint(group.Key, grid.Direction(_cells[last]), DischargeOf(last)) == 0;
-            if (isAtNode && (others.AboveOf(group.Key) < 0 || DischargeOf(last) > others.DischargeOf(group.Key)))
+            if (isAtNode && others.AboveOf(group.Key) >= 0 && DischargeOf(last) > others.DischargeOf(group.Key))
             {
                 _feeds.Add(last);
             }
@@ -486,6 +490,12 @@ internal sealed class RiverNetwork
     /// <summary>The water's surface, in metres above the sea.</summary>
     public float LevelOf(int node) => _levels[node];
 
+    /// <summary>Whether a river leaves a lake there: its source is the next node up, in the lake.</summary>
+    public bool IsFromLake(int node) => _fromLakes.BinarySearch(node + 1) >= 0;
+
+    /// <summary>Whether a river goes on as one of <see cref="Others"/> at the end of its reach from there, as wide as that one is.</summary>
+    public bool GoesOn(int node) => _feeds.Contains(node);
+
     /// <summary>The river a node belongs to, by its place in <see cref="Rivers"/>.</summary>
     [HotPath]
     public int RiverOf(int node)
@@ -702,8 +712,8 @@ internal sealed class RiverNetwork
     /// another's way.</summary>
     /// <param name="node">The node the branch runs to.</param>
     /// <param name="from">The middle of the branch's last cell.</param>
-    /// <param name="discharge">What it brings, in cubic metres a second. Of a river that begins at the node more than half goes on as that river, so it
-    /// comes in right there.</param>
+    /// <param name="discharge">What it brings, in cubic metres a second. What brings more than half to a river that begins at the node comes in right there,
+    /// and so does what goes on as that river: infinity for that.</param>
     [HotPath]
     public double PlaceOfJoint(int node, double3 from, double discharge)
     {
@@ -849,6 +859,9 @@ internal readonly record struct RiverCell(int Cell, int Down, long Water, float 
 
     /// <summary>Where it comes into a river of another network, if it ends in one.</summary>
     public Joint? Joint { get; init; }
+
+    /// <summary>Whether its river goes on as the one <see cref="Joint"/> lies on, from that one's source.</summary>
+    public bool GoesOn { get; init; }
 
     /// <summary>Whether it ends only because the piece of the body does that was looked at.</summary>
     public bool IsCut { get; init; }
