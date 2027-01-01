@@ -27,7 +27,7 @@ public sealed class AmbientOcclusionTests : IDisposable
     // Issue 645: where something has just moved off a surface, TAA has no history to average the occlusion's noise with. A bar the size of an
     // arm passes 6 cm before pleated cloth 3 m away at 2 m/s, and a camera passes a bar as it would a trunk, which then uncovers the cloth by
     // parallax alone. Against the same Frames with 64 slices, what was uncovered in the last four Frames is as far off as the bar allows, of
-    // its brightness: on the RTX 5090 7.9% and 1.5% with the slices every other texel takes.
+    // its brightness: on the RTX 5090 4.5% and 1.3% with the slices every other texel takes.
     // gap: how far the bar stands before the cloth, in metres; step: how far it goes a Frame, or by parallax the camera; most: the error allowed.
     [Theory]
     [InlineData(0.06, 0.0333, false, 0.04)]
