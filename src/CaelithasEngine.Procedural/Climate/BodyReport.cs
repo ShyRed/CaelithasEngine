@@ -90,7 +90,7 @@ public readonly record struct BodyCheck(BodyConstraint Kind, CheckOutcome Outcom
 /// <summary>What a <see cref="BodyRecipe"/> comes to before anything is baked: the values it leaves open, derived, and what is
 /// unusual about it.</summary>
 /// <remarks>Made by <see cref="BodyRecipe.Check"/> in some 10 to 20 ms. With a <see cref="BodyRecipe.RainFactor"/> over 1 and no
-/// <see cref="BodyRecipe.Rainfall"/> it takes some 60 ms, and up to a second on a few odd bodies, as it then works out how much rain the
+/// <see cref="BodyRecipe.Rainfall"/> it takes some 0.1 to 0.3 s, as it then works out how much rain the
 /// body has by itself: don't ask on the thread that draws.</remarks>
 [Deterministic]
 [GameplayOutput]

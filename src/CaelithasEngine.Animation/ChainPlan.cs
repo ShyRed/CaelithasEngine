@@ -108,7 +108,7 @@ public sealed record ChainPlan
 
     private static ImmutableArray<ChainShape> Capsules(ImmutableArray<BodyCapsule> body) => [.. body.Select(static part => new ChainShape(part.Bone, part.From, part.To, part.FromRadius, part.ToRadius))];
 
-    /// <summary>What hangs of some tack: reins that are laid down before the saddle, stirrup leathers with their irons, a lead rope. In the order of <see cref="TackBundle.Lines"/>, and kept off the body beneath.</summary>
+    /// <summary>What hangs of some tack: reins that are laid down, stirrup leathers with their irons, a lead rope. In the order of <see cref="TackBundle.Lines"/>, and kept off the body beneath.</summary>
     /// <param name="tack">The tack, on whose skeleton the chains are.</param>
     /// <returns>The plan, for the tack's skeleton; null if nothing hangs.</returns>
     public static ChainPlan? Of(TackBundle tack)
