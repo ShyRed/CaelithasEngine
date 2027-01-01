@@ -49,24 +49,7 @@ public sealed partial class PhysicsScene
 
         var start = ToLocal(PlaceOf(from));
         var filter = FilterOf(layers ?? Layers.Default);
-        var ball = _ball ??= SphereShape.Create(1);
-        var casting = _casting ??= MakeCasting();
-        var size = (float)radius;
-        var scale = new float3(size, size, size);
-        var place = float4x4.CreateTranslation(start);
-
-        // Without its bounds a cast meets nothing: in C++ its constructor works them out.
-        var cast = new RShapeCast
-        {
-            Shape = ball,
-            Scale = scale,
-            CenterOfMassStart = place,
-            Direction = Axes.ToFloat(way),
-            ShapeWorldBounds = ball.GetWorldSpaceBounds(in place, scale),
-        };
-
-        // Hits are given from the ball's start: single precision is finest near 0.
-        if (!_system.GetNarrowPhaseQueryNoLock().CastShapeClosest(in cast, casting, start, out var hit, _anyTree, filter, _anyBody, _anyShape))
+        if (!Cast(start, Axes.ToFloat(way), (float)radius, filter, out var hit))
         {
             return null;
         }
@@ -75,6 +58,40 @@ public sealed partial class PhysicsScene
         var deep = axis.Length();
         var normal = deep > 1e-9 ? axis * (-1 / deep) : length > 0 ? way * (-1 / length) : new double3(0, 1, 0);
         return new CastHit(hit.Fraction * length, Origin with { Offset = Origin.Offset + Axes.ToDouble(start + hit.ContactPointOn2) }, normal, _layers.On(_bodies.GetObjectLayer(hit.BodyID2)));
+    }
+
+    // Lets a ball down on what is below a place, from a height above it to a depth below it. How high that is over the place, or null for nothing.
+    [HotPath]
+    internal double? FeelDown(double3 place, double3 up, double above, double below, float radius, DefaultObjectLayerFilter filter) =>
+        Cast(ToLocal(place + (up * (above + radius))), Axes.ToFloat(up * -(above + below)), radius, filter, out var hit)
+            ? above - (hit.Fraction * (above + below))
+            : null;
+
+    // The share of its way that a ball comes, or null for all of it.
+    [HotPath]
+    internal double? MeetsBall(double3 from, double3 way, double radius, DefaultObjectLayerFilter filter) =>
+        Cast(ToLocal(from), Axes.ToFloat(way), (float)radius, filter, out var hit) ? hit.Fraction : null;
+
+    [HotPath]
+    private bool Cast(float3 start, float3 way, float radius, DefaultObjectLayerFilter filter, out ShapeCastResult hit)
+    {
+        var ball = _ball ??= SphereShape.Create(1);
+        var casting = _casting ??= MakeCasting();
+        var scale = new float3(radius, radius, radius);
+        var place = float4x4.CreateTranslation(start);
+
+        // Without its bounds a cast meets nothing: in C++ its constructor works them out.
+        var cast = new RShapeCast
+        {
+            Shape = ball,
+            Scale = scale,
+            CenterOfMassStart = place,
+            Direction = way,
+            ShapeWorldBounds = ball.GetWorldSpaceBounds(in place, scale),
+        };
+
+        // Hits are given from the ball's start: single precision is finest near 0.
+        return _system.GetNarrowPhaseQueryNoLock().CastShapeClosest(in cast, casting, start, out hit, _anyTree, filter, _anyBody, _anyShape);
     }
 
     private static ShapeCastSettings MakeCasting()

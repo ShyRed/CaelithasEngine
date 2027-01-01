@@ -138,6 +138,57 @@ public sealed class WindTests
         Assert.Equal(Earths.MeanWind(Direction(50, 10), 10, WindTime.AtRealPace(noon)), Earths.Air(Direction(50, 10), 10, new WindTime(noon, noon, 300)).Wind);
     }
 
+    // The sample's days, 20 times as fast, over a body without a Body Map, while the sharpest front of half a year goes by. Whoever stands still never feels a gust change
+    // from one Frame to the next by more than in a steady wind that is as gusty and carries its eddies as fast.
+    [Fact]
+    public void Gusts_FrameByFrameThroughAFront_ChangeNoFasterThanInASteadyWind()
+    {
+        var weather = BodyWeather.WithoutMap(Earthlike, new WeatherRecipe { Size = 0.25, Breezes = 0, SlopeWinds = 0 }, cells: 16);
+        var place = Enumerable.Range(0, 360).Select(k => Direction(45, k)).First(at => weather.GroundAt(at).Roughness > 0.01);
+        var front = Enumerable.Range(0, 180 * 72).Select(k => new UniverseTime(k * 1200 * Second)).MaxBy(TurnsAt);
+        Assert.True(TurnsAt(front) > 30, $"The front turns the wind by {TurnsAt(front):F0} degrees in a minute.");
+
+        const int Frames = 90 * 60;
+        var moments = Enumerable.Range(0, Frames).Select(frame => new WindTime(front + (frame * Second / 3), new(frame * Second / 60), 20)).ToArray();
+        var (carries, spread) = (0.0, 0.0);
+        foreach (var moment in moments)
+        {
+            var gusts = weather.GustsAt(place, 5, moment);
+            (carries, spread) = (Math.Max(carries, Math.Max(Length(gusts.Old.Carries), Length(gusts.New.Carries))), Math.Max(spread, Length(gusts.Spread)));
+        }
+
+        var east = new double3(-place.Y, place.X, 0) * (1 / Math.Sqrt((place.X * place.X) + (place.Y * place.Y)));
+        var plain = new SteadyWind(new Plain()) { Mean = east, Seed = 3 }.GustsAt(place, 5, moments[0]);
+        var speed = carries / Length(plain.New.Carries);
+        var steady = new SteadyWind(new Plain()) { Mean = east * speed, Seed = 3, Gustiness = spread / (speed * Length(plain.Spread)) };
+        var (turning, still) = (MostChange(weather), MostChange(steady));
+        Assert.True(turning < 1.2 * still, $"From Frame to Frame a gust changes by {turning:F3} m/s in the front, by {still:F3} m/s in a steady wind.");
+
+        double TurnsAt(UniverseTime time)
+        {
+            var (a, b) = (weather.At(place, 0, time).Wind, weather.At(place, 0, time + (1200 * Second)).Wind);
+            return Math.Min(Length(a), Length(b)) < 4 ? 0 : Math.Acos(Math.Clamp(double3.Dot(a, b) / (Length(a) * Length(b)), -1, 1)) / Degree;
+        }
+
+        double MostChange(IGustSource air)
+        {
+            var spots = Enumerable.Range(0, 9).Select(k => place + (Direction(40 * k, 70 * k) * (k * 15 / Earthlike.Radius))).Select(at => at * (1 / Length(at))).ToArray();
+            var (last, most) = (new double3[spots.Length], 0.0);
+            for (var frame = 0; frame < Frames; frame++)
+            {
+                var gusts = air.GustsAt(place, 5, moments[frame]);
+                for (var k = 0; k < spots.Length; k++)
+                {
+                    var gust = gusts.At(spots[k], spots[k] * (Earthlike.Radius + 5));
+                    most = frame == 0 ? 0 : Math.Max(most, Length(gust - last[k]));
+                    last[k] = gust;
+                }
+            }
+
+            return most;
+        }
+    }
+
     [Fact]
     public void Ground_SlowsLiftsAndShelters_AndCostsNothingWhereThereIsNone()
     {

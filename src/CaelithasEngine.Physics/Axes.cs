@@ -10,6 +10,8 @@ internal static class Axes
 
     public static double3 ToDouble(float3 v) => new(v.X, v.Y, v.Z);
 
+    public static doubleQuat ToDouble(floatQuat q) => new(q.X, q.Y, q.Z, q.W);
+
     /// <summary>A turn of a game's, made a unit long: one blended between two is a little shorter.</summary>
     public static floatQuat ToFloat(doubleQuat q)
     {

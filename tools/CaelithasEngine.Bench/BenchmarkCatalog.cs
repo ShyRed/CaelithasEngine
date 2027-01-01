@@ -43,6 +43,8 @@ internal static class BenchmarkCatalog
         new ScatterForestNode(corner: true),
         new PhysicsInForest(arrives: false),
         new PhysicsInForest(arrives: true),
+        new PhysicsInForest(arrives: false, will: 0),
+        new PhysicsInForest(arrives: false, will: 0.7f),
         new ChainJoints(ChainJoints.Kind.Banner),
         new ChainJoints(ChainJoints.Kind.Tail),
         new ChainJoints(ChainJoints.Kind.Cloak),

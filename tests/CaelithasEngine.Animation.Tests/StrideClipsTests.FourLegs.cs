@@ -14,8 +14,18 @@ public sealed partial class StrideClipsTests
     [InlineData("horse", 12, 0.02f)]
     [InlineData("horse", -12, 0.025f)]
     [InlineData("hind", 0, 0.03f)]
-    public void Advance_OnFourLegs_GoesFromGaitToGaitWithoutAJerk(string body, double degrees, float slides)
+    [InlineData("horse", 15, 0.02f)]
+    [InlineData("horse", -15, 0.025f)]
+    [InlineData("horse", 25, 0.02f)]
+    [InlineData("horse", -25, 0.025f)]
+    [InlineData("hind", 15, 0.03f)]
+    [InlineData("hind", -15, 0.03f)]
+    [InlineData("horse", 0, 0.025f, 0.6)]
+    [InlineData("horse", 12, 0.04f, 0, 45)]
+    [InlineData("horse", -12, 0.025f, 0, 45)]
+    public void Advance_OnFourLegs_GoesFromGaitToGaitWithoutAJerk(string body, double degrees, float slides, double bends = 0, double turnsAt = 0)
     {
+        // It canters over the crest, or through the hollow, where the slope turns after so many metres.
         var (plan, height) = body == "horse" ? (AnimalPlan.BlackForestHorse, 1.5f) : (AnimalPlan.RedDeerHind, 1.05f);
         var animal = new AnimalGenerator().Generate(AnimalRecipe.From(plan, height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 }, new GenContext(new GenScratch(0)));
         var (skeleton, names) = (animal.Skeleton, animal.Names);
@@ -23,20 +33,29 @@ public sealed partial class StrideClipsTests
         var strides = new StrideClips(skeleton, names).Add(clips[0].Speed, Clip("horse-walk")).Add(clips[1].Speed, Clip("horse-trot")).Add(clips[2].Speed, Clip("horse-canter"));
 
         // Six seconds at each pace, after one of standing, and from one to the next as gently as a horse does it.
-        double[] paces = [0, clips[0].Speed, clips[1].Speed, clips[2].Speed, clips[1].Speed, clips[0].Speed, 0];
+        // Up and down 25 degrees no faster than a horse goes there. In a bend, 2.5 m wide at a walk and 7.5 m at a canter, it also turns on the spot, and backs off at the end.
+        var goes = Math.Abs(degrees) > 20 ? 0.57 : 1;
+        double[] paces = [0, goes * clips[0].Speed, goes * clips[1].Speed, goes * clips[2].Speed, goes * clips[1].Speed, goes * clips[0].Speed, 0, .. bends == 0 ? (double[])[] : [-0.8]];
         var now = 0.0;
-        var frames = Walk(new GaitDriver(skeleton, strides), new Slope(degrees), 0, seconds: (6 * paces.Length) - 5, goes: at => now += Math.Clamp(paces[Math.Min(paces.Length - 1, (int)((at + 5) / 6))] - now, -1.5 * Frame, 1.5 * Frame));
+        var ground = new Slope(degrees, turnsAt > 0 ? turnsAt : null);
+        var frames = Walk(new GaitDriver(skeleton, strides), ground, 0, seconds: (6 * paces.Length) - 5, turns: bends, goes: at => now += Math.Clamp(paces[Math.Min(paces.Length - 1, (int)((at + 5) / 6))] - now, -1.5 * Frame, 1.5 * Frame));
 
         // The quickest is the pastern of a fore leg as it flicks back in the trot: traced, it turns by up to 0.38 in a Frame of these, 0.77 in a sixtieth of a second. A smaller body is quicker by the root.
         KeepsFeetAndBones(skeleton, names, frames, slides, turns: 0.77f * MathF.Sqrt(1.5f / height), atFirst: degrees > 0 ? 0.025f : null);
-        var over = frames.Select(static frame => frame.Over).ToArray();
+        var over = frames.Select(static frame => frame.Over + frame.Ground).ToArray();
         var (trot, all) = (Push(over[Of(2)], Frame, isLoop: false), Push(over, Frame, isLoop: false));
-        TestContext.Current.TestOutputHelper?.WriteLine($"{body} at {degrees} degrees: pushed by {all.Up:F2} g up and {all.Down:F2} g down, in the trot alone {trot.Up:F2} and {trot.Down:F2}");
-        Assert.True(all.Up < 1.25f * trot.Up && all.Down < 1.25f * trot.Down, $"The body is pushed by {all.Up:F2} g up and {all.Down:F2} g down, in its trot alone by {trot.Up:F2} and {trot.Down:F2}.");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{body} at {degrees} degrees{(turnsAt > 0 ? ", a crest" : "")}: pushed by {all.Up:F2} g up and {all.Down:F2} g down, in the trot alone {trot.Up:F2} and {trot.Down:F2}");
+
+        // Down a slope it trots more softly than on the level, where its trot pushes it by 0.95 g: it may be pushed as hard as there. A little harder on steeper ground and over a crest.
+        var least = Math.Abs(degrees) > 20 || turnsAt > 0 ? 1.1f : Math.Abs(degrees) > 12 ? 1 : 0.95f;
+        Assert.True(all.Up < 1.25f * MathF.Max(trot.Up, least) && all.Down < 1.25f * MathF.Max(trot.Down, least), $"The body is pushed by {all.Up:F2} g up and {all.Down:F2} g down, in its trot alone by {trot.Up:F2} and {trot.Down:F2}.");
         for (var gait = 0; gait < clips.Length; gait++)
         {
             var steady = frames[Of(gait + 1)];
-            for (var leg = 0; leg < skeleton.Legs.Length; leg++)
+
+            // Gone steadily no hoof that stands slides or hangs over the ground by a centimetre, or by two at 25 degrees. Its canter goes over the crest, where one hoof is left behind for a moment.
+            KeepsFeetAndBones(skeleton, names, steady, slides: turnsAt > 0 ? slides : goes < 1 ? 0.02f : 0.01f, turns: 0.77f * MathF.Sqrt(1.5f / height), ground: turnsAt > 0 ? null : ground, hangs: goes < 1 ? 0.02f : 0.01f);
+            for (var leg = 0; leg < skeleton.Legs.Length && goes == 1; leg++)
             {
                 Assert.Equal(clips[gait].Duty, steady.Count(frame => frame.Down[leg]) / (float)steady.Count, 0.06f);
             }

@@ -1,6 +1,6 @@
 # Swinging chains
 
-Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners, an animal's loose parts (`ChainPlan.Of`) and shapes to bump against built; the cloak has a page of its own ([cloaks.md](cloaks.md)) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
+Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners, an animal's loose parts (`ChainPlan.Of`) and shapes to bump against built; the cloak and long hair have pages of their own ([cloaks.md](cloaks.md), [hair.md](hair.md)) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
 
 What hangs swings: a rope, a lantern on a belt, a tail, a mane, a banner. A **Chain** is bones that hang one on another. Each lags behind what it hangs on, falls, takes the wind, and is pulled back to its place in the pose if the game wants it.
 
@@ -110,6 +110,10 @@ Shapes = [new ChainShape("leftUpperLeg", From: Vector3.Zero, To: new Vector3(0, 
 - **Few and large ones.** Between two that overlap a joint has nowhere to go.
 - **For a cloak** they are measured from the clothes beneath: [cloaks.md](cloaks.md).
 
+## Things beside the body
+
+`ChainPlan.Things` says how many capsules on no bone the chains may meet, and `SwingingChains.SetThing` where each is: the plank somebody in a cloak sits on. None by default, at no cost. A plank is a few rods side by side, so near that no chain slips between; the ground a ball of 25 m right under it, flat to within a centimetre.
+
 ## Banners
 
 `BannerGenerator` makes cloth fixed along its top, on a beam, or along its side, on a pole: a banner, a flag, a pennant. A `BannerRecipe` sets size, taper, points, folds, colour, bands with straight or waved edges, and how many strips of bones it has. The result has a mesh, a `Skeleton` and the strips' names, which a `ChainPlan` takes as they are:
@@ -131,7 +135,7 @@ var plan = new ChainPlan { Chains = [.. banner.Strips.Select(strip => new Chain(
 
 ## Known limits
 
-- Chains bump against the body they hang on, and not against walls, the ground, another body or each other. A banner is hung where it has room to swing.
+- Chains bump against the body they hang on and what they are told of, and not by themselves against walls, the ground, another body or each other. A banner is hung where it has room to swing.
 - Shapes can stretch a single thread between linked chains for a moment, by up to 7% as somebody turns right about, where cloth alone gives 5%.
 - What is wedged between two shapes in a steady wind never quite rests: a hem between two calves moved by up to 4 mm a Frame. A cloak's third capsule fills that gap.
 - Between two chains the cloth itself is tested against nothing: over a thigh it may lie up to 2 cm lower than they do [calc]. So chains hang where something sticks out, and keep some room.
