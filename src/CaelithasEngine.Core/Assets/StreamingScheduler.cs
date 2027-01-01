@@ -467,6 +467,14 @@ public sealed partial class StreamingScheduler : IDisposable
                     }
 
                     return true;
+                case State.Queued when slot.Paused is { } paused:
+                    // It unwinds on its own thread, whatever the limits: it holds a place until it has.
+                    slot.Cancelled = paused.IsCancelled = true;
+                    RemoveQueued(request.Slot);
+                    TakePlace(request.Slot);
+                    WakesPaused(request.Slot);
+                    Monitor.PulseAll(_lock); // the new head may be another one's turn
+                    return true;
                 case State.Queued:
                     RemoveQueued(request.Slot);
                     cancelled = slot.Work;
@@ -565,7 +573,7 @@ public sealed partial class StreamingScheduler : IDisposable
                 thread.Join();
             }
 
-            foreach (var thread in _spares ?? [])
+            foreach (var thread in (IEnumerable<Thread>)[.. _spares ?? [], .. _standIns])
             {
                 thread.Join();
             }
@@ -618,10 +626,7 @@ public sealed partial class StreamingScheduler : IDisposable
             }
             else
             {
-                slot.HeapIndex = _heapCount;
-                _heap[_heapCount++] = index;
-                _keptQueued += IsKept(index) ? 1 : 0;
-                SiftUp(slot.HeapIndex);
+                AddToHeap(index);
             }
 
             Monitor.Pulse(_lock);
@@ -642,15 +647,8 @@ public sealed partial class StreamingScheduler : IDisposable
             {
                 int at;
                 int start;
-                while (true)
+                while (!Next(out at, out run, out start))
                 {
-                    at = _heapCount == 0 ? -1 : _stopping ? 0 : _held || IsFull || !Fits(_heap[0]) ? -1 : Startable();
-                    (run, start) = (null, -1);
-                    if ((HasTeams && PickTeam(at, out run, out start)) || at >= 0)
-                    {
-                        break;
-                    }
-
                     if (_stopping)
                     {
                         return;
@@ -674,18 +672,20 @@ public sealed partial class StreamingScheduler : IDisposable
                 {
                     index = start >= 0 ? _team[start] : _heap[at];
                     RemoveQueued(index);
+                    TakePlace(index);
+                    if (WakesPaused(index))
+                    {
+                        Monitor.Pulse(_lock); // another thread may fit the next request too
+                        continue;
+                    }
+
                     ref var slot = ref _slots[index];
-                    slot.State = State.Running;
-                    slot.RunsKept = IsKept(index);
-                    CountBusy();
-                    _running++;
-                    _runningOther += slot.RunsKept ? 0 : 1;
                     _bytesInFlight += slot.Bytes;
                     work = slot.Work;
                     action = slot.Action;
-                    if (start >= 0)
+                    if (work is IPausableWork pausable)
                     {
-                        (work as ITeamWork)?.Join(StartRun(index));
+                        pausable.Join(start >= 0 ? StartRun(index) : new PoolRun(this, index, slot.Band));
                     }
 
                     // Another thread may fit the next request too.
@@ -804,9 +804,7 @@ public sealed partial class StreamingScheduler : IDisposable
     // A run ended, finished or cancelled: it no longer holds a thread.
     private void Ended(int index)
     {
-        CountBusy();
-        _running--;
-        _runningOther -= _slots[index].RunsKept ? 0 : 1;
+        LeavePlace(ref _slots[index]);
         if (_runs.Count > 0)
         {
             EndRun(index);
@@ -954,6 +952,14 @@ public sealed partial class StreamingScheduler : IDisposable
             || (x.Priority == y.Priority && (x.Position < y.Position || (x.Position == y.Position && x.Sequence < y.Sequence)));
     }
 
+    private void AddToHeap(int index)
+    {
+        _slots[index].HeapIndex = _heapCount;
+        _heap[_heapCount++] = index;
+        _keptQueued += IsKept(index) ? 1 : 0;
+        SiftUp(_slots[index].HeapIndex);
+    }
+
     private void RemoveFromHeap(int position)
     {
         _keptQueued -= IsKept(_heap[position]) ? 1 : 0;
@@ -1019,12 +1025,19 @@ public sealed partial class StreamingScheduler : IDisposable
     {
         _heap[position] = index;
         _slots[index].HeapIndex = position;
+        if (position == 0)
+        {
+            _headBand = _slots[index].Band;
+        }
     }
 
     private struct Slot
     {
         public IStreamingWork? Work;
         public Action? Action;
+
+        // Queued again in the middle of its run, which sleeps (StreamingScheduler.Pauses.cs).
+        public PoolRun? Paused;
         public float Priority;
         public long Sequence;
         public long Position;

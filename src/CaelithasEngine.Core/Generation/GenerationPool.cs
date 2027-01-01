@@ -70,8 +70,9 @@ public sealed record GenerationPoolOptions
 /// <remarks>
 /// <para>
 /// Each front end takes a <see cref="GenerationLane"/>: its requests run by band (<see cref="GenerationBand"/>), then by
-/// priority, highest first, across every lane, and each lane gets back only its own finished requests. A run is never
-/// preempted, so <see cref="GenerationPoolOptions.GroundThreads"/> keeps threads that only the Ground band's own lanes may take, such as Surface Chunks'. The host makes
+/// priority, highest first, across every lane, and each lane gets back only its own finished requests. A Generator's run
+/// gives its thread to a request of a higher band only at its pause points (<see cref="GenContext.PausePoint"/>) and goes on
+/// afterwards; other work never does, so <see cref="GenerationPoolOptions.GroundThreads"/> keeps threads that only the Ground band's own lanes may take, such as Surface Chunks'. The host makes
 /// one, <c>game.Generation</c>, sized by its core split (<see cref="Hosting.WorkerOptions"/>); its threads start with the
 /// first request. <see cref="GenerationScheduler"/> and <c>SurfaceChunkScheduler</c> make their own when given none.
 /// </para>

@@ -14,11 +14,11 @@ namespace CaelithasEngine.Core.Generation;
 /// <param name="cancellation">Cancelled when the content is no longer needed.</param>
 public readonly struct GenContext(GenScratch scratch, CancellationToken cancellation = default)
 {
-    private readonly TeamRun? _team;
+    private readonly PoolRun? _run;
     private readonly GenWorkingMemory? _memory;
 
-    internal GenContext(GenScratch scratch, TeamRun? team, GenWorkingMemory memory, CancellationToken cancellation)
-        : this(scratch, cancellation) => (_team, _memory) = (team, memory);
+    internal GenContext(GenScratch scratch, PoolRun? run, GenWorkingMemory memory, CancellationToken cancellation)
+        : this(scratch, cancellation) => (_run, _memory) = (run, memory);
 
     /// <summary>Scratch memory for this call; its size is the call's memory budget.</summary>
     public GenScratch Scratch { get; } = scratch ?? throw new ArgumentNullException(nameof(scratch));
@@ -26,9 +26,10 @@ public readonly struct GenContext(GenScratch scratch, CancellationToken cancella
     /// <summary>Cancelled when the content is no longer needed.</summary>
     public CancellationToken Cancellation { get; } = cancellation;
 
-    /// <summary>Stops the call if it was cancelled. Call it between stages.</summary>
+    /// <summary>Stops the call if it was cancelled, and is a <see cref="PausePoint"/>: where a call may end it may also wait.
+    /// Call it between stages.</summary>
     /// <exception cref="OperationCanceledException">The content is no longer needed.</exception>
-    public void ThrowIfCancelled() => Cancellation.ThrowIfCancellationRequested();
+    public void ThrowIfCancelled() => PausePoint();
 
     /// <summary>Takes zeroed memory for <paramref name="count"/> values that a loop's body (<see cref="For"/>) can capture,
     /// such as a large working array that all threads of the run write.</summary>
@@ -90,9 +91,9 @@ public readonly struct GenContext(GenScratch scratch, CancellationToken cancella
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(grain);
         ArgumentNullException.ThrowIfNull(body);
-        if (_team is { } team)
+        if (_run is { } run)
         {
-            team.For(count, grain, body, Cancellation);
+            run.For(count, grain, body, Cancellation);
         }
         else
         {
@@ -102,16 +103,22 @@ public readonly struct GenContext(GenScratch scratch, CancellationToken cancella
 
     /// <summary>Lets more urgent work in and stops the call if it was cancelled. A long part outside <see cref="For"/>
     /// calls it at least twice a second.</summary>
+    /// <remarks>
+    /// While work of a higher <see cref="GenerationBand"/> waits for this thread, the call sleeps here with all it holds, its
+    /// <see cref="Scratch"/> too, and goes on when its turn comes again. So never call it while holding a lock that other
+    /// work may want. Nothing it reads can have changed, so the output keeps its bits. Where nothing waits it takes some 50 ns:
+    /// once a row of a picture is fine, once a texel isn't. Inside a loop's body it only looks for a cancel.
+    /// </remarks>
     /// <exception cref="OperationCanceledException">The content is no longer needed.</exception>
     public void PausePoint()
     {
-        if (_team is { } team)
+        if (_run is { } run)
         {
-            team.PausePoint(Cancellation);
+            run.PausePoint(Cancellation);
         }
         else
         {
-            ThrowIfCancelled();
+            Cancellation.ThrowIfCancellationRequested();
         }
     }
 }

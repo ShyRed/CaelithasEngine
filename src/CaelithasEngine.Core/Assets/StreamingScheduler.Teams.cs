@@ -2,12 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace CaelithasEngine.Core.Assets;
 
-/// <summary>Work that may use several threads: it is given its <see cref="TeamRun"/> before its first stage.</summary>
-internal interface ITeamWork : IStreamingWork
-{
-    void Join(TeamRun run);
-}
-
 // Teams: requests of a team lane, such as a body's Bake, whose run may take several threads (GenContext.For). One run is
 // awake at a time; its own thread is the owner, and further threads join a loop as helpers and leave at any chunk edge.
 //
@@ -178,8 +172,10 @@ public sealed partial class StreamingScheduler
     // of all below the ground's band. Never ahead of that band, whichever lane the request came through: an owner sleeps for
     // it (OwnerGivesWay), and would be woken and sleep again for ever. With a single thread a new run waits its turn, or
     // placements would wait for a whole Bake.
-    private bool OwnerMayGo(int owner, bool sleeps, int heapAt) => heapAt < 0 || Before(owner, _heap[heapAt])
-        || (_slots[_heap[heapAt]].Band < _keptBand && (sleeps || _active - _kept > 1));
+    private bool OwnerMayGo(int owner, bool sleeps, int heapAt) => heapAt < 0 || Before(owner, _heap[heapAt]) || RanksAhead(owner, sleeps, _heap[heapAt]);
+
+    private bool RanksAhead(int owner, bool sleeps, int other) =>
+        _slots[owner].Band > _slots[other].Band || (_slots[other].Band < _keptBand && (sleeps || _active - _kept > 1));
 
     private TeamRun? BestSleeper()
     {
@@ -294,7 +290,7 @@ public sealed partial class StreamingScheduler
 
     private TeamRun StartRun(int index)
     {
-        var run = new TeamRun(this, index);
+        var run = new TeamRun(this, index, _slots[index].Band);
         _runs.Add(run);
         _runningTeam++;
 
@@ -448,20 +444,9 @@ public sealed partial class StreamingScheduler
 /// <summary>One team request's run: its owner thread's loops, and the helpers that join them.</summary>
 /// <remarks>The fields marked so belong to the scheduler's lock. A loop is an object of its own, so a helper that comes
 /// late finds it closed and touches nothing.</remarks>
-[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "A SemaphoreSlim whose wait handle is never asked for holds nothing to release, and a late signal may still reach it.")]
-internal sealed class TeamRun(StreamingScheduler scheduler, int slot)
+internal sealed class TeamRun(StreamingScheduler scheduler, int slot, int band) : PoolRun(scheduler, slot, band)
 {
-    [ThreadStatic]
-    private static bool _inBody;
-
-    private readonly SemaphoreSlim _signal = new(0);
     private Loop? _loop;
-    private long _edge = scheduler.Time.GetTimestamp();
-    private long _longest;
-    private int _cancelled;
-
-    /// <summary>The request's slot: its band, its priority, its place among equals.</summary>
-    public int Slot { get; } = slot;
 
     // Under the scheduler's lock.
     public int Wants { get; set; }
@@ -472,40 +457,10 @@ internal sealed class TeamRun(StreamingScheduler scheduler, int slot)
 
     public bool IsAsleep { get; set; }
 
-    // Written under the scheduler's lock, read at every edge.
-    public bool IsCancelled
-    {
-        get => Volatile.Read(ref _cancelled) != 0;
-        set => Volatile.Write(ref _cancelled, value ? 1 : 0);
-    }
-
-    /// <summary>The longest time the run went without a chunk edge or pause point.</summary>
-    public TimeSpan LongestStretch => scheduler.Time.GetElapsedTime(0, Volatile.Read(ref _longest));
-
-    /// <summary>The work itself starts: what came before it, such as a wait while the pool was held, is no stretch.</summary>
-    public void Begin() => _edge = scheduler.Time.GetTimestamp();
-
-    public void Signal() => _signal.Release();
-
-    public void WaitForSignal() => _signal.Wait();
-
-    /// <summary>Lets the pool take the thread back for a while. On the owner's thread.</summary>
-    /// <exception cref="OperationCanceledException">The request was cancelled.</exception>
-    public void PausePoint(CancellationToken token)
-    {
-        if (_inBody)
-        {
-            token.ThrowIfCancellationRequested();
-            return; // inside a loop's body: its chunk edges are the pause points
-        }
-
-        Edge(token);
-    }
-
-    public void For(int count, int grain, Action<int, int> body, CancellationToken token)
+    public override void For(int count, int grain, Action<int, int> body, CancellationToken token)
     {
         // A loop inside a body runs on the thread it is on.
-        if (_inBody)
+        if (IsInBody)
         {
             Loop.RunSerially(count, grain, body, token);
             return;
@@ -517,14 +472,14 @@ internal sealed class TeamRun(StreamingScheduler scheduler, int slot)
         {
             if (loop.ChunksLeft > 1)
             {
-                scheduler.AskForHelpers(this, loop.ChunksLeft - 1);
+                Scheduler.AskForHelpers(this, loop.ChunksLeft - 1);
             }
 
             while (true)
             {
                 if (Edge(token) && loop.ChunksLeft > 1)
                 {
-                    scheduler.AskForHelpers(this, loop.ChunksLeft - 1);
+                    Scheduler.AskForHelpers(this, loop.ChunksLeft - 1);
                 }
 
                 if (!RunChunk(loop))
@@ -561,12 +516,12 @@ internal sealed class TeamRun(StreamingScheduler scheduler, int slot)
                     return false;
                 }
 
-                if (scheduler.TeamsMustLook && scheduler.HelperLeaves(this))
+                if (Scheduler.TeamsMustLook && Scheduler.HelperLeaves(this))
                 {
                     return true;
                 }
 
-                var from = scheduler.Time.GetTimestamp();
+                var from = Scheduler.Time.GetTimestamp();
                 if (!RunChunk(loop))
                 {
                     return false;
@@ -581,55 +536,7 @@ internal sealed class TeamRun(StreamingScheduler scheduler, int slot)
         }
     }
 
-    // Whether the owner slept.
-    private bool Edge(CancellationToken token)
-    {
-        Measure(_edge);
-        var slept = scheduler.TeamsMustLook && scheduler.OwnerEdge(this);
-        _edge = scheduler.Time.GetTimestamp();
-        ThrowIfCancelled(token);
-        return slept;
-    }
-
-    private static bool RunChunk(Loop loop)
-    {
-        _inBody = true;
-        try
-        {
-            return loop.RunNext();
-        }
-        finally
-        {
-            _inBody = false;
-        }
-    }
-
-    private void ThrowIfCancelled(CancellationToken token)
-    {
-        // The scheduler marks a cancel before the request's own token is.
-        if (IsCancelled)
-        {
-            throw new OperationCanceledException(token);
-        }
-
-        token.ThrowIfCancellationRequested();
-    }
-
-    private void Measure(long from)
-    {
-        var length = scheduler.Time.GetTimestamp() - from;
-        var longest = Volatile.Read(ref _longest);
-        while (length > longest)
-        {
-            var seen = Interlocked.CompareExchange(ref _longest, length, longest);
-            if (seen == longest)
-            {
-                return;
-            }
-
-            longest = seen;
-        }
-    }
+    protected override bool Look() => Scheduler.TeamsMustLook && Scheduler.OwnerEdge(this);
 
     /// <summary>One loop's chunks, claimed in order by whoever is free.</summary>
     internal sealed class Loop(int count, int grain, Action<int, int> body)

@@ -416,23 +416,27 @@ public sealed partial class GenerationSchedulerTests
         var kept = random.Next(0, threads);
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = threads, BoostedThreads = threads + random.Next(4), GroundThreads = kept, Priority = ThreadPriority.Normal });
         using var scheduler = Team(pool);
+        using var ordinary = new GenerationScheduler(OneThread with { Band = random.Next(2) == 0 ? GenerationBand.Assets : GenerationBand.Placement }, pool: pool);
         GenerationLane[] lanes = [pool.AddLane(GenerationBand.Ground), pool.AddLane(GenerationBand.Placement), pool.AddLane(GenerationBand.Assets)];
         var sink = new RecordingSink();
-        var queue = scheduler.Add(generator, sink);
-        var held = new List<GenerationRequest>();
+        var queues = new[] { scheduler.Add(generator, sink), ordinary.Add(new LoopGenerator(), sink) };
+        var held = new List<(int Queue, GenerationRequest Request)>();
         for (var step = 0; step < 150; step++)
         {
             switch (random.Next(8))
             {
                 case 0 or 1:
-                    queue.Request(Recipe(random.Next(expected.Length)), random.Next(4), out var request);
-                    held.Add(request);
+                    var to = random.Next(2);
+                    queues[to].Request(Recipe(random.Next(expected.Length)), random.Next(4), out var request);
+                    held.Add((to, request));
                     break;
                 case 2 when held.Count > 0:
-                    queue.Withdraw(held[random.Next(held.Count)]);
+                    var (from, withdrawn) = held[random.Next(held.Count)];
+                    queues[from].Withdraw(withdrawn);
                     break;
                 case 3 when held.Count > 0:
-                    queue.SetPriority(held[random.Next(held.Count)], random.Next(4));
+                    var (at, raised) = held[random.Next(held.Count)];
+                    queues[at].SetPriority(raised, random.Next(4));
                     break;
                 case 4:
                     pool.Hold(random.Next(2) == 0);
@@ -466,7 +470,7 @@ public sealed partial class GenerationSchedulerTests
                 () =>
                 {
                     DrainAll();
-                    return queue.Requested == 0 && pool.Stats is { Queued: 0, Running: 0, Finished: 0 };
+                    return queues.All(queue => queue.Requested == 0) && pool.Stats is { Queued: 0, Running: 0, Finished: 0 };
                 },
                 $"round {round} ends: {threads} threads, {kept} kept");
         }
@@ -481,6 +485,7 @@ public sealed partial class GenerationSchedulerTests
         void DrainAll()
         {
             scheduler.Integrate();
+            ordinary.Integrate();
             foreach (var lane in lanes)
             {
                 while (lane.TryTakeFinished(out var done, out _))

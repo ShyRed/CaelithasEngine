@@ -143,7 +143,7 @@ public sealed class MaterialTextureGenerator : Generator<MaterialRecipe, Materia
         {
             context.ThrowIfCancelled();
             var level = chain[i];
-            levels[i] = BlockEncoder.Encode(format, level.Width, level.Height, TextureMips.ToBytes(kind, level), parallel: false);
+            levels[i] = BlockEncoder.Encode(format, level.Width, level.Height, TextureMips.ToBytes(kind, level), context);
         }
 
         return new CompressedTexture(format, level0.Width, level0.Height, levels);
