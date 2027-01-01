@@ -92,7 +92,7 @@ internal sealed unsafe partial class ViewPass
             var size = focal * shape.Source.Sphere.W * group.Row0.W;
             for (var level = 0; level < finest; level++)
             {
-                if (size >= InstanceCull.SwitchHeight(levels, level, _content.FarSwitchScale) * LevelMargin * distance)
+                if (size >= InstanceCull.SwitchHeight(levels, level, _content.FarSwitchScale) * shape.SwitchScale * LevelMargin * distance)
                 {
                     finest = level;
                 }

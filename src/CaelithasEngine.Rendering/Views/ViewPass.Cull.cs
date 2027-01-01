@@ -628,7 +628,7 @@ internal sealed unsafe partial class ViewPass
 
             // A bent shape's level goes by its mesh at rest, and its sphere follows the pose.
             var shape = source.Shape;
-            heights = shape is null ? heights : heights * (source.Sphere.W / shape.Source.Sphere.W);
+            heights = shape is null ? heights : heights * (source.Sphere.W / shape.Source.Sphere.W * shape.SwitchScale);
 
             // A slot fading in to its target names the mesh it replaced, by row, if that still has runs.
             var arrival = mesh!.IsProxy ? mesh.Arrival : (byte)0;
