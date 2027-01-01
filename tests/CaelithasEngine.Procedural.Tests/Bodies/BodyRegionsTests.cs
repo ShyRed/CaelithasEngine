@@ -36,7 +36,7 @@ public sealed class BodyRegionsTests : IDisposable
     // differ, as erosion's will, or a wrong mixture would go unseen. With even river banks it has the bits it had when there was no choice.
     [Theory]
     [InlineData(0, 0, "80599a71664f9f828bfe1012cb3e4cdb")]
-    [InlineData(1, 0, "bad6fc80763eb6aec7b2e04d8f90620b")]
+    [InlineData(1, 0, "bad6fc80763eb6aec7b2e04d8f90620b", Traits = ["Category", "Slow"])]
     [InlineData(1, 1, "d82f013cc4e27ec5fdd89dfea416e8a6")]
     public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits(double unevenness, double arms, string pinned)
     {
@@ -124,15 +124,15 @@ public sealed class BodyRegionsTests : IDisposable
     [Theory]
     [InlineData(6_371_000, Stages.None, 0.0)]
     [InlineData(6_371_000, Stages.AtTheirLimit, 0.0)]
-    [InlineData(200_000, Stages.AtTheirLimit, 0.0)]
+    [InlineData(200_000, Stages.AtTheirLimit, 0.0, Traits = ["Category", "Slow"])]
     [InlineData(BodyRecipe.MinRadius, Stages.None, 0.0)]
     [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.0)]
     [InlineData(6_371_000, Stages.AtTheirLimit, 1.0)]
-    [InlineData(200_000, Stages.AtTheirLimit, 1.0)]
+    [InlineData(200_000, Stages.AtTheirLimit, 1.0, Traits = ["Category", "Slow"])]
     [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.5)]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0)]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 2, 1.0)]
-    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 2, 0.3)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 2, 0.3, Traits = ["Category", "Slow"])]
     [InlineData(6_371_000, Stages.AtTheirLimit, 0.0, Coarse, 2, 2.0)]
     [InlineData(1_737_400, Stages.AtTheirLimit, 0.0, Coarse, 2, 1.0, 3_500.0)]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 0, 0.0, 0.0, 2.0)]

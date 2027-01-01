@@ -17,6 +17,9 @@ internal sealed class TackLay
     // What lies over long hair keeps this far off the skin.
     private const float OverHair = 0.022f;
 
+    // A line that swings keeps this far off bare skin. In a hand it lies some centimetres further along than where that was measured.
+    private const float OverSkin = 0.013f;
+
     // By how much the capsules a line bumps against may lie inside the skin, as a share of the body's size: a flat neck isn't round.
     private const float Within = 0.018f;
 
@@ -55,7 +58,7 @@ internal sealed class TackLay
             var isMiddle = IsOutline(line.From);
             var (from, out_) = isMiddle ? Middle(line.From) : Side(line.From);
             from += out_ * line.Off;
-            var (on, gap) = (Holder(from), Math.Max(line.Off, _hasHair ? OverHair : 0.01f));
+            var (on, gap) = (Holder(from), Math.Max(line.Off, _hasHair ? OverHair : OverSkin));
             Vector3? to = null;
             var heldOn = -1;
             if (line.To is { } place)

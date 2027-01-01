@@ -52,7 +52,7 @@ Each CI test job has a budget for the wall time of its tests, checked by [test-b
 | Job | Budget | Measured, slowest runner seen |
 | --- | --- | --- |
 | `gpu`, each shard | 7 min | 5.5 min on an EPYC 7763; about 6.4 worked out for the slowest runner of 333 jobs, which took 1.23 times as long (2026-12-29) |
-| `build-test`, Linux, each [part](ci-pipeline.md#ci-and-cd) | 2.5 min | 1.3 min (`bodies`; `procedural` 1.2, `rest` 1.1), the slowest of three runs in three parts (2026-12-29) |
+| `build-test`, Linux, each [part](ci-pipeline.md#ci-and-cd) | 2.5 min | 2.0 min for `bodies` on the slowest runner of 17 runs, which took 1.7 times as long to build as the fastest (2027-01-01); `procedural` 1.2, `rest` 1.1, the slowest of three runs (2026-12-29) |
 | `build-test`, Windows, each part | 5 min | 2.3 min for `bodies` and `procedural` together, before they were two; `rest` 1.0 |
 | `lfs-assets` | 1 min | a few seconds |
 | Nightly `full-tests`, each [part](ci-pipeline.md#ci-and-cd) | 15 min | 8.7 min (`procedural`, on Windows) |
