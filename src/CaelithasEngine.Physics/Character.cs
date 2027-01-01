@@ -68,11 +68,15 @@ public sealed class Character
     private int _wedged;
     private bool _isFloating;
 
+    // Whether it is where it is from before its ground was there.
+    private bool _isAhead;
+
     internal Character(PhysicsScene scene, double3 place, CharacterSettings settings)
     {
         settings.Validate();
         (_scene, _settings, Place, _before) = (scene, settings, place, place);
         SurveyedAt = new double3(double.NaN, double.NaN, double.NaN);
+        _isAhead = !scene.HasGroundAt(place);
         TurnUp(scene.Gravity.At(place));
         _filter = FilterOf(settings);
 
@@ -173,7 +177,7 @@ public sealed class Character
     {
         Place = _before = _scene.PlaceOf(position);
         (_velocity, _wedged, _isFloating, _jump) = (default, 0, false, 0);
-        (Footing, LiquidDepth) = (Footing.Air, 0);
+        (Footing, LiquidDepth, _isAhead) = (Footing.Air, 0, !_scene.HasGroundAt(Place));
         TurnUp(_scene.Gravity.At(Place));
         _body.SetUp(_up);
         _body.SetRotation(Axes.TurnTo(_up));
@@ -216,8 +220,19 @@ public sealed class Character
         {
             if (!ground.Carries(Place))
             {
-                Footing = Footing.Waiting;
+                (Footing, _isAhead) = (Footing.Waiting, true);
                 return;
+            }
+
+            if (_isAhead)
+            {
+                // It was put there before anybody knew how high the ground is.
+                _isAhead = false;
+                if (ground.OutOfGround(Place, _filter) is var free && free != Place)
+                {
+                    Place = _before = free;
+                    Replace();
+                }
             }
 
             liquid = ground.LiquidAt(Place);

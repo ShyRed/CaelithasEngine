@@ -353,15 +353,26 @@ public sealed class CharacterTests : IDisposable
         Assert.Equal(1, ground.Count);
     }
 
-    [Fact]
-    public void GroundThatIsNotThere_HoldsACharacterUntilItIs_AndSaysWhenItNeverWill()
+    // Put there above where the ground then is, or below it, as by a coarser look at it: either way they stand on it, and so does a horse. Who was put into a mine stays there.
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(-3, false)]
+    [InlineData(-3, true)]
+    public void GroundThatIsNotThere_HoldsACharacterUntilItIs_AndSaysWhenItNeverWill(double above, bool isMine)
     {
         const double Radius = 6_371_000;
-        var place = At(new double3(0, Radius + 2, 0));
+        var place = At(new double3(0, Radius + above, 0));
         var body = new LateGround(new TestGround(Radius, _ => 0));
         using var scene = new PhysicsScene(place, Gravity.OnSurface(Radius, 9.81));
         var ground = scene.AddGround(body, _pool);
+        var floor = isMine ? Radius - 4 : Radius;
+        if (isMine)
+        {
+            scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(new Vector3(0, -1, 0), Quaternion.Identity, new Vector3(20, 1, 20))]), At(new double3(0, floor, 0)));
+        }
+
         var walker = scene.AddCharacter(place);
+        var horse = scene.AddLongBody(At(new double3(5, Radius + above, 0)), new double3(0, 0, 1));
         Run(scene, 2);
         Assert.Equal((place, Footing.Waiting, GroundState.Missing), (walker.Position, walker.Footing, ground.StateAt(place)));
 
@@ -372,10 +383,12 @@ public sealed class CharacterTests : IDisposable
         Await(scene, ground);
         Run(scene, 2);
         Assert.Equal((Footing.Ground, GroundState.Exact), (walker.Footing, ground.StateAt(walker.Position)));
-        Assert.Equal(Radius, walker.Position.Offset.Y, 0.05);
+        Assert.Equal(floor, walker.Position.Offset.Y, 0.05);
+        Assert.Equal((Footing.Ground, floor), (horse.Footing, Math.Round(horse.Position.Offset.Y, 1)));
 
         // It goes with the last who needs it.
         scene.Remove(walker);
+        scene.Remove(horse);
         Eventually.Until(() => scene.Advance(TimeSpan.Zero) == 0 && ground.Count == 0, "the ground to go", maxSpins: 1_000);
     }
 
