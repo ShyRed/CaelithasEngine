@@ -39,7 +39,7 @@ A saddle's Seat comes out of its [Tack](tack.md), with the way onto it from eith
 
 Who sits astride gets a leg over what is behind the seat. A `SeatExit` with an `Over` says so: how high and how wide the back is, and what the hands hold meanwhile. `Seat.Of(tack)` fills it in for both sides, the left first, as the Tack Generator measured it on skin and saddle. A machine's or a boat's is typed in.
 
-The near foot goes where it will be on the seat, such as its iron, and the hands to mane and pommel. The hips spring up beside the back until that leg is straight, the other leg swings over, and they come down. Off is the same way back.
+The near foot goes where it will be on the seat, such as its iron, and the hands to mane and pommel. The hips spring up beside the back until that leg is straight. The other leg comes over with its knee first, bent by nearly a right angle, the shank folded after it; the shank unfolds over the croup, the foot last; and the leg slides down the far side as they sit. Its foot then feels for its iron. Off is the same way back.
 
 | Topic | Decision | Why |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ The gait at the exit, `RestMovements`, what the seat is on (a horse's whole pose
 
 ## Numbers
 
-A game sets them on `Seat` and `SeatMoves`; lengths go with the body's size. Down 1.9 s and up 1.8 s; lean 34 degrees down and 43 up on a seat as high as the knees, up to 11 more on a lower one; pelvis back by 17, chest ahead by 11 [measured on people](../research/sitting-down.md#what-follows-for-the-seat). Set by eye: the hips' joints are 9 cm over the seat, hands lie at 0.72 of the thigh, the head goes along with 0.3 of the lean. Over a back 3.2 s up and 2.8 s down, by eye too: no measured times were found ([order and sources](../research/horse-and-riding.md#7-getting-on-and-hands-that-follow-2027-01-01)).
+A game sets them on `Seat` and `SeatMoves`; lengths go with the body's size. Down 1.9 s and up 1.8 s; lean 34 degrees down and 43 up on a seat as high as the knees, up to 11 more on a lower one; pelvis back by 17, chest ahead by 11 [measured on people](../research/sitting-down.md#what-follows-for-the-seat). Set by eye: the hips' joints are 9 cm over the seat, hands lie at 0.72 of the thigh, the head goes along with 0.3 of the lean. Over a back, `SeatClimb`: 0.75 s until the foot is in its iron, 0.65 to spring up, 0.5 for the leg over the back, 0.35 down, 0.8 for the other foot, and how far the knee bends; read off [a film of riders](../research/riding.md#3-getting-on-and-hands-that-follow-2027-01-01). Off in 2.8 s, by eye.
 
 ## Tests
 
