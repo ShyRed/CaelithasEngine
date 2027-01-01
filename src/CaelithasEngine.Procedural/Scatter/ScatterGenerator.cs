@@ -53,7 +53,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
     public override string Id => "scatter";
 
     /// <inheritdoc/>
-    public override int Version => 3;
+    public override int Version => 4;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">The radius is outside <see cref="TerrainGenerator.MinRadius"/> to
@@ -302,6 +302,23 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
                 if (!(footprint >= 0 && double.IsFinite(footprint)))
                 {
                     throw new ArgumentOutOfRangeException(nameof(layer), footprint, $"Layer '{layer.Name}': expected finite footprints from 0.");
+                }
+            }
+        }
+
+        if (!layer.Lean.IsDefaultOrEmpty)
+        {
+            // As for footprints: a lean goes by the variant.
+            if (layer.Gpu || layer.Context is not null || layer.Lean.Length != weights.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(layer), layer.Lean.Length, $"Layer '{layer.Name}': leaning needs a CPU layer without a Light Context and one share for each of its {weights.Length} variants.");
+            }
+
+            foreach (var lean in layer.Lean)
+            {
+                if (!(lean >= 0 && lean <= 1))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(layer), lean, $"Layer '{layer.Name}': expected leans from 0, upright, to 1, square to the ground.");
                 }
             }
         }

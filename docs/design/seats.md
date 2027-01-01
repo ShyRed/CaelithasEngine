@@ -1,6 +1,6 @@
 # Seats
 
-Status: built (piece 5 of [m4-horse.md](../plans/m4-horse.md#the-seat), M4 slice B9) · Package: `CaelithasEngine.Animation` · Code: `Seat`, `Seated` · Part of [animation.md](animation.md) · Research: [sitting-down.md](../research/sitting-down.md)
+Status: built (piece 5 of [m4-horse.md](../plans/m4-horse.md#the-seat), M4 slice B9) · Package: `CaelithasEngine.Animation` · Code: `Seat`, `Seated`, `Rider` · Part of [animation.md](animation.md) · Research: [sitting-down.md](../research/sitting-down.md)
 
 How a body sits down on something, sits there and gets up again: a bench by a fire, a chair, a boat's thwart, a horse's back. A **Seat** is data: a place on a thing or on a bone of another body. `Seated` puts one body on it.
 
@@ -49,6 +49,23 @@ The near foot goes where it will be on the seat, such as its iron, and the hands
 | The mount stands | The game keeps it still while `IsActive` and not `IsSitting`, and says for how long it does | The Seat tells no body what to do. A mount that shifts its weight is no trouble: all is worked out anew in each Frame |
 | Two legs | For more or fewer it is refused | |
 
+## A rider lives
+
+On a back that goes up and down and under reins that are pulled, a stiff body looks like a doll. Each part is data on the Seat and off without it; `Seat.Of(tack)` has them all.
+
+| Part | What it does | Measured on the horse |
+| --- | --- | --- |
+| `SeatGive` | The trunk hangs on the seat as a weight on a soft spring. As it lags behind the pelvis rolls, and the hips leave their place by 8 mm at most. The chest leans against that, and against what pushes the seat ahead and back, by just so much that the head goes on evenly | At a trot the seat goes 6.1 cm up and down, the head 4.1. Ahead and back the head goes 1.3 cm at a walk, 0.3 at a trot, 1.8 at a canter |
+| `SeatPull` | A hand goes along with what its rein is buckled to, by 0.7 of its way, ahead and up. Not across: that drew the rein through the neck | Hand and mouth keep their distance to 1.6 cm at a walk, not 3.6 |
+| `Seat.Ball` | The ball of the foot is in the stirrup, 6 cm before the sole's middle | |
+| `HandPose.Rein` | A fist round something thin that comes in at its lower edge | |
+
+**`Rider` puts it together** for whoever sits on [Tack](tack.md): it stands the body at its exit, seats it, closes the fists, and tells the tack's lines who holds them. It takes an iron once the foot is in it and a rein once the hand is there, and lays them down again. It takes up a twentieth of a rein behind the fist. As the mount's head turns aside the outer rein slips, as it has to go round the neck, and the inner one is shortened. The shoulder kicked a slack rein with up to 194 m/s²; now it is 57, in every gait. `OneHand` has all reins in one hand, for a torch, a spear or a wave in the other.
+
+**A head that nods gives it away.** With pelvis and chest rolling against each other by a fixed share it went 4.7 to 9.3 cm ahead and back, and the maintainer saw a pigeon at once (2027-01-01). A stiff back isn't the way out: the saddle itself goes 2.7 cm ahead and back at a walk and 4.1 at a canter.
+
+It knows neither horse nor game: who rides what, and where that goes, is said elsewhere.
+
 ## Order in a Frame
 
 The gait at the exit, `RestMovements`, what the seat is on (a horse's whole pose, a boat), `Seated.Apply`, then layers of an arm that carries something, an arm's `Reach`, and what swings.
@@ -61,13 +78,15 @@ A game sets them on `Seat` and `SeatMoves`; lengths go with the body's size. Dow
 
 `SeatedTests`: a grown person on a low bench, a tall one on a lower one, a child on a chair and on a stool too high for its feet, a Stone Walker without hands: hips within 1 cm of the seat, feet that don't slide by 4 mm, no jerk, the same pose as before afterwards. A thwart that rolls, pitches and heaves, with oars and a footrest, and a walking hind's back with stirrups: hips and feet within 1 cm, the head upright to a degree. A taken exit, no exit at all. A change of mind at three moments, a seat that is gone half way and later, onto the ground and into a fall: no jump, and it always ends. The trunk stays off the thighs.
 
+A seat that heaves as at a trot, at 30 and at 240 Frames a second: the head stays calmer by a fifth or more, and it is the same ride. On the horse, in each gait: how far the head nods.
+
 `TackTests`, over a back: a horse from either side, a goat with a child, the rear saddle of a dragon from a block, each shifting a little. They turn back in the middle of the spring and go on after all, and get off by the other side as theirs is taken. No leg is further inside the skin than the thighs are on the seat, by a centimetre [measured: 7 mm on the horse]; the foot stays in its iron to 0.1 mm; hips and head are pushed by at most 1.2 g.
 
 ## Limits
 
 - **Over a back without a place for the feet,** bareback, isn't built: one would hop, or be lifted. Nobody climbs either: a rope or a wing as a ladder is the game's, which then calls `Put`.
 - **Somebody else behind** on the same back isn't seen: the leg goes through them. The front one gets on first.
-- **Up and down** the head goes with the hips: a back takes up what tips, not what heaves.
+- **Nobody rises to the trot:** they sit it out. In a gallop one would stand in the irons; neither is built.
 - **What hangs on a body** lies on a seat only where the game says so, by [things beside the body](swinging-chains.md#things-beside-the-body).
 - **A seat much higher than the hips** is hopped onto: the feet leave the ground before the hips are up, and nothing pushes.
 - **Nobody walks there by themselves.** `Stand` says where to.
