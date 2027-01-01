@@ -73,7 +73,7 @@ The card's clock wandered between windows, so these are the passes that hair tou
 
 ## Known limits
 
-- **Pressed on by a storm, some still sinks in:** in a side wind of 14 m/s some 0.6% of a mane goes 1 to 3 cm into the neck, and single strips of the tail up to 7 cm into the legs. In gaits and usual wind it is under half a percent.
+- **Pressed on by a storm, some still sinks in:** in a side wind of 14 m/s some 1% of a mane goes 1 to 3 cm into the neck, and single strips of the tail up to 7 cm into the legs. In gaits and usual wind it is under half a percent.
 - **Strips don't push each other,** and hair doesn't meet a saddle or a rider yet.
 
 - **A dark, grainy edge under moving hair:** [contact shadows](contact-shadows.md) take a strand for 30 cm thick and shade the skin close behind it in full. Without them it is gone; the render scale and the shadow map have no part in it.
