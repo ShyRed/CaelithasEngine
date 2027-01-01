@@ -18,10 +18,9 @@ internal readonly record struct RidePlace(double2 At, float Speed);
 
 // A horse without a rider that goes along a list of places by a Long Body (docs/design/long-bodies.md): only for a run that asks for one with --ride. It is in the player's Physics Scene, so trees, rocks, the wall
 // and the tower are in its way as they are in theirs. Owned by the main thread; a Frame allocates nothing once it is made.
-internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePlace[] places) : IDisposable
+internal sealed class HorseRide(GameContext game, WholeHorse horse, PersonClothes clothes, RidePlace[] places) : IDisposable
 {
     // What its body takes up.
-    private const float Height = WholeHorse.Height;
     private static readonly LongBodySettings Body = new() { Will = 0.7f };
 
     // It is at a place once it is this near, in metres: a canter's bend is 7 m wide.
@@ -30,8 +29,7 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
     private const float HoofRadius = 0.1f;
     private const double Gravity = 9.81;
 
-    private readonly WholeHorse _horse = new(game);
-    private readonly HorseTack _tack = new(game, clothes);
+    private readonly HorseTack _tack = new(game, clothes, horse.Kind);
     private Task<GaitDriver>? _fitting;
     private GaitDriver? _driver;
     private SwingingChains? _loose;
@@ -44,7 +42,7 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
     private int _next = 1;
 
     // Whether it is made and stands at its first place.
-    public bool IsReady => _horse.IsReady && _tack.IsReady && _driver is not null && _body is { Footing: Footing.Ground };
+    public bool IsReady => horse.IsReady && _tack.IsReady && _driver is not null && _body is { Footing: Footing.Ground };
 
     // Whether it goes: until then it stands at its first place.
     public bool Goes { get; set; }
@@ -78,11 +76,11 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
         _next += double3.Distance(goal, _body.Position.Offset) < IsNear ? 1 : 0;
     }
 
-    // After it: the horse by its clips where its body is, and the camera that watches it.
+    // After it: the horse by its clips where its body is, and the camera that watches it. bias: how much later it goes over to coarser Detail Levels (HorseShown.DetailBias).
     [HotPath]
-    public void Show(FrameId frame, ISurface ground, double fieldOfView, double seconds)
+    public void Show(FrameId frame, ISurface ground, double fieldOfView, float bias, double seconds)
     {
-        if (_body is not { } body || _driver is not { } driver || !_horse.IsReady || !_tack.IsReady)
+        if (_body is not { } body || _driver is not { } driver || !horse.IsReady || !_tack.IsReady)
         {
             return;
         }
@@ -92,8 +90,10 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
         var at = new UniversePosition(frame, driver.Pose.Origin);
         var (wind, down) = (game.Rendering.WindAt(at), body.Up * -Gravity);
         _loose?.Apply(driver.Pose, down, wind, seconds);
-        (_shown ??= _horse.Show()).Put(at, driver.Pose);
-        (_wears ??= _tack.Show(_horse.Animal!.Skeleton.Bones.Length)).Put(at, driver.Pose, down, wind, seconds);
+        var shown = _shown ??= horse.Show();
+        shown.DetailBias = bias;
+        shown.Put(at, driver.Pose);
+        (_wears ??= _tack.Show(horse.Animal!.Skeleton.Bones.Length)).Put(at, driver.Pose, down, wind, seconds);
         foreach (ref readonly var hoof in driver.Feet)
         {
             if (hoof.IsDown)
@@ -112,7 +112,6 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
     {
         _shown?.Dispose();
         _wears?.Dispose();
-        _horse.Dispose();
         _tack.Dispose();
         (_shown, _wears, _body) = (null, null, null);
     }
@@ -124,13 +123,14 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
         var (sin, cos) = Math.SinCos(watch.Round);
         var back = body.ViewHeading * -1;
         var wanted = (back * cos) - (double3.Cross(up, back) * sin);
-        var withers = place + (up * (0.7 * Height));
+        var breast = 0.7 * horse.Kind.Height;
+        var withers = place + (up * breast);
         var isFirst = _behind == default;
         var part = 1 - Math.Exp(-seconds / 0.7);
         _behind = isFirst ? wanted : _behind + ((wanted - _behind) * part);
         _behind *= 1 / _behind.Length();
         _looksAt = isFirst ? withers : withers + ((_looksAt - withers) * Math.Exp(-seconds / 0.15));
-        var eye = _looksAt + (_behind * watch.Off) + (up * (watch.Up - (0.7 * Height)));
+        var eye = _looksAt + (_behind * watch.Off) + (up * (watch.Up - breast));
         var ahead = _looksAt - eye;
         Camera.Position = new UniversePosition(frame, eye);
         Camera.Orientation = Along(ahead * (1 / ahead.Length()), up);
@@ -153,10 +153,10 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
 
     private void Make()
     {
-        _horse.Make();
+        horse.Make();
         _tack.Make();
-        _fitting ??= _horse.Drive();
-        if (_driver is null && _fitting is { IsCompleted: true } && _horse.Swing(WholeHorse.Recipe.Seed) is { } loose)
+        _fitting ??= horse.Drive();
+        if (_driver is null && _fitting is { IsCompleted: true } && horse.Swing(horse.Kind.Recipe.Seed) is { } loose)
         {
             (_driver, _loose) = (_fitting.GetAwaiter().GetResult(), loose);
         }
@@ -224,7 +224,7 @@ internal sealed class RideStep : IScriptedStep
             return StepStatus.Done;
         }
 
-        _scene.Ride ??= new HorseRide(_scene.Game, _scene.Clothes, _places);
+        _scene.Ride ??= new HorseRide(_scene.Game, _scene.Horses.Ridden, _scene.Clothes, _places);
         return _scene.Ride.IsReady ? StepStatus.Done : StepStatus.Waiting;
     }
 }

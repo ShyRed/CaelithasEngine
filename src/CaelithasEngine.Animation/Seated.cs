@@ -35,7 +35,7 @@ namespace CaelithasEngine.Animation;
 /// }
 /// </code>
 /// </example>
-public sealed class Seated
+public sealed partial class Seated
 {
     // Whose lengths the numbers here are, by the height of the hips, in metres.
     private const float UsualHips = 0.92f;
@@ -259,6 +259,25 @@ public sealed class Seated
         return (ground is null ? before - (up * high) : On(ground, before), heading);
     }
 
+    /// <summary>Whether the body can get on by an exit from where it stands there. Only a way over a back has a limit (<see cref="SeatExit.Over"/>): the foot has to get up to its place, which is no higher than about the hips. Who can't needs something to stand on, and an exit there.</summary>
+    /// <param name="exit">Which exit.</param>
+    /// <param name="place">Where the thing's origin is, as in <see cref="Stand"/>.</param>
+    /// <param name="axes">The turn from the thing's axes to that frame's.</param>
+    /// <param name="ground">The ground to stand on; null for the height that the exit itself has.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The seat has no such exit.</exception>
+    public bool Reaches(int exit, double3 place, doubleQuat axes, ISurface? ground = null)
+    {
+        var (stands, _) = Stand(exit, place, axes, ground);
+        if (Seat.Exits[exit].Over is null)
+        {
+            return true;
+        }
+
+        var leg = NearLeg(Seat.Exits[exit]);
+        var foot = place + Turned(axes, Wide(Seat.Feet[leg]));
+        return double3.Dot(foot - stands, Unit(stands)) + _skeleton.Bones[_skeleton.Legs[leg].Foot].Position.Y < StepsUp * _skeleton.Bones[_skeleton.Legs[leg].Upper].Position.Y;
+    }
+
     /// <summary>Sits down from an exit, where the body stands. It begins with the next <see cref="Apply(Pose, double3, doubleQuat, double, ISurface)"/>. Who is getting up by that exit turns back on the way.</summary>
     /// <param name="exit">From which exit.</param>
     /// <returns>False if it can't from there: it is on the seat or on its way to it, gets up elsewhere, or lets go of it.</returns>
@@ -282,6 +301,7 @@ public sealed class Seated
         }
 
         (_doing, Exit, _time, _clipTime, _begins, _then, _since) = (Doing.SitsDown, exit, 0, 0, true, -1, Yielded);
+        (_way, _waySpeed) = (0, 0);
         _shown.Reset();
         return true;
     }
@@ -293,7 +313,7 @@ public sealed class Seated
     {
         _doing = Doing.Stands;
         SitDown(exit);
-        _time = Seat.Moves.Down;
+        (_time, _way) = (Seat.Moves.Down, 1);
     }
 
     /// <summary>
@@ -432,7 +452,9 @@ public sealed class Seated
         _pitch.Advance(tips.X, Seat.Pitch, seconds, _begins);
         _roll.Advance(tips.Z, Seat.Roll, seconds, _begins);
 
-        var moment = Total(_doing, _time, _since).Within();
+        // On the way over a back only what its own way leaves to the seat counts here.
+        var over = _doing == Doing.Sits ? null : WayOver;
+        var moment = over is null ? Total(_doing, _time, _since).Within() : new Moment(Over((float)_way, 0.4f, 1), 0, 0, 0, 0);
         Share = moment.Hips;
         var bones = pose.Writable;
         bones.CopyTo(_from);
@@ -447,6 +469,14 @@ public sealed class Seated
         if (_begins)
         {
             Begin(pose, ground, yaw, sits, frame);
+        }
+
+        if (over is not null)
+        {
+            Climb(pose, bones, over, yaw, hips, sits, frame);
+            _begins = false;
+            Show(pose, seconds);
+            return;
         }
 
         Lean(bones, moment, yaw, Vector3.Lerp(hips, sits, moment.Hips));
@@ -484,6 +514,12 @@ public sealed class Seated
         _time += seconds;
         _clipTime += seconds;
         _since += seconds;
+        if (WayOver is not null && _doing is (Doing.SitsDown or Doing.GetsUp))
+        {
+            AdvanceOver(seconds);
+            return;
+        }
+
         if (_doing == Doing.LetsGo && _time > _releases)
         {
             _doing = Doing.Stands;
@@ -507,11 +543,18 @@ public sealed class Seated
         // Feet that stood before the seat all along stand there still. To another exit they step.
         _stays &= exit == Exit;
         (_doing, Exit, _time, _then) = (Doing.GetsUp, exit, 0, -1);
+        (_way, _waySpeed) = (1, 0);
     }
 
     // Goes the other way from here: from where in that one the hips are now, and what else is off, and how fast it moved, dies out.
     private void TurnBack(Doing to)
     {
+        if (WayOver is not null)
+        {
+            (_doing, _then) = (to, -1);
+            return;
+        }
+
         const double Tick = 1e-3;
         var (was, before) = (Total(_doing, _time, _since), Total(_doing, _time - Tick, _since - Tick));
         var (from, until) = (0.0, (double)(to == Doing.GetsUp ? Seat.Moves.Up : Seat.Moves.Down));
@@ -697,6 +740,12 @@ public sealed class Seated
             _legs.BendOn(i, bones, foot, Vector3.Lerp(stands, bent, moment.Hips));
         }
 
+        CarryLegs(bones);
+    }
+
+    // Takes along what hangs on the legs once they are bent.
+    private void CarryLegs(Span<BoneTransform> bones)
+    {
         var rest = _skeleton.Bones;
         for (var i = 1; i < bones.Length; i++)
         {
@@ -809,7 +858,15 @@ public sealed class Seated
             throw new ArgumentException("A seat has places for two hands at most, and faces along its own level, not up or down.", nameof(seat));
         }
 
-        foreach (var number in (ReadOnlySpan<float>)[moves.Down, moves.Up, moves.LeanDown, moves.LeanUp, seat.Pitch.Seconds, seat.Roll.Seconds, seat.Pitch.Share, seat.Roll.Share])
+        foreach (var exit in seat.Exits)
+        {
+            if (exit.Over is { } over && (exit.At is null || feet != 2 || over.Holds.IsDefault || !float.IsFinite(over.Clear) || !(over.Wide >= 0 && float.IsFinite(over.Wide)) || !(moves.Over > 0 && moves.Back > 0)))
+            {
+                throw new ArgumentException("A way over a back is for two legs: it starts at a place beside the seat, needs places for both feet and a time of its own, and its height and width are numbers.", nameof(seat));
+            }
+        }
+
+        foreach (var number in (ReadOnlySpan<float>)[moves.Down, moves.Up, moves.Over, moves.Back, moves.LeanDown, moves.LeanUp, seat.Pitch.Seconds, seat.Roll.Seconds, seat.Pitch.Share, seat.Roll.Share])
         {
             if (!(number >= 0 && float.IsFinite(number)) || seat.Pitch.Share > 1 || seat.Roll.Share > 1)
             {

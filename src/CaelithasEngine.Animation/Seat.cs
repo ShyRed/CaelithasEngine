@@ -36,13 +36,18 @@ public sealed record Seat
         Bone = bone;
     }
 
-    /// <summary>A rider's seat on a saddle: upright, the soles in the stirrups and the hands at the reins, where its <see cref="TackPlan"/> has them. Where one gets on and off is the game's to add.</summary>
+    /// <summary>
+    /// A rider's seat on a saddle: upright, the soles in the stirrups and the hands at the reins, where its <see cref="TackPlan"/> has them. One gets on and off over the back (<see cref="SeatOver"/>) at the left, or else at the right;
+    /// on a saddle without stirrups there is nothing to step into, and where one gets on is the game's to add.
+    /// </summary>
     /// <param name="tack">The tack.</param>
     /// <param name="seat">Which of its seats (<see cref="TackBundle.Seats"/>), for a back that carries two.</param>
     /// <exception cref="ArgumentOutOfRangeException">It has no such seat: nobody sits on a pack saddle.</exception>
     /// <example>
     /// <code>
-    /// var seat = Seat.Of(tack) with { Exits = [new SeatExit(new Vector3(0.9f, 0, 0), Vector3.UnitX)] };
+    /// // Only at the right, from a block of half a metre.
+    /// var seat = Seat.Of(tack);
+    /// seat = seat with { Exits = [seat.Exits[1] with { At = seat.Exits[1].At + new Vector3(0, 0.5f, 0) }] };
     /// </code>
     /// </example>
     public static Seat Of(TackBundle tack, int seat = 0)
@@ -54,7 +59,18 @@ public sealed record Seat
         }
 
         var at = tack.Seats[seat];
-        return new Seat(at.Bone, at.At) { Chest = 0, Pelvis = 0, Hands = [.. at.Hands.Select(static hand => new SeatHold(hand))], Feet = at.Feet };
+        var joint = tack.Skeleton.Bones[tack.Names.IndexOf(at.Bone)].Position.X;
+        return new Seat(at.Bone, at.At)
+        {
+            Chest = 0, Pelvis = 0, Hands = [.. at.Hands.Select(static hand => new SeatHold(hand))], Feet = at.Feet, Exits = at.Feet.IsEmpty ? [SeatExit.Ahead] : [Side(1), Side(-1)],
+        };
+
+        SeatExit Side(float side)
+        {
+            return new SeatExit(On(at.On.Stand), new Vector3(-side, 0, 0.45f)) { Over = new SeatOver(at.On.Clear, at.On.Wide) { Holds = [new SeatHold(On(at.On.Ahead)), new SeatHold(On(at.On.Front))] } };
+
+            Vector3 On(Vector3 left) => left with { X = ((left.X + joint) * side) - joint };
+        }
     }
 
     /// <summary>The bone it is on; null on a thing.</summary>
@@ -106,6 +122,19 @@ public readonly record struct SeatExit(Vector3? At, Vector3? Facing = null)
 {
     /// <summary>Right before the seat, with the back to it: the feet stay where they are.</summary>
     public static SeatExit Ahead => default;
+
+    /// <summary>How one gets on here with a leg over the back, as onto a horse; null, the default, for sitting down from before the seat. Such an exit has a place beside the seat (<see cref="At"/>), and the seat places for the feet (<see cref="Seat.Feet"/>).</summary>
+    public SeatOver? Over { get; init; }
+}
+
+/// <summary>A way onto what one sits astride, a horse, a dragon or a machine: one foot goes where it will be on the seat, up beside the back until that leg is straight, the other leg over what is behind the seat, and down. Off is the same way back.</summary>
+/// <remarks>Nobody needs to type it in for a saddle: <see cref="Seat.Of(TackBundle, int)"/> has it from the tack, measured.</remarks>
+/// <param name="Clear">How high what the leg passes behind the seat is over the seat's top, in metres: a croup, a cantle, a pack.</param>
+/// <param name="Wide">How far out the side reaches beside the seat, from its middle, in metres.</param>
+public sealed record SeatOver(float Clear, float Wide)
+{
+    /// <summary>What the hands hold on the way: the one of the side one gets on by first, such as a mane, then the other one, such as a pommel. Empty for none.</summary>
+    public ImmutableArray<SeatHold> Holds { get; init; } = [];
 }
 
 /// <summary>How a pelvis goes along with a seat that tips; the back takes up what it does, and the head stays upright.</summary>
@@ -127,6 +156,12 @@ public sealed record SeatMoves
 
     /// <summary>The same on the way up, before the hips leave the seat.</summary>
     public float LeanUp { get; init; } = 0.75f;
+
+    /// <summary>How long getting on with a leg over the back takes (<see cref="SeatExit.Over"/>), in seconds.</summary>
+    public float Over { get; init; } = 3.2f;
+
+    /// <summary>The same for getting off.</summary>
+    public float Back { get; init; } = 2.8f;
 }
 
 /// <summary>Whether there is room for somebody to stand, as of <c>PhysicsScene.HasRoom</c>.</summary>

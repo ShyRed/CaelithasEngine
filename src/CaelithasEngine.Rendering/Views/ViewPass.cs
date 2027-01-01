@@ -86,6 +86,12 @@ internal sealed class ViewContent
     // How far the GPU Scatter's instances draw (RenderingSettings.Scatter).
     public ScatterQuality ScatterQuality = ScatterQuality.High;
 
+    // RenderingSettings.DetailBias, clamped.
+    public float DetailBias;
+
+    // What one instance's bias makes of its switch heights: the two biases together are clamped, and DetailScale holds the first already.
+    public float SwitchScaleOf(float bias) => InstanceCull.SwitchScale(DetailBias, bias);
+
     // RenderingSettings.DetailBias as the factor on every switch distance, 2^-bias, clamped.
     public float DetailScale = 1;
 
@@ -270,6 +276,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly GpuStreaming _streaming;
     private readonly Mesh _fallback;
     private readonly MeshBuffer _meshes;
+    private readonly BiasedRows _biased;
+
+    // For the test that they come and go.
+    internal int BiasedRows => _biased.Count;
     private readonly InstancePool _pool;
     private readonly MaterialTable _materials;
 
@@ -325,6 +335,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _streaming = streaming;
         _fallback = fallback;
         _meshes = meshes;
+        _biased = new BiasedRows(meshes);
         _pool = pool;
         _materials = materials;
         _scene = scene;
@@ -421,13 +432,22 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
             UseMaterials(mesh);
 
-            // A posed one draws its shape's row, whose materials are its mesh's.
+            // A posed one draws its shape's row, whose materials are its mesh's; a rigid one with a bias a row with switches of its own.
+            var rigid = mesh;
             mesh = instance.Drawn;
+            if (mesh.Shape is not null)
+            {
+                mesh.SwitchScale = _content.SwitchScaleOf(instance.DetailBias);
+            }
+            else if (instance.DetailBias != 0 && mesh.IsResident)
+            {
+                mesh = _biased.RowFor(mesh, instance.DetailBias, _content.SwitchScaleOf(instance.DetailBias), _frame);
+            }
 
             // A loaded mesh gets its row when it arrives on the main thread; until then it draws as the fallback.
             // A Foliage mesh sways, so it draws with the foliage and never feeds the Hi-Z pyramid.
             var record = new InstanceRecord(
-                default, doubleQuat.Identity, 1, mesh.Row >= 0 ? mesh.Row : _fallback.Row, instance.Albedo, foliage: mesh.VertexKind == VertexKind.Foliage);
+                default, doubleQuat.Identity, 1, mesh.Row >= 0 ? mesh.Row : _fallback.Row, instance.Albedo, foliage: rigid.VertexKind == VertexKind.Foliage);
             if (!record.Same(instance.Written))
             {
                 _pool.Write(instance.Slot, record);
@@ -435,6 +455,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             }
         }
 
+        _biased.Sweep(_frame);
         var rows = _meshes.Rows;
         foreach (var group in groups)
         {

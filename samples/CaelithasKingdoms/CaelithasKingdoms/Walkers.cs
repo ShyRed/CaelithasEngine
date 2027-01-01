@@ -105,8 +105,8 @@ public readonly record struct HindPlace(double Bearing, double Metres, double Wi
     /// <summary>In the open meadow, where the grass is short.</summary>
     public static HindPlace Usual { get; } = new(165, 24);
 
-    /// <summary>Where the horse grazes: on the way to the tower, and not far from it.</summary>
-    public static HindPlace Horses { get; } = new(48, 46, 11);
+    /// <summary>Where the horse grazes: in sight of the tower, and some 40 m from the one that waits there.</summary>
+    public static HindPlace Horses { get; } = new(25, 44, 11);
 }
 
 /// <summary>The walkers' rules, shared by all who host them: who they are and where they begin.</summary>
@@ -144,7 +144,7 @@ public sealed class WalkerRules
             : i < count + hinds ? WalkerBody.Of(AnimalRecipe.From(AnimalPlan.RedDeerHind, height: 1.05f, seed.At((ulong)i)), context)
 
             // All of one body, but each with a mind of its own.
-            : WalkerBody.Of(HomeHorse.Recipe, context) with { Seed = seed.At((ulong)i) })];
+            : WalkerBody.Of(HomeHorse.Grazing, context) with { Seed = seed.At((ulong)i) })];
         Walkers = new Snapshots<WalkerState>(count + hinds + horses);
         Player = new Snapshots<PlayerState>(1);
     }

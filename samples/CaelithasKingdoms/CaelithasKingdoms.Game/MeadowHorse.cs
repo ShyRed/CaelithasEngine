@@ -9,13 +9,13 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
-// A horse that grazes in the meadow: what its rules say it does, by its clips, its neck, its ears and its hair. All of them show the same WholeHorse. Owned by the main thread. A Frame allocates nothing once it is made.
+// A horse that grazes in the meadow: what its rules say it does, by its clips, its neck, its ears and its hair. It wears no tack. Owned by the main thread. A Frame allocates nothing once it is made.
 internal sealed class MeadowHorse(GameContext game, WholeHorse horse, WalkerBody body) : IDisposable
 {
     private const float HoofRadius = 0.1f;
 
     // From its hooves to its ears, as it stands.
-    private const double Tall = 1.19 * WholeHorse.Height;
+    private readonly double _tall = 1.19 * horse.Kind.Height;
 
     private static readonly ImmutableArray<double> Often = Resting.Often(WalkerHerds.Horses);
 
@@ -35,24 +35,28 @@ internal sealed class MeadowHorse(GameContext game, WholeHorse horse, WalkerBody
     public ReadOnlySpan<MeshInstance?> Parts => _shown is { } shown ? shown.Parts : default;
 
     // Each Frame until it is made.
-    public bool Make()
+    public void Make()
     {
-        _fitting ??= horse.Drive();
-        if (_driver is null && horse.IsReady && _fitting is { IsCompleted: true } && horse.Hair is { } hair)
+        if (_driver is not null)
         {
-            _driver = _fitting.GetAwaiter().GetResult();
-            _grazing = new Grazing(GrazingPlan.Horse, hair.Skeleton, hair.Names, body.Seed, WholeHorse.Height);
-            _rest = new RestMovements(hair.Skeleton, hair.Names, Resting.Horse, body.Seed);
+            return;
         }
 
-        return _driver is not null;
+        horse.Make();
+        _fitting ??= horse.Drive();
+        if (horse.IsReady && _fitting is { IsCompleted: true } && horse.Hair is { } hair)
+        {
+            _driver = _fitting.GetAwaiter().GetResult();
+            _grazing = new Grazing(GrazingPlan.Horse, hair.Skeleton, hair.Names, body.Seed, horse.Kind.Height);
+            _rest = new RestMovements(hair.Skeleton, hair.Names, Resting.Horse, body.Seed);
+        }
     }
 
-    // stops: how small on the screen its hair no longer swings.
+    // level: how small on the screen its hair no longer swings, and how long it keeps its finer Detail Levels.
     [HotPath]
-    public void Show(in WalkerState now, ISurface ground, Camera camera, FrameId frame, float stops)
+    public void Show(in WalkerState now, ISurface ground, Camera camera, FrameId frame, in QualityLevel level)
     {
-        var driver = _driver!;
+        var (driver, stops) = (_driver!, level.SwingHeight);
         if (stops != _stops)
         {
             (_loose, _stops) = (horse.Swing(body.Seed, stops), stops);
@@ -70,11 +74,13 @@ internal sealed class MeadowHorse(GameContext game, WholeHorse horse, WalkerBody
         var at = new UniversePosition(frame, pose.Origin);
         if (_loose is { } loose)
         {
-            loose.ScreenHeight = (float)(Tall / (2 * Math.Max((camera.Position.Offset - pose.Origin).Length(), 0.1) * Math.Tan(camera.VerticalFieldOfView / 2)));
+            loose.ScreenHeight = (float)(_tall / (2 * Math.Max((camera.Position.Offset - pose.Origin).Length(), 0.1) * Math.Tan(camera.VerticalFieldOfView / 2)));
             loose.Apply(pose, motion.Direction * -9.81, game.Rendering.WindAt(at), seconds);
         }
 
-        (_shown ??= horse.Show()).Put(at, pose);
+        var shown = _shown ??= horse.Show();
+        shown.DetailBias = level.FigureBias;
+        shown.Put(at, pose);
         foreach (ref readonly var hoof in driver.Feet)
         {
             if (hoof.IsDown)

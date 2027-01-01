@@ -144,8 +144,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
     private static readonly ImmutableArray<double> Often = Resting.Often(WalkerHerds.Hinds);
 
     private readonly Figures _walkers;
-    private readonly WholeHorse? _horse;
-    private readonly MeadowHorse[] _horses = [];
+    private MeadowHorse[] _horses = [];
     private readonly FlatMap _map;
     private DawnScene? _scene;
     private int _morning;
@@ -158,12 +157,6 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         // Two Ticks ago, so that there is a newer state to blend towards even when a Tick starts late.
         _delay = 2 * game.Time.TimestampFrequency / game.Authority.TicksPerSecond;
         _walkers = new Figures(game, rules.Bodies[..(rules.StoneCount + rules.HindCount)]);
-        if (rules.HorseCount > 0)
-        {
-            var horse = _horse = new WholeHorse(game);
-            _horses = [.. rules.Bodies[_walkers.Count..].Select(body => new MeadowHorse(game, horse, body))];
-        }
-
         _map = new FlatMap(rules.World.Point, rules.World.Ground.Radius);
     }
 
@@ -177,7 +170,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
     public int CountShown => IsShown ? _walkers.Count + _horses.Length : 0;
 
     // Whether every stone and every animal has its mesh.
-    public bool IsMade => _walkers.IsMade && _horse is not { IsReady: false };
+    public bool IsMade => _walkers.IsMade && _horses.Length == _rules.HorseCount && Array.TrueForAll(_horses, static horse => horse.Pose is not null);
 
     // A walker's stones as the renderer has them, an animal's one body, or a horse's body, hair and eyes; null is one that isn't drawn.
     public ReadOnlySpan<MeshInstance?> StonesOf(int walker) => walker < _walkers.Count ? _walkers[walker].Stones : _horses[walker - _walkers.Count].Parts;
@@ -198,7 +191,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         }
 
         _walkers.Make();
-        _horse?.Make();
+        MakeHorses(scene);
         if (!IsShown)
         {
             Clear();
@@ -236,11 +229,29 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         }
     }
 
+    // The scene's, which the ride takes its own from too.
+    private void MakeHorses(DawnScene scene)
+    {
+        if (_horses.Length < _rules.HorseCount)
+        {
+            // No lambda: what it captures would be allocated in each Frame, also once they are there.
+            _horses = new MeadowHorse[_rules.HorseCount];
+            for (var i = 0; i < _horses.Length; i++)
+            {
+                _horses[i] = new MeadowHorse(_game, scene.Horses.Grazing, _rules.Bodies[_walkers.Count + i]);
+            }
+        }
+
+        foreach (var horse in _horses)
+        {
+            horse.Make();
+        }
+    }
+
     public void Dispose()
     {
         Clear();
         _walkers.Dispose();
-        _horse?.Dispose();
     }
 
     private void Tell(DawnScene scene, bool isPlaying, long timestamp)
@@ -278,14 +289,14 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
     [HotPath]
     private void Draw(MeadowHorse horse, in WalkerState now, DawnScene scene)
     {
-        if (!horse.Make())
+        if (horse.Pose is null)
         {
             return;
         }
 
         var camera = scene.View!.Camera;
         var frame = camera.Position.Frame;
-        horse.Show(now, _rules.World.Ground, camera, frame, QualityLevel.Of(scene.DrawnGraphics).SwingHeight);
+        horse.Show(now, _rules.World.Ground, camera, frame, QualityLevel.Of(scene.DrawnGraphics));
         scene.Player.PutWalker(now.Walker.Id, _rules.Bodies[now.Walker.Id].Physics, new UniversePosition(frame, horse.Pose!.Origin), horse.Pose.Axes);
     }
 

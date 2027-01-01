@@ -80,6 +80,8 @@ On the RTX 5090 at 2560 × 1440, standing in the meadow in a wind of 7 m/s, with
 - **Strips don't push each other,** and hair doesn't meet a saddle or a rider yet.
 
 
+- **Fine notches along the top of the crest,** from about a metre away, where the strips begin that fall to the other side. Starting them farther over made it worse, as they then stood off the narrow crest. It needs another way for strips to begin.
+
 ## Tests
 
 `HairTests` (`Slow`): the horse's real strips against her real skin, standing in the wind and in three gaits, and the donkey's mane. `HairGeneratorTests`: the same bits twice, lighter from level to level, a part that is missing is refused.

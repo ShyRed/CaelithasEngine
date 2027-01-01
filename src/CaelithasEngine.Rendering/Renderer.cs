@@ -1975,7 +1975,8 @@ public sealed unsafe partial class Renderer : IDisposable
                 grass.Cards = CardDistances.Of(_settings.Value.Scatter);
             }
 
-            _content.DetailScale = MathF.Pow(2, -Math.Clamp(_settings.Value.DetailBias, -2, 3));
+            _content.DetailBias = Math.Clamp(_settings.Value.DetailBias, -2, 3);
+            _content.DetailScale = MathF.Pow(2, -_content.DetailBias);
             _content.FarSwitchScale = MathF.Pow(2, Math.Clamp(_settings.Value.FarDetailBias, 0, 3));
             _content.PlainImpostors = _settings.Value.PlainImpostors;
             _content.HexTiling = _settings.Value.HexTiling;

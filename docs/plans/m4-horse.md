@@ -48,7 +48,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 - **The rider hangs on the horse's pose,** not beside it on a clock of their own. The hips follow the seat with a share and a delay for each axis; the back takes most of it up, so the head stays calm.
 - **Hands and feet** go to places on the horse by `Reach`. It refuses legs today, as feet would leave the ground; for somebody seated it may not.
-- **On and off** is a way worked out between an exit and the seat, not a clip, so that it fits every height; getting onto the horse adds a Montage of its own, as a leg goes over its back. Off goes where `HasRoom` allows, else by another exit.
+- **On and off** is a way worked out between an exit and the seat, not a clip, so that it fits every height, over a horse's back too ([built](../design/seats.md#over-a-back); a Montage of its own was planned and isn't needed). Off goes where `HasRoom` allows, else by another exit.
 - **Who sits where** is the Authority's to say, one to a Seat. The Seat names what the input goes to; a bench names nothing. The rider's Character leaves the scene meanwhile, and `Herd.Lead` already takes a ridden member.
 
 ## The ride

@@ -87,7 +87,7 @@ A `Reach` bends a few bones so that their end gets to a place: a muzzle to the g
 
 The sample's hinds use it (`Grazing`): while the habit is "graze" or "step on" the muzzle is in the grass 0.75 to 0.9 of her height ahead, head upright, and bites 54 times a minute, a few times at each tuft. **The place follows from the neck, not the neck from the place:** `Reach.Stretched` says where the muzzle gets to at the grass's height with the neck nearly straight from withers to nape, as on photographs, and how she tilts her head makes it nearer or farther. A place chosen first, 0.74 to 0.82 ahead, folded the neck by up to 70 degrees in its middle, more where the ground rises. Their shoulders don't come down as real ones do, so on bare ground the muzzle would end a hand's breadth above it.
 
-**The sample's horse** grazes by the same parts and other numbers (`GrazingPlan.Horse`, `WalkerHerds.Horses`, `Resting.Horse`), one by default on the way to the tower, up to four with `--horses`. It knows people: it looks up at who comes within 7 m and goes on eating, and never flees.
+**The sample's horse** grazes by the same parts and other numbers (`GrazingPlan.Horse`, `WalkerHerds.Horses`, `Resting.Horse`), one by default in sight of the tower, up to four with `--horses`. It is the home's second horse, darker and a little smaller than the one that waits saddled, with its mane to the other side (`HorseKind`; the maintainer: "Two horses", 2027-01-01), and wears no tack. It knows people: it looks up at who comes within 7 m and goes on eating, and never flees.
 
 | What | Found | Its |
 | --- | --- | --- |
