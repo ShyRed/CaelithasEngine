@@ -309,9 +309,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         Advance(seconds);
         if (_rides is { } mount && _eyes is { } eyes)
         {
-            if (Math.Abs(mount.Speed) > 0.3 || seat.Sight.ComesBack)
+            if (Math.Abs(mount.Speed) > 0.3 || seat.Sight.IsFree)
             {
-                eyes.ComeRound(mount.ViewHeading, seconds, after: seat.Sight.ComesBack ? 0 : 1.5, takes: seat.Sight.ComesBack ? 0.5 : 0.8);
+                eyes.ComeRound(mount.ViewHeading, seconds, after: seat.Sight.ComesAfter(1.5), takes: seat.Sight.ComesBack ? 0.5 : 0.8);
             }
 
             eyes.Follow(new UniversePosition(mount.Position.Frame, seat.OnSaddle), mount.Up, null, seconds);

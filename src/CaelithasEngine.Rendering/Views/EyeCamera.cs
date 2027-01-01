@@ -182,13 +182,13 @@ public sealed class EyeCamera
     /// <summary>Comes round softly to face a way, such as where a horse goes that one rides, once nobody has turned it for a while (<see cref="LookBy"/>). Call it each Frame; it does nothing for somebody who looks elsewhere.</summary>
     /// <param name="heading">The way, along the ground or not, of any length.</param>
     /// <param name="seconds">The Frame's time.</param>
-    /// <param name="after">How long it waits after mouse or stick turned it, in seconds.</param>
+    /// <param name="after">How long it waits after mouse or stick turned it, in seconds; infinite for it to stay as it is.</param>
     /// <param name="takes">How long it takes for most of the way, in seconds.</param>
-    /// <exception cref="ArgumentOutOfRangeException">A time isn't finite or is below 0, or it takes none.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A time is below 0 or no number, the Frame's or what it takes isn't finite, or it takes none.</exception>
     [HotPath]
     public void ComeRound(double3 heading, double seconds, double after = 1.5, double takes = 0.8)
     {
-        if (!(seconds >= 0 && after >= 0 && takes > 0 && double.IsFinite(seconds + after + takes)))
+        if (!(seconds >= 0 && after >= 0 && takes > 0 && double.IsFinite(seconds + takes)))
         {
             throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Coming round takes finite times of 0 seconds or more.");
         }

@@ -74,18 +74,12 @@ public sealed class PacesTests
     {
         using var scene = Hall();
         var (body, paces, sight) = (scene.AddLongBody(new UniversePosition(default, default), North, new LongBodySettings { Will = 0.7f }), new Paces(new PacePlan([1.5f, 3.3f])) { Pace = 2 }, new SightSteering());
-        var (looks, most) = (0.0, 0.0);
+        var (looks, still, most) = (0.0, 0.0, 0.0);
         Go(2, 0, isFree: false);
         Go(0.4, 150 / 0.4, isFree: true);
         Go(2, 0, isFree: true);
         Assert.Equal(150, looks, 1.0);
-        for (var i = 0; i < 120; i++)
-        {
-            // As a camera comes round to where the body faces, and only as long as it is asked to.
-            looks += sight.ComesBack ? -looks * 0.08 : 0;
-            Go(1 / 60.0, 0, isFree: false);
-        }
-
+        Go(2, 0, isFree: false);
         Assert.False(sight.IsFree);
         Assert.InRange(looks, 0, 3.1);
         Assert.InRange(most, 0, 3.1);
@@ -102,7 +96,9 @@ public sealed class PacesTests
         {
             for (var i = 0; i < Math.Round(seconds * 60); i++)
             {
-                looks += turns / 60;
+                // As a camera comes round to where the body faces, and only when it is asked to.
+                still = turns == 0 ? still + (1 / 60.0) : 0;
+                looks += (turns / 60) - (still >= sight.ComesAfter(1.5) ? looks * 0.08 : 0);
                 var (sin, cos) = Math.SinCos(looks * Math.PI / 180);
                 body.Input = paces.Steer(sight.WayOf(new float2(right, 1), new double3(-sin, -0.1, cos), body.Heading, new double3(0, 1, 0), isFree), body.Heading);
                 scene.Advance(TimeSpan.FromSeconds(1 / 60.0));

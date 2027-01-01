@@ -38,7 +38,7 @@ public sealed class EyeCameraTests
         Assert.Equal(85 * Degree, mouse.Pitch, 1e-9);
     }
 
-    // Somebody rides to the east and last looked north. For a second and a half nothing happens, then the view comes round and never past it, at any rate of Frames; and a touch of the mouse stops it.
+    // Somebody rides to the east and last looked north. For a second and a half nothing happens, then the view comes round and never past it, at any rate of Frames; and a touch of the mouse stops it, for as long as it is to.
     [Theory]
     [InlineData(30)]
     [InlineData(240)]
@@ -58,6 +58,8 @@ public sealed class EyeCameraTests
         Assert.All(turned.Zip(turned.Skip(1)), static pair => Assert.InRange(pair.Second - pair.First, -1e-9, 12));
         eyes.LookBy(new float2(-900, 0), default, 1.0 / rate);
         eyes.ComeRound(east, 1.0 / rate);
+        eyes.LookBy(default, default, 5);
+        eyes.ComeRound(east, 5, after: double.PositiveInfinity);
         Assert.InRange(double3.Dot(North, eyes.Heading), 0.999999, 1.000001);
     }
 

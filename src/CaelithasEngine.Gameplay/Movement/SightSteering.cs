@@ -16,7 +16,7 @@ namespace CaelithasEngine.Gameplay.Movement;
 /// // Each Frame:
 /// var way = sight.WayOf(input.Value(Move), eyes.Heading, boat.Heading, eyes.Up, input.Held(LookFreely));
 /// boat.Input = paces.Steer(way, boat.Heading);
-/// eyes.ComeRound(boat.Heading, seconds, after: sight.ComesBack ? 0 : 1.5);
+/// eyes.ComeRound(boat.Heading, seconds, after: sight.ComesAfter(1.5));
 /// </code>
 /// </example>
 public sealed class SightSteering
@@ -33,6 +33,10 @@ public sealed class SightSteering
 
     /// <summary>Whether they have stopped looking freely, and the view is to come back to where the body faces.</summary>
     public bool ComesBack { get; private set; }
+
+    /// <summary>How long the view is to wait, after they turned it, before it comes round to where the body faces: for ever while they look freely, however still they hold it, and not at all once they stop.</summary>
+    /// <param name="otherwise">How long while they neither look freely nor have just stopped, in seconds.</param>
+    public double ComesAfter(double otherwise) => _isFree ? double.PositiveInfinity : ComesBack ? 0 : otherwise;
 
     /// <summary>The way they mean in this Frame.</summary>
     /// <param name="move">What their keys or stick say: x to the right and y ahead.</param>
