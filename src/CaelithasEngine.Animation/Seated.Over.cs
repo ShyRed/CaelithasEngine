@@ -197,7 +197,7 @@ public sealed partial class Seated
             {
                 var (low, high) = (Math.Clamp(along, 0, 1), Math.Clamp(along - 1, 0, 1));
                 var tips = Mix(1, TipsChest, 0);
-                var pitch = (Mix(0.9f, 1, 0.35f) * ahead) + (Mix(-Seat.Pelvis, Seat.Chest, 0) * share) + (_pitch.Value * share * tips) + (Mix(1, -GivesChest, 0) * _gives);
+                var pitch = (Mix(0.9f, 1, 0.35f) * ahead) + (Mix(-Seat.Pelvis, Seat.Chest, 0) * share) + (Seat.Give is null ? _pitch.Value * share * tips : 0) + Mix(_gives, _leans, 0);
                 _deltas[i] = Quaternion.Normalize(facing * About(new Vector3(pitch, 0, (Mix(1, 0.6f, 0.1f) * aside) + (_roll.Value * share * tips))));
 
                 float Mix(float pelvis, float chest, float head) => ((pelvis + ((chest - pelvis) * low)) * (1 - high)) + (head * high);

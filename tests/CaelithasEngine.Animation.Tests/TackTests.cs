@@ -219,6 +219,54 @@ public sealed class TackTests
         Assert.InRange(head.Most, 0, 20);
     }
 
+    // At a walk, a trot and a canter a rider's head goes on evenly: it never nods ahead and back like a pigeon's, by the numbers the maintainer's eye asked for, and goes up and down less than the saddle.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Apply_InEveryGait_KeepsTheRidersHeadFromNodding()
+    {
+        var recipe = AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
+        var horse = new AnimalGenerator().Generate(recipe, Fresh());
+        var tack = new TackGenerator().Generate(new TackRecipe(recipe, TackPlan.Riding), Fresh());
+        var human = new HumanGenerator().Generate(HumanRecipe.From(1.75f, Seed.From(7)), Fresh());
+        foreach (var (speed, most) in ((double, double)[])[(1.5, 0.016), (3.3, 0.01), (4.5, 0.02)])
+        {
+            var strides = new StrideClips(horse.Skeleton, horse.Names);
+            foreach (var (name, pace) in ((string, float)[])[("walk", 1.5f), ("trot", 3.3f), ("canter", 4.5f)])
+            {
+                strides.Add(pace, HairTests.Clip("horse-" + name));
+            }
+
+            var (driver, mount) = (new GaitDriver(horse.Skeleton, strides), new Pose(tack.Skeleton));
+            var (rider, pose, stands) = (new Rider(human.Skeleton, human.Names, tack), new Pose(human.Skeleton), new Pose(human.Skeleton));
+            var (ground, up, way) = (new HillySurface(6_371_000, height: 0, length: 22), new double3(0, 1, 0), new double3(0, 0, 1));
+            var (ahead, high, seat) = ((Least: double.MaxValue, Most: double.MinValue), (Least: double.MaxValue, Most: double.MinValue), (Least: double.MaxValue, Most: double.MinValue));
+            rider.Seated.Put();
+            for (var frame = 0; frame < 480; frame++)
+            {
+                up = (up + (way * (speed / 60 / 6_371_000))) / (up + (way * (speed / 60 / 6_371_000))).Length();
+                way -= up * double3.Dot(way, up);
+                way /= way.Length();
+                driver.Advance(ground, new CreatureMotion(up, way, speed), 1 / 60.0);
+                mount.Follow(driver.Pose, horse.Skeleton.Bones.Length);
+                pose.Follow(stands, stands.Bones.Length);
+                rider.Apply(pose, mount, null, 1 / 60.0);
+                if (frame >= 240)
+                {
+                    var head = pose.Place(human.Skeleton.Head, default, Quaternion.Identity).Position;
+                    ahead = Wider(ahead, double3.Dot(head - driver.Pose.Origin, way));
+                    high = Wider(high, head.Length());
+                    seat = Wider(seat, mount.Place(tack.Names.IndexOf(tack.Seats[0].Bone), tack.Seats[0].At, Quaternion.Identity).Position.Length());
+                }
+            }
+
+            TestContext.Current.TestOutputHelper?.WriteLine($"At {speed} m/s the head goes {(ahead.Most - ahead.Least) * 1000:F0} mm ahead and back and {(high.Most - high.Least) * 1000:F0} up and down, the saddle {(seat.Most - seat.Least) * 1000:F0}.");
+            Assert.InRange(ahead.Most - ahead.Least, 0, most);
+            Assert.InRange(high.Most - high.Least, 0, 0.95 * (seat.Most - seat.Least));
+        }
+
+        static (double Least, double Most) Wider((double Least, double Most) range, double to) => (Math.Min(range.Least, to), Math.Max(range.Most, to));
+    }
+
     // A rider whose right hand is busy has both reins in the left one, and lays them down where the plan has them once they get off. Nothing of it allocates.
     [Fact]
     [Trait("Category", "Slow")]

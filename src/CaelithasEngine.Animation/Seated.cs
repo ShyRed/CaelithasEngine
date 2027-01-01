@@ -70,9 +70,13 @@ public sealed partial class Seated
     // How much of what the pelvis tips goes on into the chest.
     private const float TipsChest = 0.3f;
 
-    // How far the pelvis rolls at most as the back gives, in radians, and how much of that the chest goes the other way.
+    // How far the pelvis rolls at most as the back gives, and how far the chest leans against it, in radians; and how far the head stays behind or ahead of a seat that is pushed, in metres.
     private const float MostGive = 0.2f;
-    private const float GivesChest = 0.8f;
+    private const float MostLean = 0.3f;
+    private const float MostSway = 0.06f;
+
+    // How often a second the head would swing ahead and back by itself.
+    private const float SwaysRate = 0.45f;
 
     // How quickly it goes over into the other way when somebody changes their mind, a second, and after how many seconds nothing is left of the old one.
     private const double Yields = 6;
@@ -122,6 +126,14 @@ public sealed partial class Seated
     private Tip _roll;
     private Spring _give;
     private float _gives;
+    private Spring _sways;
+    private double _went;
+    private double3 _was;
+    private float _leans;
+
+    // How far ahead the head comes for each radian that the pelvis rolls, and that the chest leans, in metres.
+    private readonly float _byPelvis;
+    private readonly float _byChest;
     private readonly Vector3[] _pulls = new Vector3[2];
 
     private readonly float[] _feet = new float[2];
@@ -180,6 +192,16 @@ public sealed partial class Seated
         // The back's bones that there are share what is between pelvis and chest, and those above it what is between chest and head.
         Share([HumanoidBones.Spine, HumanoidBones.Chest, HumanoidBones.UpperChest], 0);
         Share([HumanoidBones.Neck, HumanoidBones.Head], 1);
+        // Down the back from the head: how much each bone's turn carries it ahead, for what turns with the pelvis and what with the chest.
+        for (int above = skeleton.Head, bone; above > 0; above = bone)
+        {
+            bone = bones[above].Parent;
+            var (arm, along) = (bones[above].Position.Y - (bone == 0 ? middle.Y : bones[bone].Position.Y), Math.Max(_along[bone], 0));
+            var (low, neck) = (Math.Clamp(along, 0, 1), 1 - Math.Clamp(along - 1, 0, 1));
+            _byPelvis += arm * (1 - low) * neck;
+            _byChest += arm * low * neck;
+        }
+
         for (var side = 0; side < 2 && (seat.Hands.Length > side || (seat.Hands.IsEmpty && seat.Pose is null)); side++)
         {
             _arms[side] = Arm(skeleton, names, isLeft: side == 0);
@@ -521,11 +543,23 @@ public sealed partial class Seated
         if (Seat.Give is { } give)
         {
             // The trunk lags behind by so much; the little that saddle and clothes give, the hips do.
-            _give.Advance((place + Turned(axes, Wide(Seat.At))).Length(), give, seconds, _begins);
+            _give.Advance((place + Turned(axes, Wide(Seat.At))).Length(), give.Rate, give.Damping, seconds, _begins);
             sits.Y += give.Lift * MathF.Tanh(_give.Behind * 0.4f / MathF.Max(give.Lift, 1e-4f)) * moment.Hips;
         }
 
-        _gives = Seat.Give is { } rolls ? MathF.Tanh(_give.Behind * rolls.Roll / MostGive) * MostGive * moment.Hips : 0;
+        (_gives, _leans) = (0, 0);
+        if (Seat.Give is { } gives)
+        {
+            // The pelvis rolls as the trunk lags, and as the seat tips. By how far that carries the head off, and by how far the seat is pushed from under it, the chest leans the other way.
+            var at = place + Turned(axes, Wide(Seat.At));
+            _went = _begins ? 0 : _went + double3.Dot(at - _was, Turned(pose.Axes, Wide(Vector3.Transform(Vector3.UnitZ, yaw))));
+            _was = at;
+            _sways.Advance(_went, SwaysRate, 0.7f, seconds, _begins);
+            _gives = ((MathF.Tanh(_give.Behind * gives.Roll / MostGive) * MostGive) + _pitch.Value) * moment.Hips;
+            var stays = MathF.Tanh(_sways.Behind * gives.Steady / (MostSway * _size)) * MostSway * _size * moment.Hips;
+            _leans = _byChest > 0.05f * _size ? Math.Clamp((stays - (_byPelvis * _gives)) / _byChest, -MostLean, MostLean) : 0;
+        }
+
         if (_begins)
         {
             Begin(pose, ground, yaw, sits, frame);
@@ -759,7 +793,7 @@ public sealed partial class Seated
                 var (low, high) = (Math.Clamp(along, 0, 1), Math.Clamp(along - 1, 0, 1));
                 var tips = Mix(1, TipsChest, 0);
                 var pitch = Mix(LeanAtPelvis, 1, LeanAtHead) * lean;
-                pitch += (Mix(-Seat.Pelvis, Seat.Chest, 0) * moment.Hips) + (tipsAhead * tips) + (Mix(1, -GivesChest, 0) * _gives);
+                pitch += (Mix(-Seat.Pelvis, Seat.Chest, 0) * moment.Hips) + (Seat.Give is null ? tipsAhead * tips : 0) + Mix(_gives, _leans, 0);
                 _deltas[i] = Quaternion.Normalize(facing * About(new Vector3(pitch, 0, tipsAside * tips)));
 
                 float Mix(float pelvis, float chest, float head) => ((pelvis + ((chest - pelvis) * low)) * (1 - high)) + (head * high);
@@ -1021,19 +1055,29 @@ public sealed partial class Seated
     {
         private double _seat;
         private double _speed;
+        private bool _isNew;
 
         public float Behind;
 
-        public void Advance(double seat, SeatGive give, double seconds, bool begins)
+        public void Advance(double seat, double rate, double damping, double seconds, bool begins)
         {
-            if (begins || seconds <= 0 || Math.Abs(seat - _seat) > 1)
+            if (begins)
             {
-                (_speed, Behind, _seat) = (begins ? 0 : _speed, begins ? 0 : Behind, begins ? seat : _seat);
+                (_speed, Behind, _seat, _isNew) = (0, 0, seat, true);
                 return;
             }
 
+            // So far in one Frame is no movement: the seat was put elsewhere.
+            if (seconds <= 0 || Math.Abs(seat - _seat) > 2)
+            {
+                _seat = seat;
+                return;
+            }
+
+            // On a seat that goes already they go as fast.
             var goes = (seat - _seat) / seconds;
-            var (pull, loss) = (Math.Tau * give.Rate, Math.Min(give.Damping, 0.999));
+            (_speed, _isNew) = (_isNew ? goes : _speed, false);
+            var (pull, loss) = (Math.Tau * rate, Math.Min(damping, 0.999));
             var (dies, swings) = (pull * loss, pull * Math.Sqrt(1 - (loss * loss)));
             var (off, speed) = ((double)Behind, _speed - goes);
             var (sin, cos) = Math.SinCos(swings * seconds);
