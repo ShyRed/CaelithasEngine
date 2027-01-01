@@ -60,6 +60,30 @@ The same GPU and driver with main at 7741a3c7, after every shader stage got a mo
 
 The turn's slow Frames are the shadows': their p95 is 6.1 to 8.2 ms there, as the cached maps scroll and redraw, and 1.4 to 2.2 while standing in the forest.
 
+## A turn on the spot
+
+What the cached shadow maps redraw in the fast turn, counted cell by cell by its cause at Low ([#229](https://github.com/ShyRed/CaelithasEngine/issues/229), [#747](https://github.com/ShyRed/CaelithasEngine/issues/747)). These are **counts, not times,** taken on an RTX 5090 on 2027-01-01. The table's are at a fixed clock step of 1/30 s, 240 Frames a window and the same poses for each; those of the twelve turns and of boxes around the camera came before, at some 30 or 60 Frames a second by the clock. The integrated GPU hasn't run it yet.
+
+- **The boxes swing.** A cascade's box lies around its slice's sphere, whose centre is a whole slice length ahead of the camera in the sample's View. At 60° a second every box moves by 40% of its width each second, and its strips were 85 to 88% of the shadow triangles. All three maps scrolled in the same Frame in 71 and 77 Frames of 240.
+- **The terrain's Nodes don't do it,** as #229 had it: in twelve full turns at four places, at 720, 1440 and 2160 lines, none came or went. They do while walking, by distance: in few Frames, but heavy ones.
+- **The mend:** steps of 48 texels instead of 16, and out of phase. All three maps scroll in the same Frame in 2 and 5 Frames of 240, and there is a third of the strips.
+
+Shadow triangles a Frame, thousands, p50 / p95:
+
+| Place, state | Before | After |
+| --- | --- | --- |
+| `close`, turning 60° a second | 597 / 1,177 | 253 / **654** |
+| `interior`, turning 60° a second | 543 / 1,064 | 227 / **678** |
+| `interior`, at 4.5 m/s and turning 40° a second | 457 / 1,189 | 251 / 701 |
+| `interior`, straight on at 4.5 m/s | 150 / 439 | 147 / 341 |
+| `close`, standing | 79 / 264 | 77 / 256 |
+| `interior`, standing | 78 / 222 | 81 / 240 |
+
+**What else was counted, and left:**
+
+- **Boxes around the camera** make a turn free, but move where the near maps end. With 1296² maps the middle one reaches 96 m ahead instead of 135, and the front of the forest at `edge` loses the shade its crowns cast on themselves. With 1808² it gains some, but a whole redraw for the sun draws 1.6 times the triangles, which standing pays for: twice the triangles at p95 at `close`. It would take whole redraws that fill only what is in view. Maps of unequal sizes need a shader change, as the cascades are layers of one image that wraps by its sampler.
+- **One cascade a Frame, by turns,** was worse than phases: 897 and 717 at p95 in the two turns. It draws the strips along both axes in the same Frame, and scrolls more often.
+
 ## What else shows
 
 - **Outside the forest** a Frame costs 0.2 to 1.1 ms more at p95 than at 67c66416, and 2.5 more walking at `edge`, one round of which was 1.2 better. In between came the flat cloud layer, which cost 0.60 to 0.89 ms at p50 when it was added ([nature-results-sky.md](nature-results-sky.md)), and the forest's closed edge ([nature-results-forest.md](nature-results-forest.md)). This run didn't split them.
