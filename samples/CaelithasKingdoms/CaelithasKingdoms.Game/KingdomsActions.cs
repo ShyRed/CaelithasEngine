@@ -32,6 +32,9 @@ internal static class KingdomsActions
     /// <summary>Run while held.</summary>
     public static readonly ButtonAction Sprint = new(OnFoot, "Sprint", Key.ShiftLeft, PadButton.LeftStick);
 
+    /// <summary>While held, looks around without steering there, from whatever the player rides; on letting go the view comes back.</summary>
+    public static readonly ButtonAction LookFreely = new(OnFoot, "LookFreely", MouseButton.Right, PadButton.LeftShoulder);
+
     /// <summary>On a horse: one gait faster for each press, as sprinting is on foot.</summary>
     public static readonly ButtonAction Faster = new(OnFoot, "Faster", Key.ShiftLeft);
 

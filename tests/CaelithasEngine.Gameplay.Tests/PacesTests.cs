@@ -67,6 +67,52 @@ public sealed class PacesTests
         }
     }
 
+    // At a trot its rider holds what lets them look freely and looks back over the shoulder by 150 degrees, with ahead still held: it goes on as it went. They let go and the view comes back: it doesn't swing either. Then the way is where they
+    // look again. To a side it turns from where it faces, also while they look back.
+    [Fact]
+    public void WayOf_LookingBackFreely_KeepsTheWayUntilTheViewIsBack()
+    {
+        using var scene = Hall();
+        var (body, paces, sight) = (scene.AddLongBody(new UniversePosition(default, default), North, new LongBodySettings { Will = 0.7f }), new Paces(new PacePlan([1.5f, 3.3f])) { Pace = 2 }, new SightSteering());
+        var (looks, most) = (0.0, 0.0);
+        Go(2, 0, isFree: false);
+        Go(0.4, 150 / 0.4, isFree: true);
+        Go(2, 0, isFree: true);
+        Assert.Equal(150, looks, 1.0);
+        for (var i = 0; i < 120; i++)
+        {
+            // As a camera comes round to where the body faces, and only as long as it is asked to.
+            looks += sight.ComesBack ? -looks * 0.08 : 0;
+            Go(1 / 60.0, 0, isFree: false);
+        }
+
+        Assert.False(sight.IsFree);
+        Assert.InRange(looks, 0, 3.1);
+        Assert.InRange(most, 0, 3.1);
+        Assert.Equal(3.3, body.Speed, 0.05);
+
+        Go(0.2, 400, isFree: true);
+        Go(1.5, 0, isFree: true, right: 1);
+        var turned = Facing();
+        Assert.InRange(turned, 20, 180);
+        Go(2, 0, isFree: true);
+        Assert.InRange(Facing(), turned - 1, turned + 40);
+
+        void Go(double seconds, double turns, bool isFree, float right = 0)
+        {
+            for (var i = 0; i < Math.Round(seconds * 60); i++)
+            {
+                looks += turns / 60;
+                var (sin, cos) = Math.SinCos(looks * Math.PI / 180);
+                body.Input = paces.Steer(sight.WayOf(new float2(right, 1), new double3(-sin, -0.1, cos), body.Heading, new double3(0, 1, 0), isFree), body.Heading);
+                scene.Advance(TimeSpan.FromSeconds(1 / 60.0));
+                most = right == 0 ? Math.Max(most, Facing()) : most;
+            }
+        }
+
+        double Facing() => Math.Acos(Math.Clamp(double3.Dot(body.Heading, North), -1, 1)) * 180 / Math.PI;
+    }
+
     // While somebody gets on it stands, whatever the player's keys say and however near a tree is that its will would rather be off from, and forgets the pace it had.
     [Fact]
     public void Steer_WhileItIsToStand_StaysWhereItIs()

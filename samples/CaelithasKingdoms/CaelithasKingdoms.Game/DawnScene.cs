@@ -1630,7 +1630,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private bool WalkOnHorse(SaddleSeat saddle, PlayerInput input, float2 move, bool uses, LongBodyInput word, double seconds)
     {
         var walker = _walker!;
-        if (!_player.LookFromMount(walker, input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, seconds))
+        // On its way back the view isn't to be held up.
+        var (mouse, look) = saddle.Sight.ComesBack ? (default, default) : (input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look));
+        if (!_player.LookFromMount(walker, mouse, look, TurnDegrees * Degree * seconds, Look, seconds))
         {
             return false;
         }
@@ -1638,7 +1640,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         // Ahead and aside is where to. Back is slower, and together with ahead the two keys are nothing: it goes on then.
         var (stick, slower) = (input.Value(KingdomsActions.Gait), input.Held(KingdomsActions.Slower));
         var tilt = Math.Sqrt((stick.X * stick.X) + (stick.Y * stick.Y));
-        var way = _player.WayOf(tilt > 0.1 ? stick : new float2(move.X, slower && move.Y == 0 ? 1 : Math.Max(move.Y, 0)));
+        var way = _player.WayOf(tilt > 0.1 ? stick : new float2(move.X, slower && move.Y == 0 ? 1 : Math.Max(move.Y, 0)), saddle.Sight, input.Held(KingdomsActions.LookFreely));
         var pace = tilt > 0.1 ? saddle.PaceOf(tilt) : (int?)null;
         if (word.Speed > 0)
         {

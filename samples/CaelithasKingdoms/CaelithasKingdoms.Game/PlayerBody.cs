@@ -4,6 +4,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Gameplay.Movement;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Rocks;
@@ -299,7 +300,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         return true;
     }
 
-    public double3 WayOf(float2 move) => _eyes?.WayOf(move) ?? default;
+    // Which way the player means by where they look, or as they went while they look around freely.
+    public double3 WayOf(float2 move, SightSteering sight, bool looksFreely) => _rides is { } mount && _eyes is { } eyes ? sight.WayOf(move, eyes.Heading, mount.ViewHeading, eyes.Up, looksFreely) : default;
 
     // And ends it. round: how far round to the right the camera stands, in radians: the scene's step, and the view from the saddle, which comes round behind a mount that goes once nobody looks elsewhere.
     public void GoOnMount(GroundCamera walker, SaddleSeat seat, double? behind, double round, double seconds)
@@ -307,9 +309,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         Advance(seconds);
         if (_rides is { } mount && _eyes is { } eyes)
         {
-            if (Math.Abs(mount.Speed) > 0.3)
+            if (Math.Abs(mount.Speed) > 0.3 || seat.Sight.ComesBack)
             {
-                eyes.ComeRound(mount.ViewHeading, seconds);
+                eyes.ComeRound(mount.ViewHeading, seconds, after: seat.Sight.ComesBack ? 0 : 1.5, takes: seat.Sight.ComesBack ? 0.5 : 0.8);
             }
 
             eyes.Follow(new UniversePosition(mount.Position.Frame, seat.OnSaddle), mount.Up, null, seconds);

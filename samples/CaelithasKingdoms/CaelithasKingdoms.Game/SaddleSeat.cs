@@ -28,6 +28,9 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
     // How thick a rod stands for the saddle's cantle, in metres.
     private const float Cantle = 0.05f;
 
+    // What the player's keys mean by where they look, and whether they just look around.
+    public SightSteering Sight { get; } = new();
+
     private readonly Paces _paces = new(new PacePlan([1.5f, 3.3f, 4.5f]));
     private readonly ExitRoom _hasRoom = (at, _) => player.HasRoom(at);
     private Rider? _rider;
@@ -129,6 +132,7 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
         {
             (_stood, _rises, _wantsOff, horse.IsSolid, _paces.Stands) = (player.Feet, false, false, false, false);
             player.GetOn(body);
+            Sight.Reset();
         }
 
         return goes;
