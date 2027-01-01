@@ -53,6 +53,17 @@ Tags: [V] read at the cited source this session, [S] a secondary source, [M] mem
 - [calc] Then the count below coverage c is `floor(cN)` or `floor(cN)+1`. The share passing is within 1/N of c, for every pixel, whatever `a` is. N = 8 gives at most 12.5% error in a uniform 8-frame average, against binomial noise with independent thresholds.
 - [calc] The bound holds for a uniform average over the N phases. An exponential history weights recent frames more, so the bound is only approximate there. A phase order whose every prefix is spread (bit-reversed 0,4,2,6,1,5,3,7) keeps it closer than the plain 0..7 order, which sweeps the threshold as a saw-tooth.
 
+## 7. Occlusion on pixels without a history (#645)
+
+What others do where a surface has just been uncovered and there is nothing to average its noise with:
+
+- [V] **Temporal SSAO** (Mattausch, Scherzer and Wimmer 2010, in Scherzer et al.'s survey, section 5.5.1): 32 samples a pixel at first, 8 once converged, and a blur whose reach shrinks with the share of the samples a pixel has. A history is void after a disocclusion, and where the pixel lay outside the frame (https://www.cse.ust.hk/~psander/docs/tempcoj.pdf).
+- [V] **NVIDIA's NRD**: another surface is one whose distance differs by more than 1% (`disocclusionThreshold`, 1 to 2% advised, scaled by the slope). The first 3 Frames after a reset are filled in with a wide 5 x 5 kernel (`historyFixFrameNum`), and the blur's radius falls from 30 pixels to 1 as the history grows (https://github.com/NVIDIA-RTX/NRD/blob/master/Include/NRDSettings.h).
+- [S] **SVGF** (Schied et al. 2017) takes its variance from the neighbours, not from the history, for a pixel's first 4 Frames (https://cwyman.org/papers/hpg17_svgf.pdf).
+- [S] **AMD's FidelityFX denoiser** compares the depth with the last Frame's by a threshold that follows the surface's slant, and widens its blur for a pixel with fewer than 16 samples (https://gpuopen.com/manuals/fidelityfx_sdk/techniques/denoiser/).
+- [A] All four keep a count per pixel and do more while it is small: more samples, a wider blur, or both. More samples keep detail that a blur loses, and the pixels are few, so samples come first here.
+- [A] TAA's own test ([temporal-aa.md](../design/temporal-aa.md#disocclusion)) can't serve. It counts a surface as uncovered only from 10% of the distance on, and an arm passes 10 cm before a body 3 m away. A plug-in upscaler shows its history to nobody, either.
+
 ## Decisions for N2b
 
 - [A] Under TAA, offset the per-pixel cut-out threshold (IGN) and the Detail Level fade dither (R2 in 7-bit fixed point) by a stratified offset per jitter phase, period 8 to match TAA's 8 Halton phases. A still pixel then cycles through 8 stratified thresholds and TAA's history average approaches the coverage. Without TAA the offset is 0 and the dither is unchanged, bit for bit; only the fade-band depth nudge below applies there too.

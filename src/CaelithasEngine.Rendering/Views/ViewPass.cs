@@ -866,6 +866,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _occlusionDepthView = pass.Images.SampledView(_depth);
         _occlusionNormals = pass.Images.Image(_gbufferNormals);
         _occlusionNormalsView = pass.Images.View(_gbufferNormals);
+        _occlusionMotion = pass.Images.Image(_gbufferMotion);
+        _occlusionMotionView = pass.Images.View(_gbufferMotion);
         _contactMaterials = pass.Images.Image(_gbufferMaterials);
         _contactMaterialsView = pass.Images.View(_gbufferMaterials);
         _occlusionResolved = multisampled;
