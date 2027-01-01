@@ -14,6 +14,11 @@ public sealed partial class Seated
     private const float KneeOver = 0.11f;
     private const float AnkleOver = 0.09f;
 
+    // How long a leg is, as a share of straight, from where on its foot trails, and at most: 0.994 is a knee bent by some 12 degrees. And how far its ankle is behind the ball of the foot, in metres.
+    private const float Trails = 0.92f;
+    private const float Locks = 0.994f;
+    private const float HeelToBall = 0.13f;
+
     // How quickly the speed along the way changes, a second.
     private const double Eases = 4.5;
 
@@ -100,7 +105,7 @@ public sealed partial class Seated
         ReadOnlySpan<float> hipsAt = [0, 0.7f * steps, steps + (0.04f * climb.Spring), up, up + (0.5f * climb.Swing), overs, lands];
         ReadOnlySpan<Vector3> hipsTo =
         [
-            stands, Vector3.Lerp(stands, gathers, 0.55f) + new Vector3(0, 0.03f * size, 0), gathers,
+            stands, Vector3.Lerp(stands, gathers, 0.55f), gathers,
             On(beside * 0.95f, iron.Z - (0.05f * size)), On(beside * 0.55f, iron.Z), Vector3.Lerp(onSeat, On(beside * 0.2f, iron.Z), 0.75f), onSeat,
         ];
 
@@ -147,7 +152,7 @@ public sealed partial class Seated
         var crosses = Clears(new Vector3(-0.35f, -0.05f, -0.93f), halfway, thigh, KneeOver * size);
         var follows = Clears(new Vector3(-0.62f, -0.3f, -0.72f), late, thigh, 0.3f * KneeOver * size);
         var folds = new Vector3(0.93f, 0.15f, -0.33f);
-        var unfolds = Folded(follows, new Vector3(0.35f, 0.28f, -0.89f), 0.56f * climb.Bend);
+        var unfolds = Folded(follows, new Vector3(0.35f, 0.28f, -0.89f), 0.68f * climb.Bend);
         unfolds = Clears(unfolds, late + (follows.Y * thigh), shank, AnkleOver * size);
         ReadOnlySpan<float> legAt = [leaves, up, up + (0.25f * climb.Swing), up + (0.5f * climb.Swing), up + (0.75f * climb.Swing), overs, overs + (0.5f * climb.Fall), lands, lands + (0.5f * climb.Find), all - (0.05f * climb.Find)];
         ReadOnlySpan<Vector3> thighs =
@@ -157,7 +162,7 @@ public sealed partial class Seated
         ];
         ReadOnlySpan<Vector3> shanks =
         [
-            Local(_from[farLeg.Foot].Position - _from[farLeg.Lower].Position), Vector3.Normalize(new(0.1f, -0.96f, -0.27f)), Folded(thighs[2], folds, 0.6f * climb.Bend), Folded(crosses, folds, climb.Bend), unfolds, Folded(thighs[5], new Vector3(0, 0.12f, -1), 0.28f * climb.Bend),
+            Local(_from[farLeg.Foot].Position - _from[farLeg.Lower].Position), Vector3.Normalize(new(0.14f, -0.88f, -0.45f)), Folded(thighs[2], folds, 0.56f * climb.Bend), Folded(crosses, folds, climb.Bend), unfolds, Folded(thighs[5], new Vector3(0, 0.12f, -1), 0.28f * climb.Bend),
             Vector3.Normalize(new(-0.3f, -0.72f, -0.62f)), Vector3.Normalize(new(-0.22f, -0.9f, -0.36f)), Vector3.Normalize(Local(farTo.Position - kneeSits) + new Vector3(-0.06f, 0, -0.2f)), Local(farTo.Position - kneeSits),
         ];
         var (thighNow, shankNow) = (Vector3.Normalize(Spline(legAt, thighs, t)), Vector3.Normalize(Spline(legAt, shanks, t)));
@@ -167,10 +172,17 @@ public sealed partial class Seated
 
         // It sets off from the ground and ends in the iron, both to the millimetre.
         var (free, ends) = (Over(t, leaves, leaves + (0.5f * climb.Spring)), Over(t, lands, all));
-        ankle = Vector3.Lerp(Vector3.Lerp(farFrom.Position, ankle, free), farTo.Position, ends);
+
+        // As the hips spring up the foot trails them, heel first, before the leg runs out of length: a knee that locks looks stiff, and would snap free.
+        var stays = farFrom.Position - farHip;
+        var reach = stays.Length() / length;
+        var kept = reach > Trails ? Trails + ((Locks - Trails) * MathF.Tanh((reach - Trails) / (Locks - Trails))) : reach;
+        kept = reach + ((kept - reach) * Over(t, 0, 0.45f * steps));
+        var heel = MathF.Min((reach - kept) * length / (HeelToBall * size), 0.9f);
+        ankle = Vector3.Lerp(Vector3.Lerp(farHip + (stays * (kept / reach)), ankle, free), farTo.Position, ends);
         _feet[far] = ends;
         var swung = Quaternion.Normalize(Between(-Vector3.UnitY, Along(shankNow)) * Quaternion.Slerp(pelvis, yaw, share) * Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.3f));
-        var foot = Quaternion.Slerp(Quaternion.Slerp(farFrom.Rotation, swung, free), farTo.Rotation, Over(t, overs, all));
+        var foot = Quaternion.Slerp(Quaternion.Slerp(farFrom.Rotation * Quaternion.CreateFromAxisAngle(Vector3.UnitX, heel), swung, free), farTo.Rotation, Over(t, overs, all));
         var line = Vector3.Normalize(ankle - farHip);
         var bends = knee - farHip - (line * Vector3.Dot(knee - farHip, line));
         _legs.BendOn(far, bones, new BoneTransform(ankle, Quaternion.Normalize(foot)), Vector3.Lerp(bends * (1 / MathF.Max(bends.Length(), 1e-3f)), Bent(farLeg), ends));
