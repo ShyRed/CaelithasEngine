@@ -27,6 +27,9 @@ internal sealed class RiverNetwork
     // Cells by which a node may stand beside its cell's middle, along either axis. More would lead rivers through more hills.
     private const double Aside = 0.2;
 
+    // Up to what depth a river may count as deep as one can get by its banks, in metres.
+    private const double Shallow = 3;
+
     // How far along the next reach a branch may come in at most, how much of the river's own way it takes on before, and how far to a
     // side a river may set out, both against the way straight on.
     private const double Farthest = 0.9;
@@ -39,6 +42,10 @@ internal sealed class RiverNetwork
     // of one between two fine cells.
     private const double JointsAside = 0.03, LeastDown = 0.02;
     private const double Bow = 0.7;
+
+    // How many cells on a river that ends on land goes at most for the sea, and how far under the sea's level ground counts as that, in metres.
+    private const double OnToTheSea = 0.85;
+    internal const double InTheSea = -4;
 
     private readonly BodyGrid _grid;
     private readonly RiverShape _shape;
@@ -53,6 +60,12 @@ internal sealed class RiverNetwork
     // Mouths that lie on a river of another network, and where its curve passes there; by node.
     private readonly Dictionary<int, Joint> _onOthers = [];
 
+    // Where rivers' last nodes stand that would end on land (MeetSea).
+    private readonly Dictionary<int, double3> _onTheCoast = [];
+
+    // Last reaches into the sea, whose part in it is known.
+    private readonly HashSet<int> _inTheSea = [];
+
     private readonly bool _isPiece;
 
     // Of the reaches that begin or end in a lake with water in the ground, how much of them lies in it (RiverReach.InLakes); by node.
@@ -61,6 +74,14 @@ internal sealed class RiverNetwork
 
     // The last nodes of those that go on as a river of the other network: of all that come to its source, or bring more than it has, the largest.
     private readonly HashSet<int> _feeds = [];
+
+    // The side arms of all reaches that have any, and by node which are its own.
+    private RiverArm[] _arms = [];
+    private RiverReach[] _armReaches = [];
+    private int[]? _armsFrom;
+
+    // How uneven the banks are at each node: NaN until somebody asks. Whoever does finds the same.
+    private readonly double[] _uneven;
 
     private readonly (int Joined, int Last)[] _branches;
     private readonly (int Joined, int Last)[] _branchesOnOthers;
@@ -152,6 +173,8 @@ internal sealed class RiverNetwork
             }
         }
 
+        _uneven = shape.Unevenness > 0 ? new double[nodes] : [];
+        Array.Fill(_uneven, double.NaN);
         _rivers = [.. rivers];
         _riverOf = new int[nodes];
         for (var river = 0; river < _rivers.Length; river++)
@@ -176,26 +199,194 @@ internal sealed class RiverNetwork
         _mouths = [.. _rivers.Where(river => river.End == RiverEnd.Water).Select(river => (_cells[river.First], river.First + 1)).Order()];
     }
 
-    /// <summary>Lets the rivers that end or begin in lakes with water in the ground have their level from the shore on
-    /// (<see cref="RiverReach.InLakes"/>). By whoever made this, once, before anybody else reads it.</summary>
-    /// <param name="lakesAt">The lakes near a place.</param>
-    public void MeetLakes(Func<double3, LakeField.Near> lakesAt)
+    /// <summary>Lets the rivers that end or begin in lakes with water in the ground have their level from the shore on, and those that come into a dry
+    /// basin's bed that one's from its edge on (<see cref="RiverReach.InLakes"/>). By whoever made this, before anybody else reads it.</summary>
+    /// <param name="lakesAt">The lakes and beds near a place.</param>
+    /// <param name="isNear">Whether one is near a cell: the sea has no shore to look for. Rivers of other cells keep what they have.</param>
+    public void MeetLakes(Func<double3, LakeField.Near> lakesAt, Func<int, bool> isNear)
     {
         foreach (var node in _fromLakes)
         {
-            _inLakes[node] = (InLake(lakesAt, node, isSource: true), 0);
+            if (isNear(_cells[node]))
+            {
+                _inLakes[node] = (InLake(lakesAt, node, isSource: true), 0);
+            }
         }
 
-        foreach (var (_, node) in _mouths)
+        foreach (var (mouth, node) in _mouths)
         {
+            if (!isNear(mouth) || _inTheSea.Contains(node))
+            {
+                continue;
+            }
+
             _inLakes[node] = (_inLakes.GetValueOrDefault(node).First, InLake(lakesAt, node, isSource: false));
+        }
+
+        // The first reach into a bed; within it a river has the same level at each node.
+        for (var node = 0; node < _cells.Length; node++)
+        {
+            if (DownOf(node) is >= 0 and var down && _levels[node] > _levels[down] && isNear(_cells[down]) && lakesAt(_grid.Direction(_cells[down])).Beds.HoldsAt(_levels[down]))
+            {
+                _inLakes[node] = (_inLakes.GetValueOrDefault(node).First, InLake(lakesAt, node, isSource: false));
+            }
+        }
+    }
+
+    /// <summary>Lets rivers end where the land ends, and have the sea's level from there on. A river's last cell lies under that by its middle and by coarse
+    /// ground; finished ground may still be land there. Then its last node moves on to the nearest sea, ahead of it rather than to the side. From there back
+    /// to the last land it lies in the sea. By whoever made this, before anybody else reads it and before <see cref="MeetLakes"/>.</summary>
+    /// <param name="landAt">The ground without any river, in metres above the sea.</param>
+    /// <param name="isSea">Whether a cell is the sea's.</param>
+    /// <returns>How many rivers still end on land or in shallower water.</returns>
+    public int MeetSea(Func<double3, double> landAt, Func<int, bool> isSea)
+    {
+        const int Ways = 24, Steps = 32, Stride = 4;
+        var (size, onLand) = (_grid.Size, 0);
+        var step = OnToTheSea / Steps * (Math.PI / 2 / size);
+        foreach (var (mouth, node) in _mouths)
+        {
+            if (!isSea(mouth))
+            {
+                continue;
+            }
+
+            var end = EndOf(node);
+            if (landAt(end) < InTheSea)
+            {
+                ComeToTheSea(landAt, node);
+                continue;
+            }
+
+            var ahead = end - PlaceOf(node);
+            ahead -= end * double3.Dot(ahead, end);
+            ahead *= 1 / ahead.Length();
+            var side = double3.Cross(end, ahead);
+            double3 PlaceAt(int k, int far)
+            {
+                var place = end + (((ahead * DetMath.Cos(AngleOf(k))) + (side * DetMath.Sin(AngleOf(k)))) * (far * step));
+                return place * (1 / place.Length());
+            }
+
+            // Long steps along every way first, those most nearly ahead before the others, and then the short ones before the nearest two finds. A narrow
+            // water that all long steps leap over is only looked for where they find nothing at all.
+            Span<(int Way, int Far, double Cost)> nearest = [(-1, 0, double.PositiveInfinity), (-1, 0, double.PositiveInfinity)];
+            for (var k = 0; k < Ways; k++)
+            {
+                for (var far = Stride; far <= Steps && far * DearOf(k) < nearest[1].Cost; far += Stride)
+                {
+                    if (landAt(PlaceAt(k, far)) < InTheSea)
+                    {
+                        var found = (k, far, far * DearOf(k));
+                        (nearest[0], nearest[1]) = found.Item3 < nearest[0].Cost ? (found, nearest[0]) : (nearest[0], found);
+                        break;
+                    }
+                }
+            }
+
+            var (best, least) = (default(double3), double.PositiveInfinity);
+            foreach (var (k, last, _) in nearest)
+            {
+                for (var far = last - Stride + 1; k >= 0 && far <= last && far * DearOf(k) < least; far++)
+                {
+                    if (far == last || landAt(PlaceAt(k, far)) < InTheSea)
+                    {
+                        (best, least) = (PlaceAt(k, far), far * DearOf(k));
+                    }
+                }
+            }
+
+            for (var k = 0; k < Ways && nearest[0].Way < 0; k++)
+            {
+                for (var far = 1; far <= Steps && far * DearOf(k) < least; far++)
+                {
+                    if (far % Stride != 0 && landAt(PlaceAt(k, far)) < InTheSea)
+                    {
+                        (best, least) = (PlaceAt(k, far), far * DearOf(k));
+                    }
+                }
+            }
+
+            if (double.IsPositiveInfinity(least))
+            {
+                onLand++;
+            }
+            else
+            {
+                // Space is bent there, so the node goes to where that brings it to the place.
+                var goes = PlaceOf(node - 1);
+                for (var k = 0; k < 4; k++)
+                {
+                    goes += best - EndOf(node);
+                    goes *= 1 / goes.Length();
+                    _onTheCoast[node - 1] = goes;
+                    if (_uneven.Length > 0)
+                    {
+                        _uneven[node - 1] = double.NaN;
+                    }
+
+                }
+
+                onLand += landAt(EndOf(node)) < InTheSea ? 0 : 1;
+                ComeToTheSea(landAt, node);
+            }
+        }
+
+        return onLand;
+
+        // From straight ahead to both sides in turn, up to straight back, which counts as four times as far.
+        static double AngleOf(int k) => ((k & 1) == 0 ? k / 2 : -(k + 1) / 2) * 2 * Math.PI / Ways;
+
+        static double DearOf(int k) => 1 + (1.5 * (1 - DetMath.Cos(AngleOf(k))));
+
+        double3 EndOf(int last)
+        {
+            Span<double3> places = stackalloc double3[1];
+            Reach(last).Lay([1.0], places);
+            return places[0] * (1 / places[0].Length());
+        }
+    }
+
+    // From its last reach upwards: how much of each lies in the sea, to the first that comes from land. Of a piece of the body's rivers only the last one,
+    // which every region that has it knows to be that.
+    private void ComeToTheSea(Func<double3, double> landAt, int node)
+    {
+        const int Steps = 40;
+        _inTheSea.Add(node);
+        Span<double> parts = stackalloc double[Steps];
+        Span<double3> places = stackalloc double3[Steps];
+        for (var k = 0; k < Steps; k++)
+        {
+            parts[k] = 1 - ((k + 1.0) / Steps);
+        }
+
+        for (var at = node; at >= 0; at = AboveOf(at))
+        {
+            Reach(at).Lay(parts, places);
+            var far = 0;
+            while (far < Steps && landAt(places[far]) < InTheSea)
+            {
+                far++;
+            }
+
+            if (far < Steps || _isPiece)
+            {
+                // A bit of it at least: a river that came down to the level only at its last point would stand over the sea there, as water is a mean over
+                // some of its way.
+                _inLakes[at] = (_inLakes.GetValueOrDefault(at).First, Math.Clamp((double)far / Steps, 1.0 / Steps, 0.95));
+                return;
+            }
+
+            // All of it: what comes from above has the sea's level there already.
+            _levels[at] = _levels[at - 1];
         }
     }
 
     // How much of a reach lies beyond the shore of the lake it begins or ends in: up to the farthest place from there that has its level.
     private double InLake(Func<double3, LakeField.Near> lakesAt, int node, bool isSource)
     {
-        const int Steps = 64;
+        // Then three times a ninth of the last step: to a metre and less.
+        const int Steps = 64, Few = 8, Rounds = 3;
         var (reach, level) = (Reach(node), _levels[isSource ? node : DownOf(node)]);
         Span<double> parts = stackalloc double[Steps];
         Span<double3> places = stackalloc double3[Steps];
@@ -213,17 +404,27 @@ internal sealed class RiverNetwork
 
         // Between that one and the next, which has it no more.
         var (inside, outside) = ((double)far / Steps, (double)(far + 1) / Steps);
-        for (var k = 0; k < 20 && far < Steps; k++)
+        for (var round = 0; round < Rounds && far is > 0 and < Steps; round++)
         {
-            var middle = (inside + outside) / 2;
-            (inside, outside) = IsHeld(middle) ? (middle, outside) : (inside, middle);
+            for (var k = 0; k < Few; k++)
+            {
+                parts[k] = inside + ((outside - inside) * (k + 1) / (Few + 1));
+                parts[k] = isSource ? parts[k] : 1 - parts[k];
+            }
+
+            reach.Lay(parts[..Few], places);
+            var held = 0;
+            while (held < Few && HasLevel(places[held]))
+            {
+                held++;
+            }
+
+            (inside, outside) = (inside + ((outside - inside) * held / (Few + 1)), inside + ((outside - inside) * (held + 1) / (Few + 1)));
         }
 
         return far == 0 ? 0 : Math.Min(inside, 0.95);
 
-        bool IsHeld(double part) => HasLevel(reach.At(isSource ? part : 1 - part).Direction);
-
-        bool HasLevel(double3 place) => lakesAt(place) is { IsNone: false } near && near.Weight >= LakeField.Holds && Math.Abs(near.Nearest - level) < 0.01;
+        bool HasLevel(double3 place) => lakesAt(place).HoldsAt(level);
     }
 
     /// <summary>Whether the reach from a node leads into another river and ends beside it. One that goes on as the other, from its source, doesn't.</summary>
@@ -262,7 +463,8 @@ internal sealed class RiverNetwork
 
     /// <summary>What it keeps in memory.</summary>
     public long Bytes => (_cells.Length * (long)((3 * sizeof(int)) + sizeof(long) + sizeof(float))) + (_rivers.Length * (long)Unsafe.SizeOf<River>()) + (_onOthers.Count * (long)(sizeof(int) + Unsafe.SizeOf<Joint>())) + (_feeds.Count * (long)sizeof(int)) + (_inLakes.Count * 32L)
-        + ((_branches.Length + _branchesOnOthers.Length + _mouths.Length) * 2L * sizeof(int));
+        + ((_branches.Length + _branchesOnOthers.Length + _mouths.Length) * 2L * sizeof(int))
+        + (_uneven.Length * (long)sizeof(double)) + ((_armsFrom?.Length ?? 0) * (long)sizeof(int)) + (_arms.Length * (long)(Unsafe.SizeOf<RiverArm>() + Unsafe.SizeOf<RiverReach>()));
 
     /// <summary>The fine cell a node stands in, by its number on the body.</summary>
     public int CellOf(int node) => _cells[node];
@@ -339,6 +541,7 @@ internal sealed class RiverNetwork
             way *= third.Length() / way.Length();
             return new RiverReach(_shape, own, from.Curve, from.Place + third + aside, joint.Place - way, joint.Place, (_levels[node], joint.Level), waters, (from.Swing, end.Swing), (from.Bent, joint.Bent), joins: true)
             {
+                Banks = _shape.BanksOf((UnevenAt(node, from.Place), _cells[node]), (UnevenAt(to, end.Place), _cells[to])),
                 IsFirst = isSource,
                 IsLast = true,
             };
@@ -356,10 +559,134 @@ internal sealed class RiverNetwork
             (from.Swing, end.Swing),
             (from.Bent, end.Bent))
         {
+            Banks = _shape.BanksOf((UnevenAt(node, from.Place), _cells[node]), (UnevenAt(to, end.Place), _cells[to])),
             IsFirst = isSource,
             IsLast = DownOf(to) < 0,
             InLakes = _inLakes.GetValueOrDefault(node),
+            Arms = ArmsOf(node) is > 0 and var arms ? _arms.AsMemory(_armsFrom![node], arms) : default,
         };
+    }
+
+    /// <summary>Lets rivers split. By whoever made this, before anybody else reads it and after their ways are settled.</summary>
+    /// <param name="arms">Which split, and how.</param>
+    /// <param name="slopeOf">How far the land falls along the reach from a node, metres down a metre.</param>
+    /// <param name="isFree">Whether nothing else is near that reach that an arm might run into.</param>
+    /// <returns>How many arms there are.</returns>
+    public int Split(in RiverArms arms, Func<int, double> slopeOf, Func<int, bool> isFree)
+    {
+        var (all, from, seeds) = (new List<RiverArm>(), new int[Nodes + 1], _shape.Seed.Derive("arms"));
+        for (var node = 0; node < Nodes; from[++node] = all.Count)
+        {
+            // Not where it begins or ends, nor right before that: there an arm would have no river to come back to.
+            if (DownOf(node) is not (>= 0 and var down) || down != node - 1 || DownOf(down) != down - 1 || AboveOf(node) < 0 || _inLakes.ContainsKey(node))
+            {
+                continue;
+            }
+
+            var waters = WatersOf(node, down);
+            var often = arms.OftenAt((waters.From * 0.5) + (waters.To * 0.5), slopeOf(node), _shape.LivelyAt(_grid.Direction(_cells[node])));
+            if (often <= 0)
+            {
+                continue;
+            }
+
+            var reach = Reach(node);
+            arms.AddTo(all, reach, seeds.At((ulong)_cells[node]), (reach.WithoutBends(1) - reach.WithoutBends(0)).Length() * _shape.Radius, often);
+
+            // Few reaches have any, and what is near one takes long to find out.
+            if (all.Count > from[node] && !isFree(node))
+            {
+                all.RemoveRange(from[node], all.Count - from[node]);
+            }
+        }
+
+        (_arms, _armsFrom, _armReaches) = ([.. all], all.Count > 0 ? from : null, new RiverReach[all.Count]);
+        for (var node = 0; node < Nodes; node++)
+        {
+            if (ArmsOf(node) == 0)
+            {
+                continue;
+            }
+
+            var main = Reach(node);
+            for (var number = from[node]; number < from[node + 1]; number++)
+            {
+                _armReaches[number] = Lay(main, _arms[number], _cells[node]);
+            }
+        }
+
+        return all.Count;
+    }
+
+    /// <summary>How many side arms the reach from a node has.</summary>
+    [HotPath]
+    public int ArmsOf(int node) => _armsFrom is { } from ? from[node + 1] - from[node] : 0;
+
+    /// <summary>A side arm's number among all of them.</summary>
+    [HotPath]
+    public int NumberOf(int node, int number) => _armsFrom![node] + number;
+
+    /// <summary>A side arm, a river of its own from where it leaves the main one to where it comes back.</summary>
+    /// <param name="node">Where the reach begins that has it.</param>
+    /// <param name="number">Which of <see cref="ArmsOf"/>.</param>
+    [HotPath]
+    public RiverReach Arm(int node, int number) => _armReaches[NumberOf(node, number)];
+
+    private RiverReach Lay(in RiverReach main, in RiverArm arm, int cell)
+    {
+        var (from, to) = (main.BeforeBending(arm.From), main.BeforeBending(arm.To));
+        var way = to - from;
+        var middle = (from + to) * 0.5;
+
+        // Beside the main arm wherever that leads, and farthest from it in the middle: a curve comes to three quarters of what leads it aside.
+        var along = main.WithoutBends((arm.From + arm.To) / 2) - middle;
+        var left = double3.Cross(middle, way);
+        var aside = ((left * (arm.Aside / _shape.Radius / left.Length())) + along) * (4.0 / 3);
+
+        // What is missing in the main one there.
+        var water = main.DischargeAt((arm.From + arm.To) / 2) * (arm.Share / (1 - arm.Share));
+        var place = middle * (1 / middle.Length());
+
+        // It winds only where there is room for some bends: a single one on so short a way would be a corner.
+        var bends = way.Length() * _shape.Radius / (RiverShape.BendWidths * RiverShape.WidthOf(water));
+        var swing = Math.Clamp((bends - 1.5) / 2, 0, 1) * _shape.SwingOf(place, arm.Own.Value, RiverShape.WidthOf(water), main.Fall / Math.Max(way.Length() * _shape.Radius, 1));
+        return new RiverReach(
+            _shape,
+            arm.Own,
+            from,
+            from + (way * 0.44) + aside,
+            to - (way * 0.44) + aside,
+            to,
+            (main.LevelAt(arm.From), main.LevelAt(arm.To)),
+            (water, water),
+            (swing, swing),
+            (main.BentAt(arm.From), main.BentAt(arm.To)))
+        {
+            Banks = _shape.BanksOfArm(arm.Own, place, cell),
+        };
+    }
+
+    /// <summary>How many times as wide as its water asks for a river may be.</summary>
+    public double MostSwell => _shape.Deepest;
+
+    /// <summary>How deep the bed of a reach and those of its side arms are at most, in metres.</summary>
+    /// <param name="node">A node that isn't a mouth.</param>
+    public double DeepestOf(int node)
+    {
+        // For small ones a metre more doesn't matter.
+        var usual = 1.5 * RiverShape.DepthOf(MostOf(node));
+        if (usual < Shallow)
+        {
+            return usual * _shape.Deepest;
+        }
+
+        var deepest = Reach(node).Deepest;
+        for (var arm = ArmsOf(node) - 1; arm >= 0; arm--)
+        {
+            deepest = Math.Max(deepest, Arm(node, arm).Deepest);
+        }
+
+        return deepest;
     }
 
     /// <summary>The node from which a river's last reach goes: into the river it joins, or into the water it ends in.</summary>
@@ -443,6 +770,17 @@ internal sealed class RiverNetwork
         return (from, to != node - 1 || _onOthers.ContainsKey(to) ? _feeds.Contains(node) ? Others!.DischargeOf(_onOthers[to].Node) : water : water + (_gains[to] * _cubicMetres));
     }
 
+    private double UnevenAt(int node, double3 place)
+    {
+        if (_uneven.Length == 0)
+        {
+            return 0;
+        }
+
+        var uneven = _uneven[node];
+        return double.IsNaN(uneven) ? _uneven[node] = _shape.UnevenAt(place, _cells[node]) : uneven;
+    }
+
     // A node's own place, where the curve passes it, and how far bends swing out there.
     private Knot KnotOf(int node)
     {
@@ -473,6 +811,11 @@ internal sealed class RiverNetwork
 
     private double3 PlaceOf(int node)
     {
+        if (_onTheCoast.TryGetValue(node, out var coast))
+        {
+            return coast;
+        }
+
         if (_onOthers.TryGetValue(node, out var on))
         {
             return on.Place;

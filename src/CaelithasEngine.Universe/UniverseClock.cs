@@ -1,4 +1,5 @@
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Universe.Atmospheres;
 
 namespace CaelithasEngine.Universe;
 
@@ -20,6 +21,7 @@ namespace CaelithasEngine.Universe;
 /// clock.WarpRate = 1_000;   // time warp
 /// clock.Tick();             // once per Tick, before Rails and frames update
 /// frames.Update(clock.Now);
+/// var push = atmosphere.Wind(direction, altitude: 8, clock.WindNow);
 /// </code>
 /// </example>
 [Deterministic]
@@ -28,6 +30,7 @@ public sealed class UniverseClock
     private UniverseTime _segmentStart;
     private long _segmentTicks;
     private int _warpRate = 1;
+    private long _ticks;
 
     /// <summary>Starts the clock at <paramref name="start"/>, at real time (warp 1).</summary>
     /// <param name="start">Universe Time now, such as the time a save was made.</param>
@@ -45,6 +48,12 @@ public sealed class UniverseClock
 
     /// <summary>Universe Time now.</summary>
     public UniverseTime Now { get; private set; }
+
+    /// <summary>Now, for whoever asks for the wind: the weather's instant with the seconds that gusts pass in, which are the Ticks', however fast
+    /// Universe Time runs.</summary>
+    /// <remarks>Those seconds count from when this clock was made, so they begin anew with a loaded save, and gusts are others then. All peers of a
+    /// Session need the same: an Authority sends this with its <see cref="Now"/>, also to one who joins later.</remarks>
+    public WindTime WindNow => new(Now, new UniverseTime((long)((Int128)_ticks * UniverseTime.MicrosecondsPerSecond / TicksPerSecond)), _warpRate);
 
     /// <summary>How many seconds of Universe Time pass per real second: 0 pauses, 1 is real time.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The rate is negative.</exception>
@@ -66,6 +75,7 @@ public sealed class UniverseClock
     {
         ArgumentOutOfRangeException.ThrowIfNegative(ticks);
         _segmentTicks += ticks;
+        _ticks += ticks;
         var elapsed = (Int128)_segmentTicks * UniverseTime.MicrosecondsPerSecond * _warpRate / TicksPerSecond;
         Now = _segmentStart + checked((long)elapsed);
     }

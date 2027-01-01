@@ -10,6 +10,7 @@ How the ground, water and climate of a planet or moon are made from a Recipe, an
 | [planet-plates.md](planet-plates.md) | Plates: continents, ocean basins and belts from one break-up in closed form, its two stages and layers, the sea level, limits |
 | [planet-drainage.md](planet-drainage.md) | Where water goes on a body: outlets, the flood over basins, lakes, the factors against the grid's eight directions, the erosion of the whole body and of a region |
 | [lakes.md](lakes.md) | How full a body's lakes are: the balance of what comes and what the air takes, dry basins and their beds; shores, salt flats and ice (designed) |
+| [river-banks.md](river-banks.md) | How a river swells and narrows, why it is shallow where it is wide, which rivers split around islands, and what a game sets (`Rivers`) |
 | [river-network.md](river-network.md) | Rivers as curves: water, width, depth, level and bends, the smallest river; `RiverField` (designed) |
 | [planet-runtime.md](planet-runtime.md) | Generating any body while the game runs: the principle, what a player waits for, tiers, many bodies, body types, the Seed corpus |
 | [body-recipes.md](body-recipes.md) | Bodies made to order: `BodyRecipe` parameters, starting points, checks, adding, replacing and removing bodies during play, how they are drawn, `BodyScreen` |
@@ -20,4 +21,7 @@ How the ground, water and climate of a planet or moon are made from a Recipe, an
 | [body-craters.md](body-craters.md) | Craters of a body by the age of its ground: what a game sets, how they are placed and worn, bounds, error and cost |
 | [lookouts.md](lookouts.md) | Lookouts: places worth looking from, found on any generated body by a game's own wishes, on the map first and then on exact ground |
 | [body-scatter.md](body-scatter.md) | What lies and grows on a body: `BodyLook.Scatter`, stones by `StoneRecipe`, scree below steeper ground |
-| [climate-and-weather.md](climate-and-weather.md) | Climate from star flux, tilt and spin; Weather Systems and Weather Kinds as pure functions of Universe Time; wind; the Gameplay weather fields, wetness and snow; Weather Overrides, lightning and forecasts; not built |
+| [climate-and-weather.md](climate-and-weather.md) | Climate from star flux, tilt and spin: temperature, seasons, prevailing wind and rain, built; the decisions on weather at a glance |
+| [weather.md](weather.md) | Weather Systems, Weather Kinds, wind, the Gameplay weather fields, overrides, lightning and forecasts: the core is built |
+| [wind.md](wind.md) | The wind at a spot: gusts that every reader shares, height, roughness, slopes, the two clocks of a gust |
+| [gust-map.md](gust-map.md) | The gusts round each camera on the GPU: a map that the processor fills once and that only scrolls |

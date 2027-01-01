@@ -27,7 +27,21 @@ Status: being built (L1), brought forward from M7 · Torches, campfires and lamp
 
 **Firelight stays warm in the dark.** The eye's rods hardly see red, so night vision takes less colour from warm light than from moonlight as dim, by a published fit; and a flame scatters light inside the eye, which keeps colours awake beside it ([hdr-output.md](hdr-output.md#post-passes)). That light goes by where the flame lies in the View, none behind the camera; a trunk in front of it doesn't count. `PostEffects.WarmLightAtNight` says how far that goes: at 1, the published fit, a torch still leaves the wood a pale pink; the default, 3, keeps it orange. That is taste, not measurement: the maintainer chose it from pictures of both (2026-12-28). Light under 0.0005 cd/m², too dim for the eye's cones, keeps no more than at 1, and from 0.003 on the setting applies in full: so a low moon turns orange, as in nature, and the night's horizon doesn't glow red.
 
-**Fire keeps its colour.** The ground beside a fire 50 m off lies many stops over middle grey while the eye is set for the night, and the tone curve turned it white. So past `PostEffects.HoldColorStops` over middle grey, 1.5 by default, each stop of local light counts a quarter, all channels alike (`hold-color.slang`): it stays orange, and near is still brighter than far. What sends back less than 8% of the light, such as coal, wet soil or dark bark, is held from as much darker on. Pressed like the ground, coal beside a fire came 0.5 to 1 stop too near to the ground's brightness, and more the nearer it lay to the light. The sun's and the moon's light don't pass through it. Whatever glows of its own uses the same function. Anime's tone curve keeps the hue by itself, so it starts at 16 there, as good as never.
+**Fire keeps its colour.** The ground beside a fire 50 m off lies many stops over middle grey while the eye is set for the night, and the tone curve turned it white. So past `PostEffects.HoldColorStops` over middle grey, 1.5 by default, each stop of local light counts a quarter, all channels alike (`hold-color.slang`): it stays orange, and near is still brighter than far. What sends back less than 8% of the light, such as coal, wet soil or dark bark, is held from as much darker on. Pressed like the ground, coal beside a fire came 0.5 to 1 stop too near to the ground's brightness, and more the nearer it lay to the light. The sun's and the moon's light don't pass through it. Anime's tone curve keeps the hue by itself, so it starts at 16 there, as good as never.
+
+**What glows by itself is held harder:** a flame, and a mesh whose material has an `Emissive`. Past the same start it gains only a sixteenth of its stops, and a quarter past 4,000 times (`holdGlow`), as a photograph is exposed for a flame. By the ground's rule red coals turned pink: red stays red only up to some one and a half stops over middle grey. It goes by the whole glow and not point by point, so a pattern in it, such as cracks, keeps its contrast. What it adds to the bloom is held with it. The start follows from what the picture is exposed for:
+
+| Exposed for | Held from | A sign of 1,000 cd/m² shows as | One of 100,000 as |
+| --- | ---: | ---: | ---: |
+| Full sun, EV100 15 | 20,000 cd/m² | 1,000 | 22,000 |
+| A lit room, 7 | 78 | 92 | 120 |
+| A dark night, −4 | 0.04 | 0.1 | 0.3 |
+
+So by day nothing changes but for what outshines the sunlit ground. In the dark a neon sign or lava keeps its hue where it ran to white, and very bright hardly differs from bright. **What a glowing mesh lights is held with it, by the game.** The mesh is pressed by some ten stops at night and a wall it lights isn't, so at its true strength the light makes the wall outshine what lights it. `EffectRecipes.Embers` therefore gives its light a twelfth of what the bed's glow and area come to (6.6 cd for a metre squared). That twelfth is no physics: it is chosen by eye, from pictures of a tower's walls, so that the coals stay the brightest thing (2026-12-30).
+
+A game that wants glare instead sets `PostEffects.HoldColorStops` to 16, for fires and lit ground too. A glowing mesh lights nothing: it takes a `LocalLight` beside it.
+
+**They glow in mist,** at Ultra, where the mist is: `mist.slang` reads the same cells, lights and shadow maps, with one tap a look, and holds the glow by the ground's rule ([mist.md](mist.md)). In the forest's mist a fire's glow comes near the ground's brightness; over open land it stays some two stops below.
 
 ## Shadows
 
@@ -52,5 +66,4 @@ The maps exist only while the scene has a local light.
 ## To come
 
 - **Flicker and the flame** come with the general effect system, whose fire is one starting Recipe. Flicker is a function of the light's Seed and the clock, so it holds no state. The engine holds its depth under 10%, for every game: more than three flashes a second of 10% or more, over a quarter of the central view, can cause seizures (WCAG 2.3.1), and a torch flickers faster than that. Reduced motion stills it.
-- **Mist (L4)** takes the same lights.
 - **M7:** lamps by the hundred, light from walls (probes), long and flat lights, decals, shadows of fixed lamps made in advance.

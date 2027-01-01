@@ -20,8 +20,14 @@ internal sealed class CoarseWear
     private readonly double _share;
     private BodyWaters? _body;
 
-    // Until its lakes are laid out, for a body that asks for them.
+    private readonly LakeParameters? _lakes;
+    private HeldWaters? _waters;
+
+    // Until all of its waters are laid out.
     private BodyMap? _map;
+    private SeaReach? _sea;
+    private FineGround? _ground;
+    private IEnumerator<BodyWaters?>? _steps;
 
     private CoarseWear(in BodyRecipe recipe, BodyMap map, MapShape shape)
     {
@@ -32,8 +38,9 @@ internal sealed class CoarseWear
         var grid = map.Grid;
         _fine = BodyGrid.Whole(grid.Size * BakeRegions.Fineness);
         _share = RiverField.ShareOf(recipe, map);
-        Waters = new HeldWaters(map, new FineGround(shape, _fine), Limits, recipe.Seed.Derive("river-ways"), 1 - _share, LakeParameters.Of(body));
-        _map = Waters.HasLakes ? map : null;
+        _lakes = LakeParameters.Of(body);
+        (_map, _ground) = (map, new FineGround(shape, _fine));
+        _sea = BodyWaters.HasSea(recipe, _share) ? new SeaReach(map, _ground, BodyWaters.LandOf(recipe, _fine, shape, _share, null), keepsLakes: _lakes is { Lakes.HaveWater: true }) : null;
         var (height, goal) = (map.Layer<float>(HeightStage.Layer), map.Layer<float>(ErosionStage.Goal));
         var (hardness, runoff) = (map.Layer<byte>(ErosionStage.Hardness), map.Layer<float>(RainStage.Runoff));
         var (mean, cosine, sine) = (map.Layer<float>(ClimateStage.Temperature), map.Layer<float>(ClimateStage.Cosine), map.Layer<float>(ClimateStage.Sine));
@@ -50,7 +57,7 @@ internal sealed class CoarseWear
             layers[1][cell] = hardness[cell];
             layers[2][cell] = runoff[cell];
             layers[3][cell] = (float)(mean[cell] + Math.Sqrt((c * c) + (s * s)) - BodyClimate.Freezing);
-            layers[4][cell] = (float)Waters.BedOf(height, cell);
+            layers[4][cell] = (float)HeldWaters.BedOf(grid, Limits, height, cell);
         }
 
         (Rise, Rock, Runoff, _warmest, Bed) = (Field(0), Field(1), Field(2), Field(3), Field(4));
@@ -59,7 +66,8 @@ internal sealed class CoarseWear
     }
 
     /// <summary>The rivers, lakes and seas.</summary>
-    public HeldWaters Waters { get; }
+    /// <exception cref="InvalidOperationException">They aren't laid out yet.</exception>
+    public HeldWaters Waters => _waters ?? throw new InvalidOperationException("The body's waters aren't laid out yet: call Lay until it returns true.");
 
     /// <summary>The same waters for all that comes after the ground: the large rivers as curves.</summary>
     /// <exception cref="InvalidOperationException">The rivers aren't laid out yet.</exception>
@@ -85,22 +93,61 @@ internal sealed class CoarseWear
     /// <param name="ground">Metres above the sea there, by which it is colder.</param>
     public double ThawOf(double3 direction, double ground) => ErosionStage.ThawOf(_warmest.Sample(direction, out _) - (_lapse * Math.Max(0, ground)));
 
-    /// <summary>Lays more of the rivers out, as <see cref="HeldWaters.Lay"/> does, and at the end their curves. No solve may read this before
-    /// all are.</summary>
+    /// <summary>Goes on with the body's waters: first how far the sea reaches (<see cref="SeaReach.Look"/>), then lakes and rivers, as
+    /// <see cref="HeldWaters.Lay(int)"/> does, and at the end their curves, step by step. No solve may read this before all are.</summary>
+    /// <param name="most">How much at most, in what those two count.</param>
+    /// <returns>Whether all is laid out.</returns>
     public bool Lay(int most)
     {
-        if (!Waters.Lay(most))
+        if (_map is not { } map)
+        {
+            return true;
+        }
+
+        var whole = most;
+        if (_sea?.Look(ref most) == false)
         {
             return false;
         }
 
-        if (_body is null)
+        _waters ??= new HeldWaters(map, _ground!, Limits, _recipe.Seed.Derive("river-ways"), 1 - _share, _lakes, _sea);
+        if (!_waters.Lay(ref most))
         {
-            var lakes = _map is null ? null : LakeField.Of(_map, Waters, new FineGround(_shape, _fine), RiverField.SizeOf(_recipe.Radius, _fine.Size), _lapse);
-            (_body, _map) = (new BodyWaters(_recipe, _fine, _shape, Waters, _share, lakes), null);
+            return false;
         }
 
-        return true;
+        _steps ??= Steps(map, _waters, _ground!).GetEnumerator();
+        while (HeldWaters.MayStep(ref most, whole))
+        {
+            _steps.MoveNext();
+            if (_steps.Current is { } body)
+            {
+                (_body, _map, _sea, _ground, _steps) = (body, null, null, null, null);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // What comes after the rivers' ways. The ground remembers what the waters asked of it, which is most of what these ask.
+    private IEnumerable<BodyWaters?> Steps(BodyMap map, HeldWaters waters, FineGround ground)
+    {
+        LakeField? lakes = null;
+        if (waters.HasLakes)
+        {
+            var size = RiverField.SizeOf(_recipe.Radius, _fine.Size);
+            var beds = LakeField.BedsOf(waters, _fine, size);
+            yield return null;
+
+            lakes = LakeField.Of(map, waters, beds, size, _lapse);
+            yield return null;
+        }
+
+        foreach (var made in BodyWaters.InSteps(_recipe, ground, _fine, _shape, waters, _share, lakes))
+        {
+            yield return made;
+        }
     }
 
     /// <summary>That of a body, its rivers still to be laid out; null for a map made without erosion, rain or drainage.</summary>

@@ -269,6 +269,7 @@ internal sealed unsafe partial class ViewPass
                 // w: a pyramid from the light, not a box.
                 Planes = new float4(reach, reach, 0, 1),
             };
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _cullLayout, VkShaderStageFlags.ComputeBit, 0, sizeof(CullPush), &push);
             var slices = end - first;
             table.vkCmdDispatch.Invoke(commands, Math.Min(slices, SliceRow), (slices + SliceRow - 1) / SliceRow, 1);

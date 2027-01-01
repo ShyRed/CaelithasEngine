@@ -25,6 +25,10 @@ public sealed partial record AnimalCoat
     /// <summary>How far one animal's whole coat may be lighter or darker than another's, as a share.</summary>
     public float Variety { get; init; } = 0.1f;
 
+    /// <summary>The other end of what one animal's coat may look like, as what every colour of it is multiplied by: each animal lies somewhere between this and the coat's own colours. One, the
+    /// default, for coats that differ in brightness alone.</summary>
+    public Vector3 Other { get; init; } = Vector3.One;
+
     /// <summary>
     /// The size of one tile of the material's texture, in metres. The mesh gets texture coordinates that run along each part, so hair lies along legs, neck and head. 0 for
     /// none: then the mesh has the fewest vertices.
@@ -45,10 +49,12 @@ public sealed partial record AnimalCoat
             writer.Write(zone.Width);
             writer.Write(zone.Soft);
             writer.Write(zone.SoftAround);
+            writer.Write(zone.IsInside);
         }
 
         writer.Write(Mottle);
         writer.Write(Variety);
+        Write(ref writer, Other);
         writer.Write(MetresPerTile);
     }
 
@@ -86,6 +92,9 @@ public readonly record struct CoatZone(string Part, Vector3 Colour)
 
     /// <summary>Over what width it fades at its sides, in half turns.</summary>
     public float SoftAround { get; init; } = 0.1f;
+
+    /// <summary>Whether it is what one sees inside the part's hollows (<see cref="AnimalPart.Hollows"/>), such as a nostril's dark, and nowhere else. Where along and around doesn't count then.</summary>
+    public bool IsInside { get; init; }
 
     // How much of the coat is of this zone at a place. Around is towards the other of a pair.
     internal double At(double along, double around, bool isPaired)

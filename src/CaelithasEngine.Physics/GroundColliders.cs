@@ -43,6 +43,13 @@ public sealed partial class GroundColliders
     // The most built at once: more would only wait in a queue of their own.
     private const int MostWorks = 4;
 
+    // How far above the ground's exact height whoever it came over is put, in metres: the mesh is flat between its samples. They fall the rest.
+    private const double Above = 0.05;
+
+    // How far down something may be that carries who is below the ground, and the ball that feels for it, in metres.
+    private const double Deepest = 1_000;
+    private const float Foot = 0.1f;
+
     // Room for the Nodes of one Character's reach. A longer reach than that is refused.
     private const int MostNodes = 256;
 
@@ -104,6 +111,22 @@ public sealed partial class GroundColliders
     [HotPath]
     internal bool Carries(double3 place) => _chunks.ContainsKey(NodeAt(place));
 
+    // For whoever was put somewhere before its ground was there: a place on that ground, if they are below it with nothing under them, as in a mine; else the place itself. Ground is a skin, and
+    // below it they would fall for ever.
+    [HotPath]
+    internal double3 OutOfGround(double3 place, DefaultObjectLayerFilter filter)
+    {
+        var distance = place.Length();
+        if (!_chunks.TryGetValue(NodeAt(place), out var chunk) || !(distance > 0))
+        {
+            return place;
+        }
+
+        var up = place / distance;
+        var ground = Radius + chunk.Surface.Sample(up).Height;
+        return distance < ground && _scene.FeelDown(place, up, 0, Deepest, Foot, filter) is null ? up * (ground + Above) : place;
+    }
+
     [HotPath]
     internal LiquidSample LiquidAt(double3 place) => _chunks.TryGetValue(NodeAt(place), out var chunk) && chunk.HasLiquid
         ? chunk.Surface.SampleLiquid(place / place.Length())
@@ -141,6 +164,11 @@ public sealed partial class GroundColliders
             Survey(character.Place);
         }
 
+        foreach (var body in _scene.LongBodies)
+        {
+            body.SurveyedAt = body.Place;
+            Survey(body.Place);
+        }
     }
 
     private void LetOneGo()
@@ -207,6 +235,14 @@ public sealed partial class GroundColliders
             }
         }
 
+        foreach (var body in _scene.LongBodies)
+        {
+            if (!(double3.Distance(body.Place, body.SurveyedAt) < _reach / 8))
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 
@@ -217,6 +253,14 @@ public sealed partial class GroundColliders
         foreach (var character in _scene.Characters)
         {
             if (DistanceTo(node, character.Place) <= reach)
+            {
+                return true;
+            }
+        }
+
+        foreach (var body in _scene.LongBodies)
+        {
+            if (DistanceTo(node, body.Place) <= reach)
             {
                 return true;
             }

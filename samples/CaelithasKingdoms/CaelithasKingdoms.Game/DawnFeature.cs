@@ -9,7 +9,7 @@ namespace CaelithasKingdoms.Game;
 
 // The morning's Frame System and its Scripted Run steps. Used before UseRendering(), so the morning moves the camera,
 // the light and Universe Time before the renderer draws the Frame.
-internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, bool hasStructures = false) : Feature
+internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, bool hasStructures = false, bool hasGuard = false) : Feature
 {
     private const long Minute = 60_000_000;
 
@@ -26,7 +26,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     protected override void Start(GameContext game)
     {
         run.Apply(game.Settings);
-        Scene = new DawnScene(game, run, body, hasStructures);
+        Scene = new DawnScene(game, run, body, hasStructures, hasGuard);
         game.Client.Add(Scene);
         game.Services.Add(Scene);
         _measured = new MeasuredSettings();
@@ -47,6 +47,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : Planets.Named(value) is { } planet ? new PlanetStep(scene, planet) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
         game.ScriptedRun.AddStep("--firewood", value => new FirewoodStep(scene, value), example: "3");
+        game.ScriptedRun.AddStep("--banner", value => new BannerStep(scene, value), example: "0");
+        game.ScriptedRun.AddStep("--cloak", value => new CloakStep(scene, value), example: "off");
         game.ScriptedRun.AddStep("--effect", value => new EffectStep(scene, value), example: "sparks:2");
         game.ScriptedRun.AddStep("--time", value => new TimeStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--go", () => new GoStep(scene));
@@ -54,6 +56,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--home", () => new HomeStep(scene));
         game.ScriptedRun.AddStep("--on-foot", () => new OnFootStep(scene));
         game.ScriptedRun.AddStep("--behind", value => new BehindStep(scene, value), example: "3.5");
+        game.ScriptedRun.AddStep("--ride", value => new RideStep(scene, value), example: "80:12,60:30:3.3,45:50:4.5");
+        game.ScriptedRun.AddStep("--watch", value => new WatchStep(scene, value), example: "40:6:1.8");
         game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
         game.ScriptedRun.AddStep("--turn", value => new TurnStep(scene, TurnDegrees(value)), example: "6");
@@ -208,7 +212,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
 
             _quiet = scene.IsStreamedIn && scene.IsLit ? _quiet + 1 : 0;
             var now = game.Time.GetTimestamp();
-            if (_quiet < 3 || !scene.HasStars)
+            if (_quiet < 3 || !scene.HasStars || !scene.IsWeatherMade)
             {
                 _exposure.Reset();
                 _last = now;
@@ -302,9 +306,14 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         private readonly double? _nudge = value.StartsWith("nudge:", StringComparison.Ordinal)
             && double.TryParse(value.AsSpan(6), NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && Math.Abs(metres) <= 1 ? metres : null;
 
-        private readonly double _ahead = value is "torch" or "off" or "fire:tower" || value.StartsWith("nudge:", StringComparison.Ordinal) ? 0
+        // --light embers:0.7: the campfire's flame goes and leaves its coals this hot, 0 for cold.
+        private readonly double? _embers = !value.StartsWith("embers:", StringComparison.Ordinal) ? null
+            : double.TryParse(value.AsSpan(7), NumberStyles.Float, CultureInfo.InvariantCulture, out var heat) && heat is >= 0 and <= 1 ? heat
+            : throw new ArgumentException($"--light embers needs how hot from 0 to 1, such as --light embers:0.7, not '{value}'.", nameof(value));
+
+        private readonly double _ahead = value is "torch" or "off" or "fire:tower" || value.StartsWith("nudge:", StringComparison.Ordinal) || value.StartsWith("embers:", StringComparison.Ordinal) ? 0
             : value.StartsWith("fire:", StringComparison.Ordinal) && double.TryParse(value.AsSpan(5), NumberStyles.Float, CultureInfo.InvariantCulture, out var ahead) && ahead is > 0 and <= 200 ? ahead
-            : throw new ArgumentException($"--light needs torch, off, fire:tower, or fire and the metres ahead, such as --light fire:4, not '{value}'.", nameof(value));
+            : throw new ArgumentException($"--light needs torch, off, fire:tower, fire and the metres ahead, such as --light fire:4, or embers and how hot, such as --light embers:0.7, not '{value}'.", nameof(value));
 
         public StepStatus Advance()
         {
@@ -316,6 +325,10 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             if (_nudge is { } metres)
             {
                 scene.NudgeCampfire(metres);
+            }
+            else if (_embers is { } hot)
+            {
+                return scene.LeaveEmbers(hot) ? StepStatus.Done : throw new InvalidOperationException("--light embers needs a campfire first, such as --light fire:3.");
             }
             else if (value == "off")
             {
@@ -353,6 +366,41 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             }
 
             scene.LayFirewood(_ahead);
+            return StepStatus.Done;
+        }
+    }
+
+    // --banner 0, 1 or 2: the tower's banner in that pattern; --banner off takes it down.
+    private sealed class BannerStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly int? _pattern = value == "off" ? null : value is "0" or "1" or "2" ? value[0] - '0'
+            : throw new ArgumentException($"--banner needs a pattern from 0 to 2, or off, not '{value}'.", nameof(value));
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--banner") is { } status)
+            {
+                return status;
+            }
+
+            scene.HangBanner(_pattern);
+            return StepStatus.Done;
+        }
+    }
+
+    // --cloak off: the traveller seen from behind goes without their cloak, which then takes no step and isn't drawn; --cloak on puts it back.
+    private sealed class CloakStep(DawnScene scene, string value) : IScriptedStep
+    {
+        private readonly bool _isWorn = value is "on" or "off" ? value == "on" : throw new ArgumentException($"--cloak needs on or off, not '{value}'.", nameof(value));
+
+        public StepStatus Advance()
+        {
+            if (NotPlaying(scene, "--cloak") is { } status)
+            {
+                return status;
+            }
+
+            scene.WearsCloak = _isWorn;
             return StepStatus.Done;
         }
     }

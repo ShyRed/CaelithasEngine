@@ -71,7 +71,7 @@ float2 motionOf(float3 now, float3 before)
 }
 
 // The material byte (ThinGBuffer.Surface): bits 0 and 1 the Shading Preset's index, bits 2 to 4 what drew the pixel,
-// bit 5 set where it sways in the wind, bit 6 inside a Detail Level fade. 0 where nothing drew.
+// bit 5 set where it sways in the wind, bit 6 inside a Detail Level fade, bit 7 where it is thin. 0 where nothing drew.
 static const uint SurfaceSolid = 1;
 static const uint SurfaceCutout = 2;
 static const uint SurfaceTerrain = 3;
@@ -80,6 +80,7 @@ static const uint SurfaceOutline = 5;
 static const uint SurfaceWater = 6;
 static const uint SwaysBit = 1u << 5;
 static const uint FadingBit = 1u << 6;
+static const uint ThinSurfaceBit = 1u << 7;
 
 // A unit vector as its octahedral pair in [0, 65535] (ThinGBuffer.EncodeNormal): the octahedron's upper half kept,
 // the lower half folded over its edges.

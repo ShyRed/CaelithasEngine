@@ -8,6 +8,7 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Meshes;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
 using CaelithasEngine.Rendering.Materials;
@@ -185,7 +186,7 @@ public sealed unsafe class ViewTests : IDisposable
             .Use(renderer.DepthTarget, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var depth = readback.Read<float>();
 
         var problems = new List<string>();
@@ -266,7 +267,7 @@ public sealed unsafe class ViewTests : IDisposable
         {
             readback.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var halves = readback.Read<ushort>();
             var (red, green) = (0, 0);
             var (redHighest, greenLowest) = (-1, 128);
@@ -309,6 +310,84 @@ public sealed unsafe class ViewTests : IDisposable
         var skipped = Check("Past a skipped level", 0);
         Assert.Multiple(() => Assert.Null(off), () => Assert.Null(on), () => Assert.Null(skipped));
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // Three of one shape side by side at a size where it draws its coarse level, green: one with a detail bias keeps the finer red one, rigid or posed, and the one without draws to the bit as it does
+    // beside them without any. The bias can go again, and with it what it took.
+    [Fact]
+    public void An_instance_with_a_detail_bias_keeps_its_finer_level_rigid_or_posed_and_the_others_draw_as_before()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " bias", folder, new int2(96, 96));
+        var renderer = host.Game.Rendering;
+        MeshVertex[] vertices = [.. Quad(0xFF0000FF), .. Quad(0xFF00FF00)];
+        uint[] indices = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7];
+        MeshDetailLevel[] levels = [new(0, 6, 0.5f), new(6, 6, 0.1f)];
+        var mesh = renderer.CreateMesh(vertices, indices, levels);
+        var bending = renderer.CreateMesh(vertices, indices, levels, Material.Default, new MeshBones([default], [.. Enumerable.Repeat(BoneWeights.On(0), vertices.Length)]));
+        var frame = new ReferenceFrames().Root;
+        var camera = new Camera { Position = new UniversePosition(frame, default), VerticalFieldOfView = 1.0 };
+        renderer.AddView(camera).SkyColor = new float3(0, 0, 0.5f);
+        var distance = mesh.Sphere.W / Math.Tan(0.5) / 0.4;
+        MeshInstance[] instances = [Add(mesh, -2.2), Add(mesh, 0), Add(bending, 2.2)];
+        instances[2].SetPose([new BoneTransform(default, System.Numerics.Quaternion.Identity)]);
+        host.Client.RunFrame();
+        host.Client.RunFrame();
+
+        var size = renderer.MainSwapchain.Extent;
+        using var readback = new TargetReadback(renderer.Gpu, size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
+        renderer.Graph.AddPass("scene readback", RenderPhase.Capture, TargetReadback.Record, readback)
+            .Use(renderer.SceneTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
+        host.Client.RunFrame();
+
+        var (none, before) = Shoot();
+        (instances[1].DetailBias, instances[2].DetailBias) = (-1, -1);
+        var (two, biased) = Shoot();
+        (instances[1].DetailBias, instances[2].DetailBias) = (0, 0);
+        var (gone, after) = Shoot();
+
+        Assert.Equal(("green green green", "green red red", "green green green"), (none, two, gone));
+        Assert.Equal(before, after);
+        Assert.Equal(Left(before), Left(biased));
+        Assert.Equal(0, renderer.ViewPass!.BiasedRows);
+
+        // Each Frame another bias, and no Frame allocates once the first rows are there.
+        var turn = 0;
+        Allocations.AssertNone(
+            () =>
+            {
+                instances[1].DetailBias = -1 - (0.01f * (turn++ % 50));
+                host.Client.RunFrame();
+            },
+            runs: 10);
+        Assert.Equal(1, renderer.ViewPass!.BiasedRows);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+
+        MeshInstance Add(Mesh mesh, double x) => renderer.AddMesh(mesh, new UniversePosition(frame, new double3(x, 0, -distance)));
+
+        (string Colours, ushort[] Picture) Shoot()
+        {
+            host.Client.RunFrame();
+            readback.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.WaitIdle();
+            var halves = readback.Read<ushort>().ToArray();
+            return (string.Join(' ', new[] { -2.2, 0, 2.2 }.Select(x =>
+            {
+                var at = 4 * ((size.Y / 2 * size.X) + (int)((0.5 + (x / (2 * distance * Math.Tan(0.5)))) * size.X));
+                return (float)BitConverter.UInt16BitsToHalf(halves[at]) > (float)BitConverter.UInt16BitsToHalf(halves[at + 1]) ? "red" : "green";
+            })), halves);
+        }
+
+        // The columns of the first one.
+        ushort[] Left(ushort[] picture) => [.. picture.Where((_, i) => i / 4 % size.X < size.X / 3)];
+
+        static MeshVertex[] Quad(uint colour) =>
+        [
+            new(new float3(-1, -1, 0), float3.UnitZ, Color: colour), new(new float3(1, -1, 0), float3.UnitZ, Color: colour),
+            new(new float3(1, 1, 0), float3.UnitZ, Color: colour), new(new float3(-1, 1, 0), float3.UnitZ, Color: colour),
+        ];
     }
 
     // The depth pre-pass's thin G-buffer against a CPU ray cast: a cube turned off every axis, seen by a camera turned too,
@@ -370,7 +449,7 @@ public sealed unsafe class ViewTests : IDisposable
             normals.Arm();
             materials.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var normal = normals.Read<uint>();
             var surface = materials.Read<ushort>();
             var expected = ThinGBuffer.MaterialByte(Surface.Solid, preset.Index);
@@ -556,7 +635,7 @@ public sealed unsafe class ViewTests : IDisposable
             .Use(renderer.DepthTarget, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var bytes = readback.Read();
         var depth = depthReadback.Read<float>();
         var pyramid = new float[HiZ.Length(size)];
@@ -823,7 +902,7 @@ public sealed unsafe class ViewTests : IDisposable
         // One Frame at a time: the readbacks above stay in the graph, and no two copies into one buffer may be in flight.
         void Frame()
         {
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             host.Client.RunFrame();
         }
 
@@ -831,7 +910,7 @@ public sealed unsafe class ViewTests : IDisposable
         // castShadow, castCached), against the slots in the GPU's lists. A millimetre from the edge either may be right.
         (int All, int OnlySwaying) Compare(CullReadback readback, int cascade, float sway)
         {
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             var read = readback.Read();
             var work = views.CullWork(0, 1 + cascade);
             Assert.True(work.Bytes <= bytes, "The readback is too small.");
@@ -940,7 +1019,7 @@ public sealed unsafe class ViewTests : IDisposable
         using var readback = new CullReadback(renderer.Gpu, views.CullWork(0, 0).Bytes, views);
         renderer.Graph.AddPass("cull readback", RenderPhase.Capture, CullReadback.Record, readback).KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var bytes = readback.Read();
         var work = views.CullWork(0, 0);
         var commands = MemoryMarshal.Cast<byte, DrawCommand>(bytes.AsSpan(0, (views.CommandCount + 1) * sizeof(DrawCommand))).ToArray();
@@ -1001,7 +1080,7 @@ public sealed unsafe class ViewTests : IDisposable
         using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ShadowReadback.Record, readback).KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var before = readback.Read();
 
         // Along the cascade's x axis to the far side of its cell's centre: 0.4 to 0.9 texels, the cell kept.
@@ -1018,7 +1097,7 @@ public sealed unsafe class ViewTests : IDisposable
         var step = along * (((offset > 0 ? -0.4 : 0.4) - offset) * cascade.Texel);
         camera.Position = new UniversePosition(system, camera.Position.Offset + step);
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var after = readback.Read();
 
         Assert.Equal((cascade.CellX, cascade.CellY, cascade.CellZ), (views.Sun[0].CellX, views.Sun[0].CellY, views.Sun[0].CellZ));
@@ -1045,9 +1124,15 @@ public sealed unsafe class ViewTests : IDisposable
         var camera = new Camera { Orientation = Rotation.About(double3.UnitX, -0.25), Position = new UniversePosition(root, new double3(0, 2.5, 9)) };
         var view = renderer.AddView(camera);
         AddTestScene(renderer, root);
+
+        // A thin board a little before the red cube's face, which the sun grazes.
+        var (vertices, indices) = Cube();
+        var board = renderer.AddMesh(renderer.CreateMesh(vertices, indices, [new MeshDetailLevel(0, indices.Length, 0)], new Material { Thin = true }), new UniversePosition(root, new double3(-1.2, 0.6, 1.5)));
+        board.Scale = 0.9;
         host.Client.RunFrame();
         var size = renderer.MainSwapchain.Extent;
         using var depth = new TargetReadback(renderer.Gpu, size, onArm: true);
+        using var materials = new TargetReadback(renderer.Gpu, size, sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
         using var normals = new TargetReadback(renderer.Gpu, size, sizeof(uint), VkImageAspectFlags.ColorBit, onArm: true);
         using var contact = new ContactReadback(renderer.Gpu, renderer.ViewPass!.Contact, size);
         renderer.Graph.AddPass("depth readback", RenderPhase.Capture, TargetReadback.Record, depth)
@@ -1055,6 +1140,9 @@ public sealed unsafe class ViewTests : IDisposable
             .KeepAlive();
         renderer.Graph.AddPass("normal readback", RenderPhase.Capture, TargetReadback.Record, normals)
             .Use(renderer.GBuffer.Normals, ResourceAccess.TransferSource)
+            .KeepAlive();
+        renderer.Graph.AddPass("material readback", RenderPhase.Capture, TargetReadback.Record, materials)
+            .Use(renderer.GBuffer.Materials, ResourceAccess.TransferSource)
             .KeepAlive();
         renderer.Graph.AddPass("contact readback", RenderPhase.Capture, ContactReadback.Record, contact).KeepAlive();
         foreach (var (area, phase) in ((ViewArea, int?)[])[(ViewArea.Full, null), (new ViewArea(0.2f, 0.25f, 0.7f, 0.7f), 3)])
@@ -1065,20 +1153,22 @@ public sealed unsafe class ViewTests : IDisposable
             Allocations.AssertNone(host.Client.RunFrame, runs: 4);
             depth.Arm();
             normals.Arm();
+            materials.Arm();
             contact.Arm();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
 
             // The View's own pixels, as an image of its own size, as the march sees them.
             var (offset, pixels) = area.Pixels(size);
             var z = Crop(depth.Read<float>(), size, offset, pixels);
             var packed = Crop(normals.Read<uint>(), size, offset, pixels);
+            var bytes = Crop(materials.Read<ushort>(), size, offset, pixels).Select(static texel => (byte)(texel >> 8)).ToArray();
             var gpu = Crop(contact.Read(), size, offset, pixels);
             var cameraView = new CameraView(camera, pixels.X / (double)pixels.Y);
             var toLight = cameraView.Direction(FrameTransform.Identity, sun);
             var jitter = phase is { } p ? TemporalAa.NdcJitterOf(p, pixels) : default;
             var steps = renderer.ViewPass.ContactSteps;
-            var (differ, shaded) = (0, 0);
+            var (differ, shaded, softer) = (0, 0, 0);
             for (var y = 0; y < pixels.Y; y++)
             {
                 for (var x = 0; x < pixels.X; x++)
@@ -1086,7 +1176,8 @@ public sealed unsafe class ViewTests : IDisposable
                     var i = (y * pixels.X) + x;
                     var normal = ThinGBuffer.DecodeNormal(new uint2(packed[i] & 0xFFFF, packed[i] >> 16));
                     var noise = ContactShadows.Noise(new int2(x, y) + offset, phase ?? 0);
-                    var cpu = ContactShadows.March(z, pixels, new int2(x, y), normal, cameraView.Projection, jitter, toLight, steps, noise);
+                    var cpu = ContactShadows.March(z, pixels, new int2(x, y), normal, cameraView.Projection, jitter, toLight, steps, noise, bytes);
+                    softer += cpu > ContactShadows.March(z, pixels, new int2(x, y), normal, cameraView.Projection, jitter, toLight, steps, noise) + 0.1f ? 1 : 0;
                     differ += Math.Abs(cpu - gpu[i]) > 0.01f ? 1 : 0;
                     shaded += gpu[i] < 0.75f ? 1 : 0;
                 }
@@ -1095,6 +1186,7 @@ public sealed unsafe class ViewTests : IDisposable
             Assert.True(steps > 0, "Contact shadows did not draw at the default settings.");
             Assert.True(differ <= pixels.X * pixels.Y / 100, $"{area}: {differ} of {pixels.X * pixels.Y} pixels differ from the CPU mirror.");
             Assert.True(shaded >= 20, $"{area}: only {shaded} pixels are in contact shadow.");
+            Assert.True(softer >= 10, $"{area}: the thin board softens only {softer} pixels.");
         }
 
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
@@ -1183,10 +1275,10 @@ public sealed unsafe class ViewTests : IDisposable
         // Read back once the walk is over, one Frame at a time, so no two copies are in flight together.
         using var readback = new ShadowReadback(renderer.Gpu, views.ShadowMaps, layer);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, ShadowReadback.Record, readback).KeepAlive();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         bending.SetPose(far);
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var scrolled = readback.Read();
         var (ox, oy) = (views.Sun[layer].OffsetX(size), views.Sun[layer].OffsetY(size));
         var box = views.Sun[layer].Box(size);
@@ -1204,7 +1296,7 @@ public sealed unsafe class ViewTests : IDisposable
         for (var f = 0; f < cached; f++)
         {
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
         }
 
         var whole = readback.Read();
@@ -1273,7 +1365,7 @@ public sealed unsafe class ViewTests : IDisposable
         void Draw()
         {
             host.Client.RunFrame();
-            host.Game.Rendering.Gpu.Device.WaitIdle();
+            host.Game.Rendering.Gpu.WaitIdle();
         }
 
         // The tube stands on its foot, so this one falls upwards.
@@ -1513,7 +1605,7 @@ public sealed unsafe class ViewTests : IDisposable
         void Run()
         {
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
         }
 
         InstanceRecord Bush(float x, float scale) => new(new float3(x, 0, 0), doubleQuat.Identity, scale, cube.Row, new float3(1, 1, 1));

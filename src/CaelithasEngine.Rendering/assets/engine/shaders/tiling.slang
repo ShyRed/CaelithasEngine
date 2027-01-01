@@ -68,6 +68,39 @@ HexTiles hexTiles(float2 uv, uint period)
     return tiles;
 }
 
+// How much more a hexagon counts at height 1 than at 0 where the higher one shows, and how near the best another has to come to show as well, as a share of
+// it: no more than softens the edge between them. By the product, not the sum, so that one of hardly any weight never shows and none comes in with a step.
+static const float HexHeightInfluence = 3.0;
+static const float HexHeightDepth = 0.2;
+
+// The red of a texture in each hexagon a point lies in, and of those not read the fallback.
+float3 hexSampleEach(uint slot, HexTiles tiles, float2 uv, float2 dx, float2 dy, float fallback)
+{
+    float3 each = float3(fallback, fallback, fallback);
+    for (uint k = 0; k < 3; k++)
+    {
+        if (tiles.weight[k] > 0.0)
+        {
+            each[k] = sampleSlotGrad(slot, uv + tiles.move[k], dx, dy, float4(fallback, fallback, fallback, fallback)).r;
+        }
+    }
+
+    return each;
+}
+
+// Where hexagons meet, the higher one shows instead of a mix of all: single stones stay whole, where mixed they show through each other. Not for what runs on
+// from one hexagon into the next, such as ripples: there the edge would show.
+HexTiles hexHigher(HexTiles tiles, float3 heights, bool higher)
+{
+    float3 score = tiles.weight * (1.0 + (HexHeightInfluence * heights));
+    float3 weight = max(score - (max(score.x, max(score.y, score.z)) * (1.0 - HexHeightDepth)), 0.0);
+    weight /= weight.x + weight.y + weight.z;
+    HexTiles joined = tiles;
+    joined.weight = higher ? weight : tiles.weight;
+    joined.gain = higher ? 1.0 / sqrt(dot(weight, weight)) : tiles.gain;
+    return joined;
+}
+
 // A texture read through the hexagons, as sampleSlotGrad. Its contrast is a blend's: hexSharpened gives it back.
 float4 hexSampleGrad(uint slot, HexTiles tiles, float2 uv, float2 dx, float2 dy, float4 fallback)
 {

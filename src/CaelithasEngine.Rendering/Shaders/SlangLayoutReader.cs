@@ -39,28 +39,8 @@ internal static unsafe class SlangLayoutReader
             entryPoints.Add(new ShaderEntryPoint(request.EntryPoints[i], stage, (int)size[0], (int)size[1], (int)size[2]));
         }
 
-        var globals = Slang.PInvoke.spReflection_getGlobalParamsTypeLayout(program);
+        // Each parameter with its own set and binding: a type's descriptor sets and ranges count from where the parameter stands.
         var bindings = ImmutableArray.CreateBuilder<ShaderBinding>();
-        for (long set = 0; set < globals.GetDescriptorSetCount(); set++)
-        {
-            for (long range = 0; range < globals.GetDescriptorSetDescriptorRangeCount(set); range++)
-            {
-                if (globals.GetDescriptorSetDescriptorRangeCategory(set, range) == ParameterCategory.PushConstantBuffer)
-                {
-                    continue;
-                }
-
-                var descriptors = globals.GetDescriptorSetDescriptorRangeDescriptorCount(set, range);
-                bindings.Add(new ShaderBinding(
-                    (int)globals.GetDescriptorSetSpaceOffset(set),
-                    (int)globals.GetDescriptorSetDescriptorRangeIndexOffset(set, range),
-                    Kind(globals.GetDescriptorSetDescriptorRangeType(set, range)),
-                    descriptors < 0 ? 0 : (int)descriptors));
-            }
-        }
-
-        bindings.Sort(static (a, b) => a.Set != b.Set ? a.Set.CompareTo(b.Set) : a.Binding.CompareTo(b.Binding));
-
         var pushConstantBytes = 0;
         var parameters = Slang.PInvoke.spReflection_GetParameterCount(program);
         for (uint i = 0; i < parameters; i++)
@@ -71,8 +51,26 @@ internal static unsafe class SlangLayoutReader
             {
                 var bytes = (int)(nuint)type.GetElementTypeLayout().GetSize(ParameterCategory.Uniform);
                 pushConstantBytes = Math.Max(pushConstantBytes, bytes);
+                continue;
+            }
+
+            var firstSet = (int)Slang.PInvoke.spReflectionParameter_GetBindingSpace(parameter);
+            var firstBinding = (int)Slang.PInvoke.spReflectionParameter_GetBindingIndex(parameter);
+            for (long set = 0; set < type.GetDescriptorSetCount(); set++)
+            {
+                for (long range = 0; range < type.GetDescriptorSetDescriptorRangeCount(set); range++)
+                {
+                    var descriptors = type.GetDescriptorSetDescriptorRangeDescriptorCount(set, range);
+                    bindings.Add(new ShaderBinding(
+                        firstSet + (int)type.GetDescriptorSetSpaceOffset(set),
+                        firstBinding + (int)type.GetDescriptorSetDescriptorRangeIndexOffset(set, range),
+                        Kind(type.GetDescriptorSetDescriptorRangeType(set, range)),
+                        descriptors < 0 ? 0 : (int)descriptors));
+                }
             }
         }
+
+        bindings.Sort(static (a, b) => a.Set != b.Set ? a.Set.CompareTo(b.Set) : a.Binding.CompareTo(b.Binding));
 
         layout = new ShaderLayout(entryPoints.MoveToImmutable(), bindings.ToImmutable(), pushConstantBytes);
         problem = "";

@@ -26,6 +26,12 @@ public sealed class PhysicsAllocationTests
             scene.AddCharacter(new UniversePosition(default, spawn + new double3(0, 0, 2 * i)));
         }
 
+        // Two with a will that look for a way past the walls, and one without that rubs along them.
+        for (var i = 0; i < 3; i++)
+        {
+            scene.AddLongBody(new UniversePosition(default, spawn + new double3(-1, 0, 10 + (4 * i))), new double3(1, 0, 0), new LongBodySettings { Will = i * 0.5f });
+        }
+
         Eventually.Until(
             () =>
             {
@@ -40,6 +46,11 @@ public sealed class PhysicsAllocationTests
             for (var i = 0; i < scene.Characters.Length; i++)
             {
                 scene.Characters[i].Input = new CharacterInput { Move = new double3(steps % 240 < 120 ? 1 : -1, 0, 0.1), Run = i % 2 == 0, Jump = steps % 90 == 0 };
+            }
+
+            foreach (var body in scene.LongBodies)
+            {
+                body.Input = new LongBodyInput { Way = new double3(steps % 240 < 120 ? 1 : -1, 0, 0.2), Speed = steps % 400 < 340 ? 4.5f : -1 };
             }
 
             gate.MoveTo(new UniversePosition(default, spawn - new double3(4 + Math.Sin(steps * 0.02), 0, 0)), new doubleQuat(0, Math.Sin(steps * 0.01), 0, Math.Cos(steps * 0.01)));

@@ -268,13 +268,14 @@ public sealed unsafe partial class Renderer : IDisposable
         try
         {
             Gpu = GpuDevice.Create(
-                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue, TraceDeviceLoss = options.TraceDeviceLoss, ShaderCode = options.ShaderCode }, logger);
+                platform, MainWindow, new GpuOptions { Validation = options.Validation, PreferredDevice = settings.Device, RequiredDevice = options.RequiredDevice, TransferQueue = options.TransferQueue, TraceDeviceLoss = options.TraceDeviceLoss, WaitLimit = options.WaitLimit, ShaderCode = options.ShaderCode }, logger);
             cleanup.Add(Gpu);
             Gpu.ReportTo(runLog);
             MainSwapchain = Gpu.CreateSwapchain(MainWindow, settings.Hdr);
             MainSwapchain.VSync = settings.VSync;
+            MainSwapchain.Careful = options.CarefulSubmits;
             cleanup.Add(MainSwapchain);
-            _pipelineCache = new PipelineCache(Gpu, assets.Cache, logger);
+            _pipelineCache = new PipelineCache(Gpu, assets.Cache, shaders, logger);
             cleanup.Add(_pipelineCache);
             Timings = CreateTimings(Gpu);
             cleanup.Add(Timings);
@@ -537,13 +538,35 @@ public sealed unsafe partial class Renderer : IDisposable
         set => _content.Wind = value;
     }
 
+    /// <summary>The air of the body that the Views look at: each View then keeps a map of its gusts round the camera. Set it anew each Frame, with
+    /// the Frame's time; null for none, the default, which costs nothing.</summary>
+    /// <remarks>Grass and <see cref="WindAt"/> take their wind from it, and then none from <see cref="Wind"/>, which still sways trees, clouds and
+    /// Effects: set both to the same wind. A map takes 131 KB for each View and up to some 40 µs a Frame
+    /// for all of them together, most of it only just after a camera has jumped.</remarks>
+    public AirField? Air
+    {
+        get => _content.Air;
+        set
+        {
+            _content.Air = value;
+            if (value is not null)
+            {
+                _content.GustMaps ??= new GustMaps(Gpu);
+            }
+        }
+    }
+
+    internal GustMaps? GustMaps => _content.GustMaps;
+
     /// <summary>How the air moves at a place now, gusts included, in m/s in the axes of that place's frame: for what hangs or flies there.</summary>
     /// <remarks>
-    /// The gusts are those that travel over the grass, so a banner fills as the grass below it bends. They are the last drawn Frame's, and there are
-    /// none before a View was drawn. For looks only: Gameplay takes no wind from the renderer. Allocates nothing; main thread only.
+    /// The gusts are those that travel over the grass, so a banner fills as the grass below it bends. With <see cref="Air"/> they are its own at that
+    /// very place. Without it they are <see cref="Wind"/>'s as the last Frame drew them, and there are none before a View was drawn. For looks only:
+    /// Gameplay takes no wind from the renderer. Allocates nothing; main thread only.
     /// </remarks>
     /// <param name="position">The place. One in another frame than the cameras' needs <see cref="Frames"/>.</param>
-    public double3 WindAt(UniversePosition position) => _views?.WindAt(position) ?? _content.WindIn(position.Frame, _content.Wind.Strength * (double)FoliageWind.SpeedUnit);
+    /// <param name="altitude">Metres above the ground, which matters to <see cref="Air"/> alone.</param>
+    public double3 WindAt(UniversePosition position, double altitude = 10) => _views?.WindAt(position, altitude) ?? _content.WindIn(position.Frame, _content.Wind.Strength * (double)FoliageWind.SpeedUnit);
 
     /// <summary>What presses on the grass this Frame: a game adds every foot, body and wheel on the ground, each Frame.</summary>
     public GrassContacts GrassContacts => _content.Contacts;
@@ -677,6 +700,17 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>The size the main window's Frames render at: <see cref="OutputSize"/> when set, else the swapchain's.</summary>
     public int2 OutputExtent => OutputSize != default ? OutputSize : MainSwapchain.Extent;
+
+    /// <summary>
+    /// Whether each Frame goes to the GPU one pass at a time, with a wait after each and its name in the log before it
+    /// (<see cref="RenderingOptions.CarefulSubmits"/>). Takes effect with the next Frame, so a game may turn it on for the first
+    /// Frames of something new only.
+    /// </summary>
+    public bool CarefulSubmits
+    {
+        get => MainSwapchain.Careful;
+        set => MainSwapchain.Careful = value;
+    }
 
     /// <summary>Pass timings from GPU timestamps, read two Frames late without waiting.</summary>
     public GpuTimings Timings { get; } = null!;
@@ -1355,6 +1389,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <param name="alphaMode"><see cref="AlphaMode.Mask"/> for a cut-out, such as a leaf, whose albedo alpha is its coverage.</param>
     /// <param name="textureScale">How many times the maps repeat per unit of texture coordinates.</param>
     /// <param name="heightScale">How deep the relief is, in repeats (<see cref="Material.HeightScale"/>).</param>
+    /// <param name="hexJoin">What shows where two hexagons of a hex-tiled ground meet.</param>
     /// <returns>The material; its maps stream in as it is drawn.</returns>
     /// <example>
     /// <code>
@@ -1362,7 +1397,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// var trunk = renderer.CreateMesh(vertices, indices, levels, bark, VertexKind.Foliage);
     /// </code>
     /// </example>
-    public Material CreateMaterial(MaterialTextures maps, AlphaMode alphaMode = AlphaMode.Opaque, float2? textureScale = null, float heightScale = 0.02f)
+    public Material CreateMaterial(MaterialTextures maps, AlphaMode alphaMode = AlphaMode.Opaque, float2? textureScale = null, float heightScale = 0.02f, HexJoin hexJoin = HexJoin.Mixed)
     {
         ArgumentNullException.ThrowIfNull(maps);
         var orm = CreateTexture(maps.OcclusionRoughnessMetallic);
@@ -1379,6 +1414,7 @@ public sealed unsafe partial class Renderer : IDisposable
             AlphaMode = alphaMode,
             TextureScale = textureScale ?? new float2(1, 1),
             HeightScale = heightScale,
+            HexJoin = hexJoin,
         };
     }
 
@@ -1568,8 +1604,7 @@ public sealed unsafe partial class Renderer : IDisposable
             }
         }
 
-        _content.Scatter ??= new GpuScatter(Gpu, _scatterShader, _pipelineCache.Handle, _instances, _content);
-        return new GpuScatterLayer(_content.Scatter, scatter, layer, centre, variants.ToArray());
+        return new GpuScatterLayer(GetScatter(), scatter, layer, centre, variants.ToArray());
     }
 
     /// <summary>
@@ -1864,6 +1899,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _content.Terrain?.Dispose();
         _content.Scatter?.Dispose();
         _content.Grass?.Dispose();
+        _content.GustMaps?.Dispose();
         _content.Interaction?.Dispose();
         _content.Canopy?.Dispose();
         _content.GroundCover?.Dispose();
@@ -1941,7 +1977,8 @@ public sealed unsafe partial class Renderer : IDisposable
                 grass.Cards = CardDistances.Of(_settings.Value.Scatter);
             }
 
-            _content.DetailScale = MathF.Pow(2, -Math.Clamp(_settings.Value.DetailBias, -2, 3));
+            _content.DetailBias = Math.Clamp(_settings.Value.DetailBias, -2, 3);
+            _content.DetailScale = MathF.Pow(2, -_content.DetailBias);
             _content.FarSwitchScale = MathF.Pow(2, Math.Clamp(_settings.Value.FarDetailBias, 0, 3));
             _content.PlainImpostors = _settings.Value.PlainImpostors;
             _content.HexTiling = _settings.Value.HexTiling;
@@ -2058,10 +2095,10 @@ public sealed unsafe partial class Renderer : IDisposable
             post.LocalExposureDetail);
         _output.Pattern = CalibrationPattern;
         CalibrationPattern = null;
-        var recorder = new VulkanRecorder(Gpu.Device, frame.Commands, _images, Timings, frame.Slot, _frameStep, Gpu.Marks);
+        var recorder = new VulkanRecorder(Gpu.Device, MainSwapchain.NextPart(frame.Slot), _images, Timings, frame.Slot, _frameStep, Gpu.Marks, MainSwapchain);
         _plan.Execute(ref recorder);
         var presentStart = TimeProvider.System.GetTimestamp();
-        MainSwapchain.EndFrame(frame, _ring.Timeline, uploaded);
+        MainSwapchain.EndFrame(frame, _ring.Timeline, uploaded, number);
         FrameWait += TimeProvider.System.GetElapsedTime(presentStart);
         if (FramesPresented++ == 0)
         {
@@ -2270,8 +2307,7 @@ public sealed unsafe partial class Renderer : IDisposable
         }
 
         _taa ??= new TemporalAa(Gpu, _taaShader, _taaHalfShader, _sharpenShader, _taaFleetingShader, _taaFleetingHalfShader, _pipelineCache.Handle, _views!, SceneTarget, PostTarget, DepthTarget, GBuffer, FleetingMask);
-        var targets = new UpscalerTargets(SceneTarget, DepthTarget, GBuffer.Motion, ReactiveTarget, PostTarget);
-        _upscaling ??= new Upscaling(_views!, targets, _content.Time, _taa);
+        _upscaling ??= new Upscaling(_views!, UpscalerTargets, _content.Time, _taa);
         var upscaler = ChosenUpscaler();
         var plugin = upscaler != _taa;
         if (_taaPass is not null && _upscaling.Upscaler == upscaler && plugin == (_inputsPass is not null))
@@ -2292,8 +2328,7 @@ public sealed unsafe partial class Renderer : IDisposable
 
         if (plugin)
         {
-            _inputs ??= new UpscalerInputs(Gpu, _inputsShader, _inputsFleetingShader, _pipelineCache.Handle, _views!, targets, GBuffer.Materials);
-            _inputsPass = Graph.AddPass("upscaler inputs", PostPhases.UpscalerInputs, UpscalerInputs.Record, _inputs)
+            _inputsPass = Graph.AddPass("upscaler inputs", PostPhases.UpscalerInputs, UpscalerInputs.Record, GetUpscalerInputs())
                 .Use(DepthTarget, ResourceAccess.Sampled)
                 .Use(GBuffer.Materials, ResourceAccess.Sampled)
                 .Use(GBuffer.Motion, ResourceAccess.StorageWrite)
@@ -2418,6 +2453,11 @@ public sealed unsafe partial class Renderer : IDisposable
         try
         {
             _noise = new GpuNoiseProbe(Gpu, compiler, _pipelineCache.Handle, Timings);
+            if (CarefulSubmits)
+            {
+                Gpu.Announce("the noise probe", 0);
+            }
+
             var report = _noise.Probe(NoiseProbe.StartupPoints, Gpu.Info.Kind == DeviceKind.Cpu ? NoiseProbeCpuTimeout : NoiseProbeTimeout);
             LogNoiseParity(_logger, Gpu.Info.Name, _noise.Floats, report);
             return report;

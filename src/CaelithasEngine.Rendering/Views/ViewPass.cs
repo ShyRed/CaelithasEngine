@@ -36,6 +36,10 @@ internal sealed class ViewContent
     public Wind Wind;
     public readonly GustDrift Gusts = new();
 
+    // The air whose gusts the maps hold, once a game hands it in; nothing reads them yet but tests.
+    public AirField? Air;
+    public GustMaps? GustMaps;
+
     // Seconds into the wind's period (FoliageWind.Period) to sway at, in place of the clock's: a golden holds it.
     public double? WindSeconds;
     public Exposure Exposure = Exposure.Daylight;
@@ -81,6 +85,12 @@ internal sealed class ViewContent
 
     // How far the GPU Scatter's instances draw (RenderingSettings.Scatter).
     public ScatterQuality ScatterQuality = ScatterQuality.High;
+
+    // RenderingSettings.DetailBias, clamped.
+    public float DetailBias;
+
+    // What one instance's bias makes of its switch heights: the two biases together are clamped, and DetailScale holds the first already.
+    public float SwitchScaleOf(float bias) => InstanceCull.SwitchScale(DetailBias, bias);
 
     // RenderingSettings.DetailBias as the factor on every switch distance, 2^-bias, clamped.
     public float DetailScale = 1;
@@ -248,7 +258,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly GraphResource _gbufferMaterials;
     private readonly GraphResource _gbufferMotion;
     // One per Shading Preset, by its Index.
-    private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
+    private readonly PipelineShader[] _modules = new PipelineShader[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
     // The mesh module's SPIR-V, whose vertex entry points say which attributes each pipeline gives (SpirvInterface).
     private readonly ReadOnlyMemory<byte> _meshSpirv;
@@ -269,6 +279,10 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private readonly GpuStreaming _streaming;
     private readonly Mesh _fallback;
     private readonly MeshBuffer _meshes;
+    private readonly BiasedRows _biased;
+
+    // For the test that they come and go.
+    internal int BiasedRows => _biased.Count;
     private readonly InstancePool _pool;
     private readonly MaterialTable _materials;
 
@@ -324,6 +338,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _streaming = streaming;
         _fallback = fallback;
         _meshes = meshes;
+        _biased = new BiasedRows(meshes);
         _pool = pool;
         _materials = materials;
         _scene = scene;
@@ -339,7 +354,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             for (var i = 0; i < _modules.Length; i++)
             {
-                _modules[i] = CreateModule(shaders[i]);
+                _modules[i] = new PipelineShader(_device, shaders[i]);
             }
 
             // Set 0 the material table, set 1 the receivers' set: the shadow maps and the ambient's images.
@@ -420,13 +435,22 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
             UseMaterials(mesh);
 
-            // A posed one draws its shape's row, whose materials are its mesh's.
+            // A posed one draws its shape's row, whose materials are its mesh's; a rigid one with a bias a row with switches of its own.
+            var rigid = mesh;
             mesh = instance.Drawn;
+            if (mesh.Shape is not null)
+            {
+                mesh.SwitchScale = _content.SwitchScaleOf(instance.DetailBias);
+            }
+            else if (instance.DetailBias != 0 && mesh.IsResident)
+            {
+                mesh = _biased.RowFor(mesh, instance.DetailBias, _content.SwitchScaleOf(instance.DetailBias), _frame);
+            }
 
             // A loaded mesh gets its row when it arrives on the main thread; until then it draws as the fallback.
             // A Foliage mesh sways, so it draws with the foliage and never feeds the Hi-Z pyramid.
             var record = new InstanceRecord(
-                default, doubleQuat.Identity, 1, mesh.Row >= 0 ? mesh.Row : _fallback.Row, instance.Albedo, foliage: mesh.VertexKind == VertexKind.Foliage);
+                default, doubleQuat.Identity, 1, mesh.Row >= 0 ? mesh.Row : _fallback.Row, instance.Albedo, foliage: rigid.VertexKind == VertexKind.Foliage);
             if (!record.Same(instance.Written))
             {
                 _pool.Write(instance.Slot, record);
@@ -434,6 +458,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
             }
         }
 
+        _biased.Sweep(_frame);
         var rows = _meshes.Rows;
         foreach (var group in groups)
         {
@@ -469,6 +494,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         PrepareBakeOrder(views.Count);
         PrepareWind(views.Count > 0 ? new CameraView(views[0].Camera, 1).Projection.Y * _content.DetailScale : 0);
         PrepareInteraction();
+        _content.GustMaps?.Update(_content);
         if (_content.Grass is { } grass)
         {
             var atlas = grass.CardMaterial;
@@ -795,10 +821,6 @@ internal sealed unsafe partial class ViewPass : IDisposable
         DestroyDrawPipelines();
         DestroyMultisampled();
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
-        foreach (var module in _modules)
-        {
-            table.vkDestroyShaderModule.Invoke(_device.Handle, module, null);
-        }
     }
 
     [HotPath]
@@ -847,6 +869,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _occlusionDepthView = pass.Images.SampledView(_depth);
         _occlusionNormals = pass.Images.Image(_gbufferNormals);
         _occlusionNormalsView = pass.Images.View(_gbufferNormals);
+        _contactMaterials = pass.Images.Image(_gbufferMaterials);
+        _contactMaterialsView = pass.Images.View(_gbufferMaterials);
         _occlusionResolved = multisampled;
         _content.Grass?.BeginViews(pass.Slot, _culledViews);
         for (var v = 0; v < _culledViews; v++)
@@ -866,8 +890,15 @@ internal sealed unsafe partial class ViewPass : IDisposable
     // The wind at a place, in m/s in its frame's axes: the mean one times the gust that passes there, as the grass below has it in the first
     // View. Before a View was drawn there are no gusts yet.
     [HotPath]
-    internal double3 WindAt(UniversePosition position)
+    internal double3 WindAt(UniversePosition position, double altitude)
     {
+        if (_content.Air is { } air)
+        {
+            var isThere = air.Frame == default || position.Frame == air.Frame;
+            var wind = GustMaps.WindAt(air, isThere ? position.Offset : _content.ToCamera(position.Frame, air.Frame).Apply(position.Offset), altitude);
+            return isThere ? wind : _content.ToCamera(air.Frame, position.Frame).ApplyDirection(wind);
+        }
+
         var speed = _content.Wind.Strength * (double)FoliageWind.SpeedUnit;
         if (speed > 0 && _grassFields.Length > 0 && _grassFields[0].AlongD != default)
         {
@@ -975,7 +1006,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         var address = ViewAddress(slot, index);
-        var draw = instances ? DrawPushFor(slot, index) : new DrawPush { View = address };
+        var draw = instances ? DrawPushFor(slot, index) : SkyPushFor(address);
         if (instances)
         {
             DrawPhase(commands, slot, index, draw, CullMode.Early, preset, prepass: true);
@@ -1110,6 +1141,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         if (_content.Atmosphere is null)
         {
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _skyPipeline);
+            _gpu.CheckAddresses(draw);
             table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
             table.vkCmdDraw.Invoke(commands, 3, 1, 0, 0);
         }
@@ -1282,6 +1314,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         ref var table = ref _device.PInvoke;
         var start = _bucketStarts[bucket];
         draw.DrawMaterials = materials + (start * sizeof(uint));
+        _gpu.CheckAddresses(draw);
         table.vkCmdPushConstants.Invoke(commands, _layout, Stages, 0, sizeof(DrawPush), &draw);
         table.vkCmdDrawIndexedIndirectCount.Invoke(
             commands, work, (Brutal.ByteSize64)(compact + (start * sizeof(DrawCommand))), work,
@@ -1301,17 +1334,6 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _groupViews = new GroupView[Math.Max((views + CasterRoom) * groups * 2, _groupViews.Length)];
         _previousGroupViews = new GroupView[_groupViews.Length];
         _mayCast = new bool[_groupViews.Length];
-    }
-
-    private VkShaderModule CreateModule(CompiledShader shader)
-    {
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(_device.PInvoke.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
-            return module;
-        }
     }
 
     // Every pipeline that draws into the Views' targets but the Impostors' and terrain's: the meshes' and the hulls',
@@ -1424,8 +1446,8 @@ internal sealed unsafe partial class ViewPass : IDisposable
             var specialization = new VkSpecializationInfo { MapEntryCount = 3, MapEntries = entries, DataSize = (Brutal.ByteSize64)(3 * sizeof(uint)), Data = values };
             var module = _modules[sky ? 0 : preset];
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertexEntry, SpecializationInfo = &specialization };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragmentEntry, SpecializationInfo = &specialization };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertexEntry, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragmentEntry, SpecializationInfo = &specialization };
 
             var binding = new VkVertexInputBindingDescription { Binding = 0, Stride = (Brutal.ByteSize32)PackedVertex.Bytes, InputRate = VkVertexInputRate.Vertex };
             var attributes = stackalloc VkVertexInputAttributeDescription[5];
@@ -1515,9 +1537,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
                 DynamicState = &dynamic,
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return module.CreateGraphics(cache, info);
         }
     }
 
@@ -1554,7 +1574,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     // instances.slang's ViewConstants, in the ring.
     [StructLayout(LayoutKind.Sequential)]
-    private struct ViewConstants
+    private struct ViewConstants : IAddressRecord
     {
         public float4 View0;
         public float4 View1;
@@ -1605,6 +1625,18 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong PlacementsLeft;
         public float4 LocalLights;
         public float4 LocalLook;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Materials) ? nameof(Materials) :
+            GpuDevice.IsNull(Ambient) ? nameof(Ambient) :
+            GpuDevice.IsNull(PreviousGroups) ? nameof(PreviousGroups) :
+            GpuDevice.IsNull(TerrainMotion) ? nameof(TerrainMotion) :
+            GpuDevice.IsNull(TerrainLooks) ? nameof(TerrainLooks) :
+            GpuDevice.IsNull(MeshData) ? nameof(MeshData) :
+            GpuDevice.IsNull(Placements) || Placements == zeros ? nameof(Placements) :
+            GpuDevice.IsNull(PlacementsLeft) || PlacementsLeft == zeros ? nameof(PlacementsLeft) :
+            GpuDevice.IsNull(Clouds.SunThrough) ? "Clouds.SunThrough" :
+            GpuDevice.IsNull(Clouds.TerrainWater) ? "Clouds.TerrainWater" : null;
     }
 
     // What a View's constants hold of its lights and ambient, worked out in Prepare: ViewConstants' fields of the same
@@ -1671,7 +1703,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
     // mesh.slang's push constants, cbuffer Draw: device addresses. Materials and Dfg are both the material table's.
     [StructLayout(LayoutKind.Sequential)]
-    private struct DrawPush
+    private struct DrawPush : IAddressRecord
     {
         public ulong View;
         public ulong Instances;
@@ -1681,6 +1713,16 @@ internal sealed unsafe partial class ViewPass : IDisposable
         public ulong Dfg;
         public ulong DrawMaterials;
         public ulong Meshes;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(View) ? nameof(View) :
+            GpuDevice.IsNull(Instances) ? nameof(Instances) :
+            GpuDevice.IsNull(Groups) ? nameof(Groups) :
+            GpuDevice.IsNull(Visible) ? nameof(Visible) :
+            GpuDevice.IsNull(Materials) ? nameof(Materials) :
+            GpuDevice.IsNull(Dfg) ? nameof(Dfg) :
+            GpuDevice.IsNull(DrawMaterials) ? nameof(DrawMaterials) :
+            GpuDevice.IsNull(Meshes) ? nameof(Meshes) : null;
     }
 }
 

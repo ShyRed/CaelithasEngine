@@ -27,7 +27,7 @@ internal static class LargeRivers
         for (var k = 0; k < cells.Length; k++)
         {
             var (cell, block, level) = waters.RiverAt(k);
-            level -= (float)foot.Below(cell, level, change: 0);
+            level -= waters.IsInBed(cell) ? 0 : (float)foot.Below(cell, level, change: 0);
             var down = waters.DownOf(cell);
             var river = down < 0 ? -1 : waters.IndexOf(down);
             cells[k] = new RiverCell(cell, river, water[k], level) { Adds = river < 0 || Adds(waters, block, river) };

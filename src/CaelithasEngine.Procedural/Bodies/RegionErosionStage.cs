@@ -168,9 +168,10 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
             }
 
             var firsts = FirstOnTheBody(lakes);
+            var receivers = balance?.Receiver ?? _drainage.Receiver;
             _context.For(ways.Length, Grain, (from, to) =>
             {
-                var receiver = _drainage.Receiver.Span;
+                var receiver = receivers.Span;
                 for (var cell = from; cell < to; cell++)
                 {
                     if (receiver[cell] < 0)

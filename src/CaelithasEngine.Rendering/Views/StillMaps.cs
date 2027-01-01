@@ -33,7 +33,7 @@ internal sealed unsafe partial class StillMaps : IDisposable
     private readonly List<(long Frame, Images Images)> _retired = [];
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkPipeline _pipeline;
     private Images? _images;
     private bool _drawing;
@@ -59,7 +59,7 @@ internal sealed unsafe partial class StillMaps : IDisposable
         {
             _setLayout = CreateSetLayout();
             _layout = CreateLayout();
-            _module = CreateModule(shader);
+            _module = new PipelineShader(_device, shader);
             _pipeline = CreatePipeline(cache);
         }
         catch
@@ -186,7 +186,6 @@ internal sealed unsafe partial class StillMaps : IDisposable
 
         ref var table = ref _device.PInvoke;
         table.vkDestroyPipeline.Invoke(_device.Handle, _pipeline, null);
-        table.vkDestroyShaderModule.Invoke(_device.Handle, _module, null);
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _setLayout, null);
     }
@@ -344,27 +343,16 @@ internal sealed unsafe partial class StillMaps : IDisposable
         return layout;
     }
 
-    private VkShaderModule CreateModule(CompiledShader shader)
-    {
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(_device.PInvoke.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
-            return module;
-        }
-    }
-
     private VkPipeline CreatePipeline(VkPipelineCache cache)
     {
         fixed (byte* vertex = "stillVertex\0"u8)
         fixed (byte* fragment = "stillFragment\0"u8)
         {
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _module, Name = fragment };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment };
             var input = new VkPipelineVertexInputStateCreateInfo();
-            return ViewPass.CreateDepthOnlyPipeline(_gpu, cache, _layout, stages, 2, &input, VkCompareOp.Always);
+            return ViewPass.CreateDepthOnlyPipeline(_gpu, _module, cache, _layout, stages, 2, &input, VkCompareOp.Always);
         }
     }
 

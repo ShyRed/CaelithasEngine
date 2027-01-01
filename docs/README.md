@@ -32,22 +32,36 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/progressive-content-kinds.md](design/progressive-content-kinds.md) | Every kind of generated content, from terrain to generative AI: its Ladder, Stand-in, Gameplay stage and Readiness |
 | [design/shapes.md](design/shapes.md) | The shape tools: Lofts, Blends, cuts, closed meshes and who made a point, Sheets for what is thin, Profiles for what is flat and sharp, for our Generators and a game's own |
 | [design/structures.md](design/structures.md) | What somebody built: the dry stone wall, stone buildings, ruin and growth |
-| [design/wood.md](design/wood.md) | Cut wood: logs, posts and sticks, how they burn, and how they are piled |
+| [design/wood.md](design/wood.md) | Cut wood: logs, posts and sticks, how they burn and are piled, and sawn boards |
 | [design/vessels.md](design/vessels.md) | Clay vessels: jugs, bowls and pots, their hollow, dents and worn clay |
+| [design/helms.md](design/helms.md) | Helms of beaten metal: closed, open, with a brim; how one sits on a head and what isn't built under it |
 | [design/flora-generators.md](design/flora-generators.md) | Tree, bush and grass Generators: skeletons, levels by rule, roots, wind data, colliders |
 | [design/flora-surfaces.md](design/flora-surfaces.md) | Leaf, Twig and Bark Generators: leaf outlines and veins, twigs baked into the Leaf Cluster atlas, fracture bark |
 | [design/assets.md](design/assets.md) | Names, handles, sources, the Asset Cache, Provenance |
 | [design/asset-cook.md](design/asset-cook.md) | `Cook`: importers, import keys, `cook.lock.json`, `--check`, source formats |
 | [design/gltf-import.md](design/gltf-import.md) | The `gltf` importer: reader, limits, mesh optimisation, `MeshFile`, materials, textures and their kinds |
+| [design/body-states.md](design/body-states.md) | What a whole body does, one state at a time: gait, fall, landing, seat, a door; rules, changes that never jump, the way back to a gait |
+| [design/clip-import.md](design/clip-import.md) | The `clip` importer: movements out of `.glb` and `.bvh`, bone maps, the shared stance, footfalls, `ClipFile` |
 | [design/asset-streaming.md](design/asset-streaming.md) | Streaming priorities, the `Streaming` scheduler, cancellation, byte budgets, residency |
 | [design/gpu-upload.md](design/gpu-upload.md) | The Staging Ring, the Upload Budget, transfer-queue ownership, texture and mesh residency, eviction, Packs at runtime |
 | [design/physics.md](design/physics.md) | Jolt per Zone, characters, Vehicles, flight model, Mounts and Seats |
 | [design/creatures.md](design/creatures.md) | Creatures: the stone walker, how it walks, and how entities get from a Tick to the picture |
+| [design/animals.md](design/animals.md) | Animals from a Body Plan: bones, skin and coat of a deer and a horse, and what to keep to in a plan of one's own |
+| [design/hair.md](design/hair.md) | Long hair on animals: manes, forelocks, tails, fetlocks; how strips are laid, how they swing, what a game sets |
+| [design/tack.md](design/tack.md) | Saddle, bridle, reins, packs and halters on any animal: what a game sets, how they are laid on the skin, where riders go |
 | [design/herds.md](design/herds.md) | Steering over open ground, herds of anything that keep together, members that come and go, the reach that brings a muzzle to the grass |
 | [design/characters.md](design/characters.md) | Characters and the ground, things and water they meet: what is built, and what stays a game's own rule |
+| [design/long-bodies.md](design/long-bodies.md) | Something long that is steered, such as a horse or a hand cart: its shape, bends and slopes, and how much will of its own it has |
 | [design/humans.md](design/humans.md) | Humans: the base data, the Generators, Skeleton and Garments, stage by stage, and the content notice |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
-| [design/swinging-chains.md](design/swinging-chains.md) | What hangs and swings: ropes, banners, tails; how a step works, the air at a place |
+| [design/cloaks.md](design/cloaks.md) | Cloaks: how one is laid over what somebody wears, its strips of bones, its capsules |
+| [design/gaits.md](design/gaits.md) | How bodies on two to eight legs walk, trot and run without a clip, and go over from one gait to another |
+| [design/seats.md](design/seats.md) | Who sits down, sits and gets up: a bench, a thwart, a horse's back; the way there for any height, feet that stay, exits |
+| [design/standing.md](design/standing.md) | Who stays where they are: breathing, shifting the weight, looking round and at who comes |
+| [design/staffs.md](design/staffs.md) | Spears, glaives, paddles and sticks from numbers: a shaft and an outline; how a guard holds one that stands on the ground |
+| [design/held-chains.md](design/held-chains.md) | Chains held at their other end too: reins, ropes, leashes; slack, taut, taken and let go |
+| [design/swinging-chains.md](design/swinging-chains.md) | What hangs and swings: ropes, tails, linked cloth; how a step works, the air at a place, when a far body stops |
+| [design/banners.md](design/banners.md) | Banners, flags and pennants: how they are made, their wind, and what they do far away |
 | [design/posed-meshes.md](design/posed-meshes.md) | Meshes that bend on bones: the posing pass, their motion, shadows and Detail Levels |
 | [design/networking.md](design/networking.md) | Sessions, Transports, Replication, Interest, prediction, Voice Chat transport |
 | [design/audio.md](design/audio.md) | Emitters and Playbacks, Room Acoustics, Speech, music, Voice Chat |

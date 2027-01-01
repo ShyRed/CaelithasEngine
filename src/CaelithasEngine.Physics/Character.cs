@@ -50,13 +50,11 @@ public sealed class Character
     // What a slide over uneven ground knocks into it all the time, in m/s, is no landing.
     private const float Bump = 0.1f;
 
-    // How deep it may be in something and still only touch it, in metres.
-    private const float Touch = 0.05f;
-
     // It floats until the water is this much shallower than where it began to.
     private const double StaysAfloat = 0.88;
 
     private readonly PhysicsScene _scene;
+    private readonly Shape _shape;
     private readonly CharacterVirtual _body;
     private DefaultObjectLayerFilter _filter;
     private CharacterSettings _settings;
@@ -67,20 +65,25 @@ public sealed class Character
     private int _jump;
     private int _wedged;
     private bool _isFloating;
+    private WayOut _wayOut;
+
+    // Whether it is where it is from before its ground was there.
+    private bool _isAhead;
 
     internal Character(PhysicsScene scene, double3 place, CharacterSettings settings)
     {
         settings.Validate();
         (_scene, _settings, Place, _before) = (scene, settings, place, place);
         SurveyedAt = new double3(double.NaN, double.NaN, double.NaN);
+        _isAhead = !scene.HasGroundAt(place);
         TurnUp(scene.Gravity.At(place));
         _filter = FilterOf(settings);
 
         // The origin is at the feet, so turning it with the up keeps them where they are.
         using var capsule = CapsuleShape.Create(Math.Max((settings.Height / 2) - settings.Radius, 0.001f), settings.Radius);
-        using var shape = RotatedTranslatedShape.Create(new float3(0, settings.Height / 2, 0), floatQuat.Identity, capsule);
+        _shape = RotatedTranslatedShape.Create(new float3(0, settings.Height / 2, 0), floatQuat.Identity, capsule);
         using var made = CharacterVirtualSettings.Create();
-        made.SetShape(shape);
+        made.SetShape(_shape);
         made.SetUp(_up);
         made.SetMaxSlopeAngle(settings.MaxSlope);
         made.SetPenetrationRecoverySpeed(PushOut);
@@ -173,7 +176,7 @@ public sealed class Character
     {
         Place = _before = _scene.PlaceOf(position);
         (_velocity, _wedged, _isFloating, _jump) = (default, 0, false, 0);
-        (Footing, LiquidDepth) = (Footing.Air, 0);
+        (Footing, LiquidDepth, _wayOut, _isAhead) = (Footing.Air, 0, default, !_scene.HasGroundAt(Place));
         TurnUp(_scene.Gravity.At(Place));
         _body.SetUp(_up);
         _body.SetRotation(Axes.TurnTo(_up));
@@ -188,20 +191,13 @@ public sealed class Character
     internal bool IsInsideSomething()
     {
         _scene.Refresh(_body, _filter);
-        foreach (ref readonly var contact in _body.GetActiveContacts())
-        {
-            if (contact.Distance < -Touch)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return WayOut.IsInside(_body);
     }
 
     internal void Dispose()
     {
         _body.Dispose();
+        _shape.Dispose();
         _filter.Dispose();
     }
 
@@ -216,8 +212,20 @@ public sealed class Character
         {
             if (!ground.Carries(Place))
             {
-                Footing = Footing.Waiting;
+                (Footing, _isAhead) = (Footing.Waiting, true);
                 return;
+            }
+
+            if (_isAhead)
+            {
+                // It was put there before anybody knew how high the ground is.
+                _isAhead = false;
+                if (ground.OutOfGround(Place, _filter) is var free && free != Place)
+                {
+                    Place = _before = free;
+                    _wayOut = default;
+                    Replace();
+                }
             }
 
             liquid = ground.LiquidAt(Place);
@@ -228,6 +236,14 @@ public sealed class Character
         TurnUp(pull);
         _body.SetUp(_up);
         _body.SetRotation(Axes.TurnTo(_up));
+
+        if (_wayOut.Next(Place) is { } next)
+        {
+            Place = next;
+            (_velocity, _wedged, Footing) = (default, 0, Footing.Air);
+            Replace();
+            return;
+        }
 
         var floats = _settings.DepthToFloat;
         _isFloating = LiquidDepth > (_isFloating ? StaysAfloat * floats : floats);
@@ -249,6 +265,7 @@ public sealed class Character
             _ => Fall(Axes.ToFloat(pull)),
         };
         Move(asked, way);
+        _wayOut.Look(_scene, _body, _shape, _filter, Place, Up, _settings.Height);
     }
 
     private DefaultObjectLayerFilter FilterOf(CharacterSettings settings) =>

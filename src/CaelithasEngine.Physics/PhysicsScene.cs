@@ -81,6 +81,7 @@ public sealed partial class PhysicsScene : IDisposable
     private readonly BodyFilter _anyBody;
     private readonly ShapeFilter _anyShape;
     private readonly List<Character> _characters = [];
+    private readonly List<LongBody> _longBodies = [];
     private readonly Dictionary<StaticBody, Placed> _statics = [];
     private readonly List<MovingBody> _moving = [];
     private readonly Dictionary<(PhysicsDescription Description, float Scale), SharedShape> _shapes = [];
@@ -139,6 +140,9 @@ public sealed partial class PhysicsScene : IDisposable
 
     /// <summary>Everybody in it, in the order they came.</summary>
     public ReadOnlySpan<Character> Characters => CollectionsMarshal.AsSpan(_characters);
+
+    /// <summary>Every Long Body in it, in the order they came.</summary>
+    public ReadOnlySpan<LongBody> LongBodies => CollectionsMarshal.AsSpan(_longBodies);
 
     internal PhysicsSystem Jolt => _system;
 
@@ -307,6 +311,56 @@ public sealed partial class PhysicsScene : IDisposable
         return true;
     }
 
+    /// <summary>Puts something long in the scene that is steered, such as a horse or a hand cart.</summary>
+    /// <param name="position">The ground in the middle between its feet.</param>
+    /// <param name="heading">Which way it faces, of any length; only the part along the ground counts.</param>
+    /// <param name="settings">Its size and how it goes; the defaults when null.</param>
+    /// <exception cref="ArgumentException">The position is in another frame than the scene, or the heading points straight up or down.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A setting is outside what makes sense.</exception>
+    public LongBody AddLongBody(in UniversePosition position, double3 heading, LongBodySettings? settings = null)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        var body = new LongBody(this, PlaceOf(position), heading, settings ?? new LongBodySettings());
+        _longBodies.Add(body);
+        return body;
+    }
+
+    /// <summary>Whether something long fits in at a place without standing in a trunk, a rock or a wall, as
+    /// <see cref="HasRoom(in UniversePosition, CharacterSettings)"/> says for a Character.</summary>
+    /// <param name="position">Where the middle between its feet would be.</param>
+    /// <param name="heading">Which way it would face.</param>
+    /// <param name="settings">Its size and what stops it; the defaults when null.</param>
+    /// <exception cref="ArgumentException">The position is in another frame than the scene, or the heading points straight up or down.</exception>
+    public bool HasRoom(in UniversePosition position, double3 heading, LongBodySettings? settings = null)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        settings ??= new LongBodySettings();
+        var asked = new LongBody(this, PlaceOf(position), heading, settings with { CollidesWith = settings.CollidesWith.Except(Layers.Ground) });
+        try
+        {
+            return !asked.IsInsideSomething();
+        }
+        finally
+        {
+            asked.Dispose();
+        }
+    }
+
+    /// <summary>Takes something long out of the scene. It can't be used after it.</summary>
+    /// <returns>False when it isn't in it.</returns>
+    public bool Remove(LongBody body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        if (!_longBodies.Remove(body))
+        {
+            return false;
+        }
+
+        body.Dispose();
+        Ground?.LookAgain();
+        return true;
+    }
+
     /// <summary>Takes the steps that are due after some time, for a game that draws. Characters are then seen between the last
     /// two (<see cref="Character.ViewPosition"/>).</summary>
     /// <param name="elapsed">The time since the last call, such as the Frame's.</param>
@@ -370,6 +424,11 @@ public sealed partial class PhysicsScene : IDisposable
             character.Replace();
         }
 
+        foreach (var body in _longBodies)
+        {
+            body.Replace();
+        }
+
         _isUnsorted = true;
     }
 
@@ -389,6 +448,12 @@ public sealed partial class PhysicsScene : IDisposable
         }
 
         _characters.Clear();
+        foreach (var body in _longBodies)
+        {
+            body.Dispose();
+        }
+
+        _longBodies.Clear();
         _system.Dispose();
         foreach (var shared in _shapes.Values)
         {
@@ -407,6 +472,9 @@ public sealed partial class PhysicsScene : IDisposable
     }
 
     internal float3 ToLocal(double3 place) => Axes.ToFloat(place - Origin.Offset);
+
+    // Whether the ground there is made; also without any, where nobody waits for it.
+    internal bool HasGroundAt(double3 place) => Ground is not { } ground || ground.Carries(place);
 
     internal double3 PlaceOf(in UniversePosition position) => position.Frame == Origin.Frame
         ? position.Offset
@@ -488,6 +556,36 @@ public sealed partial class PhysicsScene : IDisposable
     internal void Refresh(CharacterVirtual character, DefaultObjectLayerFilter filter) =>
         character.RefreshContacts(_anyTree, filter, _anyBody, _anyShape, _temp);
 
+    // Whether a character is deeper in something fixed than so much, in metres, as of its last contacts.
+    [HotPath]
+    internal bool IsInsideFixed(CharacterVirtual character, float depth)
+    {
+        foreach (ref readonly var contact in character.GetActiveContacts())
+        {
+            if (contact.Distance < -depth && _bodies.GetMotionType(contact.BodyB) == MotionType.Static)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // How deep a character's shape would be in something at a place of the scene's own and turned so, in metres, and which way that has to give: below 0 it is that far off, and
+    // it is 2 cm where nothing is that near.
+    [HotPath]
+    internal float DepthOf(CharacterVirtual character, float3 place, floatQuat turn, Shape shape, DefaultObjectLayerFilter filter, out float3 axis)
+    {
+        if (character.CheckCollisionClosest(place, turn, float3.Zero, 0, shape, place, out var hit, _anyTree, filter, _anyBody, _anyShape))
+        {
+            axis = hit.PenetrationAxis;
+            return hit.PenetrationDepth;
+        }
+
+        axis = default;
+        return -character.GetCharacterPadding();
+    }
+
     // Lets a shape go that nobody uses.
     private void Forget((PhysicsDescription Description, float Scale) key, SharedShape shared)
     {
@@ -519,7 +617,7 @@ public sealed partial class PhysicsScene : IDisposable
 
     private void Recentre()
     {
-        if (_options.RecentreDistance is not { } distance || _characters.Count == 0)
+        if (_options.RecentreDistance is not { } distance || _characters.Count + _longBodies.Count == 0)
         {
             return;
         }
@@ -530,7 +628,12 @@ public sealed partial class PhysicsScene : IDisposable
             sum += character.Place - Origin.Offset;
         }
 
-        var middle = sum / _characters.Count;
+        foreach (var body in _longBodies)
+        {
+            sum += body.Place - Origin.Offset;
+        }
+
+        var middle = sum / (_characters.Count + _longBodies.Count);
         if (middle.Length() >= distance)
         {
             Shift(middle);
@@ -541,12 +644,22 @@ public sealed partial class PhysicsScene : IDisposable
     {
         foreach (var character in _characters)
         {
-            var distance = double3.Distance(character.Place, Origin.Offset);
-            if (!_hasWarned && distance > FarFromOrigin)
-            {
-                _hasWarned = true;
-                LogFar(_logger, distance / 1_000);
-            }
+            WarnOfFar(character.Place);
+        }
+
+        foreach (var body in _longBodies)
+        {
+            WarnOfFar(body.Place);
+        }
+    }
+
+    private void WarnOfFar(double3 place)
+    {
+        var distance = double3.Distance(place, Origin.Offset);
+        if (!_hasWarned && distance > FarFromOrigin)
+        {
+            _hasWarned = true;
+            LogFar(_logger, distance / 1_000);
         }
     }
 
@@ -564,6 +677,11 @@ public sealed partial class PhysicsScene : IDisposable
         foreach (var character in _characters)
         {
             character.Step();
+        }
+
+        foreach (var body in _longBodies)
+        {
+            body.Step();
         }
 
         foreach (var moving in _moving)

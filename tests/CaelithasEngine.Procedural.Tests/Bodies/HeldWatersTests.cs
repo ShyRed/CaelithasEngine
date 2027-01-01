@@ -7,6 +7,52 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// or the sea, without a gap and without crossing another.</summary>
 public sealed class HeldWatersTests
 {
+    // Water that has come to the sea is gone from the map: a coarse cell of land with a piece of the sea in it sends none on, or the river below it would begin
+    // as wide as the one that ended there (#697). A body without a sea has the waters it had before there was such a rule, to the bit.
+    [Theory]
+    [InlineData(1, 0.7, false)]
+    [InlineData(3, 0.4, true)]
+    [InlineData(1, 0, true)]
+    public void Water_ThatHasComeToTheSea_RunsNoFarther(ulong seed, double ocean, bool hasLakes)
+    {
+        var recipe = new BodyRecipe { Seed = seed, OceanShare = ocean, Rainfall = 1, Lakes = hasLakes ? Lakes.Natural : new Lakes() };
+        var map = SharedBodies.Bake(recipe);
+        var (shape, fine) = (new MapShape(recipe, map), BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size));
+        var (ground, body) = (new FineGround(shape, fine), new BodyInput(recipe));
+        var wear = CoarseWear.Of(recipe, map, shape)!;
+        var without = new HeldWaters(map, ground, HeightLimits.Of(body), recipe.Seed.Derive("river-ways"), 1 - RiverField.ShareOf(recipe, map), LakeParameters.Of(body));
+        Assert.True(wear.Lay(int.MaxValue) && without.Lay(int.MaxValue));
+        var waters = wear.Waters;
+
+        var (height, lake) = (map.Layer<float>("height"), map.Layer<int>("lake"));
+        var (atTheSea, less) = (0, 0);
+        for (var block = 0; block < map.Grid.Count; block++)
+        {
+            var first = waters.FirstCellOf(block);
+            var cells = Enumerable.Range(0, 16).Select(k => first + (k % 4) + (k / 4 * fine.Size));
+            if (height[block] >= 0 && (lake[block] < 0 || waters.Taken.Contains(block)) && cells.Any(cell => waters.At(cell, ground.At(cell), out _) == Water.Sea))
+            {
+                atTheSea++;
+                Assert.True(waters.NextOf(block) < 0 && !waters.IsHeld(block), $"Coarse cell {block} holds a piece of the sea and sends its water on to {waters.NextOf(block)}.");
+            }
+
+            less += waters.WaterOf(block) < without.WaterOf(block) ? 1 : 0;
+            if (ocean == 0)
+            {
+                Assert.Equal((without.WaterOf(block), without.NextOf(block), without.IsHeld(block)), (waters.WaterOf(block), waters.NextOf(block), waters.IsHeld(block)));
+            }
+        }
+
+        if (ocean > 0)
+        {
+            Assert.True(atTheSea > 50 && less > 50, $"{atTheSea} coarse cells of land hold a piece of the sea, {less} get less water.");
+            return;
+        }
+
+        Assert.Equal((0, 0, without.RiverCells), (atTheSea, less, waters.RiverCells));
+        Assert.All(Enumerable.Range(0, waters.RiverCells), river => Assert.Equal(without.RiverAt(river), waters.RiverAt(river)));
+    }
+
     [Theory]
     [InlineData("Earth's size", 64)]
     [InlineData("no sea", 64)]
@@ -47,8 +93,8 @@ public sealed class HeldWatersTests
             var (height, down) = (ground.At(cell), waters.DownOf(cell));
             At(cell, out var level);
             Assert.InRange(level, height - (HeightLimits.Down * limits.Scale) - 0.01, height + (HeightLimits.Up * limits.Scale) + 0.01);
-            // Where noise makes the hills, some dip by half its strength: under the sea's level, if a river lay lower.
-            Assert.True(level >= Math.Min(height, 0.49 * noise * Math.Min(ground.StrengthAt(cell), ground.MeanAt(cell))) - 0.01, $"A river lies at {level} m on ground of {height} m at cell {cell}.");
+            // Where noise makes the hills, some dip by half its strength: under the sea's level, if a river lay lower. A dry basin's floor may lie there.
+            Assert.True(waters.IsInBed(cell) || level >= Math.Min(height, 0.49 * noise * Math.Min(ground.StrengthAt(cell), ground.MeanAt(cell))) - 0.01, $"A river lies at {level} m on ground of {height} m at cell {cell}.");
             raised += level > height + (100 * limits.Scale) ? 1 : 0;
             dry += down < 0 ? 1 : 0;
             straight += RunsStraight(cell) ? 1 : 0;
@@ -75,16 +121,25 @@ public sealed class HeldWatersTests
         foreach (var basin in basins)
         {
             var bed = Enumerable.Range(0, coarse.Count).Where(block => lakes[block] == basin.Id).ToArray();
-            var comes = waters.WaterOf(bed.Single(block => downstream[block] == DrainageStage.Ends));
-            var cells = bed.SelectMany(block => CellsOf(block).Select(cell => (IsWet: At(cell, out _) == Water.Lake, IsBeside: Around(fine, cell).Any(other => lakes[waters.BlockOf(other)] is >= 0 and var lake && lake != basin.Id), Loss: loses.LossIn(block) * Erosion.UnitsPerMetre * fine.Area(cell)))).ToArray();
-            var (lost, one) = (cells.Where(cell => cell.IsWet).Sum(cell => cell.Loss), cells.Max(cell => cell.Loss));
-            Assert.InRange(comes - lost, -one, cells.All(cell => cell.IsWet || cell.IsBeside) ? double.PositiveInfinity : 2 * one);
+            if (waters.Taken.Contains(bed[0]))
+            {
+                // It lies under the sea's level and open to the sea, which fills it.
+                Assert.DoesNotContain(bed.SelectMany(CellsOf), cell => At(cell, out _) == Water.Lake);
+                continue;
+            }
+
+            // Wherever they lie: they reach out of the map's cells. One that has a way out there runs over, or is open to the sea.
+            var end = bed.Single(block => downstream[block] == DrainageStage.Ends);
+            var cells = waters.LakeWaters.Where(water => water.Lake == basin.Id).SelectMany(water => water.Cells).ToArray();
+            var (lost, one) = (cells.Sum(LossOf), bed.SelectMany(CellsOf).Concat(cells).Max(LossOf));
+            var isClosed = waters.NextOf(end) < 0 && !waters.Taken.Contains(end);
+            Assert.InRange(waters.WaterOf(end) - lost, isClosed ? -one : double.NegativeInfinity, isClosed ? 2 * one : double.PositiveInfinity);
             filled += lost > 0 ? 1 : 0;
         }
 
         // Two lakes never touch: at least one dry cell lies between them, or one's level would end at the other as a wall.
-        var wet = Enumerable.Range(0, coarse.Count).Where(block => lakes[block] >= 0).SelectMany(CellsOf).Where(cell => At(cell, out _) == Water.Lake).ToHashSet();
-        Assert.DoesNotContain(wet, cell => Around(fine, cell).Any(other => wet.Contains(other) && lakes[waters.BlockOf(other)] != lakes[waters.BlockOf(cell)]));
+        var wet = waters.LakeWaters.SelectMany(water => water.Cells.Select(cell => (cell, water))).ToDictionary(one => one.cell, one => one.water);
+        Assert.DoesNotContain(wet, one => Around(fine, one.Key).Any(other => wet.TryGetValue(other, out var water) && water != one.Value));
 
         Assert.True(filled > basins.Length / 10 || basins.Length == 0, $"{filled} of {basins.Length} dry basins have water.");
 
@@ -96,13 +151,15 @@ public sealed class HeldWatersTests
         Assert.True(straight < 0.15 * rivers.Length, $"{straight} of {rivers.Length} cells of rivers lie on a way straight for five cells.");
 
         // Every large river is there, and every lake it leaves lets it out, if noise hasn't lifted all of the lake's end.
-        var large = Enumerable.Range(0, coarse.Count).Where(block => downstream[block] != DrainageStage.Ends && waters.WaterOf(block) >= Erosion.LargeRiver(coarse.Count)).ToArray();
+        var large = Enumerable.Range(0, coarse.Count).Where(block => downstream[block] != DrainageStage.Ends && !waters.Taken.Contains(block) && waters.WaterOf(block) >= Erosion.LargeRiver(coarse.Count)).ToArray();
         var kept = large.Count(block => waters.IsHeld(block) && CellsOf(block).Any(cell => At(cell, out _) is Water.River or Water.Lake));
         var outflows = large.Where(block => lakes[block] >= 0 && lakes[coarse.Neighbour(block, downstream[block])] < 0 && CellsOf(block).Any(cell => At(cell, out _) == Water.Lake)).ToArray();
         var open = outflows.Count(block => CellsOf(block).Any(cell => At(cell, out _) == Water.Lake && LetsOut(cell, lakes[block])));
         Assert.True(large.Length > 200 && kept > 0.98 * large.Length, $"{kept} of {large.Length} coarse cells keep their river.");
 
         Assert.True(open == outflows.Length, $"{open} of {outflows.Length} lakes let their river out.");
+
+        double LossOf(int cell) => loses.LossIn(waters.BlockOf(cell)) * Erosion.UnitsPerMetre * fine.Area(cell);
 
         // Whether the river runs on from here the same way for four steps.
         bool RunsStraight(int cell)

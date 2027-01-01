@@ -53,7 +53,8 @@ public readonly record struct WalkerState(Walker Walker, double Age, double3 Loo
 /// <param name="Morning">Which morning is on, counted from 1, or 0 in the main menu. The walkers begin anew with each, and tell of
 /// it by their snapshots' epoch.</param>
 /// <param name="IsHeld">Whether time stands still for them: paused, on another world, or a run that settles.</param>
-public readonly record struct PlayerState(double3 Place, int Morning, bool IsHeld);
+/// <param name="Scare">Something else that frightens the hinds instead of the player, from the home body's centre: for a run that looks at them from the side. All 0 is nothing.</param>
+public readonly record struct PlayerState(double3 Place, int Morning, bool IsHeld, double3 Scare = default);
 
 /// <summary>Something that stands on the ground and is gone round.</summary>
 /// <param name="Direction">Where it stands: a unit direction from the body's centre.</param>
@@ -71,11 +72,14 @@ public sealed record WalkerBody(Seed Seed, Skeleton Skeleton, Gait Gait, Physics
     /// <summary>Its stones, if it is a Stone Walker.</summary>
     public StoneWalker? Stone { get; init; }
 
+    /// <summary>Its faster gaits, for the picture; none for stone.</summary>
+    public ImmutableArray<Gait> Faster { get; init; } = [];
+
     /// <summary>What it is made from, if it is an animal.</summary>
     public AnimalRecipe? Animal { get; init; }
 
-    /// <summary>An animal's bones by name, and how high it is at the shoulder: what it reaches with.</summary>
-    public (BoneNames Names, float Height)? Build { get; init; }
+    /// <summary>That animal, whose bones are this body's: what they are called, and what of it hangs loose.</summary>
+    public Animal? Made { get; init; }
 
     /// <summary>A body of loose stones.</summary>
     public static WalkerBody Of(in StoneWalkerRecipe recipe, in GenContext context)
@@ -88,7 +92,7 @@ public sealed record WalkerBody(Seed Seed, Skeleton Skeleton, Gait Gait, Physics
     public static WalkerBody Of(in AnimalRecipe recipe, in GenContext context)
     {
         var animal = new AnimalGenerator().Generate(recipe, context);
-        return new WalkerBody(recipe.Seed, animal.Skeleton, animal.Gait, animal.Physics, 0.8 * animal.Height) { Animal = recipe, Build = (animal.Names, animal.Height) };
+        return new WalkerBody(recipe.Seed, animal.Skeleton, animal.Gait, animal.Physics, 0.8 * animal.Height) { Faster = animal.Faster, Animal = recipe, Made = animal };
     }
 }
 

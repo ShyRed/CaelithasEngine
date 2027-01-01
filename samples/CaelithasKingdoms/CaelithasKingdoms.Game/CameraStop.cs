@@ -61,7 +61,7 @@ internal readonly record struct CameraStop(
     public static CameraStop Parse(string value, bool isOnBody = false)
     {
         var colon = value.IndexOf(':', StringComparison.Ordinal);
-        if (colon < 0 || value.StartsWith(AtPlace, StringComparison.Ordinal))
+        if (colon < 0 || value.StartsWith(AtPlace, StringComparison.Ordinal) || value.StartsWith(Way, StringComparison.Ordinal))
         {
             return isOnBody ? ParseOnBody(value) : ParseAtHome(value);
         }
@@ -81,8 +81,9 @@ internal readonly record struct CameraStop(
         "orbit" => Orbit,
         "land" => Land,
         "globe" => Globe,
+        _ when value.StartsWith(Way, StringComparison.Ordinal) => ParseWay(value),
         _ when value.StartsWith(AtPlace, StringComparison.Ordinal) => ParsePlace(value),
-        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close, coast or orbit, or on another world land, orbit, globe or a place such as {AtPlace}-12.5,40,270, not '{value}'.{(value is "inland" or "belt" ? " That one needs --body." : "")}", nameof(value)),
+        _ => throw new ArgumentException($"--stop needs a camera stop, meadow, edge, interior, close, coast or orbit, a way from the start such as {Way}54,70,54,1.7,0, or on another world land, orbit, globe or a place such as {AtPlace}-12.5,40,270, not '{value}'.{(value is "inland" or "belt" ? " That one needs --body." : "")}", nameof(value)),
     };
 
     private static CameraStop ParseOnBody(string value) => value switch
@@ -101,6 +102,23 @@ internal readonly record struct CameraStop(
     };
 
     private const string AtPlace = "at:";
+    private const string Way = "way:";
+
+    // way:<azimuth>,<metres>[,<look>[,<height>[,<pitch>[,<minutes>]]]], in degrees, metres and minutes after sunrise: so far from the home's start, for what stands there.
+    private static CameraStop ParseWay(string value)
+    {
+        var parts = value[Way.Length..].Split(',');
+        Span<double> numbers = [0, 0, double.NaN, EyeHeight, 0, MinutesAfterSunrise];
+        for (var k = 0; k < parts.Length; k++)
+        {
+            if (parts.Length is < 2 or > 6 || !double.TryParse(parts[k], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[k]) || !(Math.Abs(numbers[k]) <= 1e5))
+            {
+                throw new ArgumentException($"--stop {Way} needs an azimuth in degrees and metres from the start, then if wanted which way to look, height in metres, pitch and minutes after sunrise, such as {Way}54,70,54,1.7,0,60, not '{value}'.", nameof(value));
+            }
+        }
+
+        return new CameraStop("way", numbers[0], numbers[1], double.IsNaN(numbers[2]) ? null : numbers[2], numbers[3], numbers[4], (int)numbers[5]);
+    }
 
     // at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes>]]], in degrees, metres and minutes after sunrise there:
     // the same place on another ground.

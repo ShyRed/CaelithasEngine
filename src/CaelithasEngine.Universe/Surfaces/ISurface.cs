@@ -78,11 +78,11 @@ public interface ISurface
     /// <para>
     /// Never less than <see cref="LevelError"/>. It must not grow with the level, nor from a Node to one inside it. It
     /// comes from the Recipe alone, never from what was built so far. Selection keeps the answers for the Nodes it sees, but
-    /// asks up to some twenty times for each new one, and for all of them when the ground changes: keep it as cheap as
+    /// asks up to some thirty times for each new one, and for all of them when the ground changes: keep it as cheap as
     /// <see cref="Bounds"/>.
     /// </para>
     /// <para>
-    /// It is for what is drawn. On walls a point in 1,000 may lie farther off, up to three times as far, and on grids finer than a metre some by up to a metre, so nothing that things stand on may count on it.
+    /// It is for what is drawn. On walls a point in 1,000 may lie farther off, up to three times as far, and seven times where points stand about a metre apart, so nothing that things stand on may count on it.
     /// </para>
     /// <para>
     /// A Surface that wraps another must forward it, or what is deep and narrow is drawn coarse.

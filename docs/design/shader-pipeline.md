@@ -15,7 +15,9 @@ How Slang shaders become SPIR-V and pipelines without hitches or repeated work. 
 | SPIR-V key | Every input, each included file's content too ([assets.md](assets.md#asset-cache)) | A missed input serves stale SPIR-V |
 | Reflection | Our `ShaderLayout` stored beside the SPIR-V | A warm start never loads Slang |
 | Pipeline cache | Driver blob behind our 80-byte header, checked before the driver sees it | A foreign blob crashes some drivers |
+| Pipeline cache key | The GPU, its driver and the SPIR-V of every shader of the build | Vulkan can take nothing out of a cache, so one for all builds only grows |
 | Pipelines | Monolithic, built at load from the permutation table | M1 has a handful; GPL later |
+| Vulkan's shader modules | One entry point each, for every GPU, made for one pipeline and gone after it (`PipelineShader`) | AMD's compiler for RDNA 1 and 2 loses device addresses beside other entry points |
 
 ## Compiling
 
@@ -29,13 +31,33 @@ A request's `Links` names modules composed with the root before linking, which s
 
 A request's `Floats` (`ShaderFloats`) asks for precise floats, for kernels the CPU must match ([gpu-noise.md](../research/gpu-noise.md) section 7). The pinned Slang 2026.7 ignores its precise mode, so `SpirvFloats` then decorates every float arithmetic result with `NoContraction` itself; `PreciseKeepDenormals` also asks for `DenormPreserve`, only for devices that report it.
 
+## From SPIR-V to a pipeline
+
+A request compiles to one SPIR-V module with all its entry points, and so it is cached. Vulkan never gets that module. `PipelineShader` makes each pipeline and gives every stage a module of its own, cut down by `SpirvEntryPoint`: the other entry points and their execution modes are left out, and every other word stays. So no shader's result changes on any GPU, the cache keeps its size, and Slang compiles once.
+
+- **Why:** AMD's compiler for RDNA 1 and 2 loses the base of a device address when another entry point stands before the shader's own ([research](../research/amd-shader-compiler.md)). Three shaders of ours lost addresses that way and none of the three does alone ([the proof](../plans/amd-safe-shaders-proof.md#the-result)).
+- **For passes:** keep a `PipelineShader` for each compiled shader, name the entry points in the stages and leave `Module` unset. There is nothing to dispose, and any thread may make pipelines from one. `PipelineShader` is the only place that calls `vkCreateShaderModule`.
+- **Cost:** the modules live only while their pipeline is made. The driver's pipeline cache misses once, as the modules are new to it. How long pipelines take on real GPUs isn't measured yet.
+
 ## Permutations
 
 Each permutation that compiled is recorded. `SavePermutations` stores the table in the Asset Cache at a clean exit; the next run's `Prewarm` compiles or reads every recorded permutation at load, before the first Frame, so the render graph can build their pipelines up front. The table holds shader requests only; pipeline state (formats, blend, depth) joins it later (open question).
 
 ## Pipeline cache
 
-`PipelineCacheBlob.Wrap` puts our header in front of `vkGetPipelineCacheData`'s output: magic `CEPC`, format version, header size, pointer size, vendor, device, driver version, pipeline-cache UUID, data length and SHA-256 of the data. `TryUnwrap` checks all of them and the driver's own `VkPipelineCacheHeaderVersionOne`, and any doubt starts an empty cache. The blob is stored in the Asset Cache's per-GPU section under `GpuIdentity.CacheKey`, last writer wins. One cache per GPU is shared by all pipeline workers. The renderer creates it from the stored blob at start and stores it again at a clean exit (`Renderer.Dispose`); `Renderer.PipelineCacheLoaded` tells whether it started warm. Storing after warm-up waits for pipelines built by `Prewarm`. `VK_KHR_pipeline_binary` waits: only Mesa support is confirmed, and we would own its keys.
+`PipelineCacheBlob.Wrap` puts our header in front of `vkGetPipelineCacheData`'s output: magic `CEPC`, format version, header size, pointer size, vendor, device, driver version, pipeline-cache UUID, data length and SHA-256 of the data. `TryUnwrap` checks all of them and the driver's own `VkPipelineCacheHeaderVersionOne`, and any doubt starts an empty cache. The blob is stored in the Asset Cache's per-GPU section under `GpuIdentity.CacheKey`, last writer wins.
+
+**Each set of shaders has its own blob.** The renderer compiles all its shaders in one list before it opens the cache, and their SPIR-V is part of the key. After a change of any shader the first start begins empty and makes its pipelines anew. Then every run of that build adds what it needs to what earlier ones stored, so a run that uses few pipelines loses none. A build with the old shaders finds its blob again. Blobs nobody uses go by the Asset Cache's own rule, the least recently used first once it is over its budget.
+
+- **Why:** the key was once only the GPU and its driver, and the blob kept the pipelines of every shader version. On a development machine with an RTX 5090 it grew from 968 MB to 1,456 MB in two days (2026-12-31). A start took 1.7 to 2.1 s to load it, 6.5 s at the first one after a restart of the computer, and each exit 2.3 s to store it. A smoke run that began empty stored 37 MB, then 40.5 MB, and no more after that.
+- **Order:** `CompileAll` gives its results in the order of the list, whichever compiles first, and one source always gives the same SPIR-V. So the key is the same at every start.
+- **A game's own pipelines** are neither in the key nor in the blob. A pass that makes some gets the device, but not this cache.
+- **An upscaler plug-in** makes its pipelines itself, without this cache, so changing or updating one changes nothing here. The engine's own shaders that feed it are in the list like all others.
+- **In CI** nothing changes. Each job starts with an empty Asset Cache, and lavapipe stores no pipelines at all ([below](#open-questions)).
+- **A blob over 2 GiB** isn't stored, with a warning in the log, as an Asset Cache entry can't hold it. The next start then loads what was stored before, if anything.
+- **What still adds up:** pipelines whose state changes while no shader does, until the next change of a shader.
+
+One cache per GPU is shared by all pipeline workers. The renderer creates it from the stored blob at start and stores it again at a clean exit (`Renderer.Dispose`); `Renderer.PipelineCacheLoaded` tells whether it started warm. Storing after warm-up waits for pipelines built by `Prewarm`. `VK_KHR_pipeline_binary` waits: only Mesa support is confirmed, and we would own its keys.
 
 ## Risks
 
@@ -44,6 +66,10 @@ Each permutation that compiled is recorded. `SavePermutations` stores the table 
 - A game that pins another `Ahwoo.BRUTAL.Slang.Native` than the engine package was built with keeps the engine's version in the key: run once with `--rebuild-cache`.
 - Release order: BRUTAL's proxies are never released by the GC; every release is explicit and ordered.
 - Slang declares a sampled integer texture in its element type's 32-bit format (`Texture2D<uint2>` is `Rg32ui`). Loads through a view of another format are undefined, and validation only warns, so a texture with a narrower view declares its format, as `[format("rg8ui")]` on the thin G-buffer's material target.
+
+## Forms a new shader leaves out
+
+AMD's compiler for RDNA 1 and 2 gets some valid SPIR-V wrong ([rules](../plans/amd-safe-shaders.md#rules-for-shader-code)). `ShaderFormTests` reads every shader's SPIR-V on the processor and fails on more than its list allows: addresses taken out of buffers, loads of a whole struct that holds addresses, casts between address types, and any 8- or 16-bit load through an address. A new shader has none. A shader that loses some lowers its row, so the list only gets shorter.
 
 ## Tests and measurements
 

@@ -23,11 +23,24 @@ namespace CaelithasEngine.Procedural.Bodies;
 [Deterministic]
 internal sealed class PlaceClasses
 {
+    // Of the edges' noise, which goes from -1 to 1: over so much to both sides of a place two rows that fade are mixed.
+    private const double Fading = 0.5;
+
+    // The most kinds of ground that one such window is looked through for.
+    private const int MostKinds = 4;
+
     // Degrees to both sides of a row's slope over which its look blends into the next one's, as the terrain's rules by slope do.
     private const double Softness = 5;
 
     // By how much of itself the edges' noise moves a distance from a river: its bank is wide here and narrow there, as beside real ones.
     private const double RaggedBank = 0.5;
+
+    // How far the same moves borders on a lake's bed. Not its edge, as there the floor begins: past it a lake that is full would get a strip of what lies on
+    // dry ones.
+    private const double RaggedBed = 0.02;
+
+    // Two weights that differ by less are the same.
+    private const double Alike = 1e-9;
 
     // As far from a river's water, in its widths, as a place with no bank lies: a number, as differences are taken of it.
     private const double NoBank = 1e9;
@@ -53,6 +66,20 @@ internal sealed class PlaceClasses
     [ThreadStatic]
     private static UphillGround? _uphill;
 
+    // And the mean of the ground around them, one for each reach that some table asked for.
+    [ThreadStatic]
+    private static List<HollowGround>? _around;
+
+    // By how much of a hollow's depth the edges' noise moves its border.
+    private const double RaggedHollow = 0.6;
+
+    // So many metres of ground its border takes at least. By the depth alone it would be a sharp, smooth line where the ground slopes.
+    private const double HollowEdge = 35;
+
+    // And by so much each point's place in it is moved by chance. A share is kept in 16 steps, few of which show as a mix, and they ran beside each other like the
+    // lines of a map.
+    private const double Scattered = 0.3;
+
     private readonly SurfaceClasses _table;
     private readonly BodyGrid _grid;
     private readonly BodyField _mean;
@@ -75,8 +102,19 @@ internal sealed class PlaceClasses
     private readonly (double Cosine, double Reach)[] _rules;
     private readonly ulong _allRules;
 
+    // Which of them ask for a hollow, as a bit for each, and what they ask; null for the others.
+    private readonly ulong _hollowRules;
+    private readonly SurfaceHollow?[] _hollows;
+
+    // The level of each one's grid, and that of the Nodes things are placed by: found by going through the levels, which is too much for every point.
+    private readonly int[] _hollowLevels;
+    private readonly int _contact;
+
     // A bit for each row.
     private readonly ulong _allRows;
+
+    // A bit for each row that fades into others that do.
+    private readonly ulong _fading;
 
     // The noise by which borders run, null for straight ones.
     private readonly RaggedEdge? _ragged;
@@ -87,6 +125,7 @@ internal sealed class PlaceClasses
     // So many metres over a river some row asks for at most; and whether any asks for volcanoes.
     private readonly double _highestOverWater;
     private readonly bool _asksForCones;
+    private readonly bool _asksForBeds;
 
     private PlaceClasses(in BodyRecipe recipe, BodyMap map, SteepGround? steep)
     {
@@ -107,9 +146,27 @@ internal sealed class PlaceClasses
         _steep = steep;
         _asksForCones = steep is not null && _table.Any(row => row.Cone is not (null, null));
         _highestOverWater = _table.Any(row => row.OverWater is not (null, null)) ? _table.Max(row => Math.Max(row.OverWater.From ?? 0, row.OverWater.To ?? 0)) : double.NegativeInfinity;
+        _fading = Enumerable.Range(0, _table.Count).Where(row => _table[row].Fades).Aggregate(0UL, (bits, row) => bits | (1UL << row));
         _edges = [.. _table.SelectMany(row => (double?[])[row.Slope.From, row.Slope.To]).OfType<double>().Distinct().Order()];
+        _asksForBeds = _table.Any(row => row.LakeBed is not (null, null));
+
+        // A bed is known by its liquid's level, which on its floor lies under the ground by half a metre and what that is uneven. So levels are also read where
+        // none comes that near to the ground; and as far up as a lake shapes land where a row asks for what lies outside the edge.
+        var overBed = _table.Any(row => row.LakeBed is not (null, null) and not (>= 0, _)) ? LakeField.ReachOf(1).Over : 1;
+        _highestOverWater = _asksForBeds ? Math.Max(_highestOverWater, overBed) : _highestOverWater;
         _rules = [.. _table.Rules.Select(rule => (rule.Steeper is { } steeper ? DetMath.Cos(steeper * (Math.PI / 180)) : double.NaN, rule.Reach))];
         _allRules = _rules.Length == 64 ? ulong.MaxValue : (1UL << _rules.Length) - 1;
+        _hollows = [.. _table.Rules.Select(rule => rule.Hollow)];
+        _hollowLevels = new int[_hollows.Length];
+        _contact = CubeSphere.ContactLevel(recipe.Radius);
+        for (var k = 0; k < _hollows.Length; k++)
+        {
+            if (_hollows[k] is { } hollow)
+            {
+                (_hollowRules, _hollowLevels[k]) = (_hollowRules | (1UL << k), HollowGround.LevelOf(recipe.Radius, hollow.Reach));
+            }
+        }
+
         _allRows = (1UL << _table.Count) - 1;
         _ragged = new RaggedEdge(_table.Edges, recipe.Seed) is { Any: true } ragged ? ragged : null;
 
@@ -162,14 +219,14 @@ internal sealed class PlaceClasses
         var height = sample.Height;
         var up = double3.Dot(sample.Normal, direction);
         var slope = up > 0 ? DetMath.Asin(Math.Sqrt(Math.Max(0, 1 - (up * up)))) * (180 / Math.PI) : 90;
-        var (contact, radius) = (CubeSphere.ContactLevel(ground.Radius), ground.Radius);
+        var (contact, radius) = (_contact, ground.Radius);
         var spot = new Spot(
             ClimateAt(direction),
             height,
             LiquidAt(sea, direction, height, liquid),
             level > sea.Level ? height - level : double.NaN,
             double.IsFinite(sea.Level) ? height - sea.Level : double.NaN,
-            ConeAt(direction)) { FromWater = level > sea.Level ? FromWaterOf(liquid) : double.NaN };
+            ConeAt(direction)) { FromWater = level > sea.Level ? FromWaterOf(liquid) : double.NaN, LakeBed = BedOf(liquid) };
         var any = new Rows(new SurfaceRows(_allRows, 0), _allRules);
         var noise = 0.0;
         if (_ragged is not null && IsNearABorder(spot, slope, any))
@@ -187,7 +244,8 @@ internal sealed class PlaceClasses
             var holds = 0UL;
             for (var k = 0; k < _rules.Length; k++)
             {
-                holds |= Covers(ShareNear(near, sea, radius, k, at), k, noise) >= 0.5 ? 1UL << k : 0;
+                var share = _hollows[k] is { } hollow ? CoversHollow(DepthAt(hollow, ground, direction, contact, (float)height, Math.Sqrt(Math.Max(0, 1 - (up * up))) / Math.Max(up, 0.1)), hollow, 1, noise) : Covers(ShareNear(near, sea, radius, k, at), k, noise);
+                holds |= share >= 0.5 ? 1UL << k : 0;
             }
 
             near.Release();
@@ -235,15 +293,21 @@ internal sealed class PlaceClasses
 
         // How far the noise gets to the next point: usually, and half as much again for where it is steep.
         var change = 1.5 * (_ragged?.Change(spacing) ?? 0);
+        var finer = _ragged?.Finer(spacing) ?? 0;
         Span<double> weights = stackalloc double[SurfaceChunk.NoClass + 1];
         Span<double> shares = stackalloc double[_rules.Length];
         // Block by block, as most of the table is out of the question on so little ground, and the edges' noise is too.
         Span<Spot> spots = stackalloc Spot[(Apart + 1) * (Apart + 1)];
         Span<double> slopes = stackalloc double[spots.Length];
+
+        // How deep each point of a block lies in each of the hollows that are asked for.
+        var hollows = BitOperations.PopCount(_hollowRules);
+        Span<double> depths = hollows > 0 ? stackalloc double[spots.Length * hollows] : [];
         for (var block = 0; block < Lines * Lines; block++)
         {
             var (left, top) = (block % Lines * Apart, block / Lines * Apart);
             var (width, height) = (left + Apart == SurfaceChunk.Quads ? Apart + 1 : Apart, top + Apart == SurfaceChunk.Quads ? Apart + 1 : Apart);
+            var isDry = true;
             for (var k = 0; k < width * height; k++)
             {
                 var (i, j) = (left + (k % width), top + (k / width));
@@ -262,9 +326,10 @@ internal sealed class PlaceClasses
                 slopes[k] = cosine >= level ? 0 : cosine > 0 ? DetMath.Asin(Math.Sqrt(Math.Max(0, 1 - (cosine * cosine)))) * (180 / Math.PI) : 90;
                 var water = levels.IsEmpty ? double.NegativeInfinity : levels[at].Level;
                 var rise = spacing * Math.Sqrt(Math.Max(0, 1 - (cosine * cosine))) / Math.Max(cosine, 0.1);
+                isDry &= !(water > sea.Level);
 
                 // At the foot of a steep wall in the water the next point drawn stands high over it, and the sea's floor would climb the wall half the way.
-                var wall = high < sea.Level ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
+                var wall = high < sea.Level && (levels.IsEmpty || !IsDryUnder(sea, high, levels[at])) ? WallAbove(heights, i, j, chunk.GridStep, spacing, high, sea.Level) : 0;
                 slopes[k] = Math.Max(slopes[k], wall);
                 if (chunk.GridStep > 1 && slopes[k] > 0)
                 {
@@ -287,11 +352,20 @@ internal sealed class PlaceClasses
                     Rise = rise,
                     FromWater = water > sea.Level ? FromWaterOf(levels[at]) + (step * step / 8) : double.NaN,
                     Step = step,
+                    LakeBed = levels.IsEmpty ? double.NaN : BedOf(levels[at]),
                 };
             }
 
             var among = Among(spots[..(width * height)], slopes);
             var rows = new Rows(among, _table.RulesOf(among));
+            if ((rows.Rules & _hollowRules) != 0)
+            {
+                // A block that lies on a back pays for no noise.
+                var none = NoHollows(ground, chunk, spots[..(width * height)], left, top, width, spacing, rows.Rules, depths);
+                among = none != 0 ? _table.Without(among, none) : among;
+                rows = new Rows(among, _table.RulesOf(among));
+            }
+
             if (BitOperations.IsPow2(among.Possible) && among.Sure == among.Possible && _table.TakesAll(BitOperations.TrailingZeroCount(among.Possible)))
             {
                 var one = BitOperations.TrailingZeroCount(among.Possible);
@@ -303,19 +377,41 @@ internal sealed class PlaceClasses
                 continue;
             }
 
+            // Where the climate leaves no row open and no river is near, the noise moves nothing but the ground nearby, and shifted a place is what it was.
+            var isSettled = among.Sure == among.Possible && isDry;
             for (var k = 0; k < width * height; k++)
             {
                 var (i, j) = (left + (k % width), top + (k / width));
                 var at = SurfaceChunk.IndexOf(i, j);
                 var slope = slopes[k];
                 var point = new Point(near, sea, ground.Radius, chunk.Node, i, j);
+                var deep = depths.IsEmpty ? default : depths.Slice(k * hollows, hollows);
                 if (!IsNearABorder(spots[k], slope, rows))
                 {
-                    classes[at] = Look(spots[k], slope, 0, rows, point, weights, shares);
+                    classes[at] = Look(spots[k], slope, 0, rows, point, deep, weights, shares);
+                    continue;
+                }
+
+                if (isSettled && finer < 0.05)
+                {
+                    var moved = _ragged is null || IsPastNoise(rows.Rules, deep) ? 0 : _ragged.At(SphereWays.Unit(points[at]) * ground.Radius, spacing).Value;
+                    classes[at] = BitOperations.IsPow2(rows.Rules) && (rows.Rules & _hollowRules) != 0 && !HasEdgeNear(slope)
+                        ? InHollow(spots[k], slope, moved, rows, chunk.Node.Level, deep)
+                        : Look(spots[k], slope, moved, rows, point, deep, weights, shares);
                     continue;
                 }
 
                 var (noise, rest) = _ragged?.At(SphereWays.Unit(points[at]) * ground.Radius, spacing) ?? (0, 0);
+                if (Fade(spots[k], slope, noise, rows, out var mix))
+                {
+                    weights.Clear();
+                    shares.Fill(double.NaN);
+                    Weigh(Shifted(spots[k], mix.First), slope, noise, mix.Share, rows, point, deep, weights, shares);
+                    Weigh(Shifted(spots[k], mix.Second), slope, noise, 1 - mix.Share, rows, point, deep, weights, shares);
+                    classes[at] = Strongest(weights);
+                    continue;
+                }
+
                 if (rest < 0.05)
                 {
                     // One class at each point would draw the border in steps, along the grid. So a point near one is of both.
@@ -323,7 +419,7 @@ internal sealed class PlaceClasses
                     var (from, to) = (Shifted(spots[k], low, -1), Shifted(spots[k], high, 1));
                     if (RowAt(from, slope, rows) == RowAt(to, slope, rows) && (rows.Rules == 0 || RowAt(from, slope, rows, _allRules) == RowAt(to, slope, rows, _allRules)))
                     {
-                        classes[at] = Look(Shifted(spots[k], noise), slope, noise, rows, point, weights, shares);
+                        classes[at] = Look(Shifted(spots[k], noise), slope, noise, rows, point, deep, weights, shares);
                         continue;
                     }
                 }
@@ -334,7 +430,7 @@ internal sealed class PlaceClasses
                 for (var tap = -3; tap <= 3; tap += 2)
                 {
                     var one = Math.Clamp(noise + (tap * ((rest * 0.2) + (change * 0.25))), -1, 1);
-                    Weigh(Shifted(spots[k], one, tap * 0.25), slope, one, 0.25, rows, point, weights, shares);
+                    Weigh(Shifted(spots[k], one, tap * 0.25), slope, one, 0.25, rows, point, deep, weights, shares);
                 }
 
                 classes[at] = Strongest(weights);
@@ -342,6 +438,67 @@ internal sealed class PlaceClasses
         }
 
         near?.Release();
+        for (var k = 0; k < _hollows.Length; k++)
+        {
+            if (_hollows[k] is { } hollow)
+            {
+                AroundOf(hollow.Reach).Release();
+            }
+        }
+    }
+
+    // Whether hollows are all that is asked of the ground nearby, and a place lies so deep in each or so far out that no noise changes what covers it.
+    private bool IsPastNoise(ulong asked, ReadOnlySpan<double> depths)
+    {
+        for (var rules = asked & _hollowRules; rules != 0; rules &= rules - 1)
+        {
+            // By CoversHollow, and a little more for the last digits.
+            if (Math.Abs(depths[HollowOf(BitOperations.TrailingZeroCount(rules))] - 1) < 0.5 + RaggedHollow + 1e-9)
+            {
+                return false;
+            }
+        }
+
+        return (asked & ~_hollowRules) == 0;
+    }
+
+    // Where a hollow rule's number stands among those of all of them.
+    private int HollowOf(int rule) => BitOperations.PopCount(_hollowRules & ((1UL << rule) - 1));
+
+    // How deep some points of a Node lie in the hollows that rows ask for (DepthOf), and the rules by which none of them lies in one.
+    [HotPath]
+    private ulong NoHollows(ISurface ground, SurfaceChunk chunk, ReadOnlySpan<Spot> spots, int left, int top, int width, double spacing, ulong asked, Span<double> depths)
+    {
+        var none = 0UL;
+        double across = (1L << chunk.Node.Level) * SurfaceChunk.Quads;
+        var hollows = BitOperations.PopCount(_hollowRules);
+        for (var rules = asked & _hollowRules; rules != 0; rules &= rules - 1)
+        {
+            var rule = BitOperations.TrailingZeroCount(rules);
+            var hollow = _hollows[rule]!.Value;
+            var isKnown = IsKnown(hollow, ground.Radius);
+            var shown = HollowGround.Shown(_hollowLevels[rule], chunk.Node.Level);
+            var around = AroundOf(hollow.Reach);
+            ReadOnlySpan<double3> points = chunk.Points;
+            if (isKnown && shown > 0)
+            {
+                around.Use(ground, chunk.Node, chunk);
+            }
+
+            var most = NoHollow;
+            for (var k = 0; k < spots.Length; k++)
+            {
+                var depth = !isKnown ? NoHollow : shown <= 0 ? 0
+                    : DepthOf(hollow, around.Mean((((double)chunk.Node.X * SurfaceChunk.Quads) + left + (k % width)) / across, (((double)chunk.Node.Y * SurfaceChunk.Quads) + top + (k / width)) / across), spots[k].Height, spots[k].Rise / spacing)
+                        + (_ragged is null ? 0 : Scattered * (ChanceAt(points[SurfaceChunk.IndexOf(left + (k % width), top + (k / width))]) - 0.5));
+                depths[(k * hollows) + HollowOf(rule)] = depth;
+                most = Math.Max(most, depth);
+            }
+
+            none |= !isKnown || (shown >= 1 && most <= 0.5 - (_ragged is null ? 0 : RaggedHollow)) ? 1UL << rule : 0;
+        }
+
+        return none;
     }
 
     // How steep, in degrees, a wall goes from a point under water up to the highest of the points beside it that are drawn; 0 without one that rises out of the
@@ -390,7 +547,7 @@ internal sealed class PlaceClasses
     // One class, or two where a slope decides and the point lies near its limit, or by the ground nearby. More than two are rare, and there the
     // weakest are left out.
     [HotPath]
-    private ushort Look(in Spot spot, double slope, double noise, in Rows rows, in Point point, Span<double> weights, Span<double> shares)
+    private ushort Look(in Spot spot, double slope, double noise, in Rows rows, in Point point, ReadOnlySpan<double> depths, Span<double> weights, Span<double> shares)
     {
         var soft = SoftOf(slope);
         var (from, to) = (slope - soft, slope + soft);
@@ -403,8 +560,29 @@ internal sealed class PlaceClasses
 
         weights.Clear();
         shares.Fill(double.NaN);
-        Weigh(spot, slope, noise, 1, rows, point, weights, shares);
+        Weigh(spot, slope, noise, 1, rows, point, depths, weights, shares);
         return Strongest(weights);
+    }
+
+    // What Look comes to where one hollow alone decides between two classes, which is most of a desert: without weighing every row.
+    [HotPath]
+    private ushort InHollow(in Spot spot, double slope, double noise, in Rows rows, int level, ReadOnlySpan<double> depths)
+    {
+        var rule = BitOperations.TrailingZeroCount(rows.Rules);
+        var share = CoversHollow(depths[HollowOf(rule)], _hollows[rule]!.Value, HollowGround.Shown(_hollowLevels[rule], level), noise);
+        var (without, within) = (RowAt(spot, slope, rows), RowAt(spot, slope, rows, rows.Rules));
+        return !(share > 0) ? SurfaceChunk.PackClasses(without, without, 0)
+            : !(share < 1) ? SurfaceChunk.PackClasses(within, within, 0)
+            : without < within ? SurfaceChunk.PackClasses(without, within, share / (1 - share + share))
+            : SurfaceChunk.PackClasses(within, without, (1 - share) / (share + (1 - share)));
+    }
+
+    // Whether a row begins or ends among the slopes a point stands for.
+    private bool HasEdgeNear(double slope)
+    {
+        var soft = SoftOf(slope);
+        var first = FirstEdge(slope - soft);
+        return first < _edges.Length && _edges[first] < slope + soft;
     }
 
     // The slopes a point stands for, all alike, reach so far to both sides. Level ground stands for itself alone.
@@ -423,7 +601,7 @@ internal sealed class PlaceClasses
 
     // Adds how much of each class a point is of, all in one so much.
     [HotPath]
-    private void Weigh(in Spot spot, double slope, double noise, double all, in Rows rows, in Point point, Span<double> weights, Span<double> shares)
+    private void Weigh(in Spot spot, double slope, double noise, double all, in Rows rows, in Point point, ReadOnlySpan<double> depths, Span<double> weights, Span<double> shares)
     {
         var soft = SoftOf(slope);
         var (from, to) = (slope - soft, slope + soft);
@@ -441,10 +619,10 @@ internal sealed class PlaceClasses
             {
                 if (double.IsNaN(shares[0]))
                 {
-                    var at = SpotNode.Of(point.Node, point.I, point.J, CubeSphere.ContactLevel(point.Radius));
+                    var at = SpotNode.Of(point.Node, point.I, point.J, _contact);
                     for (var k = 0; k < shares.Length; k++)
                     {
-                        shares[k] = ShareNear(point.Near!, point.Sea, point.Radius, k, at);
+                        shares[k] = (rows.Rules & (1UL << k)) == 0 ? 0 : _hollows[k] is null ? ShareNear(point.Near!, point.Sea, point.Radius, k, at) : depths[HollowOf(k)];
                     }
                 }
 
@@ -454,7 +632,9 @@ internal sealed class PlaceClasses
                     var (next, holds) = (0.0, 0UL);
                     for (var k = 0; k < shares.Length; k++)
                     {
-                        var share = Covers(shares[k], k, noise);
+                        var share = _hollows[k] is { } hollow && (rows.Rules & (1UL << k)) != 0
+                            ? CoversHollow(shares[k], hollow, HollowGround.Shown(_hollowLevels[k], point.Node.Level), noise)
+                            : Covers(shares[k], k, noise);
                         holds |= share >= reached ? 1UL << k : 0;
                         next = share < reached ? Math.Max(next, share) : next;
                     }
@@ -472,17 +652,18 @@ internal sealed class PlaceClasses
         }
     }
 
-    // The two that show most, in the table's order.
+    // The two that show most, in the table's order; of two alike the first. Two often are, as weights come in quarters. Each block adds them up in
+    // portions of its own, so the last digits may not decide, or Nodes side by side would differ.
     private static ushort Strongest(ReadOnlySpan<double> weights)
     {
         var (most, second) = (0, -1);
         for (var row = 1; row < weights.Length; row++)
         {
-            if (weights[row] > weights[most])
+            if (weights[row] > weights[most] + Alike)
             {
                 (most, second) = (row, most);
             }
-            else if (weights[row] > 0 && (second < 0 || weights[row] > weights[second]))
+            else if (weights[row] > 0 && (second < 0 || weights[row] > weights[second] + Alike))
             {
                 second = row;
             }
@@ -494,7 +675,7 @@ internal sealed class PlaceClasses
         }
 
         var (low, high) = (Math.Min(most, second), Math.Max(most, second));
-        return SurfaceChunk.PackClasses(low, high, weights[high] / (weights[low] + weights[high]));
+        return SurfaceChunk.PackClasses(low, high, (weights[high] / (weights[low] + weights[high])) + Alike);
     }
 
     private static UphillGround Near(ISurface ground)
@@ -502,6 +683,63 @@ internal sealed class PlaceClasses
         var near = _uphill ??= new UphillGround();
         near.Use(ground);
         return near;
+    }
+
+    private static HollowGround AroundOf(double reach)
+    {
+        var all = _around ??= [];
+        foreach (var one in all)
+        {
+            if (one.Reach == reach)
+            {
+                return one;
+            }
+        }
+
+        var added = new HollowGround(reach);
+        all.Add(added);
+        return added;
+    }
+
+    // Not where it would read ground of another Bake Region that may not be there yet, as for ShareNear, nor on a body of a few cells.
+    private bool IsKnown(in SurfaceHollow hollow, double radius) => HollowGround.Reads(radius, hollow.Reach) <= _exactPast && HollowGround.LevelOf(radius, hollow.Reach) >= 6;
+
+    // A number from 0 to 1 of a point's own, whichever Node or face has it.
+    private static double ChanceAt(double3 point)
+    {
+        var up = SphereWays.Unit(point) * (1 << 26);
+        var hash = ((ulong)(long)Math.Round(up.X) * 0x9E3779B97F4A7C15) ^ ((ulong)(long)Math.Round(up.Y) * 0xC2B2AE3D27D4EB4F) ^ ((ulong)(long)Math.Round(up.Z) * 0x165667B19E3779F9);
+        hash = (hash ^ (hash >> 29)) * 0xBF58476D1CE4E5B9;
+        return (hash >> 32) / 4294967296.0;
+    }
+
+    // How deep a place lies in a hollow: 1 at the depth asked for, less towards its rim, and by 1 more or less over the width of its border. From none, however
+    // the edges' noise moves it, to all. rise: metres the ground rises in one.
+    private const double NoHollow = -1;
+    private static double DepthOf(in SurfaceHollow hollow, double around, double height, double rise)
+    {
+        var (under, depth) = hollow.Depth < 0 ? (height - around, -hollow.Depth) : (around - height, hollow.Depth);
+        return Math.Clamp(1 + ((under - depth) / Math.Max(depth, HollowEdge * rise)), NoHollow, 3);
+    }
+
+    // How much of the ground a hollow's row covers there: from half of its depth on, and all at one and a half times that. Where the points of a Node show hollows
+    // only in part, as much of it is the usual share, so that they grow in as one comes nearer.
+    private static double CoversHollow(double depth, in SurfaceHollow hollow, double shown, double noise) =>
+        depth <= NoHollow && shown >= 1 ? 0 : (shown * Math.Clamp(depth - 0.5 + (noise * RaggedHollow), 0, 1)) + ((1 - shown) * hollow.Usual);
+
+    private double DepthAt(in SurfaceHollow hollow, ISurface ground, double3 direction, int contact, double height, double rise)
+    {
+        if (!IsKnown(hollow, ground.Radius))
+        {
+            return NoHollow;
+        }
+
+        CubeSphere.FaceOf(direction, out var s, out var t);
+        var around = AroundOf(hollow.Reach);
+        around.Use(ground, CubeSphere.NodeAt(direction, Math.Max(contact, HollowGround.LevelOf(ground.Radius, hollow.Reach))));
+        var depth = DepthOf(hollow, around.Mean(s, t), height, rise);
+        around.Release();
+        return depth;
     }
 
     // How near the ground a rule asks for is, 1 at it and 0 at the rule's reach. Not known where points lie as far apart as it reaches, nor where it
@@ -523,9 +761,16 @@ internal sealed class PlaceClasses
     // Only where water stands at the lake's level. A river's at its last cell counts too, whether or not the lake has water.
     private SurfaceLiquid LiquidAt(in LiquidSample sea, double3 direction, double height, in LiquidSample liquid) =>
         liquid.IsLake && liquid.Level > height ? SurfaceLiquid.Lake
-        : liquid.Level is var water && water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 ? SurfaceLiquid.Lake
-        : sea.DepthAt(height) > 0 ? SurfaceLiquid.Sea
+        : liquid.LakeBed is null && liquid.Level is var water && water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 && !(_levels[lake] < sea.Level) ? SurfaceLiquid.Lake
+        : sea.DepthAt(height) > 0 && !IsDryUnder(sea, height, liquid) ? SurfaceLiquid.Sea
         : SurfaceLiquid.None;
+
+    // A dry basin's bed or a lake's bank may lie under the sea's level, as around the Dead Sea. The liquid's own level there is lower than the sea's.
+    private static bool IsDryUnder(in LiquidSample sea, double height, in LiquidSample liquid) =>
+        double.IsFinite(liquid.Level) && liquid.Level < sea.Level && liquid.Level <= height;
+
+    // Only for a table that asks, so that for the others all places are alike.
+    private double BedOf(in LiquidSample liquid) => _asksForBeds && liquid.LakeBed is { } bed ? bed : double.NaN;
 
     // How far from a river's water, in its widths (SurfaceClass.FromWater): of those near the one it is nearest to so. 0 beside a lake, which has no width.
     // Past a river's first or last place that is under 0, and there it has no banks, though its level goes on around its spring.
@@ -542,11 +787,88 @@ internal sealed class PlaceClasses
         }
     }
 
+    // The two kinds of ground that fade into each other at a place, each as a noise at which it is of that kind, and how much it is of the first; false where it is of
+    // one alone. Every kind counts by its length in a window of the noise around the place's own. A point holds two, so where three meet the third is taken off
+    // the other two: the second is gone when the third takes its place, and no mix jumps.
+    [HotPath]
+    private bool Fade(in Spot spot, double slope, double noise, in Rows rows, out (double First, double Second, double Share) mix)
+    {
+        mix = default;
+        if (BitOperations.PopCount(rows.Known.Possible & _fading) < 2)
+        {
+            return false;
+        }
+
+        // On the steepest ground the place stands for, and with all that lies below steeper ground: there such rows are.
+        var steep = slope + SoftOf(slope);
+        var own = RowAt(Shifted(spot, noise), steep, rows, _allRules);
+        if (!DoesFade(own))
+        {
+            return false;
+        }
+
+        // From the place's own kind to both ends, from border to border. What doesn't fade ends the way, and its part goes to the kind before it.
+        Span<(double At, double Length)> kinds = stackalloc (double, double)[MostKinds];
+        kinds[0] = (noise, 0);
+        var count = 1;
+        for (var side = -1; side <= 1; side += 2)
+        {
+            var end = Math.Clamp(noise + (side * Fading), -1, 1);
+            var (kind, row, from) = (0, own, noise);
+            while (count < MostKinds && RowAt(Shifted(spot, end), steep, rows, _allRules) != row)
+            {
+                var (near, far) = (from, end);
+                for (var step = 0; step < 8; step++)
+                {
+                    var middle = (near + far) / 2;
+                    (near, far) = RowAt(Shifted(spot, middle), steep, rows, _allRules) == row ? (middle, far) : (near, middle);
+                }
+
+                var next = RowAt(Shifted(spot, far), steep, rows, _allRules);
+                if (!DoesFade(next))
+                {
+                    break;
+                }
+
+                var border = (near + far) / 2;
+                kinds[kind] = (kind == 0 ? near : kinds[kind].At, kinds[kind].Length + Math.Abs(border - from));
+                kinds[count] = (far, 0);
+                (kind, row, from) = (count, next, border);
+                count++;
+            }
+
+            kinds[kind].Length += Math.Abs(end - from);
+        }
+
+        if (count == 1)
+        {
+            return false;
+        }
+
+        // The longest first, by hand, as there are four at most.
+        for (var k = 1; k < count; k++)
+        {
+            for (var at = k; at > 0 && kinds[at].Length > kinds[at - 1].Length; at--)
+            {
+                (kinds[at], kinds[at - 1]) = (kinds[at - 1], kinds[at]);
+            }
+        }
+
+        var third = count > 2 ? kinds[2].Length : 0;
+        var (first, second) = (kinds[0].Length - third, kinds[1].Length - third);
+        mix = (kinds[0].At, kinds[1].At, first + second > 1e-9 ? first / (first + second) : 0.5);
+        return true;
+    }
+
+    private bool DoesFade(int row) => row < SurfaceClasses.Most && (_fading & (1UL << row)) != 0;
+
     // Whether the edges' noise could lead to another class.
     [HotPath]
     private bool IsNearABorder(in Spot spot, double slope, in Rows rows)
     {
-        if (rows.Known.Sure == rows.Known.Possible)
+        // Where the climate leaves no row open only the way to a river's water does. That is asked of the place and not of its block, or the Node beside
+        // this one, whose block holds other ground, would answer otherwise at a point of both.
+        if (rows.Known.Sure == rows.Known.Possible && double.IsNaN(spot.OverWater))
         {
             return rows.Rules != 0 && RowAt(spot, slope, rows) != RowAt(spot, slope, rows, _allRules);
         }
@@ -562,6 +884,7 @@ internal sealed class PlaceClasses
         var rise = 0.0;
         var (mean, swing, rain, young, high, sea, river, cone, slope) = (Between.None, Between.None, Between.None, Between.None, Between.None, Between.None, Between.None, Between.None, Between.None);
         var (dry, from, step) = (0, Between.None, 0.0);
+        var (without, bed) = (0, Between.None);
         for (var k = 0; k < spots.Length; k++)
         {
             ref readonly var spot = ref spots[k];
@@ -574,6 +897,15 @@ internal sealed class PlaceClasses
             cone = cone.With(spot.Cone);
             slope = slope.With(slopes[k]);
             rise = Math.Max(rise, spot.Rise);
+            if (double.IsNaN(spot.LakeBed))
+            {
+                without++;
+            }
+            else
+            {
+                bed = bed.With(spot.LakeBed);
+            }
+
             if (double.IsNaN(spot.OverWater))
             {
                 dry++;
@@ -602,6 +934,7 @@ internal sealed class PlaceClasses
             Cone = Shared(cone, edges.Share),
             OverSea = (Math.Min(sea.Least - rise, sea.Least > edges.Metres ? sea.Least - metres : 0), sea.Most + metres),
             Slope = (slope.Least - Softness, slope.Most + Softness),
+            LakeBed = without == spots.Length ? (double.NaN, double.NaN) : without > 0 ? (double.NegativeInfinity, double.PositiveInfinity) : (bed.Least - RaggedBed, bed.Most + RaggedBed),
             OverWater = dry == spots.Length ? (double.NaN, double.NaN) : dry > 0 ? (double.NegativeInfinity, double.PositiveInfinity) : (river.Least - rise, river.Most + rise),
             FromWater = dry == spots.Length ? (double.NaN, double.NaN) : dry > 0 ? (double.NegativeInfinity, double.PositiveInfinity)
                 : (from.Least - Math.Abs(from.Least * RaggedBank) - step, from.Most + Math.Abs(from.Most * RaggedBank) + step),
@@ -630,6 +963,7 @@ internal sealed class PlaceClasses
             OverWater = spot.OverWater + rise,
             FromWater = (spot.FromWater > 0 && _ragged is not null ? spot.FromWater * (1 + (noise * RaggedBank)) : spot.FromWater) + (next * spot.Step),
             OverSea = spot.OverSea >= 0 ? Math.Max(0, (spot.OverSea > edges.Metres ? spot.OverSea + (noise * edges.Metres) : spot.OverSea) + rise) : Math.Min(-1e-6, spot.OverSea + rise),
+            LakeBed = _ragged is null ? spot.LakeBed : spot.LakeBed >= 0 ? Math.Max(0, spot.LakeBed + (noise * RaggedBed)) : Math.Min(-1e-6, spot.LakeBed + (noise * RaggedBed)),
             Cone = spot.Cone is > 0 and < 1 ? Math.Clamp(spot.Cone + (noise * edges.Share), 0, 1) : spot.Cone,
         };
     }
@@ -667,7 +1001,7 @@ internal sealed class PlaceClasses
     }
 
     private SurfacePlace PlaceOf(in Spot spot) => new(
-        MeanAt(spot), SwingOf(spot.Climate), spot.Climate.Rain, spot.Height + spot.Higher, _pressure, spot.Climate.Young, spot.Liquid, cone: spot.Cone, overSea: spot.OverSea);
+        MeanAt(spot), SwingOf(spot.Climate), spot.Climate.Rain, spot.Height + spot.Higher, _pressure, spot.Climate.Young, spot.Liquid, cone: spot.Cone, overSea: spot.OverSea, lakeBed: spot.LakeBed);
 
     private double MeanAt(in Spot spot) => Math.Max(BodyClimate.Least, spot.Climate.Mean - (_lapse * Math.Max(0, spot.Height)));
 
@@ -676,8 +1010,8 @@ internal sealed class PlaceClasses
     // The levels of a river near the Node's ground; empty where none is.
     private ReadOnlySpan<LiquidSample> LevelsOf(ISurface ground, in LiquidSample sea, SurfaceChunk chunk)
     {
-        var highest = ground.LiquidBounds(chunk.Node).Max;
-        if (!(highest > sea.Level && highest + _highestOverWater > ground.Bounds(chunk.Node).Min))
+        var (lowest, highest) = ground.LiquidBounds(chunk.Node);
+        if (!(lowest < sea.Level || (highest > sea.Level && highest + _highestOverWater > ground.Bounds(chunk.Node).Min)))
         {
             return [];
         }
@@ -728,6 +1062,9 @@ internal sealed class PlaceClasses
         public double FromWater { get; init; }
 
         public double Step { get; init; }
+
+        // SurfaceClass.LakeBed.
+        public double LakeBed { get; init; }
 
         // Metres from it to a point of the Node beside it, up or down.
         public double Rise { get; init; }

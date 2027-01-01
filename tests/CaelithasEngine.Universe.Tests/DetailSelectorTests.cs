@@ -13,7 +13,8 @@ namespace CaelithasEngine.Universe.Tests;
 /// level's morph range. A spike in a Surface's bounds makes selection by error alone unbalanced, so it tests the
 /// balancing rule. What a selector caches between selections never changes what it selects. A gate that refuses splits
 /// keeps all of that but the error target. On ground with one trench, whose depth only the Nodes it lies in report, only those
-/// and the ones right beside them split deepest, no Node it lies in is held back but in the outer part of its reach, and two of a level that end their morph
+/// and the ones right beside them split deepest, no Node it lies in is held back where it shows over
+/// half more than the accepted error, and two of a level that end their morph
 /// at different distances agree on the edge between them, as all that meet at a corner do on that corner.
 /// </summary>
 public sealed class DetailSelectorTests
@@ -21,8 +22,10 @@ public sealed class DetailSelectorTests
     private const double Radius = 6.0e6;
     private const int Quads = 4;
 
-    [Fact]
-    public void Selection_ForAnyCamera_CoversTheSphereOnce_BalancedAndWithoutTJunctions()
+    [Theory]
+    [InlineData("8fs2D7dXHcV4", 150)] // The first sample: the floor of a Node's side decides there.
+    [InlineData("2P_kGLDmyha2", 1)] // A trench rough only three levels below a Node that has to split for it (#673).
+    public void Selection_ForAnyCamera_CoversTheSphereOnce_BalancedAndWithoutTJunctions(string firstSample, int samples)
     {
         var smooth = new SmoothSurface(Radius);
         var component = Gen.Double[-1, 1];
@@ -129,10 +132,20 @@ public sealed class DetailSelectorTests
                     }
 
                     Assert.True(node.Node.Level >= finest || reach >= view.Reach(surface, node.Node.Level));
-                    var heldBack = (node.CoarserEdges != NodeEdges.None && !(trench?.Touches(node.Node) == true && reach > view.Reach(surface, node.Node.Level) && bounds.DistanceTo(camera) < 0.6 * reach)) || selector.Truncated || gate is not null;
+                    var heldBack = node.CoarserEdges != NodeEdges.None || selector.Truncated || gate is not null;
                     Assert.True(
                         bounds.DistanceTo(camera) >= reach || heldBack,
                         $"{node.Node} lies {bounds.DistanceTo(camera):f1} m away, within its reach of {reach:f1} m.");
+                    if (trench?.Touches(node.Node) == true && bounds.DistanceTo(camera) < reach && !selector.Truncated)
+                    {
+                        // Not by its reach, which holds a Node's side that only its neighbours need (#673). By the ground itself where its bounds say
+                        // more: they are as tall as the trench is deep, and so near a camera over it whose ground lies far below.
+                        const double Most = 1.5;
+                        var shows = surface.NodeError(node.Node, node.Node.Level) * view.ProjectionScale / pixelError;
+                        Assert.True(
+                            shows <= Most * bounds.DistanceTo(camera) || shows <= Most * DistanceToGround(surface, node.Node, camera),
+                            $"{node.Node} is held back where it shows over {Most} times the accepted error.");
+                    }
                 }
 
                 if (trench is not null && !selector.Truncated)
@@ -141,8 +154,21 @@ public sealed class DetailSelectorTests
                     Assert.All(selected.Where(node => node.Node.Level == deepest && deepest > finest), node => Assert.True(IsBeside(trench, node.Node.Parent), $"{node.Node} is as deep as any, but neither in the trench nor beside it."));
                 }
             },
-            iter: 150,
-            seed: "8fs2D7dXHcV4"); // The first sample: the floor of a Node's side decides there.
+            iter: samples,
+            seed: firstSample);
+    }
+
+    private static double DistanceToGround(ISurface surface, NodeId node, double3 camera)
+    {
+        const int Steps = 32;
+        var nearest = double.PositiveInfinity;
+        for (var p = 0; p < (Steps + 1) * (Steps + 1); p++)
+        {
+            var up = CubeSphere.LatticeDirection(node, p % (Steps + 1), p / (Steps + 1), Steps);
+            nearest = Math.Min(nearest, double3.Distance(up * (surface.Radius + surface.Sample(up).Height), camera));
+        }
+
+        return nearest;
     }
 
     /// <summary>Refuses a fixed quarter of the Nodes it is asked about, by a hash of the Node, and checks their bounds.</summary>

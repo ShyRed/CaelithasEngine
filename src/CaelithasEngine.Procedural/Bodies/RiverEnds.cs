@@ -226,6 +226,7 @@ internal sealed class RiverEnds
         if (finder.Laid.Count > MostLaid)
         {
             finder.Laid.Clear();
+            finder.Arms.Clear();
         }
     }
 
@@ -269,6 +270,12 @@ internal sealed class RiverEnds
             }
 
             finder.Courses.Add(Of(of, near, finder));
+            for (var arm = 0; arm < of.Rivers.ArmsOf(near); arm++)
+            {
+                // Who comes from its side meets it first.
+                finder.Courses.Add(finder.Arms.TryGetValue((of, near, arm), out var laid) ? laid : finder.Arms[(of, near, arm)] = new RiverContact(of.Rivers.Arm(near, arm), _radius));
+            }
+
             if (near != of.Rivers.LastOf(index))
             {
                 continue;
@@ -330,5 +337,7 @@ internal sealed class RiverEnds
 
         // What was laid out of late, as many side rivers in a row join one river.
         public Dictionary<(RiverEnds Of, int Node), RiverContact> Laid { get; } = [];
+
+        public Dictionary<(RiverEnds Of, int Node, int Arm), RiverContact> Arms { get; } = [];
     }
 }

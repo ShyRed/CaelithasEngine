@@ -1,0 +1,17 @@
+{
+  "source": "horse-walk.bvh",
+  "bones": "same",
+  "body": {
+    "hips": "trunk",
+    "low": 0.002,
+    "legs": [
+      ["left hind leg", "left hind leg 2", "left hind leg 3", "left hind leg 4"],
+      ["right hind leg", "right hind leg 2", "right hind leg 3", "right hind leg 4"],
+      ["left foreleg 2", "left foreleg 3", "left foreleg 4", "left foreleg 5"],
+      ["right foreleg 2", "right foreleg 3", "right foreleg 4", "right foreleg 5"]
+    ]
+  },
+  "clips": {
+    "easy": { "loop": true, "tags": ["ground"] }
+  }
+}

@@ -48,7 +48,7 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
 
     public override string Id => "body-lakes";
 
-    public override int Version => 1;
+    public override int Version => 2;
 
     protected override LakeParameters Read(BodyInput body) => LakeParameters.Of(body);
 
@@ -162,7 +162,7 @@ internal sealed class LakeStage : BodyStage<LakeParameters>
         }
 
         var (water, bed) = (new List<int>(), new List<int>());
-        var (stands, _) = balance.Spread(end, 1, water);
+        var stands = balance.Spread(end, 1, water).Level;
         balance.Spread(end, wetTimes, bed);
 
         // Full lakes that its water has reached are part of it; those that only its bed would reach stay.

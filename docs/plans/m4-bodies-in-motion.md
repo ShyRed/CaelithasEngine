@@ -45,10 +45,10 @@ Days are nominal [A]. **Look:** Ref needs a Reference Set, OK the maintainer's a
 | B6 | [A herd](m4-herd.md), optional: grazing, keeping together, fleeing | Gameplay, Animation, sample | 8 | B5 | OK |
 | B7 | A ruined tower: openings, mortar, stepped footing, trees kept away. In two parts: the [Generator for stone buildings](../design/structures.md#stone-buildings), whole or as ruins, then the [tower in the sample](../design/structures.md#in-the-sample) | Procedural, sample | 5 | B1 | Ref, OK |
 | B8 | A person in hood or helm, a real Human; clips and blending; a camera behind them: [m4-person.md](m4-person.md) | several | 17 to 18 | B3, B4 | Ref, OK |
-| B9 | Horse, Seat, riding | Procedural, Physics, sample | 7 | B5, B8, B12 | Ref, OK |
+| B9 | Horse, Seat, riding: [m4-horse.md](m4-horse.md) | Procedural, Animation, Physics, sample | 16 | B5, B8, B12 | Ref, OK |
 | B12 | [Swinging chains](m4-swinging-chains.md): tails, mane, cloak, banner | Animation, sample | 7 | B8's camera | Ref, OK |
 | B11 | Bodies that [fall limp](../design/animation.md#bodies-that-fall-limp), and get up again: optional | Physics, Animation, sample | 5 | B5, B8 | OK |
-| B10 | The second half: weather core and wind, Gameplay waves, the transparent pass and clear water, boat, glider, cart | several; cut into slices when it starts | about 26 | B3, W6a | Ref, OK |
+| B10 | The second half: weather core and wind, Gameplay waves, the transparent pass and clear water, boat, glider, cart, [cut into pieces](m4-weather.md) | several | about 33 | B3, W6a | Ref, OK |
 
 - **Two lanes:** structures (B1, B7) and bodies (the others). Each session merges by the loop of [nature-foundation-sessions.md](nature-foundation-sessions.md).
 - **Torch and campfire** come beside B7 and before B8 (maintainer, 2026-12-28), in a lane of their own ([local-lights.md](local-lights.md)): light on ground and plants, its shadows, mist, Low's path. The flame is a Recipe of the general effect system, not of this lane. So B7 leaves a place for a campfire and is judged in its light too, and B8's figure has a place for the torch at its hand. L3 (the fire's shadows) and B4 both change `ViewPass.Shadows.cs`: their sessions agree who goes first.

@@ -625,15 +625,18 @@ void accumulate(inout LayerSum sum, MaterialRecord m, float2 uv, float2 dx, floa
     float height;
     if (HasHexTiles != 0u)
     {
-        // Colour and normals get back the contrast blending takes; the rest is only weighed by.
+        // Colour and normals get back the contrast blending takes; the rest is only weighed by. The broad tint is done before anything else is held: both at once
+        // took an AMD integrated GPU over 240 registers. Then the heights, as the higher hexagon may show.
         HexTiles broad = hexTiles(macro, HexPeriod / uint(MacroHexRepeats));
-        HexTiles tiles = hexTiles(uv, HexPeriod);
         coarse = hexSharpened(broad, hexSampleLevel(colourSlot, broad, macro, macroLevel, 1.0).rgb, mean);
+        HexTiles tiles = hexTiles(uv, HexPeriod);
+        float3 heights = hexSampleEach(highSlot(m.emissiveHeight), tiles, uv, dx, dy, 0.5);
+        tiles = hexHigher(tiles, heights, (m.flags & HigherHexagonBit) != 0);
+        height = dot(heights, tiles.weight);
         colour = hexSharpened(tiles, hexSampleGrad(colourSlot, tiles, uv, dx, dy, 1.0).rgb, mean);
         xy = ((hexSampleGrad(normalSlot, tiles, uv, dx, dy, float4(0.5, 0.5, 0.0, 0.0)).xy * 2.0) - 1.0) * tiles.gain;
         mr = hexSampleGrad(mrSlot, tiles, uv, dx, dy, 1.0);
         occlusionTexel = occlusionSlot == mrSlot ? mr.r : hexSampleGrad(occlusionSlot, tiles, uv, dx, dy, 1.0).r;
-        height = hexSampleGrad(highSlot(m.emissiveHeight), tiles, uv, dx, dy, 0.5).r;
     }
     else
     {
@@ -960,6 +963,9 @@ static const float2 BushesFrom = float2(30.0, 130.0);
 // Metres of ground a pixel covers: from where to where the patterns' forms give way to their mean.
 static const float2 PatternsGone = float2(1.2, 5.0);
 
+// And from where to where how bright weathering makes the ground does: later, as streaks on a wall are seen from some km.
+static const float2 WeatherGone = float2(3.0, 15.0);
+
 // The ground patterns (Procedural.Textures.GroundPatterns) at a point: red growth, green brightness, blue cracks, alpha crowns. longer: how many times longer down
 // the ground than across they are, by taking most of its height out of the point, so they stand still for every eye. scale: a whole number of 64ths.
 float4 patternsAt(uint slot, float3 point, float3 rise, float longer, float scale, float3 planes, float3 dx, float3 dy)
@@ -979,6 +985,23 @@ float4 patternsAt(uint slot, float3 point, float3 rise, float longer, float scal
     }
 
     return sum;
+}
+
+static const float PatternTexels = 512.0; // GroundPatterns' side
+
+// The same from one plain read of the plane that faces the ground most, for Low: on a wall that fills the picture three filtered ones take an integrated GPU too
+// long. Where a second plane has nearly as much of the ground it gives way to the mean, so no seam shows where a wall turns.
+float4 patternAt(uint slot, float3 point, float3 rise, float longer, float scale, float3 planes, float3 dx, float3 dy, float4 mean)
+{
+    float3 at = (point - (rise * (1.0 - (1.0 / longer)))) * scale;
+    float most = max(planes.x, max(planes.y, planes.z));
+    bool isX = planes.x == most;
+    bool isY = !isX && planes.y == most;
+    float2 uv = isX ? at.yz : isY ? at.zx : at.xy;
+    float2 u = isX ? dx.yz : isY ? dx.zx : dx.xy;
+    float2 v = isX ? dy.yz : isY ? dy.zx : dy.xy;
+    float level = 0.5 * log2(max(max(dot(u, u), dot(v, v)) * scale * scale * PatternTexels * PatternTexels, 1e-8));
+    return lerp(mean, textures[NonUniformResourceIndex(slot)].SampleLevel(uv, level), smoothstep(0.5, 0.65, most));
 }
 
 // What livelyGround needs of a terrain's row: the patterns' origin and material, and the row of each of the Node's four classes.
@@ -1070,7 +1093,18 @@ LivelyGround livelyGround(TerrainOut input, LivelyRow row, float3 viewNormal, fl
 
     // Where its height is taken out of a point it moves less for each pixel up a wall.
     float longer = float((form >> 16) & 255u) * (1.0 / 8.0);
-    float4 down = strength + cracks > 0.0 ? patternsAt(slot, point, rise, max(longer, 1.0), float((form >> 8) & 255u) * (1.0 / 64.0), planes, dx * 0.7, dy * 0.7) : mean;
+    float4 down = mean;
+    if (strength + cracks > 0.0)
+    {
+        if (HasHexTiles != 0u)
+        {
+            down = patternsAt(slot, point, rise, max(longer, 1.0), float((form >> 8) & 255u) * (1.0 / 64.0), planes, dx * 0.7, dy * 0.7);
+        }
+        else
+        {
+            down = patternAt(slot, point, rise, max(longer, 1.0), float((form >> 8) & 255u) * (1.0 / 64.0), planes, dx * 0.7, dy * 0.7, mean);
+        }
+    }
 
     // The same five times as large, against the tile's repeat on a long wall. Low goes without: its third read.
     float4 broad = HasHexTiles != 0u ? patternsAt(slot, point, rise, 1.5, 12.0 / 64.0, planes, dx, dy) : mean;
@@ -1099,7 +1133,9 @@ LivelyGround livelyGround(TerrainOut input, LivelyRow row, float3 viewNormal, fl
     lively.cover = covered * smoothstep(WoodsFrom.x, WoodsFrom.y, away);
     // Each crown is light on top and dark at its foot, and they stand in darker and lighter groups.
     lively.colour *= exp(((near.a - mean.a) * 3.6) + ((0.5 - near.g) * 1.5) + ((broad.g - 0.5) * 1.1) - 0.15);
-    lively.brightness = exp((strength * (((0.5 - down.g) * 2.3) + ((broad.g - 0.5) * 1.0)))) * (1.0 - (cracks * down.b));
+    // From high up all that is left of the patterns is their tile, over and over as a grid of dots, up to where Nodes too large for them begin.
+    float weathered = 1.0 - smoothstep(WeatherGone.x, WeatherGone.y, pixel);
+    lively.brightness = exp((strength * weathered * (((0.5 - down.g) * 2.3) + ((broad.g - 0.5) * 1.0)))) * (1.0 - (cracks * weathered * down.b));
     return lively;
 }
 

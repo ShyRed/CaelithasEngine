@@ -37,6 +37,11 @@ public static class WoodMaterials
     /// <param name="size">Texels along a side, a power of two.</param>
     public static MaterialRecipe SplitWood(Seed seed, int size) => MaterialRecipe.From(MaterialTemplate.SplitWood, seed, size);
 
+    /// <summary>Wood gone grey outdoors, its grain along v: for boards, and for a debarked log in place of its bark.</summary>
+    /// <param name="seed">Picks its pattern.</param>
+    /// <param name="size">Texels along a side, a power of two.</param>
+    public static MaterialRecipe Weathered(Seed seed, int size) => MaterialRecipe.From(MaterialTemplate.GreyWood, seed, size);
+
     /// <summary>A trunk's sawn end: year rings about the tile's middle, a few cracks, and what the saw tore. It fills the tile and doesn't repeat.</summary>
     /// <param name="seed">Picks its pattern.</param>
     /// <param name="size">Texels along a side, a power of two.</param>

@@ -49,6 +49,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(MaterialRecord.AlphaModeBits, Convert.ToUInt32(constants["AlphaModeBits"], 16));
         Assert.Equal(MaterialRecord.DoubleSidedBit, Convert.ToUInt32(constants["DoubleSidedBit"], 16));
         Assert.Equal(MaterialRecord.FoliageBit, Convert.ToUInt32(constants["FoliageBit"], 16));
+        Assert.Equal(MaterialRecord.ThinBit, Convert.ToUInt32(constants["ThinBit"], 16));
         Assert.Equal(MaterialRecord.CutoffShift, int.Parse(constants["CutoffShift"], CultureInfo.InvariantCulture));
         Assert.Equal(MaterialRecord.HeightScaleShift, int.Parse(constants["HeightScaleShift"], CultureInfo.InvariantCulture));
         Assert.Equal(MaterialRecord.HeightScaleBits, Convert.ToUInt32(constants["HeightScaleBits"], 16));
@@ -90,6 +91,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         foreach (var shader in shaders)
         {
             Assert.True(shader.Succeeded, shader.Diagnostics);
+            HoldsEachEntryPointAlone(shader);
         }
 
         // CompactPush: nine addresses and the command count, padded; CullPush: nine, the area, the planes and three counts,
@@ -191,6 +193,41 @@ public sealed partial class MaterialShaderTests : IDisposable
             Assert.True(bare == 0, $"{request.Module}: {bare} of {results.Count} float operations may be fused or reordered.");
             Assert.True(name is not ("terrain" or "mesh" or "impostor") || positions.Count > 0, $"{request.Module}: no vertex position.");
             Assert.True(positions.IsSubsetOf(invariant), $"{request.Module}: a vertex position is not Invariant.");
+        }
+    }
+
+    // What a pipeline's stage gets: a module with its entry point and no other, as AMD's compiler loses addresses beside others (docs/research/amd-shader-compiler.md),
+    // and every other word as Slang wrote it, so no shader's result changes.
+    private static void HoldsEachEntryPointAlone(CompiledShader shader)
+    {
+        // OpEntryPoint, OpExecutionMode and OpExecutionModeId; an entry point names its function in its third word, a mode in its second.
+        var whole = Instructions(shader.Spirv);
+        var rest = Rest(whole);
+        foreach (var entry in shader.Layout.EntryPoints)
+        {
+            // Slang names an entry point that has its module to itself "main".
+            var name = System.Text.Encoding.UTF8.GetBytes(shader.Layout.EntryPoints.Length == 1 ? "main" : entry.Name);
+            var cut = Instructions(SpirvEntryPoint.Only(shader.Spirv, name));
+            var only = Assert.Single(cut, i => (i[0] & 0xFFFF) == 15);
+            Assert.True(MemoryMarshal.AsBytes(only.AsSpan(3)).StartsWith(name), $"{shader.Request.Module}: not {entry.Name}");
+            Assert.Equal(Modes(whole).Where(mode => mode[1] == only[2]), Modes(cut));
+            Assert.True(rest.AsSpan().SequenceEqual(Rest(cut)), $"{shader.Request.Module}: {entry.Name} alone isn't the shader that Slang wrote.");
+        }
+
+        static IEnumerable<uint[]> Modes(List<uint[]> instructions) => instructions.Where(i => (i[0] & 0xFFFF) is 16 or 331);
+
+        static uint[] Rest(List<uint[]> instructions) => [.. instructions.Where(i => (i[0] & 0xFFFF) is not (15 or 16 or 331)).SelectMany(i => i)];
+
+        static List<uint[]> Instructions(ReadOnlyMemory<byte> spirv)
+        {
+            var words = MemoryMarshal.Cast<byte, uint>(spirv.Span);
+            var all = new List<uint[]> { words[..5].ToArray() };
+            for (var at = 5; at < words.Length; at += (int)(words[at] >> 16))
+            {
+                all.Add(words.Slice(at, (int)(words[at] >> 16)).ToArray());
+            }
+
+            return all;
         }
     }
 

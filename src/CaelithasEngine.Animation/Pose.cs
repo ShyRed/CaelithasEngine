@@ -33,13 +33,50 @@ public sealed class Pose
     public ReadOnlySpan<BoneTransform> Bones => _bones;
 
     /// <summary>Where the creature's own origin is, from the body's centre in the body-fixed frame, in metres.</summary>
-    /// <remarks>A <see cref="GaitDriver"/> sets it each Frame. For what no gait moves, such as a rope on a crane, the game does.</remarks>
+    /// <remarks>A <see cref="GaitDriver"/> sets it each Frame. For what no gait moves, such as a rope on a crane or somebody who falls, the game does (<see cref="PutAt"/>).</remarks>
     public double3 Origin { get; set; }
 
     /// <summary>The turn from the creature's axes to the body-fixed frame's.</summary>
     public doubleQuat Axes { get; set; } = doubleQuat.Identity;
 
     internal Span<BoneTransform> Writable => _bones;
+
+    /// <summary>Puts the creature somewhere, upright.</summary>
+    /// <param name="place">Where its origin is, from the body's centre in the body-fixed frame, in metres: where its feet would stand.</param>
+    /// <param name="heading">Which way it faces, about at right angles to <paramref name="place"/>.</param>
+    [HotPath]
+    public void PutAt(double3 place, double3 heading) => (Origin, Axes) = (place, GaitDriver.Upright(place, heading));
+
+    /// <summary>Takes over where another pose is and the bones both have, which are the first of either: for what a body wears on bones of its own, such as tack beside a mane. What comes after them goes along stiffly, until chains or a game move it.</summary>
+    /// <param name="body">The body's pose, or that of something else it wears.</param>
+    /// <param name="bones">How many bones both have: all of the body's own.</param>
+    /// <exception cref="ArgumentOutOfRangeException">One of them has fewer.</exception>
+    /// <example>
+    /// <code>
+    /// // The horse goes by the hair's skeleton; its tack has the same bones first and then the reins'.
+    /// driver.Advance(ground, motion, seconds);
+    /// tackPose.Follow(driver.Pose, horse.Skeleton.Bones.Length);
+    /// reins.Apply(tackPose, gravity, wind, seconds);
+    /// </code>
+    /// </example>
+    [HotPath]
+    public void Follow(Pose body, int bones)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        if (bones < 0 || bones > _bones.Length || bones > body._bones.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bones), bones, $"One pose has {_bones.Length} bones and the other {body._bones.Length}.");
+        }
+
+        (Origin, Axes) = (body.Origin, body.Axes);
+        body._bones.AsSpan(0, bones).CopyTo(_bones);
+        for (var i = Math.Max(bones, 1); i < _bones.Length; i++)
+        {
+            var parent = Skeleton.Bones[i].Parent;
+            ref readonly var on = ref _bones[parent];
+            _bones[i] = new BoneTransform(on.Position + Vector3.Transform(Skeleton.Bones[i].Position - Skeleton.Bones[parent].Position, on.Rotation), on.Rotation);
+        }
+    }
 
     /// <summary>Where something that hangs on a bone is.</summary>
     /// <param name="bone">The bone.</param>

@@ -32,7 +32,7 @@ internal sealed unsafe class GlarePass : IDisposable
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private readonly ViewContent _content;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkSampler _nearest;
     private readonly VkSampler _linear;
     private readonly VkDescriptorSetLayout _setLayout;
@@ -86,13 +86,7 @@ internal sealed unsafe class GlarePass : IDisposable
         {
             ref var table = ref _device.PInvoke;
             var handle = _device.Handle;
-            fixed (byte* code = shader.Spirv.Span)
-            {
-                var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-                VkShaderModule module;
-                GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                _module = module;
-            }
+            _module = new PipelineShader(_device, shader);
 
             _nearest = CreateSampler(VkFilter.Nearest);
             _linear = CreateSampler(VkFilter.Linear);
@@ -264,7 +258,7 @@ internal sealed unsafe class GlarePass : IDisposable
                 Extent = new float2(radius, radius),
                 Colour = new float4((float)colour.X, (float)colour.Y, (float)colour.Z, _wasDrawn[v] ? easing : 1f),
                 View = (uint)v,
-                SunThrough = _content.Atmosphere?.SunThroughAddress ?? 0,
+                SunThrough = atmosphere.SunThroughAddress,
             };
             _ndc[v] = new float4((float)ndc.X, (float)ndc.Y, (float)(reach * projection.X), (float)(reach * projection.Y));
         }
@@ -291,7 +285,6 @@ internal sealed unsafe class GlarePass : IDisposable
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
         table.vkDestroySampler.Invoke(handle, _nearest, null);
         table.vkDestroySampler.Invoke(handle, _linear, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
     private static double Dot(double3 a, double3 b) => (a.X * b.X) + (a.Y * b.Y) + (a.Z * b.Z);
@@ -349,6 +342,7 @@ internal sealed unsafe class GlarePass : IDisposable
             {
                 var push = _views[v];
                 push.Colour.W = jump ? 1f : push.Colour.W;
+                _gpu.CheckAddresses(push);
                 table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit, 0, sizeof(Push), &push);
                 table.vkCmdDispatch.Invoke(commands, 1, 1, 1);
             }
@@ -393,6 +387,7 @@ internal sealed unsafe class GlarePass : IDisposable
             var ndc = _ndc[v];
             push.Centre = new float2(ndc.X, ndc.Y);
             push.Extent = new float2(ndc.Z, ndc.W);
+            _gpu.CheckAddresses(push);
             table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit | VkShaderStageFlags.VertexBit, 0, sizeof(Push), &push);
             table.vkCmdDraw.Invoke(commands, 6, 1, 0, 0);
         }
@@ -456,12 +451,10 @@ internal sealed unsafe class GlarePass : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = entry },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = entry },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return _module.CreateCompute(cache, info);
         }
     }
 
@@ -474,8 +467,8 @@ internal sealed unsafe class GlarePass : IDisposable
         fixed (byte* fragment = fragmentName)
         {
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = _module, Name = vertex };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = _module, Name = fragment };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -515,15 +508,13 @@ internal sealed unsafe class GlarePass : IDisposable
                 DynamicState = &dynamic,
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return _module.CreateGraphics(cache, info);
         }
     }
 
     // The shader's push constants (glare.slang, cbuffer Push).
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public float4 Area;
         public float2 Centre;
@@ -532,5 +523,8 @@ internal sealed unsafe class GlarePass : IDisposable
         public uint View;
         public uint Unused0;
         public ulong SunThrough;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(SunThrough) ? nameof(SunThrough) : null;
     }
 }

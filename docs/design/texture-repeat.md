@@ -11,6 +11,7 @@ A ground texture of 4 m comes back 250 times in a kilometre. Under grass nobody 
 | The texture itself, every 4 m | From the feet to where a pixel is longer than a repeat | **Hex tiling:** each hexagon of a lattice reads the texture from another place |
 | The same, farther off | Past some 40 m on level ground | Colour fades to its mean by a pixel's length along the view ([why](terrain-materials.md#the-fine-details-fade)); on bare ground the normals do too |
 | The broad tint, the texture read 7 times larger, every 28 m | 20 to 1,000 m | Through hexagons as well, 8 times larger there; or patches of noise in its place |
+| The Ground Patterns, by whose brightness ground is weathered, every 100 m to 2 km | From some km up on wide even ground, such as salt: rows, and from orbit a grid of dots that ends in a straight line where Nodes are too large for it | It fades out as a pixel gets longer than 3 to 15 m |
 
 - **Hexagons are moved, never turned or mirrored.** So a normal map's lit side stays where it is, and nothing has to be turned back.
 - **Medium, High and Ultra read through hexagons, Low doesn't** (`QualityLevel`). Low lets the far field's patches begin at 14 to 40 m instead of 128 and take the tint's place there, 70 to 90 m wide instead of 220: broad variation without a repeat, for less detail in the middle distance. In a desert a few faint rays stay there, from normals that haven't faded yet.
@@ -24,6 +25,8 @@ A ground texture of 4 m comes back 250 times in a kilometre. Under grass nobody 
 | Reads | A hexagon under 5% isn't read | 1.6 reads of each texture on average, not 3 [calc] |
 | Lattice | Hexagons half a repeat apart, rows 7/16 instead of the true 0.433 | Comes out even after 448 repeats, so the coordinates can leave out whole periods near the eye, in float. The broad tint's comes out even after 56 of its own, an eighth of that; at 7 times larger it would have jumped every 448 repeats |
 | Contrast | Colour and normals only | Height, roughness and occlusion have no known mean, and weigh the layers |
+| Where two meet | Mixed, or the higher one shows: the material says which (`Material.HexJoin`), mixed unless it does | Mixed, single stones show through each other like ghosts. By height they stay whole, but ripples break off along the hexagon's edge, where a mix makes them fork |
+| By height | Each hexagon's weight times 1 to 4 by its height, and only what comes within a fifth of the best shows | By a sum, one of hardly any weight could show and would come in with a step. No texture read more: the heights are read there already, and what doesn't show isn't read |
 | Parallax | Follows the hexagon that shows most, and fades where two are even | One ray, as before |
 
 ## Large surfaces

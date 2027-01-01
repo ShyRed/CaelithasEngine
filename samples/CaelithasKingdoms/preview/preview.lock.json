@@ -213,7 +213,7 @@
       "generator": "material",
       "generatorVersion": 1,
       "recipe": "materials/rock.json",
-      "recipeKey": "9e23b3d693a740f905c325e43d2486f7",
+      "recipeKey": "8c16f374166279ae4a67f5b910f2e27e",
       "hash": "28fe0fa97ee961514b2563ad6a5e4bb1",
       "seeds": "0..3",
       "sheet": "2x2"
@@ -233,47 +233,51 @@
       "generator": "rock",
       "generatorVersion": 2,
       "recipe": "rocks/boulder.json",
-      "recipeKey": "2c031b6458f60daf1d2de98176d41e4d",
+      "recipeKey": "8e9645f0bb3cb46421da438c72288ac5",
       "hash": "5be0548d003d9d37b251a8015ad9e32b",
       "seeds": "0..15",
-      "sheet": "4x4"
+      "sheet": "4x4",
+      "lookRevision": 1
     },
     {
       "out": "rocks/cliff-chunk.png",
       "generator": "rock",
       "generatorVersion": 2,
       "recipe": "rocks/cliff-chunk.json",
-      "recipeKey": "adc16f26610e8972e8c911f98cfe2eb0",
+      "recipeKey": "e3decbd6967e33a4e177305ba6b8b6f2",
       "hash": "ef4e1fd2f0eab7e71d044672dde0ce5d",
       "seeds": "0..3",
-      "sheet": "2x2"
+      "sheet": "2x2",
+      "lookRevision": 1
     },
     {
       "out": "rocks/pebble.png",
       "generator": "rock",
       "generatorVersion": 2,
       "recipe": "rocks/pebble.json",
-      "recipeKey": "f09444dc0f9aedab5edb1c4fd6a67af7",
+      "recipeKey": "befb13f227757974510da7f2080dce68",
       "hash": "79dba08e6c43076d7a10090f707f3663",
       "seeds": "0..15",
-      "sheet": "4x4"
+      "sheet": "4x4",
+      "lookRevision": 1
     },
     {
       "out": "rocks/slab.png",
       "generator": "rock",
       "generatorVersion": 2,
       "recipe": "rocks/slab.json",
-      "recipeKey": "6cff5210aadb7037a3c7acee7dd6d16e",
+      "recipeKey": "b14cc1ab9018acd44b145c97abf61f42",
       "hash": "1dae72caa0e4493723f8eba28527390f",
       "seeds": "0..15",
-      "sheet": "4x4"
+      "sheet": "4x4",
+      "lookRevision": 1
     },
     {
       "out": "stand-in-rock.glb",
       "generator": "stand-in-rock",
       "generatorVersion": 1,
       "recipe": "stand-in-rock.json",
-      "recipeKey": "ceefe3f75aebd796714225ee928f5902",
+      "recipeKey": "d94d450423288874f52c1bcbfaca42e3",
       "hash": "8c4a96e1fdd130664bf99fe5373b0827",
       "seed": 7
     },
@@ -282,7 +286,7 @@
       "generator": "stand-in-rock",
       "generatorVersion": 1,
       "recipe": "stand-in-rock.json",
-      "recipeKey": "c07a6f4ea213d3b8bec5e8ad7b6ed534",
+      "recipeKey": "c5181dba1b0cfd935c1443f5b41b9482",
       "hash": "a98a332e05cb2543a988860f6992b7db",
       "seeds": "0..15",
       "sheet": "4x4"
@@ -292,7 +296,7 @@
       "generator": "stand-in-rock",
       "generatorVersion": 1,
       "recipe": "stand-in-rock.json",
-      "recipeKey": "ceefe3f75aebd796714225ee928f5902",
+      "recipeKey": "d94d450423288874f52c1bcbfaca42e3",
       "hash": "e22a287cf1d273d1074adda341acac57",
       "seed": 7
     },
@@ -388,6 +392,15 @@
       "hash": "fdabba39cd410678d07e5805b73503bd",
       "seeds": "0..3",
       "sheet": "2x2"
+    },
+    {
+      "out": "wood/bed.png",
+      "generator": "ember-bed",
+      "generatorVersion": 1,
+      "recipe": "wood/bed.json",
+      "recipeKey": "0b356884b96db0fd0246e69824fa0053",
+      "hash": "05fc69406ae23c96f20072d4a0b2ddcb",
+      "seed": 3
     },
     {
       "out": "wood/log.png",

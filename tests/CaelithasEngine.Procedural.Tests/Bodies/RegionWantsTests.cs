@@ -147,16 +147,16 @@ public sealed class RegionWantsTests
         for (var steps = 0; steps < pieces + 4; steps++)
         {
             using var folder = new TemporaryFolder();
-            using var mayEnd = new ManualResetEventSlim(); // Or a quick solve is started and taken in by one Integrate: a step less.
-            var stage = new FakeStage { Before = context => WaitFor(mayEnd, context) };
+            using var mayRun = new ManualResetEventSlim();
+            var stage = new FakeStage();
             using var launch = new Launch(folder.Path, stages: [new RegionHeightStage(), stage], isDrawn: true, waysAtOnce: 400);
+            using var lane = launch.Pool.AddLane(GenerationBand.Ground);
+            var holding = new StreamingRequest[launch.Pool.Threads];
             var ground = launch.Regions.Of(Earth, map, 1);
             WaitForStep();
             for (var step = 0; step < steps; step++)
             {
-                mayEnd.Reset();
-                ground.Want([new(Middle(ground.Cut.NodeOf(0)), 1)]);
-                launch.Regions.Integrate();
+                TakeStep();
                 WaitForStep();
             }
 
@@ -177,9 +177,30 @@ public sealed class RegionWantsTests
             Assert.Throws<ObjectDisposedException>(() => ground.Want([]));
             Assert.False(ground.TryStep(out _));
 
+            // Every thread is held meanwhile: what one Integrate starts would else now and then be done and taken in by the same one, a step less.
+            void TakeStep()
+            {
+                mayRun.Reset();
+                try
+                {
+                    for (var thread = 0; thread < holding.Length; thread++)
+                    {
+                        holding[thread] = lane.Enqueue(new Holding(mayRun), 0);
+                    }
+
+                    Eventually.Until(() => launch.Pool.Stats.Running == holding.Length, "all threads are held");
+                    ground.Want([new(Middle(ground.Cut.NodeOf(0)), 1)]);
+                    launch.Regions.Integrate();
+                }
+                finally
+                {
+                    Array.ForEach(holding, request => lane.Cancel(request));
+                    mayRun.Set();
+                }
+            }
+
             void WaitForStep()
             {
-                mayEnd.Set();
                 Eventually.Until(() => launch.Pool.Stats is { Queued: 0, Running: 0, Finished: > 0 }, $"step {steps} is done");
             }
         }

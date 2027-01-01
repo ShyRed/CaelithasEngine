@@ -30,6 +30,30 @@ GPU Frame, ms, p50 / p95, the worse of two rounds by p95. **Bold** misses the ta
 
 ² The worst of ten rounds; the median is 32.6 ([below](#the-tightest-place)).
 
+## A week later: 2027-01-01
+
+The same GPU and driver with main at 7741a3c7, after every shader stage got a module of its own ([amd-safe-shaders.md](amd-safe-shaders.md#the-first-run-2027-01-01)), and with the worlds' rivers, local lights, people and a horse. NativeAOT, 10 s a place, **one launch each,** so a difference under about 1 ms may be chance. **Every place is under 33.3 ms p95,** the fast turn by 0.2 ms.
+
+| Place | GPU Frame, p50 / p95 | Room at p95 | p95 on 2026-12-25 |
+| --- | --- | --- | --- |
+| `coast` | 14.3 / 14.8 | 18.5 | 13.9 |
+| `orbit` | 19.4 / 19.7 | 13.6 | 17.9 |
+| `meadow` | 19.3 / 19.6 | 13.7 | 18.8 |
+| `edge` | 25.0 / 25.6 | 7.7 | 25.1 |
+| `interior` | 26.9 / 28.3 | 5.0 | 27.9 |
+| `close` | 28.0 / 29.5 | 3.8 | 28.8 |
+| `close`, turning 60° a second | 27.4 / **33.1** | 0.2 | 33.34, the worst of ten |
+| A campfire from 3 m on the beach, night | 14.7 / 15.4 | 17.9 | |
+| The ruined tower with a fire in it, night | 18.6 / 18.9 | 14.4 | |
+| The guard before the tower, day | 19.8 / 20.3 | 13.0 | |
+| The traveller from 3.5 m behind, a torch in the hand, night | 19.1 / 19.8 | 13.5 | |
+| A horse with mane and tail near by, day | 23.1 / 23.4 | 9.9 | |
+
+- **Two stand out** ([#747](https://github.com/ShyRed/CaelithasEngine/issues/747)): the fast turn, whose `shadows` take 2.5 ms at p50 and 6.7 at p95, and from Frame to Frame 33.4 ms p95; and `orbit`, 1.8 ms slower than a week before.
+- **Contact shadows that know thin things** (#746) cost nothing at `meadow`: 19.24 / 19.53 ms in both rounds against main's 19.26 / 19.61 and 19.24 / 19.58, in turn.
+- **A long Frame at the start of each window,** 140 to 205 ms, is most likely the switch to uncapped presents, which only a measured run makes. Not looked into.
+- **Not measured:** the walks, Anime, a start inside the forest, and other worlds.
+
 ## The tightest place
 
 `close`, turning 60° a second, by round, p95: 32.6, 33.34, 33.2, 32.4 and 32.3 ms; repeated once, because one was over: 32.5, 31.8, 33.2, 31.9 and 33.1. The median of the ten is 32.6.

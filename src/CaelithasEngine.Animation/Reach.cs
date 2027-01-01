@@ -164,6 +164,51 @@ public sealed class Reach
         _share.Goal = Vector3.UnitX;
     }
 
+    /// <summary>
+    /// The place ahead of the body that its end gets to with the bones before the last one nearly straight, at a height and so far to a side: where a grazing
+    /// animal puts its muzzle, whose neck would kink over grass nearer to its feet.
+    /// </summary>
+    /// <param name="pose">The pose the reach goes over.</param>
+    /// <param name="across">How far to its left, from the pose's origin.</param>
+    /// <param name="up">How high, from the pose's origin.</param>
+    /// <param name="facing">Which way the last bone's front points there, as in <see cref="Go"/>. The more it leans ahead, the farther off the place is.</param>
+    /// <param name="stretch">How far apart both ends of those bones are, as a share of their length: 1 for dead straight.</param>
+    /// <returns>The place for <see cref="Go"/>. Where nothing so high or low is within reach it is right above or below, and the reach points at it.</returns>
+    /// <example>
+    /// <code>
+    /// var down = new Vector3(0, -1, 0.1f);
+    /// muzzle.Go(muzzle.Stretched(driver.Pose, across: 0.1f, up: 0.12f, down), down);
+    /// </code>
+    /// </example>
+    /// <exception cref="ArgumentException">The pose is another skeleton's.</exception>
+    [HotPath]
+    public Vector3 Stretched(Pose pose, float across, float up, Vector3 facing, float stretch = 0.998f)
+    {
+        ArgumentNullException.ThrowIfNull(pose);
+        if (!ReferenceEquals(pose.Skeleton, _skeleton))
+        {
+            throw new ArgumentException("This pose is of another skeleton than the reach.", nameof(pose));
+        }
+
+        var length = 0f;
+        for (var k = 1; k < _chain.Length; k++)
+        {
+            length += Vector3.Distance(_skeleton.Bones[_chain[k]].Position, _skeleton.Bones[_chain[k - 1]].Position);
+        }
+
+        // How the last bone lies there hangs on where that is, unless its front is where its tip is, as a muzzle's: a few rounds settle it.
+        var root = pose.Bones[_chain[0]].Position;
+        var place = new Vector3(across, up, root.Z + length);
+        for (var round = 0; round < 6; round++)
+        {
+            var tip = Vector3.Transform(_tip, Faced(pose.Bones, place, facing));
+            var (x, y) = (across - tip.X - root.X, up - tip.Y - root.Y);
+            place.Z = root.Z + tip.Z + MathF.Sqrt(Math.Max((length * length * stretch * stretch) - (x * x) - (y * y), 0));
+        }
+
+        return place;
+    }
+
     /// <summary>Gives its bones back to the pose.</summary>
     /// <param name="fade">How long that takes, in seconds.</param>
     /// <exception cref="ArgumentOutOfRangeException">The fade is negative or not finite.</exception>
@@ -171,6 +216,17 @@ public sealed class Reach
     {
         SetFade(fade);
         _share.Goal = default;
+    }
+
+    // Is there by a share of the way, at once, for who eases the way themselves.
+    internal void Hold(Vector3 place, Vector3? facing, float share)
+    {
+        (_place.Goal, _share.Goal, _facingShare.Goal) = (place, new Vector3(share, 0, 0), new Vector3(facing is null ? 0 : 1, 0, 0));
+        _facing.Goal = facing is { } way ? Vector3.Normalize(way) : _facing.Goal;
+        _place.Settle();
+        _share.Settle();
+        _facingShare.Settle();
+        _facing.Settle();
     }
 
     /// <summary>Moves the reach on, and puts it over a pose.</summary>
@@ -252,10 +308,7 @@ public sealed class Reach
         }
 
         // The last bone is turned as it should be, and those before it bring its joint to where its tip is then at the place.
-        var turn = bones[_chain[last]].Rotation;
-        var line = bones[_chain[last]].Position - bones[_chain[0]].Position;
-        var carried = last > 0 ? Turn(line, place - Vector3.Transform(_tip, turn) - bones[_chain[0]].Position) * turn : turn;
-        var faced = Turn(Vector3.Transform(_front, carried), _facing.Value) * carried;
+        var faced = Faced(bones, place, _facing.Value);
         faced = facing < 1 ? Quaternion.Slerp(_solved[last], faced, facing) : faced;
         if (last > 0)
         {
@@ -263,6 +316,16 @@ public sealed class Reach
         }
 
         _solved[last] = faced;
+    }
+
+    // How the last bone is turned with its front facing a way: carried along to where the others point then, and from there the shortest way.
+    private Quaternion Faced(ReadOnlySpan<BoneTransform> bones, Vector3 place, Vector3 facing)
+    {
+        var last = _chain.Length - 1;
+        var turn = bones[_chain[last]].Rotation;
+        var line = bones[_chain[last]].Position - bones[_chain[0]].Position;
+        var carried = last > 0 ? Turn(line, place - Vector3.Transform(_tip, turn) - bones[_chain[0]].Position) * turn : turn;
+        return Turn(Vector3.Transform(_front, carried), facing) * carried;
     }
 
     // Bends the first so many bones in an even arc, so that the end of the last one of them gets to a place.

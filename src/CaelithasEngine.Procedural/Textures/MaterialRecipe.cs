@@ -64,6 +64,63 @@ public enum MaterialTemplate
     /// average that the clay's own colour, such as a vessel's vertex colours, is multiplied by. One repeat is 30 cm.
     /// </summary>
     Clay,
+
+    /// <summary>
+    /// Wood gone grey outdoors: fine fibres along v, some washed out and pale, and a few short dark cracks. One repeat is 40 cm.
+    /// </summary>
+    GreyWood,
+
+    /// <summary>
+    /// Woven and fulled wool, such as a tunic's or a cloak's: a twill of threads 2.5 mm wide with dark gaps between them, some thicker and some thinner, and worn
+    /// and felted patches a few centimetres wide, which show from farther off. A grey of about 0.45 on average that the cloth's own colour, such as a mesh's vertex
+    /// colours, is multiplied by. One repeat is half a metre.
+    /// </summary>
+    Wool,
+
+    /// <summary>
+    /// Tanned leather, such as a boot's or a belt's: a grain of 3 mm, fine creases, and worn places that are paler and rougher. A grey of about 0.6 on average that
+    /// the leather's own colour is multiplied by. One repeat is half a metre.
+    /// </summary>
+    Leather,
+
+    /// <summary>Wood ash: pale grey flakes and crumbs with dark gaps between them, and bits of coal. One repeat is about 30 cm.</summary>
+    Ash,
+
+    /// <summary><see cref="Charcoal"/> of the same Seed under a coat of grey ash: black in its cracks and where the coat fell off.</summary>
+    AshenCoal,
+
+    /// <summary>What glows on <see cref="Charcoal"/> of the same Seed, in the albedo: orange cracks, dull red around them, nothing where it cooled.</summary>
+    Embers,
+
+    /// <summary>
+    /// Beaten and worn metal, such as a helm's: bare patches and dull ones under oxide, a few centimetres wide, fine scratches, and pits of a millimetre in clusters where it once rusted. A grey of
+    /// about 0.85 on average that the metal's own colour, what it reflects, is multiplied by. One repeat is 30 cm.
+    /// </summary>
+    Metal,
+
+    /// <summary>
+    /// Linen quilted over wool, such as what is worn under armour: stuffed tubes 3 cm wide that run along v, puckered where the seams between them hold them down. A grey of about 0.6 on
+    /// average that the linen's own colour is multiplied by. One repeat is half a metre.
+    /// </summary>
+    Quilted,
+
+    /// <summary>
+    /// The sleek summer coat of a horse, a cow or a short-haired dog: hair as in <see cref="Fur"/>, but finer, close to the skin and shining, with hardly a tuft in it. A grey of about 0.7 on average
+    /// that the coat's own colours are multiplied by. One repeat is about half a metre.
+    /// </summary>
+    SleekFur,
+
+    /// <summary>
+    /// Planed wood that hands have worn smooth, such as a spear's or a tool's shaft: faint fibres along v, broader bands of early and late wood, and short dark pores as ash has. No cracks, and a dull sheen. A grey
+    /// of about 0.7 on average that the wood's own colour is multiplied by. One repeat is 30 cm.
+    /// </summary>
+    WornWood,
+
+    /// <summary>
+    /// Long hair as a cut-out, for strips such as a mane's: strands from the root at the tile's top edge down to its middle, thinning out to single tips there. A grey of about 0.8 on average that the hair's own
+    /// colours, such as a <c>HairTuft</c>'s, multiply. Its lower half isn't for use: a tile repeats, so what thins out over all of it would come back to the root. 0.2 m across, 512² to 1024².
+    /// </summary>
+    Hair,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

@@ -33,17 +33,20 @@ public sealed class BodyRegionsTests : IDisposable
     public void Dispose() => _folder.Dispose();
 
     // Three regions around a cube corner and those beside them, in several orders, on one thread and on four. Their solves
-    // differ, as erosion's will, or a wrong mixture would go unseen.
-    [Fact]
-    public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits()
+    // differ, as erosion's will, or a wrong mixture would go unseen. With even river banks it has the bits it had when there was no choice.
+    [Theory]
+    [InlineData(0, 0, "80599a71664f9f828bfe1012cb3e4cdb")]
+    [InlineData(1, 0, "bad6fc80763eb6aec7b2e04d8f90620b")]
+    [InlineData(1, 1, "d82f013cc4e27ec5fdd89dfea416e8a6")]
+    public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits(double unevenness, double arms, string pinned)
     {
-        var map = Map(Earth);
+        var (map, recipe) = (Map(Earth), Earth with { Rivers = new Rivers { Unevenness = unevenness, Arms = arms } });
         int[] regions = [0, 1, 2, 3, 5, 9, 17];
         var hashes = new List<string>();
         for (var order = 0; order < 3; order++)
         {
             using var launch = new Launch(threads: order % 2 == 0 ? 4 : 1, stages: [new RegionHeightStage(), new FakeStage { Adds = (region, cell) => (region * 37 % 101) + (cell % 5) }]);
-            var ground = launch.Regions.Of(Earth, map, 1);
+            var ground = launch.Regions.Of(recipe, map, 1);
             var shuffled = regions.OrderBy(region => Seed.From((ulong)order).At((ulong)region).Value).ToArray();
             foreach (var part in order < 2 ? shuffled.Chunk(1) : [shuffled])
             {
@@ -66,7 +69,7 @@ public sealed class BodyRegionsTests : IDisposable
             ISurface Exact(NodeId node) => ground.TryGround(node, out var surface) ? surface : throw new InvalidOperationException($"{node} isn't there");
         }
 
-        Assert.All(hashes, hash => Assert.Equal("4c4ea3e5036661dd0c7f47d6bc604eb1", hash));
+        Assert.All(hashes, hash => Assert.Equal(pinned, hash));
     }
 
     // Solves that differ, as erosion's will: a Surface Chunk on one side of a region's edge has its neighbour's points,
@@ -117,7 +120,7 @@ public sealed class BodyRegionsTests : IDisposable
     // triangles within the level's error, which is the same for every region. Also where stages change heights as much, and
     // as differently from cell to cell and region to region, as they said they might. Where they change nothing, exact ground
     // is coarse ground to the bit, so it asks for the same Nodes and its hills stay where they are. With hills of water too, there also as the
-    // engine's own stages leave the ground.
+    // engine's own stages leave the ground. On flat land no hills hide how a wide river's bed and banks lie off a grid.
     [Theory]
     [InlineData(6_371_000, Stages.None, 0.0)]
     [InlineData(6_371_000, Stages.AtTheirLimit, 0.0)]
@@ -132,15 +135,17 @@ public sealed class BodyRegionsTests : IDisposable
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 2, 0.3)]
     [InlineData(6_371_000, Stages.AtTheirLimit, 0.0, Coarse, 2, 2.0)]
     [InlineData(1_737_400, Stages.AtTheirLimit, 0.0, Coarse, 2, 1.0, 3_500.0)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 0, 0.0, 0.0, 2.0)]
     [InlineData(6_371_000, Stages.OfTheEngine, null, 256, 2, 1.0, Traits = ["Category", "Slow"])]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 0.03, Traits = ["Category", "Slow"])]
     [InlineData(1_000_000, Stages.OfTheEngine, 1.0, Traits = ["Category", "Slow"])]
     [InlineData(6_371_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
     [InlineData(12_742_000, Stages.OfTheEngine, null, 256, Traits = ["Category", "Slow"])]
-    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, Stages stages, double? valleys, int size = Coarse, double relief = 1, double young = 0, double age = 0)
+    public void Ground_OfAnyRegion_LiesInItsBounds_AndItsTrianglesWithinTheLevelsError(double radius, Stages stages, double? valleys, int size = Coarse, double relief = 1, double young = 0, double age = 0, double? rain = null)
     {
         var (changes, isReal) = (stages != Stages.None, stages == Stages.OfTheEngine);
-        var recipe = Earth with { Radius = radius, Valleys = valleys, Relief = relief, Landforms = new Landforms { YoungRanges = young, ResurfacingAge = age } };
+        var recipe = Earth with { Radius = radius, Valleys = valleys, Relief = relief, Rainfall = rain ?? Earth.Rainfall, Landforms = new Landforms { YoungRanges = young, ResurfacingAge = age } };
+        recipe = relief > 0 ? recipe : recipe with { OceanShare = 0.35 }; // or flat ground is all sea
         recipe = age > 0 ? recipe with { OceanShare = 0, Pressure = 0 } : recipe; // with craters, which only a dry body has
         var map = SharedBodies.Bake(recipe, size);
         var most = (float)(radius * 3e-5);
@@ -150,7 +155,7 @@ public sealed class BodyRegionsTests : IDisposable
 
         // The engine's stages only do much on land. The other lies at a cube's corner, where a Node as large as its region reaches farthest past it.
         var height = map.Layer<float>("height");
-        var regions = !isReal ? [0, 13] : Enumerable.Range(0, map.Grid.Count).Where(cell => height[cell] > 100)
+        var regions = !isReal ? [0, 13] : Enumerable.Range(0, map.Grid.Count).Where(cell => height[cell] > (relief > 0 ? 100 : 0))
             .GroupBy(cell => ground.Cut.RegionOf(CubeSphere.NodeAt(map.Grid.Direction(cell), 12))).OrderByDescending(land => land.Count()).Take(1).Select(land => land.Key).Append(7).ToArray();
         launch.UntilExact(ground, [.. regions.Select(ground.Cut.NodeOf)]);
         var coarse = new CoarseSurface(recipe, map);
@@ -169,8 +174,13 @@ public sealed class BodyRegionsTests : IDisposable
             Assert.True(ground.TryGround(node, out var surface));
             surface.Build(node, chunk);
             coarse.Build(node, plain);
-            Assert.Equal(!changes, chunk.Points.SequenceEqual(plain.Points));
-            Assert.Equal(!changes, chunk.Normals.SequenceEqual(plain.Normals));
+            if (relief > 0)
+            {
+                // Away from water there is nothing to change on flat land.
+                Assert.Equal(!changes, chunk.Points.SequenceEqual(plain.Points));
+                Assert.Equal(!changes, chunk.Normals.SequenceEqual(plain.Normals));
+            }
+
             Assert.Equal(!changes, surface.LevelError(node.Level) == coarse.LevelError(node.Level));
             var bounds = surface.Bounds(node);
             var error = surface.NodeError(node, node.Level);
@@ -192,7 +202,7 @@ public sealed class BodyRegionsTests : IDisposable
         }
 
         // The Bounds hold for every sample, the error for all but a few: what rivers make is searched for, not reckoned, and all but about one
-        // of 10,000 points keep to it (ValleyLimits), on walls one of 1,000, none of which lies more than three times as far off (YoungRanges).
+        // of 10,000 points keep to it (ValleyLimits), on walls one of 1,000 (YoungRanges), and none found here lies more than three times as far off.
         Assert.True(young == 0 ? over <= 5 : over <= 20 && closest <= 3, $"{over} of 20,000 points lie farther off than their level's error, the farthest, in {where}, at {closest:P0} of it.");
         TestContext.Current.TestOutputHelper?.WriteLine($"A drawn point came to {closest:P0} of the error, {over} went over it");
     }

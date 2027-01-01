@@ -32,7 +32,7 @@ internal sealed unsafe class LocalLights : IDisposable
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
     private readonly VkDescriptorPool _pool;
@@ -71,13 +71,7 @@ internal sealed unsafe class LocalLights : IDisposable
         _device = gpu.Device;
         ref var table = ref _device.PInvoke;
         var handle = _device.Handle;
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(table.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-            _module = module;
-        }
+        _module = new PipelineShader(_device, shader);
 
         // 0: this slot's lights; 1: the cells.
         var bindings = stackalloc VkDescriptorSetLayoutBinding[Bindings];
@@ -125,11 +119,10 @@ internal sealed unsafe class LocalLights : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _module, Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(table.vkCreateComputePipelines.Invoke(handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
+            var pipeline = _module.CreateCompute(cache, info);
             _pipeline = pipeline;
         }
     }
@@ -138,6 +131,9 @@ internal sealed unsafe class LocalLights : IDisposable
     public (VkBuffer Buffer, long Bytes) List(int slot) => (_lists[slot].Handle, _lists[slot].Bytes);
 
     public (VkBuffer Buffer, long Bytes) Cells => (_cells.Handle, _cells.Bytes);
+
+    // Whether View v has lights in its last Write.
+    public bool In(int v) => v < MaxViews && _views[v].Count > 0;
 
     // View v's lights into the slot's buffer, the ones that matter most where there are more than a cell has bits for; what
     // ViewConstants.localLights holds of them. Before Record.
@@ -297,7 +293,6 @@ internal sealed unsafe class LocalLights : IDisposable
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
     }
 
     [HotPath]

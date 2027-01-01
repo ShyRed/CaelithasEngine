@@ -13,7 +13,7 @@ namespace CaelithasEngine.Procedural.Creatures;
 public sealed class Skeleton
 {
     /// <summary>The most bones a skeleton may have.</summary>
-    public const int MaxBones = 64;
+    public const int MaxBones = 128;
 
     /// <summary>The most legs a skeleton may have.</summary>
     public const int MaxLegs = 8;
@@ -50,6 +50,16 @@ public sealed class Skeleton
                 || (leg.Cannon < 0 ? bones[leg.Foot].Parent != leg.Lower : bones[leg.Cannon].Parent != leg.Lower || bones[leg.Foot].Parent != leg.Cannon))
             {
                 throw new ArgumentException($"{leg}: the lower bone hangs on the upper one, and the foot on the lower one, or on a cannon that does.", nameof(legs));
+            }
+
+            if (leg.Hoof >= bones.Length || (leg.Hoof >= 0 && bones[leg.Hoof].Parent != leg.Foot) || !(leg.Gives is >= 0 and <= 1) || !(leg.Tucks is >= 0 and <= 2))
+            {
+                throw new ArgumentException($"{leg}: a hoof hangs on the foot, which gives by 0 to 1 radians, and tucks by 0 to 2.", nameof(legs));
+            }
+
+            if (leg.Fold is not (>= 0.25f and <= 4))
+            {
+                throw new ArgumentException($"{leg}: the second joint folds 0.25 to 4 times as far as the first.", nameof(legs));
             }
 
             if (leg.Blade != 0 && (bones[leg.Upper].Parent <= 0 || legs.Count(other => bones[other.Upper].Parent == bones[leg.Upper].Parent) > 1))
@@ -94,7 +104,7 @@ public readonly record struct Bone(int Parent, Vector3 Position);
 /// <param name="Pole">Where the knee points, from the line between hip and ankle.</param>
 /// <param name="Cannon">
 /// The third segment, from the hock to the ankle, or −1 for a leg of two. The hock bends against the knee, and both fold and stretch
-/// together, much as tendons couple them in a horse.
+/// together, much as tendons couple them in a horse (<paramref name="Fold"/>).
 /// </param>
 /// <param name="Toe">How far ahead of the sole the tip of the foot is, in metres, about which it rolls (<see cref="Gait.Roll"/>).</param>
 /// <param name="Blade">
@@ -102,5 +112,20 @@ public readonly record struct Bone(int Parent, Vector3 Position);
 /// makes a stride longer. 0, the default, for a leg that hangs on the body itself. Only a bone that bears this one leg can.
 /// </param>
 /// <param name="Heel">How far behind the sole the back of the foot is, in metres, on which it lands (<see cref="Gait.Strike"/>).</param>
+/// <param name="Fold">
+/// How far a leg of three segments folds at its second joint for each degree of the first, at the most, while it swings: 1, the default, for both alike, as
+/// a hind leg does. A foreleg folds more there: its first joint is the elbow, its second the knee. 0.25 to 4. A leg that stands folds alike at both, and one
+/// of two segments has no use for it.
+/// </param>
 [GameplayOutput]
-public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole, int Cannon = -1, float Toe = 0, float Blade = 0, float Heel = 0);
+public readonly record struct Leg(int Upper, int Lower, int Foot, Vector3 Sole, Vector3 Pole, int Cannon = -1, float Toe = 0, float Blade = 0, float Heel = 0, float Fold = 1)
+{
+    /// <summary>A hoof that turns against the foot it hangs on, a horse's pastern, or −1, the default, for a foot of one piece. The sole is then the hoof's.</summary>
+    public int Hoof { get; init; } = -1;
+
+    /// <summary>How far the foot goes down behind its hoof at the most while the leg bears weight, in radians at a gait's own speed: the hoof lies flat and the fetlock sinks.</summary>
+    public float Gives { get; init; }
+
+    /// <summary>How far the hoof is bent back under the foot at the most while it is in the air, in radians.</summary>
+    public float Tucks { get; init; }
+}

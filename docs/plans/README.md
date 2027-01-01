@@ -29,7 +29,7 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [nature-results-core-2.md](nature-results-core-2.md): the rendering core sessions' results continued, from N2c on.
 - [nature-results-baseline.md](nature-results-baseline.md): N4a's budget baseline: per-pass numbers at High 67% on the RTX 5090 and the laptop, the tripwires, start-up, and Low on the AMD integrated GPU.
 - [nature-results-igpu.md](nature-results-igpu.md): Low on the AMD integrated GPU against 30 fps: every Camera Stop, each lever's saving, and what bounds it.
-- [nature-results-igpu-final.md](nature-results-igpu-final.md): the final run of Low on that GPU against 33.3 ms p95: every place, the tightest one round by round, and a start inside the forest.
+- [nature-results-igpu-final.md](nature-results-igpu-final.md): the final run of Low on that GPU against 33.3 ms p95: every place, the tightest one round by round, and a start inside the forest; and the same places a week later, with fires, people and a horse.
 - [nature-results-igpu-slices.md](nature-results-igpu-slices.md): what the slices for Low on that GPU saved: the half terrain grid, the cheaper shadows and the cheaper trees.
 - [nature-results-igpu-savings.md](nature-results-igpu-savings.md): what came after them for Low there: TAA by blocks, the terrain's vertex loads, bloom, still and cached near shadows, foliage placed once an instance, and what is left in the forest.
 - [nature-results-content.md](nature-results-content.md): what the nature foundation's content sessions (N3 and N5) built and measured.
@@ -57,8 +57,11 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 - [worlds-results-erosion.md](worlds-results-erosion.md): what W5b, the erosion of the whole body, measured: slopes, lakes, coasts, rivers against the grid, time.
 - [worlds-results-region-erosion.md](worlds-results-region-erosion.md): what W5c, the erosion of a region, measured: slopes and peaks at 10 km cells, edges, what was tried, waits, and its weak spots.
 - [worlds-results-lakes.md](worlds-results-lakes.md): what W5g, lakes and dry basins, built and measured: how full lakes are on nine bodies against Earth, what tests found of lakes in the ground, and why rivers ran uphill beside them.
+- [worlds-results-lake-shores.md](worlds-results-lake-shores.md): how far lakes reach on finer ground, before and after on four planets, and what it costs.
 - [worlds-results-many-bodies.md](worlds-results-many-bodies.md): what W2g built and measured: sizes of a body, memory and cache budgets.
 - [worlds-results-rivers.md](worlds-results-rivers.md): what W5d, the River Network, built and measured, part by part.
+- [worlds-results-river-banks.md](worlds-results-river-banks.md): how much rivers swell, narrow and split, before and after, against Earth and the Paraná.
+- [worlds-results-rivers-sea.md](worlds-results-rivers-sea.md): where rivers meet the sea, before and after each of its rules.
 - [worlds-results-river-ground.md](worlds-results-river-ground.md): what W5e, the ground that rivers carve, built and measured.
 - [worlds-results-small-rivers.md](worlds-results-small-rivers.md): W5e's second part, small rivers and dry valleys.
 - [worlds-results-drainage.md](worlds-results-drainage.md): what W5a, routing and lakes, measured, and its rivers' weak spots.
@@ -76,6 +79,10 @@ The plan, slices, session briefs and results of each milestone and phase, in bui
 
 - [m4-bodies-in-motion.md](m4-bodies-in-motion.md): the plan for milestone M4, whose first half runs beside the Worlds phase: first structures, Creatures, a person and a horse, then wind, boat and glider; its decisions, slices B1 to B10, spikes, budgets and risks.
 - [m4-person.md](m4-person.md): the plan for M4's slice B8: the human Generator's first stage, clips and blending, a camera behind the player; its decisions, parts, budget and risks.
+- [m4-people-clips.md](m4-people-clips.md): the plan for people who move by recorded or animated clips on the gait's clock: five pieces, decisions, tests.
 - [m4-herd.md](m4-herd.md): the plan for M4's slice B6: a herd that grazes, keeps together and flees; the maintainer's decisions, its parts and budget.
+- [m4-horse.md](m4-horse.md): the plan for M4's slice B9: a horse, how it moves, a Seat for saddle and bench, riding; decisions, pieces, budget and risks.
 - [m4-swinging-chains.md](m4-swinging-chains.md): the plan for M4's slice B12: chains of bones that lag, fall and take the wind, for tails, hair, cloaks and banners; decisions, parts, cost and what it can't do.
+- [m4-weather.md](m4-weather.md): the plan for M4's second half, slice B10: weather core, wind, who moves over to it and in which order, then waves, clear water, boat, glider and cart; pieces, decisions, tests and budget.
+- [amd-safe-shaders.md](amd-safe-shaders.md): the plan for shaders that AMD's compiler can't break: one entry point per module, no null addresses, no pointers inside buffers, checks without a chip, ten steps and a careful first run; the compile-only proof, done, and its verdict in [amd-safe-shaders-proof.md](amd-safe-shaders-proof.md).
 - [local-lights.md](local-lights.md): the plan for torch and campfire, the first part of M7's local lights, built beside M4: slices L1 to L5, budget and risks.

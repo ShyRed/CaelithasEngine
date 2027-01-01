@@ -193,7 +193,7 @@ internal sealed class DrawnGround : ISurface
 
     /// <inheritdoc/>
     [HotPath]
-    public double NodeError(NodeId area, int level) => _field.Coarse.NodeError(area, level, LevelError(level), _field.LakesIn(area));
+    public double NodeError(NodeId area, int level) => _field.Coarse.NodeError(area, level, LevelError(level), _field.LakesIn(area), _field.Coarse.AsksForRivers ? _field.LevelsIn(area) : RiverLevels.None);
 
     public SurfaceEstimate Estimate(NodeId node) => RockyGround.Estimate(_field, node, _sea.Level);
 

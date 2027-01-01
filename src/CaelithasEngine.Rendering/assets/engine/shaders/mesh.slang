@@ -631,7 +631,15 @@ SurfaceData surfaceOf(MaterialRecord m, MeshOut input, Coords c, TangentFrame f,
     s.rim = 1.0;
     s.highlight = 1.0;
     s.transmission = (m.flags & FoliageBit) != 0 ? foliageColor(s.diffuseColor) : float3(0.0);
-    s.emitted = m.emissive.rgb * sampleSlotGrad(lowSlot(m.emissiveHeight), c.uv, c.dx, c.dy, 1.0).rgb * view->sky.w;
+    s.emitted = float3(0.0);
+    float glows = dot(m.emissive.rgb, float3(0.2126, 0.7152, 0.0722)) * view->sky.w;
+    [branch]
+    if (glows > 0.0)
+    {
+        s.emitted = m.emissive.rgb * sampleSlotGrad(lowSlot(m.emissiveHeight), c.uv, c.dx, c.dy, 1.0).rgb
+            * (view->sky.w * holdGlow(glows, view->localLook.x) / glows);
+    }
+
     return s;
 }
 
@@ -675,10 +683,10 @@ uint coverageMask(float coverage, float4 position)
     return ((run << shift) | (run >> (Coverage - shift))) & ((1u << Coverage) - 1u);
 }
 
-// The pre-pass's material byte for a mesh surface: its preset, what it is, whether it sways and whether it fades.
-uint materialByte(uint surface, bool fading)
+// The pre-pass's material byte for a mesh surface: its preset, what it is, whether it sways, fades and is thin.
+uint materialByte(MaterialRecord m, uint surface, bool fading)
 {
-    return Preset | (surface << 2) | (Kind == KindFoliage ? SwaysBit : 0u) | (fading ? FadingBit : 0u);
+    return Preset | (surface << 2) | (Kind == KindFoliage ? SwaysBit : 0u) | (fading ? FadingBit : 0u) | ((m.flags & ThinBit) != 0 ? ThinSurfaceBit : 0u);
 }
 
 // The pre-pass of a solid surface outside any fade: no discard and no depth written, so its depth test stays early.
@@ -687,7 +695,7 @@ uint materialByte(uint surface, bool fading)
 PrepassOut prepassFragment(SolidOut input, bool front : SV_IsFrontFace)
 {
     MaterialRecord m = materials[input.material];
-    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceSolid, false), motionOf(input.now, input.before));
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(m, SurfaceSolid, false), motionOf(input.now, input.before));
 }
 
 // A solid surface inside a Detail Level fade: this level keeps only its side of the dither.
@@ -701,7 +709,7 @@ PrepassOut prepassFragmentFaded(FadedOut input, bool front : SV_IsFrontFace)
 
     MaterialRecord m = materials[input.material];
     return prepassOf(
-        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceSolid, input.fade != 0), motionOf(input.now, input.before));
+        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(m, SurfaceSolid, input.fade != 0), motionOf(input.now, input.before));
 }
 
 struct CutoutPrepass
@@ -731,7 +739,7 @@ CutoutPrepass prepassFragmentMasked(CutoutOut input, bool front : SV_IsFrontFace
         discard;
     }
 
-    PrepassOut g = prepassOf(f.n, m.roughness, materialByte(SurfaceCutout, input.fade != 0), motionOf(input.now, input.before));
+    PrepassOut g = prepassOf(f.n, m.roughness, materialByte(m, SurfaceCutout, input.fade != 0), motionOf(input.now, input.before));
     CutoutPrepass o;
     o.normal = g.normal;
     o.material = g.material;
@@ -745,7 +753,7 @@ CutoutPrepass prepassFragmentMasked(CutoutOut input, bool front : SV_IsFrontFace
 PrepassOut outlinePrepass(SolidOut input, bool front : SV_IsFrontFace)
 {
     MaterialRecord m = materials[input.material];
-    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, false), motionOf(input.now, input.before));
+    return prepassOf(normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(m, SurfaceOutline, false), motionOf(input.now, input.before));
 }
 
 // The outline of a solid surface inside a Detail Level fade, on the same side of the dither as its surface.
@@ -759,7 +767,7 @@ PrepassOut outlinePrepassFaded(FadedOut input, bool front : SV_IsFrontFace)
 
     MaterialRecord m = materials[input.material];
     return prepassOf(
-        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(SurfaceOutline, input.fade != 0), motionOf(input.now, input.before));
+        normalize(input.normal) * (front ? 1.0 : -1.0), m.roughness, materialByte(m, SurfaceOutline, input.fade != 0), motionOf(input.now, input.before));
 }
 
 // A cut-out shadow caster (ViewPass.Shadows): only its coverage, as the cut-out's pre-pass tests it, so its shadow has

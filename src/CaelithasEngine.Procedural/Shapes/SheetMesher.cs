@@ -222,7 +222,7 @@ internal ref struct SheetMesher
         return float.IsFinite(at.X + at.Y + at.Z) ? at : throw new ArgumentException($"The surface gives {at} at along {place.Along}, around {place.Around}.");
     }
 
-    // Every node's normal, from the surface itself. Where a row shrinks to a point all of them share one.
+    // Every node's normal, from the surface itself or from the quads round it. Where a row shrinks to a point all of them share one.
     private readonly void Face()
     {
         var (first, last) = (_nodes[0], _nodes[^1]);
@@ -235,7 +235,7 @@ internal ref struct SheetMesher
             var sum = Vector3.Zero;
             for (var c = 0; c < _stride; c++)
             {
-                line[c].Normal = Slope(line[c].Along, line[c].Around, far, wide, inwards: row * 2 <= _sheet.Rows ? 1 : -1);
+                line[c].Normal = _sheet.HasQuadNormals && Quads(row, c) is { } across ? across : Slope(line[c].Along, line[c].Around, far, wide, inwards: row * 2 <= _sheet.Rows ? 1 : -1);
                 isPoint &= line[c].Position == line[0].Position;
 
                 // Each as much as it reaches round, or a crown would lean to where the columns are close.
@@ -255,6 +255,27 @@ internal ref struct SheetMesher
                 line[^1].Normal = line[0].Normal;
             }
         }
+    }
+
+    // Square to the up to four quads that meet at a node, each as much as it is large. None where they have no size or cancel out.
+    private readonly Vector3? Quads(int row, int column)
+    {
+        var sum = Vector3.Zero;
+        for (var r = row - 1; r <= row; r++)
+        {
+            for (var c = column - 1; c <= column; c++)
+            {
+                if (Has(r, c))
+                {
+                    // Round a closed one the first column follows the last.
+                    var at = (r * _stride) + ((c + _sheet.Columns) % _sheet.Columns);
+                    sum += Vector3.Cross(_nodes[at + 1].Position - _nodes[at + _stride].Position, _nodes[at + _stride + 1].Position - _nodes[at].Position);
+                }
+            }
+        }
+
+        var size = sum.Length();
+        return size > 1e-12f ? sum / size : null;
     }
 
     // Square to the surface. At a point where it doesn't widen, as at the crown of a helm, a little further in.

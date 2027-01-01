@@ -8,11 +8,15 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// <summary>The ground rivers make: their water lies in a bed, nothing in it leaps, and each place is the same whoever asks.</summary>
 public sealed class RiverFieldTests
 {
-    // What is laid out for a place is kept for the next ones, so a mistake there shows as ground that depends on what was asked before.
-    [Fact]
-    public void Ground_HasTheSamePinnedBits_WhateverWasAskedBefore()
+    // What is laid out for a place is kept for the next ones, so a mistake there shows as ground that depends on what was asked before. With even banks
+    // it has the bits it had when there was no choice, and so it has without side arms.
+    [Theory]
+    [InlineData(0, 0, "fabae85a0ab5547adfd460357318dd5b")]
+    [InlineData(1, 0, "638834e40fe0db0a87ab49bfb68181be")]
+    [InlineData(1, 1, "ec18e366235e116d3f32e30965dc1a3b")]
+    public void Ground_HasTheSamePinnedBits_WhateverWasAskedBefore(double unevenness, double arms, string pinned)
     {
-        var body = Body.Of(1);
+        var body = Body.Of(1, unevenness, arms);
         var random = new Random(4);
         var places = Enumerable.Range(0, 900).Select(k => k % 3 == 0 ? Anywhere(random) : body.BesideARiver(random, 5_000)).ToArray();
         var first = places.Select(place => body.At(place, isSparse: true)).ToArray();
@@ -38,7 +42,120 @@ public sealed class RiverFieldTests
             hash.Add<double>([height, water]);
         }
 
-        Assert.Equal("b3634f1af05fff232e76736534222b72", hash.ToString());
+        Assert.Equal(pinned, hash.ToString());
+    }
+
+    // A large river divides around islands: an arm leaves it and comes back at the water's level there, with land between that both leave dry. Together they
+    // carry what the river has. And from afar, on a grid coarser than an arm is wide, both have their numbers on either side, so that none has a gap.
+    [Fact]
+    public void Rivers_ThatSplit_DivideAroundLand_AndComeTogetherAgain()
+    {
+        var body = Body.Of(1);
+        var rivers = body.Ends.Rivers;
+        var whole = Body.Of(1, unevenness: 1, arms: 0).Ends.Rivers;
+        var (arms, wet, lost, places, narrow) = (0, 0, 0, 0, 0);
+        for (var node = 0; node < rivers.Nodes; node++)
+        {
+            for (var number = 0; number < rivers.ArmsOf(node); number++)
+            {
+                var (main, arm) = (rivers.Reach(node), rivers.Arm(node, number));
+                arms++;
+                var (from, to) = (PlaceOf(arm.At(0).Direction), PlaceOf(arm.At(1).Direction));
+                foreach (var (own, other) in ((RiverPoint, double)[])[(arm.At(0), from), (arm.At(1), to)])
+                {
+                    var on = main.At(other);
+                    Assert.True((own.Direction - on.Direction).Length() * body.Radius < 2 && Math.Abs(own.Level - on.Level) < 0.01 + (0.002 * main.Fall), $"An arm of node {node} begins or ends {(own.Direction - on.Direction).Length() * body.Radius:F0} m beside its river.");
+                }
+
+                var (there, here) = (arm.At(0.5), main.At((from + to) / 2));
+                Assert.Equal(1, (there.Discharge + here.Discharge) / whole.Reach(node).DischargeAt((from + to) / 2), 0.01);
+
+                // In the middle of the island, by what lies between the two edges.
+                var way = here.Direction - there.Direction;
+                var (gap, middle) = ((way.Length() * body.Radius) - ((there.Width + here.Width) / 2), Unit(there.Direction + (way * ((there.Width / 2 / body.Radius / way.Length()) + (0.5 * (1 - ((there.Width + here.Width) / 2 / body.Radius / way.Length())))))));
+                narrow += gap > 0.2 * there.Width ? 0 : 1;
+                var (height, water) = body.At(middle, isSparse: true);
+                wet += water > height ? 1 : 0;
+
+                // As far beyond the arm's edges as places lie that need its numbers.
+                var off = Math.Min(60 + (2 * there.Width), 200);
+                var grid = off / 1.42;
+                foreach (var side in (double[])[-1, 1])
+                {
+                    var beside = Unit(there.Direction + (way * (side * ((there.Width / 2) + off) / body.Radius / way.Length())));
+                    var both = body.River(beside, grid);
+                    places++;
+                    lost += IsOf(both.Width) || IsOf(both.OtherWidth) ? 0 : 1;
+                }
+
+                bool IsOf(double width) => width > 0.6 * there.Width && width < 1.6 * there.Width;
+
+                // Along the river, first to a thousandth of the reach and then to a thousandth of that.
+                double PlaceOf(double3 place)
+                {
+                    var near = Enumerable.Range(0, 1_001).MinBy(k => (main.At(k / 1_000.0).Direction - place).Length()) / 1_000.0;
+                    return near + (Enumerable.Range(-1_000, 2_001).MinBy(k => (main.At(near + (k / 1_000_000.0)).Direction - place).Length()) / 1_000_000.0);
+                }
+            }
+        }
+
+        Assert.InRange(arms, 40, int.MaxValue);
+        Assert.True(narrow <= 0.05 * arms && wet <= 0.05 * arms && lost <= 0.05 * places, $"Of {arms} islands {narrow} have hardly any land and {wet} are under water in the middle, and at {lost} of {places} places an arm's numbers are missing.");
+        Assert.Equal(0, Enumerable.Range(0, whole.Nodes).Sum(whole.ArmsOf));
+    }
+
+    // Over 30 km the width of Earth's rivers differs by a fifth of its mean in the middle of all stretches, by a tenth on a tenth of them and by over twice as
+    // much on another, whatever their width. As much water goes through where a river is narrow as where it is wide, so there it is deeper, in its bed too.
+    [Fact]
+    public void Rivers_SwellAsOnEarth_AndAreShallowWhereTheyAreWide()
+    {
+        var (body, random) = (Body.Of(1), new Random(8));
+        var rivers = body.Ends.Rivers;
+        var (small, large, beds, even) = (new List<double>(), new List<double>(), new List<double>(), new List<double>());
+        for (var node = 0; node < rivers.Nodes; node++)
+        {
+            if (rivers.DownOf(node) is not (>= 0 and var down) || down != node - 1)
+            {
+                continue;
+            }
+
+            // A cell of this map is some 40 km wide.
+            var reach = rivers.Reach(node);
+            var part = 30_000 / ((reach.At(1).Direction - reach.At(0).Direction).Length() * body.Radius);
+            if (part > 1)
+            {
+                continue;
+            }
+
+            var swells = Enumerable.Range(0, 200).Select(step => reach.SwellAt(part * step / 200)).ToArray();
+            var mean = swells.Average();
+            (reach.At(0).Width / reach.SwellAt(0) > 600 ? large : small).Add(Math.Sqrt(swells.Average(swell => (swell - mean) * (swell - mean))) / mean);
+            if (body.Ends.HasWater(node) && beds.Count < 400)
+            {
+                var at = random.NextDouble();
+                beds.Add(DeepAt(Body.Of(1, unevenness: 1, arms: 0)));
+                even.Add(DeepAt(Body.Of(1, unevenness: 0, arms: 0)));
+
+                // Against what the river says itself. The ground's bed is somewhat shallower than that in its middle, with even banks too.
+                double DeepAt(Body of)
+                {
+                    var point = of.Ends.Rivers.Reach(node).At(at);
+                    var (height, water) = of.At(point.Direction, isSparse: true);
+                    return (water - height) / (1.5 * point.Depth);
+                }
+            }
+        }
+
+        foreach (var spread in (List<double>[])[small, large])
+        {
+            spread.Sort();
+            var (low, middle, high) = (spread[spread.Count / 10], spread[spread.Count / 2], spread[spread.Count * 9 / 10]);
+            Assert.True(spread.Count > 50 && low is > 0.06 and < 0.15 && middle is > 0.15 and < 0.25 && high is > 0.3 and < 0.5, $"Widths differ by {low:F2} / {middle:F2} / {high:F2} of their mean on {spread.Count} stretches.");
+        }
+
+        // Between two places the ground's river is straight and changes evenly, so by some per cent.
+        var off = beds.Zip(even, (one, other) => Math.Abs(one - other)).Order().ToArray();
+        Assert.True(off[off.Length * 9 / 10] < 0.06, $"On a tenth of {off.Length} places a bed is off by over {off[off.Length * 9 / 10]:P0} of its depth, by {off[off.Length / 2]:P0} in the middle.");
     }
 
     // Also on a body of which all is smaller, as its cells are: these maps are coarse, so it has a sixteenth of Earth's radius.
@@ -104,24 +221,25 @@ public sealed class RiverFieldTests
         var body = Body.Of(radius);
         var random = new Random(11);
         var (lost, beyond) = (0, 0);
-        foreach (var (reach, place, way) in body.Reaches(random, isFirst: false).Take(300))
+        foreach (var (_, point, way) in body.Reaches(random, isFirst: false).Take(300))
         {
-            var half = reach.At(0.5).Width / 2;
+            var (place, half) = (point.Direction, point.Width / 2);
             var left = double3.Cross(place, way) * (half / body.Radius);
             var (onLeft, middle, onRight) = (body.River(Unit(place + left)), body.River(place), body.River(Unit(place - left)));
 
             // The numbers go by the straight pieces that carve the bed, not by the curve. A small body's rivers wind more for their width, and
-            // there one place in 11 lies over a tenth of half a width off its piece, one in 400 over half.
-            lost += onLeft.Across > 0 && Math.Abs(middle.Across) < half / 2 && onRight.Across < 0 ? 0 : 1;
+            // there one place in 11 lies over a tenth of half a width off its piece, one in 400 over half. How far off follows from the bends, which go by
+            // the usual width, and not from how narrow the river is right there.
+            lost += onLeft.Across > 0 && Math.Abs(middle.Across) < half / point.Swell / 2 && onRight.Across < 0 ? 0 : 1;
         }
 
-        foreach (var (reach, place, way) in body.Reaches(random, isFirst: true).Take(100))
+        foreach (var (reach, point, way) in body.Reaches(random, isFirst: true).Take(2_000))
         {
-            beyond += body.River(Unit(place - (way * (3 * reach.At(0).Width / body.Radius)))).Width > 0 ? 1 : 0;
+            beyond += body.River(Unit(point.Direction - (way * (3 * reach.At(0).Width / body.Radius)))).Width > 0 ? 1 : 0;
         }
 
-        // Where two rivers meet, the other one's water may be nearer; and above a spring another river may run.
-        Assert.True(lost <= 9 && beyond <= 3, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 100 rivers go on above their spring.");
+        // Where two rivers meet, the other one's water may be nearer; and above a spring another river may run: on the small body above one in 30.
+        Assert.True(lost <= 9 && beyond <= 80, $"At {lost} of 300 places the numbers don't cross 0 at the river's middle, and {beyond} of 2,000 rivers go on above their spring.");
     }
 
     // Drawn on a coarse grid a river needs its numbers at all places around it. Beside a joint a place has those of both rivers, so that each is
@@ -174,7 +292,8 @@ public sealed class RiverFieldTests
             for (var k = 0; k < 100; k++)
             {
                 // Two places at most the root of 2 of the grid apart.
-                var place = reach.At(turns + (0.3 * (random.NextDouble() - 0.5))).Direction;
+                var point = reach.At(turns + (0.3 * (random.NextDouble() - 0.5)));
+                (var place, width) = (point.Direction, point.Width);
                 var (one, two) = (body.River(Beside(place, random, 0.7 * grid / body.Radius), grid), Beside(place, random, 0.7 * grid / body.Radius));
                 foreach (var other in (RiverWater[])[body.River(two, grid), body.River(two, 2 * grid)])
                 {
@@ -238,7 +357,7 @@ public sealed class RiverFieldTests
         var random = new Random(23);
 
         // Back and forth between places that need more bends together than the ring holds, so that some are old when they are asked for again.
-        var places = body.Reaches(random, isFirst: false).Select(reach => reach.Place).Take(150).ToArray();
+        var places = body.Reaches(random, isFirst: false).Select(reach => reach.Point.Direction).Take(150).ToArray();
         var (asked, wrong) = (0, 0);
         for (; asked < 60_000; asked++)
         {
@@ -296,17 +415,13 @@ public sealed class RiverFieldTests
         }
 
         var turns = new (double, double)[places.Length];
-        var allocated = 0L;
-        for (var round = 0; round < 3; round++)
+        var allocated = ParallelAllocations.EachTime(() =>
         {
-            allocated = GC.GetAllocatedBytesForCurrentThread();
             for (var k = 0; k < places.Length; k++)
             {
                 turns[k] = bodies[k % 2].At(places[k], isSparse: false);
             }
-
-            allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
-        }
+        });
 
         Assert.Equal(alone, turns);
         Assert.Equal(0, allocated);
@@ -320,8 +435,10 @@ public sealed class RiverFieldTests
         var body = Body.Of(1);
         var random = new Random(21);
         var (crossed, most, where) = (0, 0.0, default(double3));
-        foreach (var (_, place, way) in body.Reaches(random, isFirst: false).Where(reach => body.StrengthAt(reach.Place) > 900).Take(60))
+        foreach (var (_, point, way) in body.Reaches(random, isFirst: false).Where(reach => body.StrengthAt(reach.Point.Direction) > 900).Take(60))
         {
+            var place = point.Direction;
+
             // Where it turns round, first to a metre.
             var across = Unit(double3.Cross(place, way)) * (1 / body.Radius);
             var (turns, at) = (0.0, 0);
@@ -418,15 +535,17 @@ public sealed class RiverFieldTests
         private readonly RiverField _field;
 
         // Finding where a body's rivers end takes most of such a test.
-        private static readonly ConcurrentDictionary<double, Lazy<Body>> Made = new();
+        private static readonly ConcurrentDictionary<(double Size, double Unevenness, double Arms), Lazy<Body>> Made = new();
 
-        public static Body Of(double size) => Made.GetOrAdd(size, static size => new Lazy<Body>(() => new Body(1, size))).Value;
+        public static Body Of(double size, double unevenness = 1, double arms = 1) =>
+            Made.GetOrAdd((size, unevenness, arms), static of => new Lazy<Body>(() => new Body(1, of.Size, of.Unevenness, of.Arms))).Value;
 
-        private Body(ulong seed, double size)
+        private Body(ulong seed, double size, double unevenness, double arms)
         {
             Radius = size * Earths;
             var recipe = new BodyRecipe { Seed = seed, Radius = Radius };
             var map = SharedBodies.Bake(recipe);
+            recipe = recipe with { Rivers = new Rivers { Unevenness = unevenness, Arms = arms } };
             _shape = new MapShape(recipe, map);
             var wear = CoarseWear.Of(recipe, map, _shape)!;
             wear.Lay(int.MaxValue);
@@ -436,6 +555,8 @@ public sealed class RiverFieldTests
         }
 
         public double Radius { get; }
+
+        public RiverEnds Ends => _ends;
 
         public RiverField Field => _field;
 
@@ -512,7 +633,7 @@ public sealed class RiverFieldTests
         }
 
         // Its water at a share of its way, and the way it takes there.
-        public IEnumerable<(RiverReach Reach, double3 Place, double3 Way)> Reaches(Random random, bool isFirst)
+        public IEnumerable<(RiverReach Reach, RiverPoint Point, double3 Way)> Reaches(Random random, bool isFirst)
         {
             while (true)
             {
@@ -520,8 +641,8 @@ public sealed class RiverFieldTests
                 if (_ends.Rivers.DownOf(node) >= 0 && _ends.HasWater(node) && _ends.Reach(node) is var reach && (reach.IsFirst || !isFirst))
                 {
                     var at = isFirst ? 0 : (0.05 + (0.9 * random.NextDouble())) * reach.End;
-                    var (place, next) = (reach.At(at).Direction, reach.At(at + (0.001 * reach.End)).Direction);
-                    yield return (reach, place, (next - place) * (1 / (next - place).Length()));
+                    var (point, next) = (reach.At(at), reach.At(at + (0.001 * reach.End)).Direction);
+                    yield return (reach, point, (next - point.Direction) * (1 / (next - point.Direction).Length()));
                 }
             }
         }

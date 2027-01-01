@@ -1,6 +1,6 @@
 # Ground by Surface Class
 
-Status: built (W7b), volcanic ground (W7c, first part) · Package: `CaelithasEngine.Rendering` (`GroundByClass`, `ClassGround`, `TerrainMaterial.Classes`; internal `ClassGrounds`, `NodeClasses`, `terrain.slang`'s `HasClasses`) · Which class lies where: [body-surface-classes.md](body-surface-classes.md)
+Status: built (W7b), volcanic ground and deserts (W7c) · Package: `CaelithasEngine.Rendering` (`GroundByClass`, `ClassGround`, `TerrainMaterial.Classes`; internal `ClassGrounds`, `NodeClasses`, `terrain.slang`'s `HasClasses`) · Which class lies where: [body-surface-classes.md](body-surface-classes.md)
 
 A terrain draws each Surface Class of its Surface as the game says. **The Surface's table says where a class lies, `GroundByClass` what it looks like,** so a game changes either alone.
 
@@ -13,6 +13,7 @@ A terrain draws each Surface Class of its Surface as the game says. **The Surfac
 - **`IsTinted`:** whether that colour takes the textures' own place near by too, with their fine detail on it. So one material serves many kinds of ground. **`Relief`** says how much of that detail shows: snow has little.
 - **`Grows`:** whether grass may stand there: then the colour is its sward's.
 - **`IsWooded`, `Weathering`, `Plants`:** whether woods stand on it, how its rock is weathered (streaks, pale patches and cracks, by strength, width and length), and what grows on rock too steep for a wood. They need the Ground Patterns: `GroundPatternGenerator` makes them once, `WithPatterns` hands them over. Without them each class is its plain self.
+- **`WithRock`** gives a wall and the loose stone below it from one colour: the stone a quarter brighter and half as weathered, as on photographs. A planet of red rock is one call. **Classes that fade into each other need streaks of one size** (`RockWeathering.Width`, `Longer`): a pixel has the stronger one's, and where that changed the pattern jumped along an outline.
 
 A Surface without classes, or a material without `Classes`, is drawn as before, by the same shader: the four layers by height and slope, snow by height.
 
@@ -32,6 +33,7 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 | While ground changes | A terrain keeps numbers of its own for classes, by their names | A step may go to a Surface with another table, as when a body is replaced, and Nodes of both lie side by side until all are built. By the tables' numbers one would show the other's ground |
 | Woods, weather, bushes | One tiling texture of our own, 512² over 96 m: growth, brightness, cracks and crowns, a channel each. Three reads for each plane, two on Low | Worked out in the pixel it took some 25 noises. A texture's mips don't shimmer either |
 | Streaks down a wall | The same texture, with most of its height taken out of a point before it is read, so it is many times longer down than wide | Fixed to the body, so it stands still for every eye, and one texture serves any length |
+| Streaks on Low | One read of the plane that faces the ground most, without anisotropic filtering. Where a second plane has nearly as much of the ground they give way to plain rock | One filtered read for each plane cost an AMD integrated GPU 0.7 to 0.8 ms at 1280 x 720; this form is 0.3 to 0.5 ms faster than rock without streaks was, probably as the shader is shorter for all such ground. Changing planes at once would draw a seam where a wall turns |
 | Where plants stand | By the place on the body alone; the points drawn say only how much. A wall's bushes go by its height, most at its foot, and by its cracks | By the points alone, High and Low were green in different places, and each patch had one closed outline, like camouflage |
 | Where growth is thin | Each crown is lowest in the middle of the growth, so whole bushes are left of a patch | A soft edge looks like mist, a hard one cut out |
 | Woods and bushes near by | None from some 100 m on: moss on a wall, dark ground in a wood | They would look painted. Trees and bushes that stand there are Scatter's |
@@ -43,21 +45,34 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 
 `GroundMaterials` (`CaelithasEngine.Procedural`) makes a layer's maps on a worker from a Recipe. A game sets its own numbers or takes the ready ones:
 
+- **`LavaGround`:** lava that flowed and set in lobes of several sizes, one lying over the next: how wide the widest are, how far apart the ropes on their skin, its colour, how rusty and how grown over with lichen it is.
 - **`RubbleGround`:** loose stones on each other: from which width to which, how worn, how full of holes, two colours and their share, lichen. `BrokenLava`, `Cinder` and `RiverGravel` are three settings of it.
+  With **fine ground** between them (`FineShare`) the stones lie one beside the other instead of in a heap: `StonyPlain` for hot deserts and `ColdPlain`, grey-brown and sharp-edged, for cold ones.
+- **`CrustGround`:** a skin of salt or mud that dried and cracked: how far apart cracks lie, how wide and how many are open, how ragged, smaller ones within larger ones, lumps, raised edges, what shows beneath. `Salt`, `SaltPlates` and `Mud` are three settings of it.
+- **`SandGround`:** sand in ripples: how wide, how high, how much steeper on one side, how far they wander, how level in between, how dark in the troughs. `Dune` is wind's, `Beach` what waves leave.
 
 | Topic | Decision | Why |
 | --- | --- | --- |
+| Stones on a plain | Laid one by one, the largest first, each where there is room, some leaning on others (`TextureGraphBuilder.Pack`) | Scattered by chance they covered each other and looked like fallen leaves |
+| Ripples | A narrow band of waves summed, all as high as each other (`TextureGraphBuilder.Ripples`) | Crests run on for metres and end one at a time, as real ones. Two trains of stripes, one giving way to the other, broke off in rows |
+| Where two hexagons meet | Stones: the higher one shows. Ripples: both, mixed | [Textures without a visible repeat](texture-repeat.md#decisions) |
+| Plain and sand | The plain's dust has the sand's hue. Four parts of plain and one of sand have the colour satellites see | At their border stones get fewer, as the higher ground shows, and the colour doesn't jump |
 | Variation by distance | Up to some 40 m by the maps, from there by the class's `Weathering` | The maps' detail fades there, as it repeats |
 | Cinder's flank | Weathered in soft bands down the slope, without cracks | On a photograph its brightness varies by 13 to 23 %, a lava field's by 63 % ([numbers](../research/volcanic-ground.md)) |
 | Its own colours | Not `IsTinted`: black grains lie beside red ones. `Colour` is `MaterialTextures.MeanColour` | A tint has one hue |
-| A volcano's rock and gravel | Dark, by [rows of their own](body-surface-classes.md#one-table-the-first-row-that-fits) in the default table | Beside ash the red-brown rock of other mountains looked wrong, on any game's volcano. On a photograph a wall of broken lava is half as bright as cinder, much of it shade between blocks, which the colour stands in for |
+| A volcano's rock and gravel | Dark, by [rows of their own](body-surface-classes.md#one-table-the-first-row-that-fits) in the default table | Beside ash the rock of other mountains looked wrong, on any game's volcano. On a photograph a wall of broken lava is half as bright as cinder, much of it shade between blocks, which the colour stands in for |
+| A crust's cracks | By the true distance to a cell's border (`WorleyKind.Border`), not by the difference to the second nearest point | That one is wide where points lie far apart, and filled whole plates |
+| No patch on a crust's tile that an eye could find again | Nothing lies bare by default (`BeneathShare` 0) and all patches wider than a tile are the class's `Weathering` | On a dead flat floor one sees hundreds of repeats at once |
+| Young lava beside old | Darker: at noon old lava is about 1.1 times as bright | The maintainer (2026-12-30). A photograph has young lava about as bright as cinder; here it is darker than that, as old lava and cinder are nearly alike |
+| What is as wide as a tile | Taken out of young lava, most of it on Low | One deep hollow, seen again and again, drew rows. Low has no hexagons to hide them |
 | Low | Two maps in place of four: colour with the gaps' darkness in it, and normals. One roughness for all, no parallax | Each read counts on an integrated GPU. A map that isn't there costs the shader next to nothing, so it needs no second path |
 | Until they are made | The classes wear the home's rock and mud in their own dark colours | Nobody waits longer than 15 s for them |
 
-They are built from the Texture Graph alone, whose new parts any material can use: `Waves` (stripes, straight or bent by another tile), `SplatShape.Stone` and `SplatOutput.Number` (a number for each stamp).
+They are built from the Texture Graph alone, whose new parts any material can use: `Waves` (stripes, straight or bent by another tile), `SplatShape.Stone` and `Lobe` (it rises to a steep front and runs out behind), `SplatOutput.Number` (a number for each stamp) and `Along` (how far along its stamp a place lies, for folds that follow it).
 
 ## Not done
 
-- **Grass by class** (W7d) and **materials of each Biome** (W7c) beyond old lava and cinder. Young lava still wears rock in its own dark colour.
+- **Sand looks woven where the ground faces between two texture planes,** as ripples of both show there, each its own way: some 8 % of a body's surface. The shader has no register left to choose more sharply. An idea, not tried: a `ClassGround` names a second, calm ground for such places, and where a Node gets its materials (`NodeClasses`) its points go over from one to the other by the way they face, as between two classes. A Node with four classes already has no place for it. Not a row of the class table: what the ground is must not hang on how it is drawn.
+- **Grass by class** (W7d) and **materials of each Biome** (W7c) beyond lava, cinder and deserts. **Dunes** as shapes are landforms.
 - **A class changes at once when ground gets finer** while a player watches, as only the ground after the step has classes.
 - **Until its textures are there** a terrain shows the stand-in colours by height, not its classes'.

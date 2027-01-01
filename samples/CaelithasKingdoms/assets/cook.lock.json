@@ -2,6 +2,93 @@
   "version": 1,
   "sources": [
     {
+      "path": "animals/horse-canter.bvh",
+      "sha256": "7949cc85872b4d039d6bdd1e5a28c169413e7e0154f59d5e1df3f17741e805cf",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "900f83ebad00bf513490d1e96eb25f70",
+      "outputs": []
+    },
+    {
+      "path": "animals/horse-canter.clips",
+      "sha256": "abb2f8fefd073e94cac702a2680eb532771fd2aa3bf28c51a1090e37bcc45012",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "clips",
+      "key": "82b6827dc9901747fac372e073cb8d99",
+      "outputs": [
+        {
+          "name": "animals/horse-canter.easy.clip",
+          "compression": "zstandard",
+          "length": 14772,
+          "hash": "f667e30274915d32d8bb753239525934",
+          "info": "29 bones, 0.59 s loop, 4.28 m/s, 4 footfalls"
+        }
+      ],
+      "dependencies": [
+        "animals/horse-canter.bvh"
+      ]
+    },
+    {
+      "path": "animals/horse-trot.bvh",
+      "sha256": "004c99d927bb17bb5700ff141a1abb9ea115d27c5c550299776f8c788cd1f518",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "8417f4b86fabe25bea2fa24d1793dd8d",
+      "outputs": []
+    },
+    {
+      "path": "animals/horse-trot.clips",
+      "sha256": "1043161d4db893f46841efba680d500a6ac43fd35a7a1eab64c5b9ae7689b3d0",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "clips",
+      "key": "0f115de01af813cf0d7eff88f38f24c6",
+      "outputs": [
+        {
+          "name": "animals/horse-trot.easy.clip",
+          "compression": "zstandard",
+          "length": 16820,
+          "hash": "46eb84e1fffaa8bbd1cffda24792d046",
+          "info": "29 bones, 0.68 s loop, 3.30 m/s, 4 footfalls"
+        }
+      ],
+      "dependencies": [
+        "animals/horse-trot.bvh"
+      ]
+    },
+    {
+      "path": "animals/horse-walk.bvh",
+      "sha256": "22ea9666cf818ca5731b29bf2c16702fff2f6e759db214ee1f6c97223c6b4e8e",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "271e9801ef04a636e8b30d7e90310ee1",
+      "outputs": []
+    },
+    {
+      "path": "animals/horse-walk.clips",
+      "sha256": "69aa50e7050462db0d8edd60af0d56d47dd7d50ccdb5cba459bc7f12861f5752",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "clips",
+      "key": "b0f9d040fd6636dfca3485019f959359",
+      "outputs": [
+        {
+          "name": "animals/horse-walk.easy.clip",
+          "compression": "zstandard",
+          "length": 27572,
+          "hash": "af8f163a90daead93978a4e896f113d8",
+          "info": "29 bones, 1.15 s loop, 1.30 m/s, 4 footfalls"
+        }
+      ],
+      "dependencies": [
+        "animals/horse-walk.bvh"
+      ]
+    },
+    {
       "path": "audio/scroll_003.ogg",
       "sha256": "c2fecaa6e37c73d7141d0bd303d1c2231428d97c19ce83d50236a56804818643",
       "importer": "ogg",
@@ -17,6 +104,116 @@
           "info": "Vorbis, mono, 44100 Hz, 44101 frames"
         }
       ]
+    },
+    {
+      "path": "people/jump.clips",
+      "sha256": "fda32476faa77674858507b40150d43914ac43e7f0c73a378445e605a2ddae25",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "clips",
+      "key": "720a6283dcfeed64d5325497138236d0",
+      "outputs": [
+        {
+          "name": "people/jump.fall.clip",
+          "compression": "zstandard",
+          "length": 26789,
+          "hash": "2d1a82b6ff00d550c43142f326348d9d",
+          "info": "40 bones, 2.50 s loop, 0.00 m/s, 2 footfalls"
+        },
+        {
+          "name": "people/jump.land.clip",
+          "compression": "zstandard",
+          "length": 9936,
+          "hash": "e83f95382c120537cfde12527f020500",
+          "info": "40 bones, 0.87 s, 0.05 m/s, 2 footfalls"
+        },
+        {
+          "name": "people/jump.leap.clip",
+          "compression": "zstandard",
+          "length": 2341,
+          "hash": "e1a132ad045f397ae5c3b7fc3bc587de",
+          "info": "40 bones, 0.13 s, 0.31 m/s, 0 footfalls"
+        }
+      ],
+      "dependencies": [
+        "people/quaternius-jump.glb"
+      ],
+      "options": {
+        "people/quaternius-jump.glb": "movements"
+      }
+    },
+    {
+      "path": "people/quaternius-jump.glb",
+      "sha256": "5953637dd7e46cc921ae7fc2445338416aab48598039f8c544c373650dee1e77",
+      "importer": "gltf",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "69261a206f68c227351d7343e07ceb92",
+      "outputs": []
+    },
+    {
+      "path": "people/riglet-run.glb",
+      "sha256": "6ff21c7f9fc7430278fca9e5205d5843fab349252bd160ea21d8131e107413b6",
+      "importer": "gltf",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "92b14d209bb82d75544811d5ee303500",
+      "outputs": []
+    },
+    {
+      "path": "people/riglet-walk.glb",
+      "sha256": "070b604131cbe9b29d177ca7b0e86ea05fd94a71369f040e69e314cc21a06695",
+      "importer": "gltf",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "9e79d27e32eabafd175d86dce63a68a0",
+      "outputs": []
+    },
+    {
+      "path": "people/run.clips",
+      "sha256": "b959bb3616bfef1ddf5bc4b4f09c241f5dcb0d35670543a9c5980fb42e41df6f",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "clips",
+      "key": "de17bc49666ac3c5425576f4d15c89b7",
+      "outputs": [
+        {
+          "name": "people/run.easy.clip",
+          "compression": "zstandard",
+          "length": 4506,
+          "hash": "3deef897c04fb95fd7977be220d42ef8",
+          "info": "20 bones, 0.73 s loop, 3.19 m/s, 2 footfalls"
+        }
+      ],
+      "dependencies": [
+        "people/riglet-run.glb"
+      ],
+      "options": {
+        "people/riglet-run.glb": "movements"
+      }
+    },
+    {
+      "path": "people/walk.clips",
+      "sha256": "ebcec35ec81b7eba7c7eb68d095ad7887306b3b013cfc4ff97e180ec231b187e",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "clips",
+      "key": "6a6e7abc21b9ddfc161df5c6d4b20ab3",
+      "outputs": [
+        {
+          "name": "people/walk.easy.clip",
+          "compression": "zstandard",
+          "length": 6530,
+          "hash": "086454241ff81701fc28d4e2d788fbc0",
+          "info": "20 bones, 1.10 s loop, 1.39 m/s, 2 footfalls"
+        }
+      ],
+      "dependencies": [
+        "people/riglet-walk.glb"
+      ],
+      "options": {
+        "people/riglet-walk.glb": "movements"
+      }
     },
     {
       "path": "props/avocado/avocado.glb",

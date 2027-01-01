@@ -1,5 +1,8 @@
 using Arch.Core;
 using Brutal.Numerics;
+using CaelithasEngine.Gameplay.Movement;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Creatures;
 using CaelithasKingdoms.Game;
 
 namespace CaelithasKingdoms.Tests;
@@ -190,6 +193,57 @@ public sealed class WalkerTests
         {
             Assert.All(chunk.GetSpan<Walker>()[..chunk.Count].ToArray(), walker => Assert.Contains(walker, told));
         }
+    }
+
+    // As the game draws them: what hangs loose on a hind goes over the very pose her gait makes, and lags when she is moved on. A stone walker
+    // has nothing loose.
+    [Fact]
+    public void What_hangs_loose_on_a_figure_goes_over_its_own_pose()
+    {
+        var context = new GenContext(new GenScratch(0));
+        Assert.Null(new Figure(WalkerBody.Of(StoneWalkerRecipe.From(2, Seed.From(1)), context), []).Loose);
+        var hind = WalkerBody.Of(AnimalRecipe.From(AnimalPlan.RedDeerHind, height: 1.05f, Seed.From(1)), context);
+        var figure = new Figure(hind, []);
+        var pose = figure.Driver.Pose;
+        for (var frame = 0; frame < 6; frame++)
+        {
+            pose.Origin += new double3(0.02, 0, 0);
+            figure.Loose!.Apply(pose, default, default, 1.0 / 60);
+        }
+
+        Assert.True(pose.Bones[hind.Made!.Names.IndexOf("tail")].Rotation.W < 0.9999f, "Her tail doesn't lag.");
+        Assert.Equal(System.Numerics.Quaternion.Identity, pose.Bones[0].Rotation);
+    }
+
+    // Something six metres beside a hind frightens her, a player who stands before her doesn't: she goes over into her trot, gets away from it until she feels safe, and stops there.
+    [Fact]
+    public void A_hind_trots_away_from_what_frightens_her()
+    {
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var rules = new WalkerRules(world, 0, hinds: 1, hindsAt: new HindPlace(165, 24));
+        var map = new FlatMap(world.Point, world.Ground.Radius);
+        var scare = new double2(12, -21.6);
+        using var host = TestHost.Start();
+        host.Authority.Add(new WalkerSystem(host.Authority.World, rules));
+        rules.Player.Write(0, [new PlayerState(map.DirectionAt(new double2(2.6, -9.7)) * world.Ground.Radius, 1, IsHeld: false, map.DirectionAt(scare))]);
+        var (fastest, way) = (0.0, new List<string>());
+        for (var tick = 0; tick < 25 * 30; tick++)
+        {
+            host.Authority.RunTicks(1);
+            var walker = rules.Walkers.Read(long.MaxValue).To[0].Walker;
+            fastest = Math.Max(fastest, walker.Speed);
+            var place = map.PlaceAt(walker.Direction);
+            if (tick % 30 == 29)
+            {
+                way.Add($"{(tick + 1) / 30}s ({place.X:F0},{place.Y:F0}) {walker.Speed:F1}");
+            }
+        }
+
+        TestContext.Current.TestOutputHelper!.WriteLine("WAY " + string.Join(" ", way));
+        var hind = rules.Walkers.Read(long.MaxValue).To[0].Walker;
+        Assert.True(fastest > rules.Bodies[0].Gait.Until, $"She went at {fastest:F1} m/s at most and trots from {rules.Bodies[0].Gait.Until:F1} on.");
+        Assert.InRange((map.PlaceAt(hind.Direction) - scare).Length(), 28, 45);
+        Assert.InRange(hind.Speed, 0, rules.Bodies[0].Gait.Speed);
     }
 
     // Runs that measure, capture or test name what they want, and none asks for walkers: they stay as they were.

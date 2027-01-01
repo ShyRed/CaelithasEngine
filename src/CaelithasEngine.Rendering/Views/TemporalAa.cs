@@ -69,18 +69,18 @@ internal sealed unsafe class TemporalAa : IUpscaler
     private readonly GraphResource _post;
     private readonly GraphResource _depth;
     private readonly ThinGBuffer _gbuffer;
-    private readonly VkShaderModule _module;
+    private readonly PipelineShader _module;
     private readonly VkDescriptorSetLayout _setLayout;
     private readonly VkPipelineLayout _layout;
     private readonly VkDescriptorPool _pool;
     private readonly VkPipeline _pipeline;
-    private readonly VkShaderModule _halfModule;
+    private readonly PipelineShader _halfModule;
     private readonly VkPipeline _halfPipeline;
-    private readonly VkShaderModule _sharpenModule;
+    private readonly PipelineShader _sharpenModule;
     private readonly VkPipeline _sharpenPipeline;
-    private readonly VkShaderModule _fleetingModule;
+    private readonly PipelineShader _fleetingModule;
     private readonly VkPipeline _fleetingPipeline;
-    private readonly VkShaderModule _fleetingHalfModule;
+    private readonly PipelineShader _fleetingHalfModule;
     private readonly VkPipeline _fleetingHalfPipeline;
     private readonly FleetingMask _mask;
 
@@ -130,11 +130,11 @@ internal sealed unsafe class TemporalAa : IUpscaler
         {
             ref var table = ref _device.PInvoke;
             var handle = _device.Handle;
-            _module = CreateModule(shader);
-            _halfModule = CreateModule(halfShader);
-            _sharpenModule = CreateModule(sharpenShader);
-            _fleetingModule = CreateModule(fleetingShader);
-            _fleetingHalfModule = CreateModule(fleetingHalfShader);
+            _module = new PipelineShader(_device, shader);
+            _halfModule = new PipelineShader(_device, halfShader);
+            _sharpenModule = new PipelineShader(_device, sharpenShader);
+            _fleetingModule = new PipelineShader(_device, fleetingShader);
+            _fleetingHalfModule = new PipelineShader(_device, fleetingHalfShader);
 
             // 0 to 5: the Scene Target, depth, motion and material targets and the history read, loaded; 6 to 8: the
             // Post Target and the history written; 9: the Fleeting Mask, loaded. The sharpening reads the history written and writes the Post Target.
@@ -347,11 +347,6 @@ internal sealed unsafe class TemporalAa : IUpscaler
         table.vkDestroyDescriptorPool.Invoke(handle, _pool, null);
         table.vkDestroyPipelineLayout.Invoke(handle, _layout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(handle, _setLayout, null);
-        table.vkDestroyShaderModule.Invoke(handle, _module, null);
-        table.vkDestroyShaderModule.Invoke(handle, _halfModule, null);
-        table.vkDestroyShaderModule.Invoke(handle, _sharpenModule, null);
-        table.vkDestroyShaderModule.Invoke(handle, _fleetingModule, null);
-        table.vkDestroyShaderModule.Invoke(handle, _fleetingHalfModule, null);
     }
 
     // The resolve of its Views: their dispatches (views) in the seam's terms, and what only TAA's resolve reads of them,
@@ -539,30 +534,17 @@ internal sealed unsafe class TemporalAa : IUpscaler
 
     private static bool Same(int4 a, int4 b) => a.X == b.X && a.Y == b.Y && a.Z == b.Z && a.W == b.W;
 
-    private VkShaderModule CreateModule(CompiledShader shader)
-    {
-        fixed (byte* code = shader.Spirv.Span)
-        {
-            var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shader.Spirv.Length, Code = (int*)code };
-            VkShaderModule module;
-            GpuDevice.Check(_device.PInvoke.vkCreateShaderModule.Invoke(_device.Handle, &info, null, &module), "vkCreateShaderModule");
-            return module;
-        }
-    }
-
     // A module of one entry point names it "main", as Slang emits it.
-    private VkPipeline CreatePipeline(VkShaderModule module, VkPipelineCache cache)
+    private VkPipeline CreatePipeline(PipelineShader module, VkPipelineCache cache)
     {
         fixed (byte* name = "main\0"u8)
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = module, Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return module.CreateCompute(cache, info);
         }
     }
 

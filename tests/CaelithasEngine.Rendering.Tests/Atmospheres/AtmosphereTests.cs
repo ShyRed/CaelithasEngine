@@ -13,6 +13,7 @@ using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Tests.Views;
@@ -63,7 +64,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
             .Use(readback.Aerial, ResourceAccess.TransferSource)
             .KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
 
         var transmittance = new double3[AtmosphereReference.TransmittanceWidth * AtmosphereReference.TransmittanceHeight];
         var multiScattering = new double3[AtmosphereReference.MultiScatteringSize * AtmosphereReference.MultiScatteringSize];
@@ -199,6 +200,27 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         Goldens.AssertMatches(path, Goldens.RendererOf(renderer.Timings.Report().Driver), "sky-dawn");
         Assert.Equal(["scene clear", "atmosphere", "clouds", "ground cover", "grass interaction", "cull", "shadows", "views", "sky", "sky objects", "scene copy", "glare", "bloom", "output", "screenshot"], renderer.Plan.Passes.Select(p => p.Pass.Name));
+
+        // Sent one pass at a time, each named before it goes, the Frame shows the same.
+        renderer.CarefulSubmits = true;
+        var carefulPath = folder.Combine("out", "sky-dawn-careful.png");
+        var careful = renderer.TakeScreenshot(carefulPath);
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return careful.IsFinished;
+            },
+            "the careful screenshot");
+        renderer.CarefulSubmits = false;
+        Assert.True(careful.IsWritten, careful.Failure);
+        Goldens.AssertAlike(carefulPath, path, "careful submits against one submit");
+        var sent = _log.Entries.Select(e => e.Message).Where(m => m.StartsWith("Careful submits: sending ", StringComparison.Ordinal)).ToArray();
+        var frame = sent[^1][sent[^1].LastIndexOf(" of Frame ", StringComparison.Ordinal)..];
+        Assert.Equal(
+            ["uploads", .. renderer.Plan.Passes.Select(p => "pass " + p.Pass.Name), "the barriers after the last pass"],
+            sent.Where(m => m.EndsWith(frame, StringComparison.Ordinal)).Select(m => m["Careful submits: sending ".Length..^frame.Length]));
+
         // A splitscreen player joining and leaving keeps the pass set, so the graph is not rebuilt.
         var version = renderer.Graph.Version;
         renderer.RemoveView(renderer.AddView(new Camera { Position = front.Position }, new ViewArea(0, 0, 0.25f, 0.25f)));
@@ -611,7 +633,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
                 .Use(tables.Aerial, ResourceAccess.TransferSource)
                 .KeepAlive();
             host.Client.RunFrame();
-            renderer.Gpu.Device.WaitIdle();
+            renderer.Gpu.WaitIdle();
             renderer.Graph.Remove(pass);
             return tables.Harmonics();
         }
@@ -1000,6 +1022,42 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
         Assert.Equal(dark, Shown(), 1e-9);
 
+        // An Effect's light that shines upwards alone, as coals do, leaves the ground beneath it dark.
+        foreach (var cone in (float[])[0, 1.5f])
+        {
+            var recipe = new EffectRecipe
+            {
+                Parts = [new("unseen") { Births = Births.Lasting(1) }],
+                Lights = [new(Candela: 10, Reach: 20) { Height = 1, Cone = cone, CastsShadows = false }],
+            };
+            var coals = renderer.AddEffect(recipe, new UniversePosition(zone, new double3(0, 0, 0)));
+            coals.Up = new double3(0, 1, 0);
+            Assert.InRange((Shown() - dark) / (0.5 / Math.PI * 10), cone > 0 ? -1e-6 : 0.9, cone > 0 ? 1e-6 : 1.1);
+            Assert.True(renderer.RemoveEffect(coals));
+        }
+
+        Assert.Equal(dark, Shown(), 1e-9);
+
+        // A plate that glows by itself shows its cd/m² where the picture is exposed for it, and what it is changed to while it is drawn.
+        // Seen from a night it is held as a flame is, so ten times the glow shows hardly brighter and stays red:
+        // unheld it would run to white.
+        var embers = new Material { BaseColor = new float4(0, 0, 0, 1), Metallic = 1, Emissive = Red(1) };
+        var plate = renderer.AddMesh(renderer.CreateMesh(vertices, indices, [], embers), new UniversePosition(zone, new double3(0, 0, 0)));
+        Assert.Equal(1, Shown(), 0.03);
+        embers.Emissive = Red(0.5f);
+        Assert.Equal(0.5, Shown(), 0.015);
+        renderer.Exposure = new Exposure(-6);
+        embers.Emissive = Red(10);
+        var ten = Shown();
+        embers.Emissive = Red(100);
+        var hundred = Shown();
+        TestContext.Current.TestOutputHelper?.WriteLine($"10 and 100 cd/m² from the dark: held to {ten:E3} and {hundred:E3}");
+        Assert.InRange(hundred / ten, 1.1, 1.5);
+        embers.Emissive = default;
+        Assert.InRange(Shown(), 0, dark);
+        Assert.True(renderer.RemoveMesh(plate));
+        renderer.Exposure = new Exposure(4);
+
         // A lamp on the other side of the planet, or one that is out, doesn't touch the exposure of the night here, though
         // it is the darkest a night can be; the torch does.
         renderer.AutoExposure = new AutoExposure { MinEv100 = -30, LightAdaptationSpeed = 1e6, DarkAdaptationSpeed = 1e6 };
@@ -1032,6 +1090,9 @@ public sealed unsafe class AtmosphereTests : IDisposable
             readback.Capture(host);
             return AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
         }
+
+        // The colour of coals, this many cd/m² bright.
+        static float3 Red(float luminance) => new float3(1, 0.15f, 0) * (luminance / (0.2126f + (0.7152f * 0.15f)));
     }
 
     // An Effect in the picture: what glows shows its cd/m² in the middle and adds to what is behind it; what hides does; a wall before
@@ -1249,9 +1310,10 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.All(rows, row => Assert.Equal(1, row.Light / row.ExpectedLight, 0.05));
         Assert.All(rows, row => Assert.Equal(row.ExpectedThrough, row.Through, 0.02));
 
-        // From orbit: two patches 400 m across with their tops on the ground, 600 m apart, the second giving its own light. A black metal reflects nothing.
+        // From orbit: two patches 400 m across with their tops on the ground, 600 m apart, the second giving its own light, too
+        // little for its colour to be held. A black metal reflects nothing.
         const double Height = 400_000;
-        const double Glow = 5_000;
+        const double Glow = 500;
         for (var s = 0; s < 2; s++)
         {
             var glowing = new Material { BaseColor = new float4(0, 0, 0, 1), Metallic = 1, Emissive = new float3((float)(s * Glow)) };
@@ -1393,7 +1455,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var held = Allocated(renderer.Gpu);
         renderer.Settings = renderer.Settings with { Mist = MistQuality.Off };
         host.Client.RunFrame();
-        const long Grids = 3L * 160 * 90 * 64 * 8;
+        const long Grids = 4L * 160 * 90 * 64 * 8;
         Assert.True(held - Allocated(renderer.Gpu) >= Grids, $"Switched off, the mist gave {held - Allocated(renderer.Gpu)} bytes back, not its grids' {Grids}.");
         Assert.DoesNotContain(renderer.Plan.Passes, p => p.Pass.Name.StartsWith("mist", StringComparison.Ordinal));
         renderer.Settings = renderer.Settings with { TemporalAa = true, RenderScale = 0.5f };
@@ -1409,6 +1471,100 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(shaded > 2 * none, $"In the shadow the sky lights the mist to {shaded}, against {none} without it.");
         Assert.True(shaded < 0.8 * lit, $"The mist shows {shaded} in the block's shadow and {lit} in the sun: no shaft.");
         Assert.InRange(followed / shaded, 0.9, 1.1);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // A lamp glows in the mist of a dark night: before a black wall, on a line that passes it 3 m off, the air shows what it scatters of the
+    // lamp's light, by strength, distance and angle, within 5%. A block beside the lamp takes the light from the air behind it: a dark
+    // shaft, and a lamp with a beam glows only in it. Seen by an eye set for the night the glow is held as the lit ground is. A layer may take twice the light or none, and a lamp
+    // that goes out takes its glow with it at once, though the mist's other light follows over many Frames.
+    [Fact]
+    public void A_lamp_glows_in_the_mist_and_a_block_beside_it_cuts_a_shaft()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(128, 128);
+        using var host = Start(nameof(AtmosphereTests) + " lamp in mist", folder, size);
+        var renderer = host.Game.Rendering;
+        var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.Light = new DirectionalLight(zone, new double3(0, -1, 0), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(6);
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.High, TemporalAa = true };
+        var mist = new MistLayer(0.01, 10_000, 0);
+        atmosphere.Mist = mist;
+        var (vertices, indices) = ViewTests.Cube();
+        var cube = renderer.CreateMesh(vertices, indices);
+        var wall = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, 0, -80)));
+        wall.Scale = 100;
+        wall.Albedo = default;
+        var block = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, 50, 0)));
+        block.Scale = 1.5f;
+        block.Albedo = default;
+        renderer.AddView(new Camera { Position = new UniversePosition(zone, new double3(0, 4, 0)) });
+        renderer.ViewPass!.LocalShadowOverride = new LocalShadowSettings(1, 256, 4, OnlyStanding: false, Faces: 6, CasterLevels: false, FadeSeconds: 0);
+        using var readback = new SceneReadback(renderer, size);
+        double Air(int settle = 4)
+        {
+            readback.Capture(host, settle);
+            return AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
+        }
+
+        var dark = Air(40);
+        var lamp = renderer.AddLight(new UniversePosition(zone, new double3(3, 4, -10)));
+        (lamp.Candela, lamp.Reach) = (100, 40);
+        var glow = Air() - dark;
+        var expected = MistTests.FineGlow(0.01, 10, 3, 40, 30, mist.LocalLightsNear) * lamp.Candela;
+        // The block's near face, 0.75 m from the lamp and 1.5 m wide, hides the air up to 45° to both sides.
+        block.Position = new UniversePosition(zone, new double3(1.5, 4, -10));
+        var shaft = Air() - dark;
+        var expectedShaft = MistTests.FineGlow(0.01, 10, 3, 40, 30, mist.LocalLightsNear, shaded: 3) * lamp.Candela;
+        block.Position = new UniversePosition(zone, new double3(0, 50, 0));
+
+        // A lamp with a beam: across the line it lights the same air, but only where the beam passes; turned away it lights none of it.
+        lamp.Cone = new LightCone(new double3(-1, 0, 0), 0.6, 0.7);
+        var beam = Air() - dark;
+        lamp.Cone = new LightCone(new double3(1, 0, 0), 0.6, 0.7);
+        var away = Air() - dark;
+        lamp.Cone = null;
+
+        atmosphere.Mist = mist with { LocalLights = 2 };
+        var twice = Air() - dark;
+        atmosphere.Mist = mist with { LocalLights = 0 };
+        var none = Air() - dark;
+        atmosphere.Mist = mist;
+
+        // At EV100 -4 the glow lies some four stops over Middle Grey.
+        renderer.Exposure = new Exposure(-4);
+        var start = 0.18f * MathF.Pow(2, (float)renderer.PostEffects.HoldColorStops);
+        var held = Air();
+        var expectedHeld = OutputColor.HoldColor(new float3((float)(expected * renderer.Exposure.Scale)), start).X / renderer.Exposure.Scale;
+        renderer.Exposure = new Exposure(6);
+
+        // Without mist, as at every Quality below Ultra, the lamp costs neither a grid nor a dispatch.
+        var bytes = Allocated(renderer.Gpu);
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.Off };
+        Air();
+        const long Grids = 4L * 160 * 90 * 128 * 8;
+        Assert.True(bytes - Allocated(renderer.Gpu) >= Grids, $"Switched off beside a lamp, the mist gave {bytes - Allocated(renderer.Gpu)} bytes back, not its grids' {Grids}.");
+        Assert.DoesNotContain(renderer.Plan.Passes, p => p.Pass.Name.StartsWith("mist", StringComparison.Ordinal));
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.High };
+        Air(40);
+        Assert.True(renderer.RemoveLight(lamp));
+        var gone = Air(1) - dark;
+
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"beside the lamp {glow:E3} cd/m², expected {expected:E3}, {shaft:E3} behind the block, expected {expectedShaft:E3}, {dark:E3} without the lamp; {held:E3} at night, expected {expectedHeld:E3}; {beam:E3} from a beam across, {away:E3} from one turned away, {twice:E3} at twice the light, {none:E3} at none, {gone:E3} once it is out");
+        Assert.Equal(1, glow / expected, 0.05);
+        Assert.Equal(1, shaft / expectedShaft, 0.1);
+        Assert.True(expectedShaft < 0.75 * expected, "The block hides too little of the air to test.");
+        Assert.InRange(beam / glow, 0.2, 0.95);
+        Assert.InRange(away / glow, -0.01, 0.01);
+        Assert.Equal(2, twice / glow, 0.05);
+
+        // The black wall has a sheen of the lamp, mist or not.
+        Assert.InRange(none / glow, -0.01, 0.02);
+        Assert.True(expected > 1.5 * expectedHeld, "The glow is too dim to be held.");
+        Assert.Equal(1, held / expectedHeld, 0.1);
+        Assert.InRange(gone / glow, -0.01, 0.2);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
@@ -1621,7 +1777,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
 
             var pass = _renderer.Graph.AddPass("scene readback", RenderPhase.Capture, Record, this).Use(Scene, ResourceAccess.TransferSource).KeepAlive();
             host.Client.RunFrame();
-            _renderer.Gpu.Device.WaitIdle();
+            _renderer.Gpu.WaitIdle();
             _renderer.Graph.Remove(pass);
             _buffer.Invalidate();
         }
@@ -1707,7 +1863,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         {
             var pass = _renderer.Graph.AddPass("cloud readback", RenderPhase.Capture, Record, this).KeepAlive();
             host.Client.RunFrame();
-            _renderer.Gpu.Device.WaitIdle();
+            _renderer.Gpu.WaitIdle();
             _renderer.Graph.Remove(pass);
             _buffer.Invalidate();
         }

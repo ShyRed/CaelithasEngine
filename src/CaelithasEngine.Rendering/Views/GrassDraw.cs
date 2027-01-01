@@ -159,6 +159,9 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     private const int GroundSamples = SurfaceChunk.Samples * SurfaceChunk.Samples;
     private const int GroundBytes = GroundSamples * 16;
+
+    // A Grass Contact this far above or below the ground still presses where the grass is lower or bare, in metres: a foot's own height, and what a step sinks or lifts it.
+    private const float LeastReach = 0.25f;
     private const int SliceBytes = FieldBytes + GroundBytes;
     private const int BladeBytes = GrassLists.BladeBytes;
     private const int CountWords = 33;
@@ -169,7 +172,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private readonly ViewContent _content;
-    private readonly VkShaderModule[] _modules = new VkShaderModule[ShadingPreset.All.Length];
+    private readonly PipelineShader[] _modules = new PipelineShader[ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
 
     private readonly MaterialTable _materials;
@@ -250,13 +253,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             for (var i = 0; i < _modules.Length; i++)
             {
-                fixed (byte* code = shaders[i].Spirv.Span)
-                {
-                    var info = new VkShaderModuleCreateInfo { CodeSize = (Brutal.ByteSize64)shaders[i].Spirv.Length, Code = (int*)code };
-                    VkShaderModule module;
-                    GpuDevice.Check(vk.vkCreateShaderModule.Invoke(handle, &info, null, &module), "vkCreateShaderModule");
-                    _modules[i] = module;
-                }
+                _modules[i] = new PipelineShader(_device, shaders[i]);
             }
 
             _shadowSetLayout = ShadowMaps.CreateSetLayout(_device);
@@ -515,6 +512,47 @@ internal sealed unsafe class GrassDraw : IDisposable
         _arrived.Clear();
     }
 
+    // Whether a place, from the centre of a body in its axes, is in the grass or near enough to press it: no farther above or below the ground than the blades are high there. It is the ground the blades stand
+    // on, from the CPU copy they were uploaded from, which is also what Characters stand on. Where no grass draws nothing is there to tell, and it is let through.
+    [HotPath]
+    public bool Reaches(UniversePosition centre, double3 place)
+    {
+        var distance = Math.Sqrt((place.X * place.X) + (place.Y * place.Y) + (place.Z * place.Z));
+        if (!(distance > 0))
+        {
+            return false;
+        }
+
+        var direction = place * (1 / distance);
+        var face = CubeSphere.FaceOf(direction, out var s, out var t);
+        foreach (var slice in _drawn)
+        {
+            var node = slice.Node;
+            if (node.Face != face || slice.Layer!.Centre != centre)
+            {
+                continue;
+            }
+
+            // Where it is on the Node, in quads.
+            var side = (double)(1L << node.Level);
+            var (x, y) = (((s * side) - node.X) * SurfaceChunk.Quads, ((t * side) - node.Y) * SurfaceChunk.Quads);
+            if (x < 0 || y < 0 || x > SurfaceChunk.Quads || y > SurfaceChunk.Quads)
+            {
+                continue;
+            }
+
+            var (i, j) = (Math.Min((int)x, SurfaceChunk.Quads - 1), Math.Min((int)y, SurfaceChunk.Quads - 1));
+            var points = MemoryMarshal.Cast<byte, float4>(slice.Staged.AsSpan(FieldBytes, GroundBytes));
+            var at = (j * SurfaceChunk.Samples) + i;
+            var ground = BladePlacement.OnQuad(points[at].XYZ, points[at + 1].XYZ, points[at + SurfaceChunk.Samples].XYZ, points[at + SurfaceChunk.Samples + 1].XYZ, (float)(x - i), (float)(y - j));
+            var above = ((place.X - slice.Offset.X - ground.X) * direction.X) + ((place.Y - slice.Offset.Y - ground.Y) * direction.Y) + ((place.Z - slice.Offset.Z - ground.Z) * direction.Z);
+            BladePlacement.Texel(MemoryMarshal.Cast<byte, uint2>(slice.Staged.AsSpan(0, FieldBytes)), (float)x * BladePlacement.TileTexels, (float)y * BladePlacement.TileTexels, out _, out var height);
+            return Math.Abs(above) <= Math.Max(height, LeastReach);
+        }
+
+        return true;
+    }
+
     // In the Views pass's Prepare, once the groups' rows are known: the node table, and the gust field's offset from
     // the wind clock. meshCount is the GroupView table's first group row.
     [HotPath]
@@ -543,6 +581,7 @@ internal sealed unsafe class GrassDraw : IDisposable
                 Up = new float4(slice.Up, arrival),
                 East = new float4(slice.East, 0),
             };
+            _gpu.CheckAddresses(_nodeRecords[_nodeCount - 1]);
         }
     }
 
@@ -596,7 +635,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     public void Record(VkCommandBuffer commands, int slot, int view, in GrassInputs inputs, VkDescriptorSet pyramid, VkDescriptorSet shadows)
     {
         var frame = PrepareFrame(slot, view, inputs);
-        var push = PushFor(frame, view, inputs);
+        var push = PushFor(frame, slot, view, inputs);
         ref var table = ref _device.PInvoke;
         if (_barrierFrame != _frame)
         {
@@ -615,6 +654,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         sets[1] = shadows;
         sets[2] = pyramid;
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 3, sets, 0, null);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _tiles);
         table.vkCmdDispatch.Invoke(commands, _nodeCount * TilesPerNode / 64, 1, 1);
@@ -658,13 +698,14 @@ internal sealed unsafe class GrassDraw : IDisposable
     public void Draw(VkCommandBuffer commands, int slot, int view, in GrassInputs inputs, VkDescriptorSet shadows, ShadingPreset preset, bool prepass)
     {
         var frame = _frames[slot];
-        var push = PushFor(frame, view, inputs);
+        var push = PushFor(frame, slot, view, inputs);
         ref var table = ref _device.PInvoke;
         var drawSets = stackalloc VkDescriptorSet[2];
         drawSets[0] = _materials.Set(slot);
         drawSets[1] = shadows;
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 2, drawSets, 0, null);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[(preset.Index * 2) + (prepass ? 1 : 0)]);
+        _gpu.CheckAddresses(push);
         table.vkCmdPushConstants.Invoke(commands, _layout, AllStages, 0, sizeof(Push), &push);
 
         table.vkCmdBindIndexBuffer.Invoke(commands, _indices.Handle, (Brutal.ByteSize64)(ulong)_indexStart, VkIndexType.UInt16);
@@ -823,24 +864,28 @@ internal sealed unsafe class GrassDraw : IDisposable
         var d = Distances;
         var c = Cards;
         var lay = _content.Interaction?.Current ?? default;
-        *settings = new ViewRecord
+        var isPressed = lay.Now != 0;
+        var hasBefore = isPressed && (!inputs.Follows || lay.HasBefore);
+        var record = new ViewRecord
         {
             Distances = new float4(d.Rho0, d.Full, d.Knee, d.Far),
             Cards = new float4(c.FlowerRho, c.LeafRho, c.FlowerFar, c.LeafFar),
-            Atlas = new uint4(_atlasRow, 0, 0, 0),
+            Atlas = new uint4(_atlasRow, hasBefore ? 1u : 0u, GustsFor(slot, view).Gusts != _gpu.Zeros ? 1u : 0u, 0),
             LayEast = lay.East,
             LayNorth = lay.North,
             LayShift = inputs.Follows ? lay.Shift : new int4(lay.Shift.X, lay.Shift.Y, 0, 0),
             LayLive = lay.Live,
             LayLiveBefore = inputs.Follows ? lay.LiveBefore : lay.Live,
-            LayNow = lay.Now,
-            LayBefore = inputs.Follows ? lay.Before : lay.Now,
+            LayNow = isPressed ? lay.Now : _content.Interaction!.AnyField,
+            LayBefore = !isPressed ? _content.Interaction!.AnyField : inputs.Follows ? lay.Before : lay.Now,
             Planes = inputs.Planes,
             Wind = new float4((float)_content.Gusts.Offset, 0, (float)_content.Gusts.LastOffset, 0),
             WindAxes = new float4(axes, (float)(1 / GrassWind.Cell)),
             WindAxisY = new float4(axisY, (float)place.X),
             WindCamera = new float4((float)place.Y, 0, (float)last.X, (float)last.Y),
         };
+        _gpu.CheckAddresses(record);
+        *settings = record;
 
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Nodes.Memory, default, (Brutal.ByteSize)(nuint)frame.Nodes.Bytes), "vmaFlushAllocation");
         GpuDevice.Check(_gpu.Allocator.FlushAllocation(frame.Settings.Memory, default, (Brutal.ByteSize)(nuint)frame.Settings.Bytes), "vmaFlushAllocation");
@@ -853,9 +898,15 @@ internal sealed unsafe class GrassDraw : IDisposable
         return w < 0 ? w + GrassWind.Period : w;
     }
 
+    // Where a View's gusts are. While the game hands in no air, which its row tells the shader (GrassView.atlas): zeros for the header, which holds no
+    // address, and for the 128 KB of texels a buffer that is as large.
+    private (ulong Gusts, ulong Texels) GustsFor(int slot, int view) =>
+        _content is { Air: not null, GustMaps: { } maps } && maps.AddressOf(view, slot) is { Header: not 0 } map ? map : (_gpu.Zeros, _content.Interaction!.AnyField);
+
     // The shared lists for this Frame's Quality, the slot's counts, settings and node table.
-    private Push PushFor(Frame frame, int view, in GrassInputs inputs)
+    private Push PushFor(Frame frame, int slot, int view, in GrassInputs inputs)
     {
+        var (gusts, texels) = GustsFor(slot, view);
         var sizes = _lists.Sizes;
         return new Push
         {
@@ -877,6 +928,8 @@ internal sealed unsafe class GrassDraw : IDisposable
             StemmedFirst = (uint)(sizes.Near + sizes.Far),
             QuadCapacity = (uint)sizes.Quads,
             QuadFirst = (uint)(sizes.Near + sizes.Far + sizes.Stemmed),
+            Gusts = gusts,
+            GustTexels = texels,
         };
     }
 
@@ -906,12 +959,10 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             var info = new VkComputePipelineCreateInfo
             {
-                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Module = _modules[0], Name = name },
+                Stage = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.ComputeBit, Name = name },
                 Layout = _layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateComputePipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateComputePipelines");
-            return pipeline;
+            return _modules[0].CreateCompute(cache, info);
         }
     }
 
@@ -941,7 +992,7 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     // As the foliage's pipelines: double-sided, the pre-pass writing depth, normal, material and motion, the shading
     // testing depth EQUAL and writing colour alone.
-    private VkPipeline CreateDraw(VkPipelineCache cache, VkShaderModule module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass, VkPipelineLayout layout)
+    private VkPipeline CreateDraw(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, bool prepass, VkPipelineLayout layout)
     {
         fixed (byte* vertex = vertexName)
         fixed (byte* fragment = fragmentName)
@@ -950,8 +1001,8 @@ internal sealed unsafe class GrassDraw : IDisposable
             var entry = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
             var specialization = new VkSpecializationInfo { MapEntryCount = 1, MapEntries = &entry, DataSize = (Brutal.ByteSize64)sizeof(uint), Data = &presetValue };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
-            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Module = module, Name = vertex, SpecializationInfo = &specialization };
-            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Module = module, Name = fragment, SpecializationInfo = &specialization };
+            stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex, SpecializationInfo = &specialization };
+            stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment, SpecializationInfo = &specialization };
             var vertexInput = new VkPipelineVertexInputStateCreateInfo();
             var assembly = new VkPipelineInputAssemblyStateCreateInfo { Topology = VkPrimitiveTopology.TriangleList };
             var viewport = new VkPipelineViewportStateCreateInfo { ViewportCount = 1, ScissorCount = 1 };
@@ -1016,9 +1067,7 @@ internal sealed unsafe class GrassDraw : IDisposable
                 DynamicState = &dynamic,
                 Layout = layout,
             };
-            VkPipeline pipeline;
-            GpuDevice.Check(_device.PInvoke.vkCreateGraphicsPipelines.Invoke(_device.Handle, cache, 1, &info, null, &pipeline), "vkCreateGraphicsPipelines");
-            return pipeline;
+            return module.CreateGraphics(cache, info);
         }
     }
 
@@ -1115,13 +1164,6 @@ internal sealed unsafe class GrassDraw : IDisposable
             table.vkDestroyDescriptorSetLayout.Invoke(handle, _shadowSetLayout, null);
         }
 
-        foreach (var module in _modules)
-        {
-            if (!module.IsNull())
-            {
-                table.vkDestroyShaderModule.Invoke(handle, module, null);
-            }
-        }
     }
 
     internal enum SliceState
@@ -1191,7 +1233,7 @@ internal sealed unsafe class GrassDraw : IDisposable
 
     // grass.slang's GrassNode, 64 bytes.
     [StructLayout(LayoutKind.Sequential)]
-    private struct NodeRecord
+    private struct NodeRecord : IAddressRecord
     {
         public ulong Field;
         public ulong Ground;
@@ -1200,11 +1242,15 @@ internal sealed unsafe class GrassDraw : IDisposable
         public float2 Place;
         public float4 Up;
         public float4 East;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(Field) ? nameof(Field) :
+            GpuDevice.IsNull(Ground) ? nameof(Ground) : null;
     }
 
     // grass.slang's GrassView, 224 bytes.
     [StructLayout(LayoutKind.Sequential)]
-    private struct ViewRecord
+    private struct ViewRecord : IAddressRecord
     {
         public float4 Distances;
         public float4 Planes;
@@ -1221,11 +1267,15 @@ internal sealed unsafe class GrassDraw : IDisposable
         public int4 LayLiveBefore;
         public ulong LayNow;
         public ulong LayBefore;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(LayNow) ? nameof(LayNow) :
+            GpuDevice.IsNull(LayBefore) ? nameof(LayBefore) : null;
     }
 
     // grass.slang's push constants.
     [StructLayout(LayoutKind.Sequential)]
-    private struct Push
+    private struct Push : IAddressRecord
     {
         public ulong View;
         public ulong Groups;
@@ -1245,6 +1295,19 @@ internal sealed unsafe class GrassDraw : IDisposable
         public uint StemmedFirst;
         public uint QuadCapacity;
         public uint QuadFirst;
+        public ulong Gusts;
+        public ulong GustTexels;
+
+        public readonly string? WrongAddress(ulong zeros) =>
+            GpuDevice.IsNull(View) ? nameof(View) :
+            GpuDevice.IsNull(Groups) ? nameof(Groups) :
+            GpuDevice.IsNull(Nodes) ? nameof(Nodes) :
+            GpuDevice.IsNull(Items) || Items == zeros ? nameof(Items) :
+            GpuDevice.IsNull(Blades) || Blades == zeros ? nameof(Blades) :
+            GpuDevice.IsNull(Counts) || Counts == zeros ? nameof(Counts) :
+            GpuDevice.IsNull(Settings) ? nameof(Settings) :
+            GpuDevice.IsNull(Gusts) ? nameof(Gusts) :
+            GpuDevice.IsNull(GustTexels) ? nameof(GustTexels) : null;
     }
 }
 

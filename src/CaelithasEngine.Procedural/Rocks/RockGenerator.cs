@@ -16,8 +16,8 @@ namespace CaelithasEngine.Procedural.Rocks;
 /// <remarks>
 /// <para>
 /// Stages: sample the field on a grid sized so the raw mesh has about 1.3 times Level 0's budget; mesh it with
-/// surface nets, keeping the largest piece, and mesh a shifted grid again if a handle thinner than a cell left it
-/// non-manifold; simplify it to Level 0; move Level 0's vertices onto the surface by two Newton steps along the field's
+/// surface nets, keeping the largest piece, and mesh a shifted grid again, in the end with calmer noise, if a handle thinner than
+/// a cell left it non-manifold; simplify it to Level 0; move Level 0's vertices onto the surface by two Newton steps along the field's
 /// gradient, and take normals and masks there; simplify Levels 1 to 3 from Level 0 with a growing absolute error, so
 /// errors do not add up. After each simplification, folds (two triangles on the same vertices) are dropped and the
 /// level is checked closed; one that is not is simplified again to 90% and 80% of its budget, then replaced by a convex
@@ -64,6 +64,9 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
 
     /// <inheritdoc/>
     public override int Version => GameplayVersion;
+
+    /// <inheritdoc/>
+    public override int LookRevision => 1; // no level is pressed flat
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">A parameter is outside its range.</exception>
@@ -201,6 +204,9 @@ public sealed class RockGenerator : Generator<RockRecipe, MeshBundle>
     // The Recipe's field, calmed from the third try on.
     private readonly struct RockSource(RockRecipe recipe, RockField field) : IShapeSource<RockField>
     {
+        // The last four, with less and less noise, are for the one rock in a few hundred thin, rough ones that four leave open.
+        public int Attempts => 2 * SurfaceMesher.MaxAttempts;
+
         public RockField At(int attempt) => attempt < 2 ? field : new RockField(recipe, calm: attempt - 1);
 
         public override string ToString() => $"Rock {recipe.Seed}";

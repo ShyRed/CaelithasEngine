@@ -3,6 +3,7 @@ using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Rendering.Devices;
+using CaelithasEngine.Rendering.Shaders;
 
 namespace CaelithasEngine.Rendering.Views;
 
@@ -106,13 +107,7 @@ internal sealed unsafe partial class ViewPass
         if (samples != _samples || _content.PlainImpostors != _plainImpostors)
         {
             _gpu.WaitIdle();
-            DestroyDrawPipelines();
-            DestroyImpostorPipelines();
-            _samples = samples;
-            _plainImpostors = _content.PlainImpostors;
-            CreateDrawPipelines();
-            CreateImpostorPipelines();
-            _edges!.UseSamples(_cache, samples);
+            RemakePipelines(samples, _content.PlainImpostors);
             DestroyMultisampled();
         }
 
@@ -122,6 +117,25 @@ internal sealed unsafe partial class ViewPass
         _content.Terrain?.UseClasses(_cache);
         _content.Terrain?.UseFineLight(_cache, _content.FineLight);
         _content.Grass?.UseSamples(_cache, samples);
+    }
+
+    private void RemakePipelines(VkSampleCountFlags samples, bool plainImpostors)
+    {
+        DestroyDrawPipelines();
+        DestroyImpostorPipelines();
+        (_samples, _plainImpostors) = (samples, plainImpostors);
+        CreateDrawPipelines();
+        CreateImpostorPipelines();
+        _edges!.UseSamples(_cache, samples);
+    }
+
+    // For tests (Renderer.MakeEveryPipeline): the posed meshes', and those of the other samples per pixel and the other kind of Impostors, before what is set.
+    internal void MakeEveryPipeline(CompiledShader posing)
+    {
+        AddPosing(posing);
+        var (samples, plain) = (_samples, _plainImpostors);
+        RemakePipelines(SamplesFor(samples == VkSampleCountFlags._1Bit ? Msaa.X4 : Msaa.Off), !plain);
+        RemakePipelines(samples, plain);
     }
 
     // While recording: the multisampled targets at the Scene Target's size, made again when it or the samples change,

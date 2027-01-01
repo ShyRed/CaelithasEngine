@@ -17,19 +17,31 @@ internal sealed class RunLogWriter
     private readonly long _partBytes;
     private readonly AutoResetEvent _wake = new(initialState: false);
     private readonly Thread _thread;
+    private readonly Action _leave;
+    private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private FileStream? _file;
     private long _fileBytes;
     private int _part = 1;
     private bool _atLineStart = true;
     private long _dropped;
     private long _reportedDropped;
+
+    // How often FlushToDisk was asked for, and up to which of them the disk has it.
+    private long _diskAsked;
+    private long _diskDone;
     private volatile bool _closing;
 
-    public RunLogWriter(RunRecord record, RunLogFolder folder, string stem, long maxBytes)
+    /// <param name="record">Whose ring to empty.</param>
+    /// <param name="folder">Where the log file goes.</param>
+    /// <param name="stem">What the run's files start with.</param>
+    /// <param name="maxBytes">The most the log may take.</param>
+    /// <param name="leave">Called once, on the writer's thread, when it reads the record no more.</param>
+    public RunLogWriter(RunRecord record, RunLogFolder folder, string stem, long maxBytes, Action leave)
     {
         _record = record;
         _folder = folder;
         _stem = stem;
+        _leave = leave;
         _partBytes = Math.Max(4096, maxBytes / Parts);
         _file = Open(folder.LogFile(stem));
         _thread = new Thread(Run) { IsBackground = true, Name = "Run Log", Priority = ThreadPriority.BelowNormal };
@@ -53,12 +65,25 @@ internal sealed class RunLogWriter
         }
     }
 
-    /// <summary>Writes what is left and closes the file. False when the disk took too long: the thread may still read the ring.</summary>
-    public bool Close(TimeSpan limit)
+    /// <summary>As <see cref="Flush"/>, and the operating system has put the file on the disk too.</summary>
+    public void FlushToDisk()
     {
+        var asked = Interlocked.Increment(ref _diskAsked);
+        _wake.Set();
+        for (var i = 0; i < 1000 && Volatile.Read(ref _diskDone) < asked; i++)
+        {
+            Thread.Sleep(1);
+        }
+    }
+
+    /// <summary>Writes what is left and closes the file, on the writer's thread. The task ends when that is done.</summary>
+    public Task Close()
+    {
+        // Whoever closes waits, so it no longer runs below what else the computer is busy with: that held a stop up for its whole limit.
+        _thread.Priority = ThreadPriority.Normal;
         _closing = true;
         _wake.Set();
-        return _thread.Join(limit);
+        return _done.Task;
     }
 
     // No buffer: each write goes to the operating system, which keeps it when the process dies.
@@ -70,10 +95,19 @@ internal sealed class RunLogWriter
         {
             _wake.WaitOne();
             var closing = _closing;
+            var asked = Volatile.Read(ref _diskAsked);
             Drain();
+            if (asked != _diskDone)
+            {
+                Sync();
+                Volatile.Write(ref _diskDone, asked);
+            }
+
             if (closing)
             {
                 _file?.Dispose();
+                _leave();
+                _done.SetResult();
                 return;
             }
         }
@@ -131,6 +165,20 @@ internal sealed class RunLogWriter
         }
     }
 
+    // What the operating system still holds of the file goes to the disk: a computer that goes down keeps only that.
+    private void Sync()
+    {
+        try
+        {
+            _file?.Flush(flushToDisk: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _file?.Dispose();
+            _file = null;
+        }
+    }
+
     // How much of the text this part takes: whole lines up to its size, and at least one, or the rest of one the ring's edge
     // cut in two. 0 when the next part's turn has come.
     private int Fitting(ReadOnlySpan<byte> text)
@@ -160,7 +208,8 @@ internal sealed class RunLogWriter
             return;
         }
 
-        _file.Dispose();
+        Sync();
+        _file?.Dispose();
         _part++;
         _file = Open(_folder.LogFile(_stem, _part));
         if (_part - (Parts - 1) > 1)

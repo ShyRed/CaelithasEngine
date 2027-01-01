@@ -4,7 +4,7 @@ using System.Globalization;
 namespace CaelithasKingdoms.Game;
 
 // What the player does at set times while a clip or a measurement runs: --tour 3:go,7:down:15,26:home. Seconds from its start, then
-// go (to the world asked for last), down with the seconds the way takes, land (at once) or home.
+// go (to the world asked for last), down with the seconds the way takes, land (at once) or home; or use, as the key for using things.
 internal sealed record Tour(ImmutableArray<(double At, string What, double Seconds)> Steps)
 {
     private double _time;
@@ -20,11 +20,11 @@ internal sealed record Tour(ImmutableArray<(double At, string What, double Secon
             var takes = 0.0;
             if (words.Length is < 2 or > 3
                 || !double.TryParse(words[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var at) || !(at >= last)
-                || words[1] is not ("go" or "down" or "land" or "home")
+                || words[1] is not ("go" or "down" or "land" or "home" or "use")
                 || (words.Length == 3) != (words[1] == "down")
                 || (words.Length == 3 && !(double.TryParse(words[2], NumberStyles.Float, CultureInfo.InvariantCulture, out takes) && takes is >= 1 and <= 600)))
             {
-                throw new ArgumentException($"--tour needs times in seconds, each with go, down and its seconds, land or home, such as --tour 3:go,7:down:15,26:home, not '{part}'.", nameof(value));
+                throw new ArgumentException($"--tour needs times in seconds, each with go, down and its seconds, land, home or use, such as --tour 3:go,7:down:15,26:home, not '{part}'.", nameof(value));
             }
 
             steps.Add((at, words[1], takes));
@@ -48,6 +48,9 @@ internal sealed record Tour(ImmutableArray<(double At, string What, double Secon
                     break;
                 case "down":
                     scene.Descend(seconds);
+                    break;
+                case "use":
+                    scene.Use();
                     break;
                 case "land":
                     scene.Land();

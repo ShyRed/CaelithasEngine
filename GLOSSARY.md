@@ -130,6 +130,14 @@ _Avoid_: crater count, planet age
 The rivers of an Orbital Body as smoothed curves with discharge, width and a water surface that never rises downstream, derived from the Body Map's drainage. One pure function carves them into Surface Chunks, so heights, collision and the liquid layer agree.
 _Avoid_: river mesh, river spline (alone), flow map (that is drawn)
 
+**Unevenness** (of rivers):
+How much a river's width changes along its way and its banks stray from an even line, as a share of what Earth's rivers do. Where it is wide it is shallow, so an uneven river has fords. At 0 it is a canal.
+_Avoid_: noise (of a bank), roughness (that is the ground's), wobble
+
+**Side Arm** (of a river):
+A part of a large river that leaves it and comes back some kilometres on, with a share of its water. The land between it and the main arm is an island. A river that comes from elsewhere is a side river.
+_Avoid_: branch (that joins and doesn't leave), channel, fork, delta (its arms don't come back)
+
 **Liquid Layer**:
 The liquid part of a Surface: at every direction the level it stands at, its Liquid Kind and its flow, or none. Liquid shows where the level is above the ground; the level itself goes on under dry land. Drawing, buoyancy and audio all read it (`ISurface.SampleLiquid`).
 _Avoid_: water level (alone), sea (that is one case)
@@ -155,15 +163,15 @@ One tiling texture, made once by a Generator, that tells where plants grow, how 
 _Avoid_: noise texture, detail map, splat map
 
 **Weather System**:
-One front, low or convective cell, placed on a seeded lattice with a fixed track and lifetime, so its state at any time is a closed-form function. Weather is the sum of the Weather Systems near a place, on top of its Climate.
+One low with its fronts, area of rain or convective cell, placed by the Seed in a ring of latitude that the wind carries round the body, with a fixed track and lifetime, so its state at any time is a closed-form function. Weather is the sum of the Weather Systems near a place, on top of its Climate.
 _Avoid_: storm (one kind of it), weather event, weather state
 
 **Weather Kind**:
-A family of Weather Systems a body can have, such as fronts and convective cells on an Earthlike body or dust storms on a Mars-like one. A body's Recipe lists its Weather Kinds.
+A family of Weather Systems a body can have, such as fronts and convective cells on an Earthlike body or dust storms on a Mars-like one. The Weather Recipe lists a body's.
 _Avoid_: weather type, weather preset
 
 **Weather Override**:
-A small replicated record that forces weather on an area for a time, such as a spell's storm: an area, ramps in and out, a Weather Kind and a strength. With lightning strikes, the only weather state that is sent.
+A small replicated record that forces weather on an area for a time, such as a spell's storm: an area, ramps in and out, and the wind, rain or temperature to set. With lightning strikes, the only weather state that is sent.
 _Avoid_: weather event, forced weather
 
 **Weather Map**:
@@ -308,6 +316,14 @@ _Avoid_: outline (the Anime preset's line), polygon, sketch
 **Sheet**:
 Rows and columns of triangles laid straight on a surface, with a thickness and hems if need be: a tunic, a banner, a helm, a bucket. For what is too thin for a Shape's grid. Not a Contact Sheet, which is a picture.
 _Avoid_: patch, cloth (that is what it may look like), shell, surface (that is what it is laid on)
+
+**Board**:
+A piece of timber sawn square: a bench's seat, a beam, a post, a door's board. `BoardGenerator` makes it; a round log or a split one is cut wood, `WoodGenerator`'s.
+_Avoid_: plank (one laid flat, in the sample), timber, lumber
+
+**Staff**:
+A long round shaft that stands on its foot, and what sits on it: a spear, a glaive, a paddle, or nothing on a walking staff. `StaffGenerator` makes it from its length, its head's outline and what is wound round it.
+_Avoid_: pole (a body's, or the way a knee points), weapon (a game's rule), polearm
 
 **Vessel**:
 A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
@@ -547,6 +563,10 @@ _Avoid_: shader, surface (a Surface is a body's ground), material instance
 **Parallax**:
 Short for parallax occlusion mapping: a Material's height map moves its other textures' coordinates to where the eye ray meets the height, near the eye only, with no depth written, so silhouettes, shadows and the Hi-Z pyramid keep the flat surface. Never on foliage.
 _Avoid_: displacement (that moves vertices), relief mapping, bump mapping
+
+**Gust**:
+What the wind of a second adds to its mean over some minutes: eddies that the wind carries along. A formula of place and time, so everybody who asks for one spot and second gets the same. Gusts pass in the seconds of who stands in them, not in Universe Time, which may run faster.
+_Avoid_: turbulence (as a name in code), squall
 
 **Wind**:
 The air moving through a Zone as the renderer sees it: a direction, a speed and how much it gusts. It sways every Foliage-kind mesh by its Wind Words and stiffness, in the Views and the nearest Shadow Cascade, and calms a mesh to still before its Impostor takes over.
@@ -837,8 +857,12 @@ Shapes a Human's body can be moved towards, all over the same base mesh, with a 
 _Avoid_: morphs, blend shapes, morph pack
 
 **Garment**:
-One piece of clothing in the order it is worn: a tunic, a hood, a helm. It is made for the body under it, hides what it covers, and bends with it.
+One piece of clothing in the order it is worn: a tunic, a hood, a boot. It is made for the body under it, hides what it covers, and bends with it. A helm is none: it is stiff, a mesh of its own on the head's bone.
 _Avoid_: outfit (that is all of them), cloth (a material), skin, proxy
+
+**Cloak**:
+A Garment that is held at the throat and hangs free from the shoulders on Linked Chains of its own. It is laid over all else that is worn, and is a mesh of its own.
+_Avoid_: cape (a short Cloak), mantle, coat (that has sleeves)
 
 **Stone Walker**:
 A Creature of 12 to 20 loose rocks on two, four or six legs. Every stone is rigid and hangs on one bone, so nothing bends. `StoneWalkerGenerator` makes it.
@@ -852,6 +876,22 @@ _Avoid_: archetype, species (that is what it is of), template
 The colours of an animal's fur as data: one all over, and zones on the parts of its Body Plan. Look only. `AnimalCoat` holds it.
 _Avoid_: skin (a Skin is a UI theme), pelt, livery
 
+**Crest**:
+A part of a Body Plan without bones that lies along another part and bends with it, such as a cropped mane on a neck. `AnimalCrest` says from where to where.
+_Avoid_: ridge (a landform), comb
+
+**Hair Plan**:
+Where long hair grows on an animal, how it lies and how it swings, tuft by tuft: a mane, a forelock, a tail, a fringe over a hoof. Look only and optional; the short hair all over is the Coat's. `HairPlan` holds it.
+_Avoid_: fur (that is the Coat), groom, hair card, wig
+
+**Tack**:
+What a body wears to be ridden, led or loaded: saddles, straps such as a girth or a bridle's, and lines such as reins. Look only and optional; where a rider sits comes out of it as a Seat.
+_Avoid_: gear, equipment, harness (that is for drawing something), armour
+
+**Tack Plan**:
+Which Tack there is and where it lies, as places on a body's parts and sizes in metres. Data that a game sets: one plan with other numbers fits a horse, a goat and a dragon. `TackPlan` holds it.
+_Avoid_: saddle config, attachment, socket
+
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
 _Avoid_: rig, armature
@@ -861,19 +901,31 @@ Where every bone of a Skeleton is in one Frame. Look only: it is worked out wher
 _Avoid_: animation state, keyframe
 
 **Clip**:
-A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size.
+A movement made in advance: how some bones, known by name, turn over a stretch of time. It holds no lengths, so it fits bodies of any size. Written in code, or cooked from what somebody recorded or animated.
 _Avoid_: animation (alone), motion, take
 
 **Pose Layer**:
 Some bones of a body, such as an arm, that play a Clip over what a gait or an earlier layer makes of them.
 _Avoid_: animation track, override, slot
 
+**Hand Pose**:
+How the fingers of a person's hand are held, counted from straight ones: relaxed, a loose fist, a grip, or closed round a pole that lies slantwise in the hand. It fits any body with fingers and becomes part of a Clip. `HandPose` holds it.
+_Avoid_: gesture, grasp, finger rig
+
 **Chain**:
 Bones that hang one on another and swing: each lags behind what it hangs on, falls, takes the wind and may be pulled back to its place in the pose. A rope, a tail and a strip of a banner are Chains.
 _Avoid_: spring bone, jiggle bone, dynamic bone, physics bone
 
+**Linked Chains**:
+Chains side by side that hold on to each other by threads across, which may slacken but not stretch, as the strips of one piece of cloth: a banner, a cloak.
+_Avoid_: cloth simulation, soft body, chain sheet (a Sheet is a mesh)
+
+**Held Chain**:
+A Chain whose other end is held too, on a bone or anywhere a game says: a rein in a hand, a rope on a ring. Slack it hangs, taut it is straight, and it never stretches.
+_Avoid_: rope constraint, tether, cable
+
 **Chain Plan**:
-Which bones of a body are Chains and how each joint swings: its pull back, drag, weight, mass, air and flutter. Data that a game sets.
+Which bones of a body are Chains, how each joint swings (its pull back, drag, weight, mass, air, flutter and radius) and which capsules on bones they bump against, its shapes. Data that a game sets.
 _Avoid_: spring settings, chain config
 
 **Posed Mesh**:
@@ -888,9 +940,21 @@ _Avoid_: skin weights, influences
 How a Creature's legs take turns: each leg's share of the stride, how long a foot stays down, how far a stride goes and how high a foot lifts. `GaitDriver` turns it and the way walked into a Pose.
 _Avoid_: walk cycle (it is no clip), locomotion
 
+**Stride Clips**:
+The Clips a body goes by, each one stride at a speed of its own: a walk, a run. The Gait stays the clock and places the feet, everything else is as recorded, mixed by how fast the body goes.
+_Avoid_: blend tree, blend space, locomotion set
+
+**Body State**:
+What a whole body does until a rule of the game's says otherwise: go by its gait, fall, land, sit; a door's is open or shut. One at a time, and no change jumps. `BodyStates` holds a body's.
+_Avoid_: animation state, state machine node
+
 **Reach**:
 A few bones of a body that bend so that their end gets to a place, over what gait and Pose Layers make of them: a muzzle in the grass, a palm on a door, a crane's hook at its load. A `ReachPlan` says which bones and with what.
 _Avoid_: IK target, look-at, effector
+
+**Rest Movement**:
+Something a body does by itself now and then while it has nothing better to do: an ear that turns, a flick of the tail, a hand through the hair. A `RestPlan` says which bones move, how and how often. For looks alone.
+_Avoid_: idle animation, fidget, tic
 
 **Steering**:
 How a body gets over open ground without running into anything: it takes the open way nearest to the one it wants, brakes in time and turns softly. It knows no goals. A `SteeringPlan` is one kind of body's room, speed and pushes.
@@ -900,17 +964,29 @@ _Avoid_: pathfinding (that finds a way round what is far off), navigation, locom
 Some bodies that keep together and do a few things in turn, each by what its nearest neighbours do. Nobody leads. Deer, people on a market place and stone walkers in company are Herds alike. A game makes one itself; a `HerdPlan` holds its numbers.
 _Avoid_: flock, crowd (that is people without number), group, boids
 
+**Shyness**:
+What frightens a Herd, and how: at which distances its members notice it, leave and flee, how fast something has to be to frighten them from farther off, and when they feel safe again. One for each kind of thing, such as a player or a dog.
+_Avoid_: aggro (that is the other way round), fear stat, flight distance (alone: that is one of its numbers)
+
 **Habit**:
 One thing the members of a Herd do for a while, such as grazing or walking on: a name, how long, how often and how fast. What it looks like is up to who draws them.
 _Avoid_: state, behaviour (alone), activity, animation
 
 **Physics Scene**:
-What holds the bodies of one Zone: collision ground, fixed things, Moving Bodies and Characters, near an origin of its own. A game makes one, or none.
+What holds the bodies of one Zone: collision ground, fixed things, Moving Bodies, Characters and Long Bodies, near an origin of its own. A game makes one, or none.
 _Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
 
 **Character**:
 A body that walks in a Physics Scene: an upright capsule that stands, steps, jumps, slides, wades and floats, whoever or whatever steers it. In lower case it is any person or creature of the story.
 _Avoid_: character controller, capsule, pawn
+
+**Long Body**:
+A body with a length and a heading that is steered in a Physics Scene: a Mount, a hand cart, a hull. It is told which way and how fast, goes only the way it faces, and turns only as far as there is room.
+_Avoid_: vehicle controller, long character, horse body
+
+**Will**:
+How much a Long Body looks out for itself, from 0 to 1: how far it leaves the way it is told, to get round something, and whether it brakes in time before what it can't cross. 0 does as it is told.
+_Avoid_: obedience, AI, autopilot
 
 **Moving Body**:
 What goes where the game says in a Physics Scene and pushes Characters out of its way: a Creature's trunk, a gate, a cart. Nothing pushes it back.
@@ -923,7 +999,7 @@ A Creature that a character can ride.
 A machine that a character can control: a cart, boat, plane or ship.
 
 **Seat**:
-A place on a Mount or Vehicle that a character can occupy, with its own controls and camera.
+A place that a character can occupy, on a Mount, a Vehicle or a thing such as a bench. On a Mount or Vehicle it can have controls and a camera of its own.
 
 **Dialogue**:
 A branching conversation with a non-player character, whether written or generated.
@@ -979,6 +1055,10 @@ _Avoid_: log (alone, when the file is meant), session log (a Session is multipla
 **Crash Report**:
 The text file beside a Run Log that says where a run went down: what happened, the last steps, the facts and the last log lines. The run writes it itself, or the next start does when the run died without a word.
 _Avoid_: crash dump, minidump (a snapshot of memory is something else)
+
+**Careful Submits**:
+A way to send a Frame to the GPU for the first draws of new shaders: one pass at a time, with a wait after each and its name in the Run Log before it. Slow, and off by default. It keeps a hang small and names it, but doesn't prevent it.
+_Avoid_: safe mode (it isn't), debug mode
 
 **Bench**:
 The benchmark tool (`tools/CaelithasEngine.Bench`). It measures time and allocations with fixed seeds in Release builds and compares a commit with a baseline by alternating runs.

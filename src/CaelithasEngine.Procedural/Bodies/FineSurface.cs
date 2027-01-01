@@ -69,7 +69,7 @@ internal sealed class FineSurface : ISurface
 
     /// <inheritdoc/>
     [HotPath]
-    public double NodeError(NodeId area, int level) => _ground.Coarse.NodeError(area, level, LevelError(level), _ground.LakesIn(area));
+    public double NodeError(NodeId area, int level) => _ground.Coarse.NodeError(area, level, LevelError(level), _ground.LakesIn(area), _ground.Coarse.AsksForRivers ? _ground.LevelsIn(area) : RiverLevels.None);
 
     public SurfaceEstimate Estimate(NodeId node)
     {

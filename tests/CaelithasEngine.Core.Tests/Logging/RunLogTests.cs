@@ -22,12 +22,20 @@ public sealed partial class RunLogTests : IDisposable
         {
             app.Context.RunLog.SetFact("Graphics Quality", "High");
             Say(app, "Loaded " + Path.Combine(home, "saves", "one.save"));
+
+            // Said right before something that may take the computer down, a line is in the file at once.
+            app.Context.RunLog.FlushToDisk();
+            using (var file = new StreamReader(new FileStream(app.Context.RunLog.Path!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)))
+            {
+                Assert.Contains("one.save", file.ReadToEnd(), StringComparison.Ordinal);
+            }
+
             Assert.Equal(0, app.Run());
         }
 
-        var file = Assert.Single(Directory.GetFiles(_folder.Path));
-        var log = File.ReadAllText(file);
-        Assert.EndsWith(".log", file, StringComparison.Ordinal);
+        var path = Assert.Single(Directory.GetFiles(_folder.Path));
+        var log = File.ReadAllText(path);
+        Assert.EndsWith(".log", path, StringComparison.Ordinal);
         Assert.Contains("Engine: CaelithasEngine ", log, StringComparison.Ordinal);
         Assert.Contains("Flags: --ticks --password --token" + Environment.NewLine, log, StringComparison.Ordinal);
         Assert.Contains("Graphics Quality: High", log, StringComparison.Ordinal);
@@ -67,12 +75,15 @@ public sealed partial class RunLogTests : IDisposable
         Assert.Contains(report, told.Message, StringComparison.Ordinal);
     }
 
-    // A crash on a thread of the game's own, or Ctrl+C, reads the run's memory while the main thread may be closing it.
-    [Fact]
-    public void Dispose_WhileAnotherThreadWritesTheCrashReport_WaitsForIt()
+    // A crash on a thread of the game's own, or Ctrl+C, reads the run's memory while the main thread may be closing it. When that one has
+    // waited long enough and goes on, the crash still ends its report, and the last to be done with the record lets go of it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Dispose_WhileAnotherThreadWritesTheCrashReport_WaitsForItOrLeavesItTheRecord(bool isTooSlow)
     {
         using var met = new ManualResetEventSlim();
-        var time = new MeetingTime();
+        var time = new MeetingTime { FirstLimitIsOver = isTooSlow };
         var app = Build([], time: time);
         var closer = new Thread(() =>
         {
@@ -81,8 +92,8 @@ public sealed partial class RunLogTests : IDisposable
         });
         time.CrashReads = () =>
         {
-            // The report is half done. On until the closing thread waits for it, or, if it does not wait, has closed the log.
-            time.CloserWaits = (closer, met.Set);
+            // The report is half done. On until the closing thread waits for it, or, if it does not wait any longer, has closed the log.
+            time.CloserWaits = (closer, isTooSlow ? () => { } : met.Set);
             closer.Start();
             met.Wait(TestContext.Current.CancellationToken);
         };
@@ -91,9 +102,10 @@ public sealed partial class RunLogTests : IDisposable
         closer.Join();
 
         var report = Assert.Single(Directory.GetFiles(_folder.Path, "*.crash.txt"));
-        Assert.Contains("The game crashed", File.ReadAllText(Assert.Single(Directory.GetFiles(_folder.Path, "*.log"))), StringComparison.Ordinal);
+        Assert.Equal(!isTooSlow, File.ReadAllText(Assert.Single(Directory.GetFiles(_folder.Path, "*.log"))).Contains("The game crashed", StringComparison.Ordinal));
         Build([]).Dispose();
         Assert.Contains(report, Assert.Single(_console.Entries, entry => entry.Level == LogLevel.Warning).Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetFiles(_folder.Path, "*.run"));
     }
 
     // What a process that dies in native code leaves is what its files hold at that moment, so a copy of a live run's is it.
@@ -101,6 +113,7 @@ public sealed partial class RunLogTests : IDisposable
     public void Start_AfterARunDiedWithoutAWord_ReportsItOnceAndLeavesALiveRunAlone()
     {
         using var after = new TemporaryFolder();
+        FileStream reader;
         using (var app = Build([]))
         {
             app.Context.RunLog.SetFact("GPU", "A test GPU");
@@ -109,7 +122,13 @@ public sealed partial class RunLogTests : IDisposable
             CopyAsDead(after);
             Build([]).Dispose();
             Assert.DoesNotContain(_console.Entries, entry => entry.Level >= LogLevel.Warning);
+            reader = new FileStream(LiveRecord(), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         }
+
+        // Something that reads a record as its run ends, as a virus scanner may, keeps Windows from deleting it: the next start does, without a word.
+        reader.Dispose();
+        Build([]).Dispose();
+        Assert.Empty(Directory.GetFiles(_folder.Path, "*.run"));
 
         // Another start that takes the dead run over at the same moment holds its record: this one leaves it alone.
         using (new FileStream(Assert.Single(Directory.GetFiles(after.Path, "*.run")), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -305,7 +324,7 @@ public sealed partial class RunLogTests : IDisposable
         var builder = EngineApp.CreateBuilder(args).UseAuthority();
         builder.Workers = new WorkerOptions { ProcessorCount = 2, Priority = ThreadPriority.Normal, GenerationThreads = 1 };
         builder.ConfigureLogging(logging => logging.ClearProviders().AddProvider(_console));
-        builder.Time = time ?? builder.Time;
+        builder.Time = time ?? new MeetingTime();
         builder.RunLog = options ?? new RunLogOptions { Folder = folder ?? _folder.Path, SystemCrashes = null };
         if (fault is "Start" or "Frame")
         {
@@ -315,7 +334,8 @@ public sealed partial class RunLogTests : IDisposable
         return builder.Use(new FaultFeature(fault)).Build();
     }
 
-    // The clock tells the test where two threads are: the crashing one asks for the time, the closing one for a timer.
+    // No limit on this clock ever comes, so a slow machine can't end a wait and with it what a run leaves behind (#673). It also tells a
+    // test where two threads are: the crashing one asks for the time, the closing one for a timer.
     private sealed class MeetingTime : TimeProvider
     {
         private readonly Thread _crashing = Thread.CurrentThread;
@@ -323,6 +343,9 @@ public sealed partial class RunLogTests : IDisposable
         public Action? CrashReads { get; set; }
 
         public (Thread Thread, Action Met)? CloserWaits { get; set; }
+
+        /// <summary>Whether the first wait of the closing thread is over at once.</summary>
+        public bool FirstLimitIsOver { get; set; }
 
         public override DateTimeOffset GetUtcNow()
         {
@@ -337,10 +360,14 @@ public sealed partial class RunLogTests : IDisposable
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            dueTime = period == Timeout.InfiniteTimeSpan ? Timeout.InfiniteTimeSpan : dueTime;
             if (CloserWaits is { } closer && closer.Thread == Thread.CurrentThread)
             {
-                // Its limit never comes, so a slow machine can't end the wait.
-                dueTime = Timeout.InfiniteTimeSpan;
+                if (FirstLimitIsOver)
+                {
+                    (FirstLimitIsOver, dueTime) = (false, TimeSpan.Zero);
+                }
+
                 closer.Met();
             }
 

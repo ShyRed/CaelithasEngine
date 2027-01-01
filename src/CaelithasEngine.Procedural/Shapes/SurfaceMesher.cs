@@ -12,6 +12,9 @@ namespace CaelithasEngine.Procedural.Shapes;
 internal interface IShapeSource<out TField>
     where TField : IShapeField
 {
+    /// <summary>On how many grids it is tried. More than <see cref="SurfaceMesher.MaxAttempts"/> only help if the field calms meanwhile.</summary>
+    int Attempts => SurfaceMesher.MaxAttempts;
+
     /// <summary>The field for a try, 0 the first.</summary>
     TField At(int attempt);
 }
@@ -39,12 +42,15 @@ internal interface IMeshSkin
 [Deterministic]
 internal static class SurfaceMesher
 {
-    /// <summary>On how many grids a solid is tried.</summary>
+    /// <summary>On how many grids a solid is tried: each is moved by another part of a cell.</summary>
     public const int MaxAttempts = 4;
+
+    // The least share of its source's volume a level keeps. Under it a level is flat, and rounding alone says which way it faces.
+    private const double LeastVolume = 1e-6;
 
     /// <summary>
     /// Meshes a solid. Past <paramref name="most"/> triangles the cells grow to give about <paramref name="aim"/>. A handle as thin as a cell can leave an edge on four quads: then the grid moves by a fraction of
-    /// a cell and meshes again, up to four times.
+    /// a cell and meshes again, as often as the source says.
     /// </summary>
     /// <param name="source">The field, one a try. Its text names it in the message of a failure.</param>
     /// <param name="room">Where the solid can lie.</param>
@@ -86,7 +92,7 @@ internal static class SurfaceMesher
         for (int attempt = from, coarser = 0; ;)
         {
             var field = source.At(attempt);
-            var shift = attempt * 0.29 * cell;
+            var shift = attempt % MaxAttempts * 0.29 * cell;
             var origin = (
                 room.Middle.X + ((-grid.X * cell * 0.5) + shift),
                 room.Middle.Y + ((-grid.Y * cell * 0.5) + (0.61 * shift)),
@@ -138,15 +144,15 @@ internal static class SurfaceMesher
                 return new Meshed<TField>(field, cell);
             }
 
-            if (++attempt == MaxAttempts)
+            if (++attempt >= source.Attempts)
             {
-                throw new InvalidOperationException($"{source} did not mesh to a closed surface on {MaxAttempts} grids; its field has detail finer than a cell.");
+                throw new InvalidOperationException($"{source} did not mesh to a closed surface on {source.Attempts} grids; its field has detail finer than a cell.");
             }
         }
     }
 
     // Simplifies source into destination within the budget, dropping folds, and keeps the result only if it is closed and faces
-    // outwards (a simplifier can turn a mesh of a few triangles inside out, which stays closed). Otherwise it tries 90% and 80% of the
+    // outwards (a simplifier can turn a mesh of a few triangles inside out or press it flat, which stays closed). Otherwise it tries 90% and 80% of the
     // budget, then takes the convex hull of at most budget / 2 + 2 of the source's vertices, which is closed, within the budget and
     // inside the collider. Where a hull is no likeness of the solid, it tries down to 40%, then all of that again with flipped edges, and
     // then gives up: a negative number.
@@ -158,6 +164,7 @@ internal static class SurfaceMesher
 
         // Edges are flipped only where nothing else helped, so that what closes without keeps its shape to the bit.
         var steps = skin.IsHullFine ? 3 : skin.FlipsAtOnce ? 7 : 14;
+        var least = Math.Max(0, LeastVolume * Volume(source).Volume);
         for (var step = 0; step < steps; step++)
         {
             var tenths = 10 - (step % 7);
@@ -172,7 +179,7 @@ internal static class SurfaceMesher
                 }
             }
 
-            if (destination.Triangles >= 4 && IsClosed(destination.Indices, corners) && Volume(destination).Volume > 0)
+            if (destination.Triangles >= 4 && IsClosed(destination.Indices, corners) && Volume(destination).Volume > least)
             {
                 return result.Error;
             }

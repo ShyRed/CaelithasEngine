@@ -239,7 +239,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
     // Three stone walkers beside the field wall: an Authority on its own thread moves them while Frames draw them, without a
     // validation error, and a Frame with all their stones in it allocates nothing. Its screenshot is kept for a person. Then the
-    // main menu and a second morning: they begin it anew, and don't fly there from where the first one ended.
+    // main menu and a second morning: they begin it anew, and don't fly there from where the first one ended. It ends before the
+    // guard at the ruined tower, who breathes and looks at the player, for a screenshot and in the Frames that allocate nothing.
     [Fact]
     public void Stone_walkers_roam_the_meadow_and_a_Frame_with_them_allocates_nothing()
     {
@@ -248,14 +249,16 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
         using var folder = new TemporaryFolder();
         var walkers = folder.Combine("out", "walkers.png");
+        var guard = folder.Combine("out", "guard.png");
         string[] args =
         [
-            "--walkers", "3", "--structures",
+            "--walkers", "3", "--structures", "--guard",
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "meadow", "--face", "265", "--settle", "--wait", "60", "--screenshot", walkers,
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
             "--expect-focus", "Main menu", "--press", "Key/Enter", "--expect-focus", "Play", "--press", "Key/Enter",
-            "--stop", "meadow", "--settle", "--wait", "10",
+            "--stop", "meadow", "--settle", "--wait", "60",
+            "--stop", "way:50.5,69.5,69,1.7,-22", "--settle", "--wait", "10", "--screenshot", guard,
             "--quit",
             "--validation", "--timeout", "600",
         ];
@@ -280,6 +283,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
         Assert.Equal(ExitCode.Passed, exitCode);
         Keep(walkers, "stone-walkers");
+        Keep(guard, "guard");
         Assert.Equal(2, watch.Mornings);
         TestContext.Current.TestOutputHelper?.WriteLine($"A walker got {watch.Furthest:F1} m far, and its longest step from Frame to Frame was {watch.LongestStep:F2} m.");
         Assert.InRange(watch.Furthest, 2, 60);

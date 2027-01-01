@@ -20,12 +20,11 @@ internal sealed class RiverCells
     // Nodes a river goes on from that aren't their cell's first, by cell: some dozens on a body.
     private readonly Dictionary<int, List<int>> _others = [];
 
-    // By square the lowest bed and the highest water of the rivers that can come into it; none is higher than lowest. The squares are those of
+    // By square the lowest bed, the highest water and the deepest of the rivers that can come into it; none is higher than lowest. The squares are those of
     // a whole body, or of one Node.
-    private readonly (float Low, float High)[] _levels;
+    private readonly (float Low, float High, float Deepest)[] _levels;
     private readonly NodeId? _only;
     private readonly Comparison<int> _order;
-    private readonly double _deepest;
 
     /// <param name="ends">The rivers, with all their ends found.</param>
     /// <param name="nodeIn">One of their nodes in a fine cell of the body; −1 for none.</param>
@@ -51,8 +50,8 @@ internal sealed class RiverCells
             }
         }
 
-        _levels = new (float Low, float High)[only is { } one ? 1 << (2 * (SquareLevel - one.Level)) : 6 << (2 * SquareLevel)];
-        _deepest = Level(fineSize, counts);
+        _levels = new (float Low, float High, float Deepest)[only is { } one ? 1 << (2 * (SquareLevel - one.Level)) : 6 << (2 * SquareLevel)];
+        Level(fineSize, counts);
     }
 
     /// <summary>The rivers.</summary>
@@ -66,7 +65,7 @@ internal sealed class RiverCells
     public LakeField? Lakes { get; init; }
 
     /// <summary>What it keeps in memory, without the rivers.</summary>
-    public long Bytes => (2L * sizeof(float) * _levels.Length) + (Lakes?.Bytes ?? 0);
+    public long Bytes => (3L * sizeof(float) * _levels.Length) + (Lakes?.Bytes ?? 0);
 
     /// <summary>Puts nodes in an order that follows from the cells they and the next ones stand in.</summary>
     public void Sort(List<int> nodes) => nodes.Sort(_order);
@@ -93,7 +92,7 @@ internal sealed class RiverCells
     [HotPath]
     public RiverLevels LevelsIn(NodeId node)
     {
-        var (low, high) = (float.PositiveInfinity, float.NegativeInfinity);
+        var (low, high, deepest) = (float.PositiveInfinity, float.NegativeInfinity, 0f);
         var up = Math.Max(0, node.Level - SquareLevel);
         var (down, side) = (Math.Max(0, SquareLevel - node.Level), 1 << Math.Max(0, SquareLevel - node.Level));
         var (column, row) = ((node.X >> up) << down, (node.Y >> up) << down);
@@ -103,12 +102,13 @@ internal sealed class RiverCells
             {
                 if (SquareOf(node.Face, x, y) is >= 0 and var square)
                 {
-                    (low, high) = (Math.Min(low, _levels[square].Low), Math.Max(high, _levels[square].High));
+                    ref readonly var its = ref _levels[square];
+                    (low, high, deepest) = (Math.Min(low, its.Low), Math.Max(high, its.High), Math.Max(deepest, its.Deepest));
                 }
             }
         }
 
-        return new RiverLevels(low, high, _deepest);
+        return new RiverLevels(low, high, deepest);
     }
 
     // Where a square's levels are kept; −1 for one outside.
@@ -123,12 +123,11 @@ internal sealed class RiverCells
         return face == only.Face && x >> side == only.X && y >> side == only.Y ? ((y - (only.Y << side)) << side) + x - (only.X << side) : -1;
     }
 
-    private double Level(int fineSize, Func<int, bool>? counts)
+    private void Level(int fineSize, Func<int, bool>? counts)
     {
-        Array.Fill(_levels, (float.PositiveInfinity, float.NegativeInfinity));
+        Array.Fill(_levels, (float.PositiveInfinity, float.NegativeInfinity, 0));
         var rivers = Ends.Rivers;
         var cells = Math.Max(1, fineSize >> SquareLevel);
-        var deepest = 0.0;
 
         // A reach stays within so many cells of the one it begins in, and its valley ends one farther.
         var around = (RiverStretches.Look + cells - 1) / cells;
@@ -139,8 +138,7 @@ internal sealed class RiverCells
                 continue;
             }
 
-            var deep = 1.5 * RiverShape.DepthOf(rivers.MostOf(node));
-            deepest = Math.Max(deepest, deep);
+            var deep = rivers.DeepestOf(node);
             var (low, high) = ((float)(rivers.LevelOf(down) - deep - 1), (float)(rivers.LevelOf(node) + 1));
             var cell = rivers.CellOf(node);
             var line = cell / fineSize;
@@ -152,20 +150,18 @@ internal sealed class RiverCells
                     if (BodyGrid.Number(face, column, row, 1 << SquareLevel) is >= 0 and var number
                         && SquareOf(number >> (2 * SquareLevel), number & ((1 << SquareLevel) - 1), (number >> SquareLevel) & ((1 << SquareLevel) - 1)) is >= 0 and var square)
                     {
-                        _levels[square] = (Math.Min(_levels[square].Low, low), Math.Max(_levels[square].High, high));
+                        _levels[square] = (Math.Min(_levels[square].Low, low), Math.Max(_levels[square].High, high), Math.Max(_levels[square].Deepest, (float)deep + 1e-3f));
                     }
                 }
             }
         }
-
-        return deepest;
     }
 }
 
 /// <summary>Between what levels rivers lie, in metres.</summary>
 /// <param name="Low">The lowest bed.</param>
 /// <param name="High">The highest water; lower than <paramref name="Low"/> where there is no river.</param>
-/// <param name="Deepest">How deep the deepest is.</param>
+/// <param name="Deepest">How deep the deepest of them is; 0 for none.</param>
 internal readonly record struct RiverLevels(double Low, double High, double Deepest)
 {
     /// <summary>Without any river.</summary>

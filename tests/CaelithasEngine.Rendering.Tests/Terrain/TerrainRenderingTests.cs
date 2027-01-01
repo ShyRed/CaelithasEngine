@@ -1,5 +1,4 @@
 using Brutal.Numerics;
-using Brutal.VulkanApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
@@ -184,7 +183,7 @@ public sealed class TerrainRenderingTests : IDisposable
         using var readback = new Views.ViewTests.ShadowReadback(renderer.Gpu, renderer.ViewPass!.ShadowMaps);
         renderer.Graph.AddPass("shadow readback", RenderPhase.Capture, Views.ViewTests.ShadowReadback.Record, readback).KeepAlive();
         host.Client.RunFrame();
-        renderer.Gpu.Device.WaitIdle();
+        renderer.Gpu.WaitIdle();
         var depth = readback.Read();
 
         var empty = depth.Count(d => d == 0);
@@ -340,9 +339,35 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.True(Difference(hexHere, hexNext) > 8, $"Read through hexagons it differs by only {Difference(hexHere, hexNext):F1} after seven repeats.");
         Assert.True(Difference(hexBefore, hexAfter) < 0.5, $"Read through hexagons it differs by {Difference(hexBefore, hexAfter):F1} across their period.");
         Assert.InRange(Mean(hexHere) / Mean(here), 0.93, 1.07);
+
+        // Pale plates on dark ground have some grey at their edges. Where hexagons meet, a mix has more of it, and where the higher one shows most of that is gone.
+        var g = new TextureGraphBuilder();
+        var plates = g.Levels(g.Noise(NoiseKind.Fbm, 4, 1, 1), 0.49, 0.51);
+        var recipe = new MaterialRecipe(Seed.From(1), g.Build(new MaterialChannels(g.Map(plates, [new ColourStop(0, 0.05, 0.05, 0.05), new ColourStop(1, 0.6, 0.6, 0.6)]), g.HeightToNormal(g.Constant(0), 0), plates, g.Constant(1), g.Constant(1), g.Constant(0))), 256);
+        var maps = generator.Generate(recipe, context);
+        var usual = terrain.Material;
+        var (greyEdges, greyMixed, greyHigher) = (Grey(HexJoin.Mixed, hexTiled: false), Grey(HexJoin.Mixed), Grey(HexJoin.Higher));
+        TestContext.Current.TestOutputHelper?.WriteLine($"grey {greyEdges:P1} without hexagons, {greyMixed:P1} mixed, {greyHigher:P1} by height");
+        Assert.True(
+            greyMixed > greyEdges + 0.05 && greyHigher - greyEdges < 0.5 * (greyMixed - greyEdges),
+            $"{greyEdges:P1} of the pixels are grey without hexagons, {greyMixed:P1} with them mixed, {greyHigher:P1} where the higher one shows.");
+        terrain.Material = usual;
+
         renderer.Settings = renderer.Settings with { HexTiling = false };
         Assert.True(Difference(here, From(0)) < 2, "A Quality without hexagons still draws them.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        // The share of pixels that are neither as dark nor as bright as nearly all are.
+        double Grey(HexJoin join, bool hexTiled = true)
+        {
+            var plate = new TerrainLayer(renderer.CreateMaterial(maps, heightScale: 0, hexJoin: join));
+            terrain.Material = new TerrainMaterial { Shore = plate, Flat = plate, Steep = plate, HexTiled = hexTiled };
+            var shot = From(0);
+            var light = Enumerable.Range(0, shot.Width * shot.Height).Select(k => (double)shot.Samples[(k * shot.Channels) + 1]).ToArray();
+            var sorted = light.Order().ToArray();
+            var (dark, bright) = (sorted[sorted.Length / 20], sorted[sorted.Length * 19 / 20]);
+            return light.Count(one => one > dark + (0.25 * (bright - dark)) && one < bright - (0.25 * (bright - dark))) / (double)light.Length;
+        }
 
         // Straight down from 12 m, so many repeats along an axis of the body from the middle of a face.
         PngImage From(double repeats)
@@ -352,12 +377,12 @@ public sealed class TerrainRenderingTests : IDisposable
             var walker = new GroundCamera(surface, terrain.Centre, place / place.Length(), North) { EyeHeight = 12, Pitch = -1.5 };
             var view = renderer.AddView(walker.Camera);
             Settle(host, terrain);
-            Texture[] maps = [.. terrain.Layers!.SelectMany(m => new[] { m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.HeightTexture }).Select(slot => slot.Current).OfType<Texture>()];
+            Texture[] textures = [.. terrain.Layers!.SelectMany(m => new[] { m.BaseColorTexture, m.NormalTexture, m.MetallicRoughnessTexture, m.HeightTexture }).Select(slot => slot.Current).OfType<Texture>()];
             Eventually.Until(
                 () =>
                 {
                     host.Client.RunFrame();
-                    return maps.All(map => map.ResidentLevel == 0);
+                    return textures.All(map => map.ResidentLevel == 0);
                 },
                 "every map at full detail");
             var file = folder.Combine("out", $"{shots++}.png");
@@ -785,7 +810,8 @@ public sealed class TerrainRenderingTests : IDisposable
 
     // From 3 km up their beds lie between the grid's samples, 153 m apart, and hardly any of them finds one: the rivers are whole all the same, and
     // no wider than they are. Between two rivers the nearest one changes from sample to sample: there is no water there. And a bend sharper
-    // than the grid breaks none. One that joins another at a sharp angle goes on right into its water, and neither breaks.
+    // than the grid breaks none. One that joins another at a sharp angle goes on right into its water, and neither breaks. One thinner than a
+    // pixel is a line a pixel wide, without a gap, and one far thinner is none.
     [Fact]
     public void Rivers_too_narrow_for_the_grid_are_whole()
     {
@@ -845,8 +871,31 @@ public sealed class TerrainRenderingTests : IDisposable
         Assert.Equal(early.Samples, Picture(host, folder.Combine("out", "crowded-late.png")).Samples);
         camera.StandAt(up, left);
         Assert.Equal((0, 0, 0, 0), Look(crowded, "crowded"));
+        crowded.Visible = false;
+        foreach (var (share, lines) in ((double, int)[])[(0.3, 3), (0.1, 0)])
+        {
+            // The straight ones alone: those that join begin out of view.
+            var thin = renderer.AddTerrain(
+                new RiverSurface(Radius, ahead, left, share * Metres(144), rivers[..3], 60_000, slopes), camera.Centre, new TerrainOptions { MaxLevel = 4, ContactLevel = 0 });
+            Settle(host, thin);
+            var with = Picture(host, folder.Combine("out", $"thin-{share}.png"));
+            thin.LiquidVisible = false;
+            Settle(host, thin);
+            var without = Picture(host, folder.Combine("out", $"thin-{share}-dry.png"));
+            thin.Visible = false;
+            for (var x = 0; x < with.Width; x++)
+            {
+                var wet = Enumerable.Range(0, with.Height).Where(y => IsWet(with, without, x, y)).ToArray();
+                Assert.True(wet.Where((y, i) => i == 0 || y - wet[i - 1] > 1).Count() == lines && wet.Length <= 2 * lines, $"{share} of a pixel, column {x}: water in rows {string.Join(", ", wet)}.");
+            }
+        }
 
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        // How wide a pixel is on the ground.
+        double Metres(int height) => 2 * 3_000 * Math.Tan(camera.Camera.VerticalFieldOfView / 2) / height;
+
+        static bool IsWet(PngImage with, PngImage without, int x, int y) => Enumerable.Range(0, 3).Any(channel => Math.Abs(with.Sample(x, y, channel) - without.Sample(x, y, channel)) > 0.02);
 
         (int Broken, int Lacking, int Other, int Wide) Look(TerrainInstance terrain, string name)
         {
@@ -859,7 +908,7 @@ public sealed class TerrainRenderingTests : IDisposable
             var without = Picture(host, folder.Combine("out", $"dry-{name}.png"));
 
             // Each column of the picture crosses the straight rivers once and the winding one, which lies above the row where it may begin, at least once.
-            var metres = 2 * 3_000 * Math.Tan(camera.Camera.VerticalFieldOfView / 2) / with.Height;
+            var metres = Metres(with.Height);
             // Those that join run from the lowest river's middle down and out of the picture.
             var begins = RowOf(Winding - Swing - (2 * Width));
             var ends = RowOf(Lowest - (Width / 2)) + 1.5;
@@ -873,7 +922,7 @@ public sealed class TerrainRenderingTests : IDisposable
                 var (isOne, isTwo) = (false, false);
                 for (var y = 0; y < with.Height; y++)
                 {
-                    if (!Enumerable.Range(0, 3).Any(channel => Math.Abs(with.Sample(x, y, channel) - without.Sample(x, y, channel)) > 0.02))
+                    if (!IsWet(with, without, x, y))
                     {
                         continue;
                     }

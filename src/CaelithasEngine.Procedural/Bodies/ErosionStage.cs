@@ -77,7 +77,7 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
 
     public override string Id => "body-erosion";
 
-    public override int Version => 3;
+    public override int Version => 4;
 
     /// <summary>How many times faster than middling rock this one wears.</summary>
     public static double WearOf(double hardness) => DetMath.Exp((Middling - hardness) * (0.693_147_180_559_945_3 / Doubling));
@@ -123,7 +123,7 @@ internal sealed class ErosionStage : BodyStage<ErosionParameters>
         {
             for (var cell = from; cell < to; cell++)
             {
-                temperature[cell] = (float)(warmth.Span[cell] + shift);
+                temperature[cell] = (float)Math.Max(BodyClimate.Least, warmth.Span[cell] + shift);
             }
         });
         return new BodyMap(
