@@ -38,7 +38,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
     private const VkFormat DepthFormat = VkFormat.R32SFloat;
     private const VkFormat PackedFormat = VkFormat.R32UInt;
     private const VkFormat SeenFormat = VkFormat.R16G16B16A16SFloat;
-    private const int Bindings = 10;
+    private const int Bindings = 11;
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
@@ -51,6 +51,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
     private readonly VkImageView[] _setDepth = new VkImageView[2 * Swapchain.FramesInFlight];
     private readonly VkImageView[] _setNormals = new VkImageView[2 * Swapchain.FramesInFlight];
     private readonly VkImageView[] _setMotion = new VkImageView[2 * Swapchain.FramesInFlight];
+    private readonly VkImageView[] _setMaterials = new VkImageView[2 * Swapchain.FramesInFlight];
     private readonly int[] _setGeneration = new int[2 * Swapchain.FramesInFlight];
     private readonly VkPipeline _depthPipeline;
     private readonly VkPipeline _seenPipeline;
@@ -106,7 +107,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
 
         // 0: the depth target; 1: the depth MIPs to write, one each; 2: the same to read; 3: the main pass's result; 4: the
         // blurred result; 5: the thin G-buffer's normals; 6: its motion; 7: what each texel showed in the last Frame; 8: what it
-        // shows in this one; 9: how much of the View is new.
+        // shows in this one; 9: how much of the View is new; 10: the G-buffer's materials.
         var bindings = stackalloc VkDescriptorSetLayoutBinding[Bindings];
         for (var i = 0; i < Bindings; i++)
         {
@@ -116,7 +117,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
                 DescriptorType = i switch
                 {
                     0 or 2 => VkDescriptorType.CombinedImageSampler,
-                    5 or 6 or 7 => VkDescriptorType.SampledImage,
+                    5 or 6 or 7 or 10 => VkDescriptorType.SampledImage,
                     _ => VkDescriptorType.StorageImage,
                 },
                 DescriptorCount = i == 1 ? DepthMips : 1,
@@ -138,7 +139,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         var sizes = stackalloc VkDescriptorPoolSize[3];
         sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = 2 * _sets.Length };
         sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = (DepthMips + 4) * _sets.Length };
-        sizes[2] = new VkDescriptorPoolSize { Type = VkDescriptorType.SampledImage, DescriptorCount = 3 * _sets.Length };
+        sizes[2] = new VkDescriptorPoolSize { Type = VkDescriptorType.SampledImage, DescriptorCount = 4 * _sets.Length };
         var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = _sets.Length, PoolSizeCount = 3, PoolSizes = sizes };
         VkDescriptorPool pool;
         GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
@@ -240,7 +241,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
     // read-only and the normal target sampled, after the barrier that orders an earlier View's shading reads before
     // these writes (ViewPass.RecordDepthReads): the three passes over this View's area.
     [HotPath]
-    public void Record(VkCommandBuffer commands, int slot, VkImageView depthView, VkImageView normalsView, VkImageView motionView, in OcclusionView view, OcclusionQuality quality)
+    public void Record(VkCommandBuffer commands, int slot, VkImageView depthView, VkImageView normalsView, VkImageView motionView, VkImageView materialsView, in OcclusionView view, OcclusionQuality quality)
     {
         if (quality == OcclusionQuality.Off)
         {
@@ -249,7 +250,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
 
         ref var table = ref _device.PInvoke;
         var continues = KeepSeen(view);
-        var set = SetFor((2 * slot) + _parity, depthView, normalsView, motionView);
+        var set = SetFor((2 * slot) + _parity, depthView, normalsView, motionView, materialsView);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
 
         var (slices, steps) = SlicesAndSteps(quality, view.Phase >= 0);
@@ -360,12 +361,12 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         Turn = view.Turn,
     };
 
-    private VkDescriptorSet SetFor(int slot, VkImageView depthView, VkImageView normalsView, VkImageView motionView)
+    private VkDescriptorSet SetFor(int slot, VkImageView depthView, VkImageView normalsView, VkImageView motionView, VkImageView materialsView)
     {
         if (ReceiverImages.Bits(_setDepth[slot]) != ReceiverImages.Bits(depthView) || ReceiverImages.Bits(_setNormals[slot]) != ReceiverImages.Bits(normalsView)
-            || ReceiverImages.Bits(_setMotion[slot]) != ReceiverImages.Bits(motionView) || _setGeneration[slot] != _generation)
+            || ReceiverImages.Bits(_setMotion[slot]) != ReceiverImages.Bits(motionView) || ReceiverImages.Bits(_setMaterials[slot]) != ReceiverImages.Bits(materialsView) || _setGeneration[slot] != _generation)
         {
-            var infos = stackalloc VkDescriptorImageInfo[DepthMips + 9];
+            var infos = stackalloc VkDescriptorImageInfo[DepthMips + 10];
             infos[0] = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = depthView, ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal };
             for (var mip = 0; mip < DepthMips; mip++)
             {
@@ -380,6 +381,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
             infos[DepthMips + 6] = new VkDescriptorImageInfo { ImageView = _seen[(slot & 1) ^ 1].View, ImageLayout = VkImageLayout.General };
             infos[DepthMips + 7] = new VkDescriptorImageInfo { ImageView = _seen[slot & 1].View, ImageLayout = VkImageLayout.General };
             infos[DepthMips + 8] = new VkDescriptorImageInfo { ImageView = _counted.View, ImageLayout = VkImageLayout.General };
+            infos[DepthMips + 9] = new VkDescriptorImageInfo { ImageView = materialsView, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             var writes = stackalloc VkWriteDescriptorSet[Bindings];
             var set = _sets[slot];
             writes[0] = Write(set, 0, 1, VkDescriptorType.CombinedImageSampler, infos);
@@ -392,10 +394,12 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
             writes[7] = Write(set, 7, 1, VkDescriptorType.SampledImage, infos + DepthMips + 6);
             writes[8] = Write(set, 8, 1, VkDescriptorType.StorageImage, infos + DepthMips + 7);
             writes[9] = Write(set, 9, 1, VkDescriptorType.StorageImage, infos + DepthMips + 8);
+            writes[10] = Write(set, 10, 1, VkDescriptorType.SampledImage, infos + DepthMips + 9);
             _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, Bindings, writes, 0, null);
             _setDepth[slot] = depthView;
             _setNormals[slot] = normalsView;
             _setMotion[slot] = motionView;
+            _setMaterials[slot] = materialsView;
             _setGeneration[slot] = _generation;
         }
 

@@ -275,7 +275,7 @@ internal sealed unsafe partial class ViewPass
             SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
         };
         var count = 2;
-        if (contact)
+        if (contact || follows)
         {
             images[count++] = images[1] with { Image = _contactMaterials };
         }
@@ -297,7 +297,7 @@ internal sealed unsafe partial class ViewPass
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
         if (_occlusionThisFrame)
         {
-            _occlusion.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _occlusionMotionView, _occlusionViews[v], _content.Occlusion);
+            _occlusion.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _occlusionMotionView, _contactMaterialsView, _occlusionViews[v], _content.Occlusion);
         }
 
         // With contact shadows the barrier back counts as theirs; without, as GTAO's.

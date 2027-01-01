@@ -35,10 +35,11 @@
 [[vk::binding(6, 0)]] Texture2D<float2> motionTarget;                     // the pre-pass's motion (ThinGBuffer)
 [[vk::binding(7, 0)]] Texture2D<float4> lastSeen;                         // the last Frame's seen
 [[vk::binding(8, 0)]] [format("rgba16f")] RWTexture2D<float4> seen;        // what a texel shows: its motion, its view
-                                                                          // depth, and for how many Frames before this one
+                                                                          // depth, and seenPacked
 
 [[vk::binding(9, 0)]] [format("r32ui")] RWTexture2D<uint> counted;         // one texel: how much of this View is new, in
                                                                           // 64ths of a texel
+[[vk::binding(10, 0)]] [format("rg8ui")] Texture2D<uint2> materials;      // the pre-pass's material target (ThinGBuffer)
 
 static const float Pi = 3.14159265358979;
 static const float HalfPi = 1.57079632679490;
@@ -57,14 +58,25 @@ static const float DenoiseDepthShare = 0.03;
 // What a texel showed in the last Frame is another surface if its depth lies farther than this share from where this
 // one was, and it moved otherwise by this many pixels or more. Either alone is no sign: the jitter swaps a twig and what
 // is behind it though nothing moved (TemporalAa.CalmMotion), and a limb that gathers speed changes its motion.
-static const float SameDepthShare = 0.01;
+static const float SameDepthShare = 0.003;
 static const float CalmMotion = 0.1;
 
 // Half precision's largest: nothing drew there.
 static const float FarSeen = 65504.0;
 
-// The most Frames counted.
-static const float MostSeen = 64.0;
+// The most Frames counted: a half float holds their sum with a fraction's 64ths.
+static const float MostSeen = 15.0;
+
+// Where something moves past a surface, its occlusion changes, and what TAA has of it is void too though it showed all along
+// (Mattausch et al. 2010). So many points within so many metres look for it, and it counts by how far it went in a Frame against
+// how far away it is: StirredGain times that less StirredCalm, so slow things and parallax count for nothing.
+static const uint StirredTaps = 8;
+static const float StirredRadius = 0.3;
+static const float StirredGain = 4.0;
+static const float StirredCalm = 0.1;
+
+// The material byte's bit of what sways in the wind (shading.slang).
+static const uint SwaysBit = 1u << 5;
 
 float viewDepthOf(float raw)
 {
@@ -94,13 +106,63 @@ float newness(float frames)
     return temporal.z != 0 ? saturate((float(fresh.x) - frames) / max(0.5 * float(fresh.x), 1.0)) : 0.0;
 }
 
+// What seen keeps of a texel: for how many Frames its surface showed before this one, and how much its occlusion changes.
+float seenPacked(float frames, float stirred)
+{
+    return min(frames, MostSeen) + (min(stirred, 1.0) * (60.0 / 64.0));
+}
+
+float strengthOf(float kept)
+{
+    return max(newness(floor(kept)), saturate(frac(kept) * (64.0 / 60.0)));
+}
+
+// How much something that moves past changes the occlusion of a surface: see StirredGain. p is its point in view axes.
+float stirredAt(int2 texel, int2 pixel, float3 p, float2 motion)
+{
+    float z = -p.z;
+    float pixelsPerMetre = 0.5 * projection.y * float(full.w) / z;
+    float reach = StirredRadius * pixelsPerMetre;
+    if (reach < 2.0)
+    {
+        return 0.0;
+    }
+
+    float noiseIndex = float(hilbertIndex(uint(texel.x) & 63u, uint(texel.y) & 63u) + (288u * (temporal.x & 63u)));
+    float turned = frac(0.5 + (noiseIndex * 0.75487766624669276005));
+    float along = frac(0.5 + (noiseIndex * 0.5698402909980532659114));
+    float most = 0.0;
+    for (uint i = 0; i < StirredTaps; i++)
+    {
+        // Spread by the golden angle.
+        float angle = (turned * 2.0 * Pi) + (float(i) * 2.39996323);
+        float away = reach * ((float(i) + along) / float(StirredTaps));
+        int2 at = pixel + int2(round(float2(cos(angle), sin(angle)) * away));
+        if (any(at < full.xy) || any(at >= full.xy + full.zw))
+        {
+            continue;
+        }
+
+        float nearer = z - viewDepthOf(depthTarget.Load(int3(at, 0)));
+        if (nearer > SameDepthShare * z && nearer < params.x)
+        {
+            float2 apart = (motionTarget.Load(int3(at, 0)) - motion) * float2(full.zw);
+            float metres = max(length(float2(away / pixelsPerMetre, nearer)), 0.01);
+            most = max(most, length(apart) / (pixelsPerMetre * metres));
+        }
+    }
+
+    return saturate((StirredGain * most) - StirredCalm);
+}
+
 groupshared uint groupNew;
 
-// For how many Frames before this one each texel's surface has shown, by the pre-pass's motion: 0 where something has just
+// How new a texel is to TAA. First, for how many Frames before this one its surface has shown, by the pre-pass's motion: 0 where something has just
 // moved off it, where it has turned into view and where it came in over the View's edge. TAA has no history of its
 // occlusion there to average, or one of something else, so gtaoMain takes more slices for it (fresh). The motion is
-// the screen's, so what stands still is uncovered too where the camera passes something nearer.
-float framesSeen(int2 place)
+// the screen's, so what stands still is uncovered too where the camera passes something nearer. Second, how much something changes its occlusion (stirredAt). What sways in the wind
+// counts as seen long ago: nobody sees grain on a blade of grass, and a meadow would take all there is to share.
+float strengthAt(int2 place)
 {
     int2 texel = area.xy + place;
     int2 pixel = clamp(texel * 2, full.xy, full.xy + full.zw - 1);
@@ -109,13 +171,19 @@ float framesSeen(int2 place)
     {
         // The sky has no occlusion, and a View that starts anew takes the full preset everywhere (AmbientOcclusion).
         seen[texel] = float4(0.0, 0.0, raw > 0.0 ? min(viewDepthOf(raw), FarSeen) : FarSeen, MostSeen);
-        return MostSeen;
+        return 0.0;
     }
 
     float z = viewDepthOf(raw);
     float2 motion = motionTarget.Load(int3(pixel, 0));
     float2 ndc = ((((float2(pixel - full.xy) + 0.5) / float2(full.zw)) * 2.0) - 1.0);
     float3 p = float3(ndc.x / projection.x, -ndc.y / projection.y, -1.0) * z;
+    if ((materials.Load(int3(pixel, 0)).y & SwaysBit) != 0)
+    {
+        seen[texel] = float4(motion, min(z, FarSeen), MostSeen);
+        return 0.0;
+    }
+
     float before = -(dot(turn.xyz, p) + turn.w);
     float2 at = float2(place) + (motion * float2(full.zw) * 0.5);
     float frames = 0.0;
@@ -138,13 +206,14 @@ float framesSeen(int2 place)
             if (had.z >= FarSeen || abs(had.z - before) <= SameDepthShare * before || dot(apart, apart) < CalmMotion * CalmMotion)
             {
                 most = w;
-                frames = had.w + 1.0;
+                frames = floor(had.w) + 1.0;
             }
         }
     }
 
-    seen[texel] = float4(motion, min(z, FarSeen), min(frames, MostSeen));
-    return frames;
+    float kept = seenPacked(frames, stirredAt(texel, pixel, p, motion));
+    seen[texel] = float4(motion, min(z, FarSeen), kept);
+    return strengthOf(kept);
 }
 
 [shader("compute")]
@@ -157,13 +226,13 @@ void gtaoSeen(uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex)
     }
 
     GroupMemoryBarrierWithGroupSync();
-    float frames = MostSeen;
+    float strength = 0.0;
     if (all(int2(id.xy) < area.zw))
     {
-        frames = framesSeen(int2(id.xy));
+        strength = strengthAt(int2(id.xy));
     }
 
-    InterlockedAdd(groupNew, uint(round(64.0 * newness(frames))));
+    InterlockedAdd(groupNew, uint(round(64.0 * strength)));
     GroupMemoryBarrierWithGroupSync();
     if (thread == 0 && groupNew > 0)
     {
@@ -171,10 +240,10 @@ void gtaoSeen(uint3 id : SV_DispatchThreadID, uint thread : SV_GroupIndex)
     }
 }
 
-// How new a texel's surface is, 0 for all without TAA.
+// How new a texel is to TAA (gtaoSeen), 0 for all without it.
 float newnessAt(int2 texel)
 {
-    return temporal.z != 0 ? newness(seen[texel].w) : 0.0;
+    return temporal.z != 0 ? strengthOf(seen[texel].w) : 0.0;
 }
 
 // The share of the additional slices that each new texel takes: all of them while few are new. In a fast turn or a walk
