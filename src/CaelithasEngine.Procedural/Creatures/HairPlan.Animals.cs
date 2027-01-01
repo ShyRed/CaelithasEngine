@@ -12,14 +12,14 @@ public sealed partial record HairPlan
         [
             new("mane")
             {
-                From = 0.15f, To = 5.9f, Width = 0.2f, Length = 0.1f, MiddleLength = 0.44f, EndLength = 0.34f, Thins = 0.25f, Strips = 154, Layers = 3, Rise = 0.1f, Falls = 0.75f, Side = -1, Astray = 0.07f,
+                From = 0.15f, To = 5.9f, Width = 0.2f, Length = 0.1f, MiddleLength = 0.44f, EndLength = 0.34f, Thins = 0.25f, Strips = 154, Layers = 3, Rise = 0.1f, Falls = 0.75f, Side = -1,
                 Locks = 16, Uneven = 0.28f, Wave = 0.035f, Root = Flaxen, Tip = Pale, Core = 0.55f, Swing = new(Chains: 7, Bones: 4, PullBack: 4.4f, Air: 0.3f),
             },
             // The forelock grows on the head, which nods without the neck.
             new("head")
             {
                 To = 1.2f, Width = 0.2f, Length = 0.21f, Strips = 46, StripWidth = 0.022f, Layers = 3, Rise = 0.06f, Falls = 0.38f, Ahead = 1, Locks = 5, Uneven = 0.2f, Wave = 0.03f, Root = Flaxen, Tip = Pale,
-                Swing = new(Chains: 3, Bones: 4, PullBack: 5, Air: 0.18f),
+                Swing = new(Chains: 3, Bones: 4, PullBack: 5, Air: 0.18f, Hangs: 1),
             },
             new("tail")
             {
@@ -35,8 +35,8 @@ public sealed partial record HairPlan
             },
             new("mane")
             {
-                From = 0.3f, To = 5.7f, Around = 0.06f, Width = 0.08f, Length = 0.14f, MiddleLength = 0.22f, EndLength = 0.13f, Strips = 34, StripWidth = 0.016f, Layers = 2, Rise = 0.02f, Falls = 0.78f, Side = 1,
-                Locks = 12, Uneven = 0.5f, UnevenWidth = 0.5f, Wave = 0.035f, Root = Flaxen, Tip = Pale,
+                From = 0.3f, To = 5.7f, Around = 0.06f, Width = 0.08f, Length = 0.15f, MiddleLength = 0.27f, EndLength = 0.25f, Strips = 42, StripWidth = 0.016f, Layers = 2, Rise = 0.02f, Falls = 0.78f, Side = 1,
+                Locks = 12, Uneven = 0.5f, UnevenWidth = 0.5f, Wave = 0.035f, Root = Flaxen, Tip = Pale, Swing = new(Chains: 5, Bones: 3, PullBack: 4.4f, Air: 0.3f),
             },
         ],
     };

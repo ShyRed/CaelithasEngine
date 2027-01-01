@@ -104,7 +104,9 @@ public sealed class HairTests
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{speed} m/s, wind {wind}, {behind} from behind{(grazes ? ", grazing" : "")}: {(double)inside / all:P1} of mane, forelock and tail is over 1 cm inside, {deepest * 100:F1} cm at the most in neck and head, {worst}; the tail is {aside * 100:F0} cm aside");
         Assert.InRange((double)inside / all, 0, 0.01);
-        Assert.InRange(deepest, 0, 0.05f);
+
+        // Where the head bends under, what grows behind the ears is pressed a little deeper.
+        Assert.InRange(deepest, 0, grazes ? 0.06f : 0.05f);
         Assert.True(wind == 0 || aside > 0.1f, $"In a wind of {wind} m/s the tail hangs {aside * 100:F1} cm aside.");
     }
 

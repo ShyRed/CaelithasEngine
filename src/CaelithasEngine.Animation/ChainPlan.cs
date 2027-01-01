@@ -86,10 +86,7 @@ public sealed record ChainPlan
                 .. hair.Chains.Select(static chain => new Chain(chain.Bones, chain.Tip, [.. chain.Bones.Select((_, at) => new ChainJoint
                 {
                     // Held at its root and free at its end.
-                    PullBack = chain.How.PullBack * (1 + (1.5f * (1 - (at / (float)chain.Bones.Length)))), Drag = chain.How.Drag, Weight = 0, Air = chain.How.Air, Flutter = 0.2f, Radius = chain.Radii[at],
-
-                    // Its root goes with the skin, all below hangs.
-                    Hangs = at == 0 ? 0.6f : 1,
+                    PullBack = chain.How.PullBack * (1 + (1.5f * (1 - (at / (float)chain.Bones.Length)))), Drag = chain.How.Drag, Weight = 0, Air = chain.How.Air, Flutter = 0.2f, Radius = chain.Radii[at], Hangs = chain.How.Hangs,
                 })])),
             ],
             Shapes = Capsules(hair.Body),
