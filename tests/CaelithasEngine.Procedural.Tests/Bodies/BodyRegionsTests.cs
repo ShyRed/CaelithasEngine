@@ -330,6 +330,64 @@ public sealed class BodyRegionsTests : IDisposable
         }
     }
 
+    // Where a river comes into the next region with more water than that one's solve knows of (RegionRivers.Carried), both sides have the same ground and
+    // water, whichever is made first, and read from the cache too.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Rivers_WhoseWaterTwoSolvesDisagreeAbout_AreTheSameOnBothSides_InAnyOrder_AndFromTheCache()
+    {
+        var recipe = new BodyRecipe { Seed = 4, Radius = 1_000_000, OceanShare = 0.4, RainFactor = 2, SmallestRiver = 2 };
+        var map = SharedBodies.Bake(recipe);
+        var (cut, fine) = (new BakeRegions(64), BodyGrid.Whole(64 * BakeRegions.Fineness));
+
+        // Each such cell with those around it that lie in another region, as Nodes of a cell each.
+        var crossings = RiverSums.Of(recipe, map, threads: 4).Crossings.Order()
+            .Select(cell => (Cell: cell, Others: Enumerable.Range(0, 4).Select(slot => fine.Neighbour(cell, slot)).Where(other => cut.RegionOf(other) != cut.RegionOf(cell)).ToArray()))
+            .Where(crossing => crossing.Others.Length > 0).Take(24).ToArray();
+        Assert.True(crossings.Length >= 12, $"Only {crossings.Length} places where two solves disagree.");
+        var nodes = crossings.SelectMany(crossing => crossing.Others.Prepend(crossing.Cell)).Distinct().Select(cell => CubeSphere.NodeAt(fine.Direction(cell), 8)).ToArray();
+
+        var seen = new List<(float[] Heights, LiquidSample[] Waters)[]>();
+        for (var run = 0; run < 3; run++)
+        {
+            // One region after the other, then the other way round, then read back.
+            using var launch = new Launch(Path.Combine(_folder.Path, run == 1 ? "other" : "one"));
+            var ground = launch.Regions.Of(recipe, map, 1);
+            foreach (var node in run == 1 ? nodes.Reverse() : nodes)
+            {
+                launch.UntilExact(ground, node);
+            }
+
+            seen.Add(Array.ConvertAll(nodes, node =>
+            {
+                Assert.True(ground.TryGround(node, out var surface));
+                var (chunk, waters) = (new SurfaceChunk(), new LiquidSample[SurfaceChunk.TileLength]);
+                surface.Build(node, chunk);
+                surface.BuildLiquid(node, waters);
+                return (chunk.Heights.ToArray(), waters);
+            }));
+        }
+
+        var (shared, wet) = (new Dictionary<double3, (float Height, LiquidSample Water)>(), 0);
+        for (var n = 0; n < nodes.Length; n++)
+        {
+            Assert.All(seen, run => Assert.True(run[n].Heights.AsSpan().SequenceEqual(seen[0][n].Heights) && run[n].Waters.AsSpan().SequenceEqual(seen[0][n].Waters), $"{nodes[n]} differs by the order."));
+            for (var k = 0; k < 4 * SurfaceChunk.Quads; k++)
+            {
+                var (i, j) = OnEdge(k);
+                var here = (seen[0][n].Heights[SurfaceChunk.IndexOf(i, j)], seen[0][n].Waters[SurfaceChunk.IndexOf(i, j)]);
+                var direction = CubeSphere.LatticeDirection(nodes[n], i, j, SurfaceChunk.Quads);
+                if (!shared.TryAdd(direction, here))
+                {
+                    Assert.Equal(shared[direction], here);
+                    wet += here.Item2.RiverWidth > 0 ? 1 : 0;
+                }
+            }
+        }
+
+        Assert.True(wet > 0, "No river on any of the edges.");
+    }
+
     // A stage that fails for one region, or moves heights farther than it said, leaves the plain ground there, the same on
     // every machine, and nobody waits. When even
     // the plain ground can't be made, the places that need it say so, and the others don't suffer. A map whose rivers can't be laid

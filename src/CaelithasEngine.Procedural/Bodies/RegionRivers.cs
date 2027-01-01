@@ -47,8 +47,9 @@ internal sealed class RegionRivers
     // what lies ahead, so many cells far: no longer hollow was found among 7.9 million reaches on six bodies.
     private const int Ahead = 12;
 
-    /// <summary>Over so many cells water that only the solve before knows of seeps away at most: as many as a reach looks around itself for its level
-    /// (<see cref="Looks"/>).</summary>
+    /// <summary>What two solves disagree about seeps away over this stretch, in cells: where a river comes into the next region, or its way was turned, that
+    /// one's solve may know of less water than comes. As many cells as a reach looks around itself for its level, as no region may look farther: its middle
+    /// would have to wait for its neighbours' solves (<see cref="Looks"/>).</summary>
     public const int Carried = Below + 1 + Ahead;
 
     // How many of the next cells say how far one may come down to the hills' foot (HillsFoot), the one after them not at all.
@@ -101,6 +102,10 @@ internal sealed class RegionRivers
     /// (<see cref="BodyWaters.Ends"/>) have to be found before.</summary>
     public RiverEnds RiverEnds { get; }
 
+    /// <summary>The cells, by their number on the body, to which more water comes than their own solve knows of (<see cref="Carried"/>): some dozens on a whole
+    /// body.</summary>
+    public IReadOnlyList<int> Missing { get; private init; } = [];
+
     /// <summary>What it keeps in memory.</summary>
     public long Bytes => Rivers.Bytes + RiverEnds.Bytes + (_nodes.Length * (long)(sizeof(int) + sizeof(bool))) + (_lakes.Length * 12L);
 
@@ -142,8 +147,9 @@ internal sealed class RegionRivers
         var rivers = cells.Rivers(least);
         var (all, field) = cells.Lakes(rivers);
         var isFinal = cells.Final();
+        var missing = cells.Missing.ToArray();
         var ends = new RiverEnds(rivers, waters.Shape.Radius, waters.Ends, wet > least ? RiverShape.DischargeOf(wet) : 0, before is null ? null : Known);
-        return new RegionRivers(cut, region, rivers, ends, (all, field), isFinal);
+        return new RegionRivers(cut, region, rivers, ends, (all, field), isFinal) { Missing = missing };
 
         (float End, float Level)? Known(int last)
         {
@@ -173,6 +179,8 @@ internal sealed class RegionRivers
         private readonly bool[] _isEnd;
         private readonly Water[] _held;
         private readonly SortedDictionary<(int Id, int Region), (RegionLake Lake, bool IsLake)> _hollows = [];
+
+        public List<int> Missing { get; } = [];
 
         // The region whose solve gave a hollow its level.
         private readonly int[] _home;
@@ -270,8 +278,8 @@ internal sealed class RegionRivers
         }
 
         // Inside a region way and water are one solve's, so they add up. Where a river crosses into the next one, or its way was turned, less may go on than
-        // comes, as the other solve drains some land elsewhere. What is missing goes on with the river, until that has as much by itself or it has seeped away
-        // evenly over so many cells: to follow it farther a region's middle would have to wait for its neighbours.
+        // comes, as the other solve drains some land elsewhere. What is missing goes on with the river until that has as much by itself. What two solves disagree
+        // about seeps away evenly over this stretch (Carried).
         private void CarryOn()
         {
             var own = new long[_flow.Length];
@@ -292,6 +300,7 @@ internal sealed class RegionRivers
                 if (own[cell] < -(_flow[cell] >> 20) && IsStream(cell))
                 {
                     (front[cell], own[cell]) = (-own[cell], 0);
+                    Missing.Add(_grid.BodyCell(cell));
                 }
             }
 

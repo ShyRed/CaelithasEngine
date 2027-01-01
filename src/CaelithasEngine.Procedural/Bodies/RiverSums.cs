@@ -63,6 +63,9 @@ internal sealed class RiverSums
 
         /// <summary>Whether water is lost there.</summary>
         public bool IsLoss => Goes < Came;
+
+        /// <summary>How many times as wide it goes on as all that comes would be in one river.</summary>
+        public double Wider => Width / Math.Max(RiverShape.WidthOf(Came), 1e-9);
     }
 
     // IsApart: it ends in a large river that has counted its water elsewhere, or that is the coarse map's while it is the region's.
@@ -70,6 +73,9 @@ internal sealed class RiverSums
 
     /// <summary>Where water is lost or comes from nowhere.</summary>
     public List<Gap> Gaps { get; } = [];
+
+    /// <summary>Where a river comes to a cell whose solve doesn't know of all its water (<see cref="RegionRivers.Missing"/>).</summary>
+    public List<int> Crossings { get; } = [];
 
     /// <summary>How many cells have a river, small and large.</summary>
     public (int Small, int Large) Cells { get; private set; }
@@ -152,6 +158,7 @@ internal sealed class RiverSums
     private void AddSmall(BakeRegions cut, int region, RegionRivers made, BodyWaters waters, BodyMap solve)
     {
         var (rivers, ways) = (made.Rivers, solve.Layer<int>(RegionRivers.Ways));
+        Crossings.AddRange(made.Missing.Where(cell => cut.RegionOf(cell) == region));
         for (var node = 0; node < rivers.Nodes; node++)
         {
             var (cell, river) = (rivers.CellOf(node), rivers.Rivers[rivers.RiverOf(node)]);
@@ -221,6 +228,12 @@ internal sealed class RiverSums
             {
                 var widest = brought > 0 ? _cells[_largestApart[at]].Water : 0;
                 Gaps.Add(new Gap(isSource ? Cause.Source : Cause.Joint, at, brought, cell.Water, RiverShape.WidthOf(widest), LengthFrom(at, widest)));
+            }
+
+            // It grows evenly over each coarse cell, whatever comes in beside it there.
+            if (cell.IsLarge && came > 0 && RiverShape.WidthOf(cell.Water) > 1.1 * RiverShape.WidthOf(came + brought))
+            {
+                Gaps.Add(new Gap(Cause.Large, at, came + brought, cell.Water, RiverShape.WidthOf(_cells[_largest[at]].Water), 0));
             }
 
             // All eight cells around may bring nearly enough for a river each.
