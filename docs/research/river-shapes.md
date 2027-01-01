@@ -63,6 +63,46 @@ In cm per km, 10 / **50** / 90% under [E]: 100 to 300 m³/s 4.8 / **26** / 97; 3
 
 Width over `√Q`, in metres and m³/s, 10 / **50** / 90% under [E]: 1,000 to 3,000 m³/s 3.2 / **8.2** / 21; 3,000 to 10,000 2.0 / **7.8** / 21; over 10,000 2.1 / **7.2** / 21. The 7.2 and the root are Moody and Troutman's 2002 [B].
 
+## Width along a river
+
+**A river's width changes by a fifth of its mean over 30 km, whatever its size** [E]. From the same dataset, stretches of 30 km with six half bends and more, at least 90% of them rivers, each half bend's mean width taken every 500 m. How far the width strays from its mean, as a standard deviation over that mean:
+
+| Width | Stretches | 10 / 25 / **50** / 75 / 90% under |
+| --- | --- | --- |
+| 90 to 150 m | 7,206 | 0.10 / 0.14 / **0.20** / 0.30 / 0.44 |
+| 150 to 300 m | 5,290 | 0.10 / 0.13 / **0.20** / 0.30 / 0.47 |
+| 300 to 600 m | 2,635 | 0.11 / 0.15 / **0.20** / 0.29 / 0.43 |
+| 600 to 1,000 m | 956 | 0.12 / 0.15 / **0.20** / 0.28 / 0.42 |
+| Over 1,000 m | 743 | 0.11 / 0.14 / **0.20** / 0.28 / 0.38 |
+
+A half bend's mean hides what is shorter, and one arm is followed where a river splits.
+
+**The Paraná, from two photographs from orbit** [E], every 100 m along the river, its water told by colour. The scale of the first is the file page's 29 km, of the second two towns' places, good to some 7%.
+
+| | Near Goya, main arm | Its second arm | At Rosario |
+| --- | --- | --- | --- |
+| Way | 32 km | 35 km | 100 km |
+| Width of the main arm, 10 / **50** / 90% | 880 / **1,770** / 2,450 m | 280 / **420** / 690 | 830 / **1,310** / 2,480 |
+| Its spread | 0.42 | 0.46 | 0.46 |
+| The same from means over 3 km | 0.30 | 0.27 | 0.32 |
+| Islands on 10 km | 4.7 | 1.7 | 1.9 |
+| Length to width of an island, 25 / **50** / 75% | 2.3 / **2.6** / 3.7 | 1.8 / **2.1** / 3.5 | 1.7 / **2.4** / 3.5 |
+| More than one arm | on 81% of the way | 36% | 51% |
+| Winding over 10 km | 1.04 | 1.07 | 1.03 |
+
+**Where it has one arm alone,** nine stretches of 3 to 15 km: the width's spread is 0.13 to 0.51, 0.20 in the middle, and each bank strays by 0.04 to 0.11 widths from its own line smoothed over two. Bars could not be told from the sun's glint.
+
+## When a river splits
+
+Read for the side arms of large rivers, 2026-12-31.
+
+- **Stream power against grain** [S]: `ω = ρ g √Q S / ε` W/m², with `ε` 4.7 for sand and 3.0 for gravel, against the median grain `D` in metres. From `90 · D^0.42` on a river has bars, from `285 ·` chutes and some arms, from `900 ·` it is braided. Kleinhans and van den Berg 2011 [B], as given and tested in [Candel and others 2021](https://edepot.wur.nl/532990), equations 6 to 8. They are lower limits; as plain dividing lines they put 76% of moderately and 91% of highly braided rivers right.
+- **The Paraná fits** [C]: 17,000 m³/s, some 5 cm/km and 0.3 mm of sand [B] give 13.6 W/m², between 9.4 and 29.8: chutes and some arms, as on the photographs.
+- **The largest rivers split nearly always:** above a mean of some 17,000 m³/s all but the lower Mississippi, [Latrubesse 2008](https://doi.org/10.1016/j.geomorph.2008.05.035) [B].
+- **An arm is some `65 · Q^0.48` metres long,** whatever the slope, [Ragno and others 2022](https://doi.org/10.1029/2022GL099928) [B]: 9 widths with ours [C].
+- **Islands shaped by water are 3 to 4 times as long as wide,** 1.2 to 8 over all [B]. The Paraná's have 1.7 to 3.7 [E].
+- **Not used:** Crosato and Mosselman 2009 on how many bars lie side by side. In the same test it put 17% of rivers right [S].
+
 ## Depth
 
 **The original could not be read:** [Moody and Troutman 2002](https://doi.org/10.1002/esp.403), *Characterization of the spatial variability of channel morphology*, is closed at the publisher, and the copy at the USGS refused us. Later papers quote it alike: `0.27 · Q^(0.30 ± 0.01)` metres for the mean discharge `Q`, for example [Bartos and Kerkez 2018](https://arxiv.org/abs/1809.03838), equation 12 [S], and Andreadis and others 2013 [B]. The 0.39 that also goes round has no source we found.
@@ -93,6 +133,8 @@ In the reference library under `worlds/rivers/`, one folder a source. Licences r
 | [Boteti River, Botswana](https://commons.wikimedia.org/wiki/File:Boteti_River,_Botswana.jpg) | Jesse Allen and Robert Simmon, NASA, public domain | From orbit: even bends in rows, then a straight stretch, then bends again |
 | [Snake River](https://commons.wikimedia.org/wiki/File:Snake_River_(GeoDIL_number_-_2757).jpg) | Dexter Perkins, CC0 | From the air: many arms |
 | [Colorado River, Texas](https://commons.wikimedia.org/wiki/File:Colorado_River_Texas_Nada.jpg) | Jstuby, CC0 | From the air: wide bends with bars |
+| [Paraná near Goya](https://commons.wikimedia.org/wiki/File:Paran%C3%A1_River_Floodplain,_Northern_Argentina.jpg) | NASA, ISS Expedition 27, public domain | From orbit: a river up to 3 km wide, its islands, side arms and flood plain |
+| [Paraná at Rosario](https://commons.wikimedia.org/wiki/File:ISD_highres_ISS001_ISS001-390-4.JPG) | NASA, ISS Expedition 1, public domain | From orbit: one firm bank, wetland and arms on the other side |
 | [Slough Creek, Yellowstone](https://commons.wikimedia.org/wiki/File:SloughCreek.jpg) | Jim Peaco, US National Park Service, public domain | From the air: a small river winding over the whole floor of its valley |
 
 **What they say beyond the numbers** [A]: bends come in rows of like size; they lean and close into loops, so a river can run back on itself; between rows it runs nearly straight; no two bends are equal.

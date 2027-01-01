@@ -49,6 +49,9 @@ internal sealed class RiverContact
     private readonly double3[]?[] _places;
     private readonly Vector256<float>[]?[] _steps;
 
+    // What was found of its banks last. One thread at a time has it.
+    private RiverBanks.Knots _banks;
+
     /// <param name="reach">The reach.</param>
     /// <param name="radius">The body's, in metres.</param>
     public RiverContact(in RiverReach reach, double radius)
@@ -88,7 +91,8 @@ internal sealed class RiverContact
             _groups[group] = (middle + _origin, most);
         }
 
-        _most = (reach.Swings + (Stretch * RiverShape.WidthOf(reach.Most) / 2)) / radius;
+        // Banks lead its middle aside before space is bent.
+        _most = (reach.Swings + reach.LedAside + (Stretch * (reach.Strays - reach.LedAside)) + (Stretch * RiverShape.WidthOf(reach.Most) / 2)) / radius;
     }
 
     private int All => _blocks * Block;
@@ -186,7 +190,7 @@ internal sealed class RiverContact
                 where[part] = part == parts - 1 ? to : from + ((to - from) * (part + 1) / parts);
             }
 
-            _reach.Lay(where, there);
+            _reach.Lay(where, there, ref _banks);
             for (var part = 0; part < parts; part++)
             {
                 if (BeyondAll(there[part], near, out var stands) <= 0)
@@ -205,7 +209,7 @@ internal sealed class RiverContact
         var (nearest, course, at) = (float.PositiveInfinity, default(RiverContact), 0.0);
         foreach (var (other, block) in near)
         {
-            var beyond = other.Beyond(place, block, out var t);
+            var beyond = other.Beyond(place, block, nearest, out var t);
             if (beyond < nearest)
             {
                 (nearest, course, at) = (beyond, other, t);
@@ -246,12 +250,12 @@ internal sealed class RiverContact
         }
 
         var places = new double3[Block + 1];
-        _reach.Lay(at, places);
+        _reach.Lay(at, places, ref _banks);
         return _places[block] = places;
     }
 
-    // Over a block's steps: negative in the water, infinite past the river's end.
-    private float Beyond(double3 place, int block, out double t)
+    // Over a block's steps: negative in the water, infinite past the river's end, and where it is no less than what is known already.
+    private float Beyond(double3 place, int block, float known, out double t)
     {
         var places = PlacesOf(block);
         var steps = _steps[block] ??= StepsOf(block, places);
@@ -260,6 +264,12 @@ internal sealed class RiverContact
         var along = Vector256.Min(Vector256<float>.One, Vector256.Max(Vector256<float>.Zero, ((x * steps[3]) + (y * steps[4]) + (z * steps[5])) * steps[6]));
         (x, y, z) = (x - (steps[3] * along), y - (steps[4] * along), z - (steps[5] * along));
         var beyond = Vector256.Sqrt((x * x) + (y * y) + (z * z)) - steps[7];
+        if (!Vector256.LessThanAny(beyond, Vector256.Create(known)))
+        {
+            t = 0;
+            return float.PositiveInfinity;
+        }
+
         var (nearest, at) = (float.PositiveInfinity, 0);
         for (var step = 0; step < Block; step++)
         {
@@ -279,6 +289,13 @@ internal sealed class RiverContact
         Span<float> rows = stackalloc float[8 * Lanes];
         rows.Clear();
         rows[^1] = float.NegativeInfinity;
+        Span<double> middles = stackalloc double[Block], swells = stackalloc double[Block];
+        for (var step = 0; step < Block; step++)
+        {
+            middles[step] = (((double)block * Block) + step + 0.5) / All;
+        }
+
+        _reach.Swell(middles, swells, ref _banks);
         for (var step = 0; step < Block; step++)
         {
             var (from, way) = ((places[step] - places[0]) * _radius, (places[step + 1] - places[step]) * _radius);
@@ -286,7 +303,7 @@ internal sealed class RiverContact
             (rows[step], rows[Lanes + step], rows[(2 * Lanes) + step]) = ((float)from.X, (float)from.Y, (float)from.Z);
             (rows[(3 * Lanes) + step], rows[(4 * Lanes) + step], rows[(5 * Lanes) + step]) = ((float)way.X, (float)way.Y, (float)way.Z);
             rows[(6 * Lanes) + step] = square > 0 ? (float)(1 / square) : 0;
-            rows[(7 * Lanes) + step] = (float)(RiverShape.WidthOf(_reach.DischargeAt((((double)block * Block) + step + 0.5) / All)) / 2);
+            rows[(7 * Lanes) + step] = (float)(RiverShape.WidthOf(_reach.DischargeAt(middles[step])) / 2 * swells[step]);
         }
 
         var steps = new Vector256<float>[8];
