@@ -40,7 +40,8 @@ internal sealed class MapShape
 
     /// <summary>Inland no more than this for each metre the cell stands above the sea's level: all ground below it is drawn as
     /// sea, and valley floors beside high ground would be full of ponds. At the sea nothing holds it back, or coasts would lose
-    /// their inlets and islets.</summary>
+    /// their inlets and islets. A hollow inland that lies under the sea's level isn't the sea: beside one low land would dip under it, and a river that crosses
+    /// such a dip would stand on a dam.</summary>
     public const double StrengthPerHeight = 0.7;
 
     // The share of the noise that ground on a volcano which still grows lacks.
@@ -126,7 +127,7 @@ internal sealed class MapShape
 
         var (broad, fine) = Noise(0, octaves);
         var bound = broad.Bound + fine.Bound;
-        var strengths = Strengths(recipe, map.Grid, heights, bound);
+        var strengths = Strengths(recipe, map, heights, bound);
         if (map.Find<byte>(Volcanoes.Young) is { } young)
         {
             // Lava that has just run is smooth, however steep it lies.
@@ -296,8 +297,15 @@ internal sealed class MapShape
     }
 
     // How strong the noise is in each cell.
-    private static float[] Strengths(in BodyRecipe recipe, BodyGrid grid, BodyLayer<float> heights, double noise)
+    private static float[] Strengths(in BodyRecipe recipe, BodyMap map, BodyLayer<float> heights, double noise)
     {
+        var grid = map.Grid;
+
+        // Where water ends on ground under the sea's level, but for a dry basin's floor. A map without its drainage calls all such ground sea. One whose
+        // lakes can't be read has ground all the same.
+        var downstream = map.Layers.FirstOrDefault(layer => layer.Name == DrainageStage.Downstream) as BodyLayer<byte>;
+        var lake = map.Layers.FirstOrDefault(layer => layer.Name == DrainageStage.Lake) as BodyLayer<int>;
+        bool IsSea(int cell) => heights[cell] < 0 && (downstream is null || (downstream[cell] == DrainageStage.Ends && !(lake?[cell] >= 0)));
         var squares = new double[grid.Count];
         var highest = 0.0;
         for (var cell = 0; cell < squares.Length; cell++)
@@ -341,7 +349,7 @@ internal sealed class MapShape
                 }
                 else
                 {
-                    isAtTheSea = true;
+                    isAtTheSea |= IsSea(near);
                 }
             }
 

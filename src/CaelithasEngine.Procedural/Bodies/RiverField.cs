@@ -44,7 +44,6 @@ internal sealed class RiverField
     // far the same moves what lies on it, in LiquidSample.LakeBed.
     private const double Ripples = 0.3;
     private const double MostRipples = 0.35;
-    private const double RaggedBed = 0.08;
 
     // Metres of water a year off the land, in the mean, from which on hills are water's alone.
     private const double RunoffInFull = 0.02;
@@ -233,11 +232,13 @@ internal sealed class RiverField
     {
         var water = Dry;
         river = RiverWater.None;
+        var byRiver = 0.0;
         if (!place.Lakes.IsNone)
         {
             // Before the hills are made: what they stand on goes under the lake's level or over it, and near a shore they are low.
             var (own, strong) = (smooth, strength);
-            (smooth, strength) = place.Lakes.Ground(smooth - rise, strength, place.IsNear ? Ease((LandKeeps - place.Least) / (LandKeeps - 300)) : 0);
+            byRiver = place.IsNear ? Ease((LandKeeps - place.Least) / (LandKeeps - 300)) : 0;
+            (smooth, strength) = place.Lakes.Ground(smooth - rise, strength, byRiver);
             smooth += rise;
             noise = smooth + (strong > 0 ? (noise - own) * (strength / strong) : 0);
         }
@@ -264,10 +265,12 @@ internal sealed class RiverField
             height = smooth + (((noise / _size) - smooth) * ((1 - own) * hills.Kept)) + ((height - smooth) * share) + (walls * (1 - share));
         }
 
-        if (place.Lakes.Flat is > 0 and var flat)
+        var inBed = 0.0;
+        if (!place.Lakes.Beds.IsNone)
         {
-            // A river's floor rises to its sides by metres. On a dry bed only what is beside its water is shaped, and the rest is level to a foot or so.
-            height += (smooth + Math.Clamp(Ripples * (place.Noise[0] + place.Noise[1]), -MostRipples, MostRipples) - height) * flat;
+            // Level to a foot or so, whatever hills and valleys would be.
+            var ripples = Math.Clamp(Ripples * (place.Noise[0] + place.Noise[1]), -MostRipples, MostRipples) * _size;
+            height = (place.Lakes.Filled((height * _size) - rise, byRiver, ripples, out inBed) + rise) / _size;
         }
 
         if (place.IsNear)
@@ -285,7 +288,7 @@ internal sealed class RiverField
 
         if (!place.Lakes.IsNone)
         {
-            river = river with { Lake = double.IsFinite(place.Lakes.Stands) ? place.Lakes.Stands : null, LakeFrozen = place.Lakes.FrozenShare, IsInLake = place.Lakes.Weight >= LakeField.Shore, LakeBed = place.Lakes.BedAt(height * _size, RaggedBed * (place.Noise[0] + place.Noise[1])) };
+            river = river with { Lake = double.IsFinite(place.Lakes.Stands) ? place.Lakes.Stands : null, LakeFrozen = place.Lakes.FrozenShare, IsInLake = place.Lakes.Weight >= LakeField.Shore, LakeBed = place.Lakes.BedAt(height * _size, inBed) };
         }
 
         if (place.Lakes.Sea is { } level)

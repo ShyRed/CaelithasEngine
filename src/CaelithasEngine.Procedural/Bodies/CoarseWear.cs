@@ -27,6 +27,7 @@ internal sealed class CoarseWear
     private BodyMap? _map;
     private SeaReach? _sea;
     private FineGround? _ground;
+    private IEnumerator<BodyWaters?>? _steps;
 
     private CoarseWear(in BodyRecipe recipe, BodyMap map, MapShape shape)
     {
@@ -92,8 +93,8 @@ internal sealed class CoarseWear
     /// <param name="ground">Metres above the sea there, by which it is colder.</param>
     public double ThawOf(double3 direction, double ground) => ErosionStage.ThawOf(_warmest.Sample(direction, out _) - (_lapse * Math.Max(0, ground)));
 
-    /// <summary>Goes on with the body's waters: first how far the sea reaches (<see cref="SeaReach.Look"/>), then the rivers, as <see cref="HeldWaters.Lay"/>
-    /// does, and at the end their curves. No solve may read this before all are.</summary>
+    /// <summary>Goes on with the body's waters: first how far the sea reaches (<see cref="SeaReach.Look"/>), then lakes and rivers, as
+    /// <see cref="HeldWaters.Lay(int)"/> does, and at the end their curves, step by step. No solve may read this before all are.</summary>
     /// <param name="most">How much at most, in what those two count.</param>
     /// <returns>Whether all is laid out.</returns>
     public bool Lay(int most)
@@ -103,21 +104,50 @@ internal sealed class CoarseWear
             return true;
         }
 
+        var whole = most;
         if (_sea?.Look(ref most) == false)
         {
             return false;
         }
 
         _waters ??= new HeldWaters(map, _ground!, Limits, _recipe.Seed.Derive("river-ways"), 1 - _share, _lakes, _sea);
-        if (!_waters.Lay(most))
+        if (!_waters.Lay(ref most))
         {
             return false;
         }
 
-        var lakes = _waters.HasLakes ? LakeField.Of(map, _waters, new FineGround(_shape, _fine), RiverField.SizeOf(_recipe.Radius, _fine.Size), _lapse) : null;
-        _body = new BodyWaters(_recipe, _fine, _shape, _waters, _share, lakes);
-        (_map, _sea, _ground) = (null, null, null);
-        return true;
+        _steps ??= Steps(map, _waters, _ground!).GetEnumerator();
+        while (HeldWaters.MayStep(ref most, whole))
+        {
+            _steps.MoveNext();
+            if (_steps.Current is { } body)
+            {
+                (_body, _map, _sea, _ground, _steps) = (body, null, null, null, null);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // What comes after the rivers' ways. The ground remembers what the waters asked of it, which is most of what these ask.
+    private IEnumerable<BodyWaters?> Steps(BodyMap map, HeldWaters waters, FineGround ground)
+    {
+        LakeField? lakes = null;
+        if (waters.HasLakes)
+        {
+            var size = RiverField.SizeOf(_recipe.Radius, _fine.Size);
+            var beds = LakeField.BedsOf(waters, _fine, size);
+            yield return null;
+
+            lakes = LakeField.Of(map, waters, beds, size, _lapse);
+            yield return null;
+        }
+
+        foreach (var made in BodyWaters.InSteps(_recipe, ground, _fine, _shape, waters, _share, lakes))
+        {
+            yield return made;
+        }
     }
 
     /// <summary>That of a body, its rivers still to be laid out; null for a map made without erosion, rain or drainage.</summary>

@@ -10,7 +10,7 @@ namespace CaelithasEngine.Procedural.Tests.Bodies;
 /// <summary>A body's lakes hold what its Climate leaves them: as much water leaves each as comes, over its sill or into the air.</summary>
 public sealed class LakeTests
 {
-    public static TheoryData<string> Worlds => ["like Earth", "a quarter of the rain", "hot, little sea", "no sea", "wet", "frozen"];
+    public static TheoryData<string> Worlds => ["like Earth", "a quarter of the rain", "hot, little sea", "no sea", "wet", "frozen", "basins that fill up"];
 
     // Worked out again from the layers alone, cell by cell, and not from what the stage added up.
     [Theory]
@@ -72,10 +72,41 @@ public sealed class LakeTests
             lost += water[end];
         }
 
+        // And the balance itself knows of none that it had to leave as it was.
+        var balance = new LakeBalance(
+            grid, recipe.Seed.Derive("routing"), height.Memory, Array.ConvertAll(gives, one => (long)one), Array.ConvertAll(loses, one => (long)one), new GenContext(new GenScratch(1 << 20)));
+        balance.Solve();
+        Assert.Equal(0, balance.LeftFull);
+
+        // None stands over the lowest way out of it: there it runs over. A basin whose rivers brought more than it loses once filled up to its highest summit.
+        foreach (var one in lakes.Values)
+        {
+            var floor = Enumerable.Range(0, grid.Count).Where(cell => lake[cell] == one.Id).MinBy(cell => height[cell]);
+            Assert.True(one.Level <= WayOutOf(floor) + 0.01, $"A lake stands at {one.Level} m, and the lowest way out of it lies at {WayOutOf(floor)} m.");
+        }
+
         // Nothing is lost on the way: what runs off all land comes to the sea or goes into the air.
         var dry = order.Where(cell => next[cell] < 0 && lake[cell] < 0 && height[cell] >= 0).Sum(cell => water[cell]);
         Assert.InRange((reaches + lost + dry) / runs, 1 - 1e-9, 1 + 1e-9);
         Assert.InRange(dry / runs, 0, 1e-9);
+
+        // From a lake's floor always on over the lowest ground reached, until that is lower than the floor or the sea.
+        double WayOutOf(int floor)
+        {
+            var (waiting, seen, way) = (new PriorityQueue<int, float>([(floor, height[floor])]), new HashSet<int> { floor }, double.NegativeInfinity);
+            while (waiting.TryDequeue(out var cell, out var tall))
+            {
+                if (tall < height[floor] || (height[cell] < 0 && lake[cell] < 0 && next[cell] < 0))
+                {
+                    return way;
+                }
+
+                way = Math.Max(way, tall);
+                waiting.EnqueueRange(Enumerable.Range(0, BodyGrid.Slots).Select(slot => grid.Neighbour(cell, slot)).Where(other => other >= 0 && seen.Add(other)).Select(other => (other, height[other])));
+            }
+
+            return double.PositiveInfinity;
+        }
     }
 
     // Seen from what a developer sets: more evaporation or less rain never gives more water, and without rain there is none.
@@ -169,7 +200,7 @@ public sealed class LakeTests
 
         var end = Assert.Single(balance.Ends);
         var water = new List<int>();
-        var (_, part) = balance.Spread(end, 1, water);
+        var part = balance.Spread(end, 1, water).Part;
 
         // By what cells really cover: at a cube's edge that is 0.6 of the mean.
         Assert.InRange((water.Sum(cell => grid.Area(cell)) + (part * grid.Area(end))) * Earth / (4 * Math.PI * (1L << 40)), 365_000, 400_000);
@@ -182,6 +213,7 @@ public sealed class LakeTests
         var grid = BodyGrid.Whole(64);
         var (levels, cells) = Scattered(grid);
         var field = new LakeField(grid, levels, cells, 1);
+        var beds = new LakeField(grid, [], [], 1) { Beds = field };
         var lakes = cells.ToDictionary(one => one.Cell, one => one.Lake);
         var random = new Random(4);
         var side = Math.PI / 2 / grid.Size;
@@ -219,6 +251,7 @@ public sealed class LakeTests
 
                 // A river in a valley stays in it all the way, a brook too: however far its level goes, the land beside goes no less.
                 Assert.True(here.Weight >= LakeField.Shore || here.River(500 + over - 2) <= here.Ground(500 + over, 250, byRiver: 1).Smooth + 1e-6, $"A river at {here.River(500 + over - 2)} m runs over its land at {a.Smooth} m, weight {here.Weight}.");
+                Assert.True(here.Weight >= LakeField.Shore || beds.At(place).River(500 + over - 2) <= beds.At(place).Filled(500 + over, byRiver: 1, 0, out _) + 1e-6, $"A river runs over the land beside a dry bed at {place}, weight {here.Weight}.");
                 Assert.True(here.Weight < LakeField.Holds || here.Weight > LakeField.Shore || Math.Abs(here.Level - here.River(here.Level)) < 1e-6, "A river has the lake's level at its shore.");
             }
 
@@ -241,15 +274,15 @@ public sealed class LakeTests
     [InlineData(0.3, 1, 1_000_000)]
     public void HeldLakes_WhereRiversMeetThem_HaveWaterAtTheirLevel(double ocean, double rain, double radius)
     {
-        var recipe = new BodyRecipe { Seed = 1, OceanShare = ocean, Rainfall = rain, Radius = radius };
+        var recipe = new BodyRecipe { Seed = 1, OceanShare = ocean, Rainfall = rain, Radius = radius, Lakes = new Lakes { HaveWater = true } };
         var map = SharedBodies.Bake(recipe);
         var fine = BodyGrid.Whole(map.Grid.Size * BakeRegions.Fineness);
         var ground = new FineGround(new MapShape(recipe, map), fine);
-        var waters = new HeldWaters(map, ground, HeightLimits.Of(new BodyInput(recipe)), recipe.Seed.Derive("river-ways"), 0);
+        var waters = new HeldWaters(map, ground, HeightLimits.Of(new BodyInput(recipe)), recipe.Seed.Derive("river-ways"), 0, LakeParameters.Of(new BodyInput(recipe)));
         Assert.True(waters.Lay(int.MaxValue));
 
         // The waters let go of the ground they were laid on.
-        var field = LakeField.Of(map, waters, ground, RiverField.SizeOf(radius, fine.Size), 0.0065);
+        var field = LakeField.Of(map, waters, RiverField.SizeOf(radius, fine.Size), 0.0065);
         var met = 0;
         for (var river = 0; river < waters.RiverCells; river++)
         {
@@ -265,6 +298,105 @@ public sealed class LakeTests
         }
 
         Assert.InRange(met, 5, int.MaxValue);
+    }
+
+    // On finer ground a lake ends where the land stands higher than its water, or beside another water, and nowhere at a border of the map's cells. What comes
+    // to it leaves it: over its lowest way out, or into the air.
+    [Theory]
+    [MemberData(nameof(Worlds))]
+    public void Shores_OnFinerGround_FollowIt_AndNoWaterIsLost(string world)
+    {
+        var recipe = Recipe(world) with { Lakes = Lakes.Natural };
+        var map = SharedBodies.Bake(recipe);
+        var ((held, ground, fine), grid) = (WatersOf(recipe, map), map.Grid);
+        var (air, waterOf) = (new OpenWater(LakeParameters.Of(new BodyInput(recipe)), map), new Dictionary<int, LakeWater>());
+        foreach (var water in held.LakeWaters)
+        {
+            water.Cells.ForEach(cell => waterOf.Add(cell, water));
+        }
+
+        var (shores, borders) = (0, 0);
+        foreach (var (cell, water) in waterOf)
+        {
+            Assert.Equal((Water.Lake, water.Level), (held.At(cell, ground.At(cell), out var level), level));
+            Assert.True(ground.At(cell) < water.Level, $"Ground at {ground.At(cell)} m stands out of a lake at {water.Level} m.");
+            foreach (var beside in Around(cell).Where(other => waterOf.GetValueOrDefault(other) != water))
+            {
+                Assert.False(waterOf.ContainsKey(beside), $"Lakes at {water.Level} and {waterOf.GetValueOrDefault(beside)?.Level} m touch.");
+                Assert.True(
+                    ground.At(beside) >= water.Level || held.At(beside, ground.At(beside), out _) == Water.Sea || Around(beside).Any(other => waterOf.TryGetValue(other, out var next) && next != water),
+                    $"A lake at {water.Level} m ends beside ground at {ground.At(beside)} m.");
+                shores++;
+                borders += held.BlockOf(beside) != held.BlockOf(cell) ? 1 : 0;
+            }
+        }
+
+        // Of a cell's 32 edges to cells around in one of 4 x 4, over sides and corners, 14 in 32 go out of that.
+        Assert.InRange(shores, 100, int.MaxValue);
+        Assert.InRange(borders / (double)shores, 0, 0.45);
+
+        // So does the bed of a dry basin, where the land stands higher than its brim, and all of its lake lies in it.
+        foreach (var bed in held.Beds)
+        {
+            foreach (var cell in bed.Cells)
+            {
+                Assert.Equal((true, bed.Ends), (held.IsInBed(cell), held.BedIn(cell)));
+                Assert.True(ground.At(cell) < bed.Brim || waterOf.GetValueOrDefault(cell)?.Lake == bed.Lake, $"Ground at {ground.At(cell)} m stands out of a bed up to {bed.Brim} m.");
+                foreach (var beside in Around(cell).Where(other => !held.IsInBed(other)))
+                {
+                    Assert.True(
+                        ground.At(beside) >= bed.Brim || Around(beside).Append(beside).Any(other => waterOf.GetValueOrDefault(other)?.Lake is { } next ? next != bed.Lake : IsOfAnotherBed(other, bed) || held.At(other, ground.At(other), out _) == Water.Sea),
+                        $"A bed up to {bed.Brim} m ends beside ground at {ground.At(beside)} m.");
+                }
+            }
+
+            Assert.All(waterOf.Where(one => one.Value.Lake == bed.Lake), one => Assert.True(held.IsInBed(one.Key)));
+        }
+
+        Assert.InRange(held.Beds.Count, world == "hot, little sea" ? 5 : 0, int.MaxValue);
+
+        // What is missing below a lake's coarse cells is what its cells lose, or all that came.
+        var (lakeOf, runoff, downstream) = (map.Layer<int>("lake"), map.Layer<float>("runoff"), map.Layer<byte>("downstream"));
+        var (missing, came) = (new Dictionary<int, double>(), new Dictionary<int, double>());
+        for (var block = 0; block < grid.Count; block++)
+        {
+            var gives = lakeOf[block] < 0 && downstream[block] == DrainageStage.Ends ? 0 : (long)(runoff[block] * Erosion.UnitsPerMetre) * grid.Area(block);
+            var comes = gives + Enumerable.Range(0, BodyGrid.Slots).Select(slot => held.DonorOver(block, slot)).Where(donor => donor >= 0).Sum(donor => (double)held.WaterOf(donor));
+            if (lakeOf[block] < 0)
+            {
+                Assert.Equal(comes, held.WaterOf(block));
+                continue;
+            }
+
+            missing[lakeOf[block]] = missing.GetValueOrDefault(lakeOf[block]) + comes - held.WaterOf(block);
+            came[lakeOf[block]] = Math.Max(came.GetValueOrDefault(lakeOf[block]), held.NextOf(block) < 0 ? held.WaterOf(block) : 0);
+        }
+
+        var (losses, most) = (new Dictionary<int, double>(), new Dictionary<int, double>());
+        foreach (var (cell, water) in waterOf)
+        {
+            var loses = air.LossIn(held.BlockOf(cell)) * Erosion.UnitsPerMetre * fine.Area(cell);
+            losses[water.Lake] = losses.GetValueOrDefault(water.Lake) + loses;
+            most[water.Lake] = Math.Max(most.GetValueOrDefault(water.Lake), loses);
+        }
+
+        foreach (var (lake, less) in missing)
+        {
+            var loses = losses.GetValueOrDefault(lake);
+            Assert.True(less > 0 || came[lake] > 0 || loses == 0, $"Lake {lake} loses {loses:E3} and nothing is missing.");
+            if (less > 0)
+            {
+                Assert.InRange(less - loses, -1 - (1e-9 * less), 1 + (2 * most.GetValueOrDefault(lake)));
+            }
+            else if (losses.ContainsKey(lake) && loses > 0)
+            {
+                Assert.InRange(came[lake] - loses, -2 * most[lake], 2 * most[lake]);
+            }
+        }
+
+        IEnumerable<int> Around(int cell) => Enumerable.Range(0, BodyGrid.Slots).Select(slot => fine.Neighbour(cell, slot)).Where(other => other >= 0);
+
+        bool IsOfAnotherBed(int cell, LakeBed bed) => held.IsInBed(cell) && !bed.Cells.Contains(cell);
     }
 
     // The ground a game stands on: hills, rivers and lakes together, on Earth's size and a small moon.
@@ -294,6 +426,7 @@ public sealed class LakeTests
             .SelectMany(block => Enumerable.Range(0, 16).Select(k => held.FirstCellOf(block) + (k % 4) + (k / 4 * fine.Size)))
             .Where(cell => held.At(cell, coarse.At(cell), out _) == Water.Lake && lakes.At(fine.Direction(cell)).Weight > LakeField.Shore).ToArray();
         Assert.InRange(cells.Length, 50, int.MaxValue);
+        var rims = cells.Where(cell => Enumerable.Range(0, BodyGrid.Slots).Any(slot => fine.Neighbour(cell, slot) is >= 0 and var other && held.At(other, coarse.At(other), out _) != Water.Lake)).ToArray();
         var islands = 0;
         foreach (var cell in cells)
         {
@@ -305,14 +438,14 @@ public sealed class LakeTests
 
         Assert.True(islands < 0.03 * cells.Length, $"{islands} of {cells.Length} cells are islands.");
 
-        // Around each lake, where its water's level ends, the ground stands over it, but for a river's bed.
+        // Around each lake, where its water's level ends, the ground stands over it, but for a river's bed. One in a dry bed has its level up to that one's edge.
         var (shores, low, wrong) = (0, 0, new List<string>());
         for (var n = 0; n < places; n++)
         {
-            var cellNear = cells[random.Next(cells.Length)];
+            var cellNear = n % 10 == 0 ? rims[random.Next(rims.Length)] : cells[random.Next(cells.Length)];
             var place = Near(fine.Direction(cellNear), 2 * Math.PI / 2 / fine.Size);
             var near = lakes.At(place);
-            if (n % 10 == 0 && near.Weight < LakeField.Holds)
+            if (n % 10 == 0 && !HasLevel(place))
             {
                 // On the line itself: past it a river that leaves the lake takes its valley down below that.
                 var (outside, inside) = (place, place);
@@ -320,15 +453,16 @@ public sealed class LakeTests
                 for (var k = 0; k < 40; k++)
                 {
                     var middle = Unit(outside + inside);
-                    (outside, inside) = lakes.At(middle).Weight < LakeField.Holds ? (middle, inside) : (outside, middle);
+                    (outside, inside) = HasLevel(middle) ? (outside, middle) : (middle, inside);
                 }
 
                 shores++;
                 var (height, _, water) = At(outside);
-                if (height < lakes.At(outside).Nearest - 0.01 && !(water.Level > height))
+                var line = lakes.At(inside).Stands;
+                if (height < line - 0.01 && !(water.Level > height))
                 {
                     low++;
-                    wrong.Add($"{lakes.At(outside).Nearest - height:F2} m");
+                    wrong.Add($"{line - height:F2} m");
                 }
             }
 
@@ -381,6 +515,8 @@ public sealed class LakeTests
         Assert.InRange(met, cellsAcross == 256 ? 100 : 10, int.MaxValue);
         Assert.True(steps.Count <= 0.02 * met, $"{steps.Count} of {met} rivers don't run evenly into their lake: {string.Join("; ", steps.Take(12))}.");
 
+        bool HasLevel(double3 place) => double.IsFinite(lakes.At(place).Stands);
+
         (double Height, double Stands, RiverWater Water) At(double3 place)
         {
             var height = ground.Height(place, 0, null, null, isSparse: true, grid: 0, out var water);
@@ -406,10 +542,10 @@ public sealed class LakeTests
             Seed = 1, Lakes = Lakes.Natural, SurfaceClasses = SurfaceClasses.Default.Before("lake", new SurfaceClass("clear shallows") { LakeBed = (0, 0.7), Liquid = SurfaceLiquid.Lake }),
         };
         var map = SharedBodies.Bake(recipe);
-        var (lake, level) = map.Layer<int>("lake") is var lakes && Lake.Of(map).Where(one => !one.IsClosed && one.Level > 5).MaxBy(one => one.Cells) is var largest
-            ? (Enumerable.Range(0, map.Grid.Count).Where(cell => lakes[cell] == largest.Id).MinBy(cell => map.Layer<float>("height")[cell]), largest.Level)
-            : default;
-        var place = map.Grid.Direction(lake);
+        var (waters, coarse, grid) = WatersOf(recipe, map);
+        var full = Lake.Of(map).Where(one => !one.IsClosed).Select(one => one.Id).ToHashSet();
+        var largest = waters.LakeWaters.Where(water => full.Contains(water.Lake) && water.Level > 5).MaxBy(water => water.Cells.Count)!;
+        var (place, level) = (grid.Direction(largest.Cells.MinBy(coarse.At)), largest.Level);
         var node = CubeSphere.NodeAt(place, 9);
         using var launch = new BodyRegionsTests.Launch();
         var (ground, plain) = (launch.Regions.Of(recipe, map, 1), launch.Regions.Of(recipe with { Lakes = new Lakes() }, SharedBodies.Bake(recipe with { Lakes = new Lakes() }), 2));
@@ -446,18 +582,18 @@ public sealed class LakeTests
         Assert.True(plain.TryGround(node, out var dry) && !dry.SampleLiquid(place).IsLake);
 
         // On a dry basin's floor lies salt, at each point of a Node and at a place alone, and no water: also where it lies under the sea's level.
-        var arid = new BodyRecipe { Seed = 6, OceanShare = 0.3, MeanTemperature = 298, Lakes = Lakes.Natural };
+        // Few bodies have a floor there.
+        var arid = new BodyRecipe { Seed = 14, OceanShare = 0.3, MeanTemperature = 298, Lakes = Lakes.Natural };
         var flat = launch.Regions.Of(arid, SharedBodies.Bake(arid), 3);
         launch.UntilExact(flat, new NodeId(0, 9, 0, 0));
         var beds = flat.Wear!.BodyWaters.Lakes!;
-        var cells = BodyGrid.Whole(beds.Size);
+        var cells = BodyGrid.Whole(4 * beds.Size);
         var classes = new ushort[SurfaceChunk.TileLength];
         foreach (var (least, most) in (ReadOnlySpan<(double, double)>)[(50, double.PositiveInfinity), (double.NegativeInfinity, -5)])
         {
-            var floor = cells.Direction(Enumerable.Range(0, cells.Count).First(cell => beds.At(cells.Direction(cell)) is { Weight: 0, Beds: { Weight: > 0.99, Nearest: var at } } && at > least && at < most));
-            var salt = CubeSphere.NodeAt(floor, 14);
-            launch.UntilExact(flat, salt);
-            Assert.True(flat.TryGround(salt, out var pan));
+            // But where a region gives it up to a river of its own.
+            var floors = Enumerable.Range(0, cells.Count).Where(cell => beds.At(cells.Direction(cell)) is { Weight: < 0.2, Beds: { Weight: > 0.55, Nearest: var at } } && at > least && at < most).Select(cell => cells.Direction(cell));
+            var (salt, pan) = floors.Select(floor => (Node: CubeSphere.NodeAt(floor, 14), Ground: GroundOf(CubeSphere.NodeAt(floor, 14)))).First(one => one.Ground.SampleLiquid(CubeSphere.LatticeDirection(one.Node, 1, 1, 2)).LakeBed > 0.1);
             pan.Build(salt, chunk);
             pan.BuildClasses(chunk, classes);
             var salty = 0;
@@ -490,6 +626,13 @@ public sealed class LakeTests
 
         static IEnumerable<string> Names(BodyRecipe of) => SharedBodies.Bake(of).Layer<byte>("class") is var rows ? Enumerable.Range(0, 6 * 64 * 64).Select(cell => of.SurfaceClasses[rows[cell]].Name).Distinct() : [];
 
+        ISurface GroundOf(NodeId at)
+        {
+            launch.UntilExact(flat, at);
+            Assert.True(flat.TryGround(at, out var exact));
+            return exact;
+        }
+
         // A lake is frozen for as much of the year as its air is, all of it on a frozen world.
         var cold = BodyRecipe.Frozen with { Seed = 1, Lakes = Lakes.Natural };
         var ice = SharedBodies.Bake(cold);
@@ -497,7 +640,7 @@ public sealed class LakeTests
         var shape = new MapShape(cold, ice);
         var wear = CoarseWear.Of(cold, ice, shape)!;
         wear.Lay(int.MaxValue);
-        var frozen = LakeField.Of(ice, wear.Waters, new FineGround(shape, fine), 1, BodyNature.Of(cold).Lapse);
+        var frozen = LakeField.Of(ice, wear.Waters, 1, BodyNature.Of(cold).Lapse);
         var inIce = Enumerable.Range(0, fine.Count).Select(cell => frozen.At(fine.Direction(cell))).Where(near => near.Weight > LakeField.Shore).ToArray();
         Assert.NotEmpty(inIce);
         Assert.All(inIce, near => Assert.Equal(1, near.FrozenShare));
@@ -534,9 +677,10 @@ public sealed class LakeTests
         if (hasVolcano)
         {
             // Where a full lake is deepest, and as narrow as there are any, so that water is left all around: a usual one is an island 30 km wide.
-            var (lakeOf, levels) = (map.Layer<int>("lake"), Lake.Of(map).Where(one => !one.IsClosed).ToDictionary(one => one.Id, one => one.Level));
-            var middle = Enumerable.Range(0, map.Grid.Count).Where(cell => levels.ContainsKey(lakeOf[cell])).MaxBy(cell => levels[lakeOf[cell]] - map.Layer<float>("height")[cell]);
-            var at = map.Grid.Direction(middle);
+            var (waters, before, grid) = WatersOf(recipe, map);
+            var full = Lake.Of(map).Where(one => !one.IsClosed).Select(one => one.Id).ToHashSet();
+            var (_, middle) = waters.LakeWaters.Where(water => full.Contains(water.Lake)).SelectMany(water => water.Cells.Select(cell => (Deep: water.Level - before.At(cell), Cell: cell))).Max();
+            var at = grid.Direction(middle);
             var pin = new LandformPin("in a lake", LandformKind.SteepVolcano, Math.Asin(at.Z) * 180 / Math.PI, Math.Atan2(at.Y, at.X) * 180 / Math.PI) { Width = 12_000, Height = 1_200 };
             recipe = recipe with { Landforms = new Landforms { Pins = [pin] } };
             map = SharedBodies.Bake(recipe);
@@ -659,8 +803,18 @@ public sealed class LakeTests
         "no sea" => new BodyRecipe { OceanShare = 0, Rainfall = 0.3 },
         "wet" => new BodyRecipe { Rainfall = 3 },
         "frozen" => BodyRecipe.Frozen,
+        "basins that fill up" => new BodyRecipe { OceanShare = 0.3, MeanTemperature = 298 },
         _ => new BodyRecipe(),
-    } with { Seed = 47 };
+    } with { Seed = Seed.From(world == "basins that fill up" ? 7UL : 47UL) };
+
+    // The waters that all regions of a body share, and the ground they were made from.
+    private static (HeldWaters Held, FineGround Ground, BodyGrid Fine) WatersOf(BodyRecipe recipe, BodyMap map)
+    {
+        var (shape, fine) = (new MapShape(recipe, map), BodyGrid.Whole(BakeRegions.Fineness * map.Grid.Size));
+        var wear = CoarseWear.Of(recipe, map, shape)!;
+        wear.Lay(int.MaxValue);
+        return (wear.Waters, new FineGround(shape, fine), fine);
+    }
 
     private static BodyMap WithLakes(BodyRecipe recipe, Lakes lakes)
     {
