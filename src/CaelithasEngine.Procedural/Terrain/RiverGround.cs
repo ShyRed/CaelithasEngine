@@ -117,6 +117,7 @@ internal static class RiverGround
         ArgumentNullException.ThrowIfNull(chunk);
         var room = Open(ground, node);
         var (isSparse, hasSmall, grid) = (ground.Rivers!.IsSparse(node.Level), ground.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, chunk.GridStep));
+        var lines = LinesOf(ground, node, chunk.GridStep);
         for (var j = -Ring; j < SurfaceChunk.Samples + Ring; j++)
         {
             for (var i = -Ring; i < SurfaceChunk.Samples + Ring; i++)
@@ -128,6 +129,7 @@ internal static class RiverGround
 
                 var direction = RockyGround.Direction(node, i, j);
                 var height = ground.Height(direction, isSparse, hasSmall, grid, out var water);
+                Tell(ground, lines, i, j, height, ref water);
                 room.Put(chunk, i, j, direction, radius, height, water);
             }
         }
@@ -145,6 +147,7 @@ internal static class RiverGround
     {
         var room = Open(now, node);
         var (isSparse, hasSmall, grid) = (coarse.Rivers!.IsSparse(node.Level), coarse.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, chunk.GridStep));
+        var lines = LinesOf(now, node, chunk.GridStep);
         for (var j = -Ring; j < SurfaceChunk.Samples + Ring; j++)
         {
             for (var i = -Ring; i < SurfaceChunk.Samples + Ring; i++)
@@ -156,6 +159,7 @@ internal static class RiverGround
 
                 var direction = RockyGround.Direction(node, i, j);
                 var (height, was) = coarse.Heights(direction, now.Change(direction), before.Change(direction), hasSmall ? now.Small(direction) : null, hasSmall ? before.Small(direction) : null, now.Small(direction)?.Lakes, before.Small(direction)?.Lakes, isSparse, grid, out var water);
+                Tell(now, lines, i, j, height, ref water);
                 room.Before[Index(i, j)] = direction * (radius + was);
                 if (room.Put(chunk, i, j, direction, radius, height, water) is >= 0 and var index)
                 {
@@ -211,6 +215,7 @@ internal static class RiverGround
 
         var isKept = _room is { } last && last.IsOf(ground, node);
         var isSparse = ground.Rivers!.IsSparse(node.Level);
+        var lines = isKept ? null : LinesOf(ground, node, 1);
         for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
         {
             for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
@@ -223,7 +228,8 @@ internal static class RiverGround
                 }
                 else
                 {
-                    ground.Height(RockyGround.Direction(node, i, j), isSparse, ground.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, 1), out water);
+                    var height = ground.Height(RockyGround.Direction(node, i, j), isSparse, ground.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, 1), out water);
+                    Tell(ground, lines, i, j, height, ref water);
                 }
 
                 samples[index] = Higher(sea, water);
@@ -249,6 +255,19 @@ internal static class RiverGround
             Narrowest = water.IsJoining ? (water.OtherNarrow, water.Narrow) : (water.Narrow, water.OtherNarrow),
             IsCrowded = water.IsJoining ? (water.IsOtherCrowded, water.IsCrowded) : (water.IsCrowded, water.IsOtherCrowded),
         };
+
+    // What a Node is told of its rivers where its samples lie too far apart to find them (RiverLines); null where they find them.
+    private static RiverLines.Desk? LinesOf(IRiverGround ground, NodeId node, int step) =>
+        ground.Rivers?.Lines is { } lines && lines.AreFor(RockyGround.GridOf(node.Level, step)) ? lines.Lay(node, step, ground.Small(CubeSphere.LatticeDirection(node, 1, 1, 2))) : null;
+
+    private static void Tell(IRiverGround ground, RiverLines.Desk? lines, int i, int j, double height, ref RiverWater water)
+    {
+        const int Least = -SurfaceChunk.Border, End = SurfaceChunk.Samples + SurfaceChunk.Border;
+        if (lines is not null && i >= Least && j >= Least && i < End && j < End)
+        {
+            ground.Rivers!.Tell(lines, SurfaceChunk.IndexOf(i, j), height, ref water);
+        }
+    }
 
     private static Room Open(IRiverGround ground, NodeId node)
     {

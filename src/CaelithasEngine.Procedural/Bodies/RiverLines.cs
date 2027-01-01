@@ -1,0 +1,595 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Procedural.Bodies;
+
+/// <summary>How the samples of a far Node lie to its rivers (<see cref="LiquidSample.Across"/>), for a grid too coarse for a place to find them by itself.</summary>
+/// <remarks>
+/// <para>
+/// A place asked by itself knows a river as far as its banks reach (<see cref="ValleyShape.BankOf"/>). On a coarser grid most places beside a river would know
+/// of none, and a triangle shows a river only if all its corners do. So here each river is laid once for the whole Node, as straight as its grid can show it,
+/// and told to every sample near it.
+/// </para>
+/// <para>
+/// <b>Which rivers</b> follows from the water they carry and not from their banks, so none comes and goes along its way: from a share of the grid on that shows
+/// nowhere, and softly from there to twice as much. Half as wide ones are known but not drawn, so that they fade in on the next finer grid.
+/// </para>
+/// <para>What a sample says follows from its place, the level and the rivers alone: Nodes beside each other agree on their edge to the bit.</para>
+/// </remarks>
+[VisualOutput]
+internal sealed class RiverLines
+{
+    // Metres between points, on a body of Earth's cells, from which on a brook's banks no longer reach all corners of a triangle it runs through.
+    private const double From = 60;
+
+    // Narrower rivers than this share of the grid aren't drawn, from twice it on they are as wide as they are, and from half of it on they are known.
+    private const double Least = 1.0 / 96;
+
+    // In steps of the grid: how far from its edge a river is told of, over which way around its turning point it is of both kinds, how far it goes on along the
+    // one it joins, and how long its straight pieces are, along its bends and along its course.
+    private const double Reach = 2.2;
+    private const double Both = 2;
+    private const double GoesOn = 2.5;
+    private const double AlongBends = 1.0 / 3;
+    private const double AlongCourse = 1.0 / 1.5;
+
+    // A side arm shows from half a step of its river's width on.
+    private const double Arms = 0.5;
+
+    // The way from sample to sample against its mean, where it is shortest, and how far a place may lie to the side of a face to be on its grid.
+    private const double Shortest = 1.35;
+    private const double Aside = 0.15;
+
+    // So many metres from where a river turns into a side river: farther than any grid reaches.
+    private const double Nowhere = 1e12;
+
+    private const int Kinds = 2;
+
+    [ThreadStatic]
+    private static Desk? _desk;
+
+    private readonly RiverCells _large;
+    private readonly BodyGrid _grid;
+    private readonly double _radius;
+    private readonly double _from;
+    private readonly double _widest;
+
+    /// <param name="large">The body's large rivers.</param>
+    /// <param name="radius">The body's radius, in metres.</param>
+    /// <param name="size">How large its cells are against Earth's (<see cref="RiverField.Size"/>).</param>
+    /// <param name="fineSize">Its fine cells along a face.</param>
+    public RiverLines(RiverCells large, double radius, double size, int fineSize)
+    {
+        (_large, _grid, _radius, _from) = (large, BodyGrid.Whole(fineSize), radius, From * size);
+        var rivers = large.Ends.Rivers;
+        for (var node = 0; node < rivers.Nodes; node++)
+        {
+            _widest = Math.Max(_widest, rivers.DischargeOf(node));
+        }
+
+        _widest = RiverShape.WidthOf(_widest);
+    }
+
+    /// <summary>Whether a grid is so coarse that its samples take their rivers from here.</summary>
+    /// <param name="grid">As for <see cref="IHeightField"/>, in radians.</param>
+    public bool AreFor(double grid) => grid * _radius > _from;
+
+    /// <summary>Lays a Node's rivers. Good until the same thread lays another's.</summary>
+    /// <param name="node">The Node.</param>
+    /// <param name="step">As <see cref="SurfaceChunk.GridStep"/>.</param>
+    /// <param name="small">The small rivers of the region it lies in; null for none.</param>
+    [HotPath]
+    public Desk Lay(NodeId node, int step, RiverCells? small)
+    {
+        var desk = _desk ?? Open();
+        var spacing = DetailView.Spacing(_radius, node.Level);
+        desk.Begin(node, _radius, spacing, step * spacing);
+        if (_widest >= 0.5 * Least * desk.Grid)
+        {
+            Take(desk, _large);
+            if (small is not null)
+            {
+                Take(desk, small);
+            }
+        }
+
+        return desk;
+    }
+
+    // Once for each thread.
+    private static Desk Open() => _desk = new Desk();
+
+    // The reaches that can come near the Node, river by river.
+    private void Take(Desk desk, RiverCells cells)
+    {
+        var (ends, size, node) = (cells.Ends, _grid.Size, desk.Node);
+        var around = RiverStretches.Look + (int)Math.Ceiling((Reach + GoesOn) * desk.Grid * size / (Math.PI / 2 * _radius));
+        var side = size / (double)(1L << node.Level);
+        var (left, low) = ((int)(node.X * side) - around, (int)(node.Y * side) - around);
+        var (right, high) = ((int)((node.X + 1) * side) + around, (int)((node.Y + 1) * side) + around);
+        desk.Found.Clear();
+        for (var row = low; row <= high; row++)
+        {
+            for (var column = left; column <= right; column++)
+            {
+                if (BodyGrid.Number(node.Face, column, row, size) is >= 0 and var cell)
+                {
+                    cells.AddTo(desk.Found, cell);
+                }
+            }
+        }
+
+        desk.Found.Sort();
+        var (rivers, last) = (ends.Rivers, -1);
+        foreach (var from in desk.Found)
+        {
+            if (!ends.HasWater(from) || RiverShape.WidthOf(rivers.MostOf(from)) < 0.5 * Least * desk.Grid)
+            {
+                continue;
+            }
+
+            if (rivers.RiverOf(from) != last)
+            {
+                desk.EndRiver();
+                last = rivers.RiverOf(from);
+            }
+
+            var reach = ends.Reach(from);
+            if (!desk.IsNear(reach))
+            {
+                continue;
+            }
+
+            var along = AlongAt(rivers, ends, from, desk.Grid, out var length);
+            LayReach(desk, reach, along, length, rivers.AboveOf(from) is var above && (above < 0 || !ends.HasWater(above)));
+            if (reach.IsLast)
+            {
+                GoOn(desk, ends, from, reach, along);
+                desk.End();
+            }
+        }
+
+        desk.EndRiver();
+        foreach (var from in desk.Found)
+        {
+            for (var arm = rivers.ArmsOf(from) - 1; arm >= 0; arm--)
+            {
+                LayArm(desk, ends, from, arm);
+                desk.EndRiver();
+            }
+        }
+    }
+
+    // How many metres past the place where its river turns into a side river a node's reach begins, below 0 for before it; nowhere near for one that doesn't. By
+    // straight ways from cell to cell, so that every Node that has the reach says the same.
+    private double AlongAt(RiverNetwork rivers, RiverEnds ends, int node, double grid, out double length)
+    {
+        length = LengthOf(node);
+        var ahead = 0.0;
+        for (var at = node; ahead < (Both + 1) * grid; at--)
+        {
+            if (rivers.Joins(at))
+            {
+                return -(ahead + (RiverNetwork.TurnsAt(ends.Reach(at).End) * LengthOf(at)));
+            }
+
+            if (rivers.DownOf(at) != at - 1 || rivers.DownOf(at - 1) < 0)
+            {
+                break;
+            }
+
+            ahead += LengthOf(at);
+        }
+
+        return -Nowhere;
+
+        double LengthOf(int at) => (_grid.Direction(rivers.CellOf(at)) - _grid.Direction(rivers.CellOf(rivers.DownOf(at)))).Length() * _radius;
+    }
+
+    private static void LayReach(Desk desk, in RiverReach reach, double along, double length, bool isSpring)
+    {
+        var steps = desk.Places(reach, out var arms);
+        for (var k = 0; k <= steps; k++)
+        {
+            var t = reach.End * k / steps;
+            var width = RiverShape.WidthOf(WaterAt(reach, t, arms));
+            desk.Go(desk.Laid[k], width, along + (t * length), isFirst: k == 0, isSpring: k == 0 && isSpring);
+        }
+    }
+
+    // All the water there, but for what arms have that are drawn themselves.
+    private static double WaterAt(in RiverReach reach, double t, double arms)
+    {
+        var water = reach.DischargeAt(t);
+        foreach (ref readonly var arm in reach.Arms.Span)
+        {
+            var taken = arm.TakenAt(t);
+            water *= (1 - (taken * arms)) / (1 - taken);
+        }
+
+        return water;
+    }
+
+    // On along the river it joins, over that one's own line: a line that ended there would end up to a step of the grid before it, and one that went straight on
+    // would come out on the other side.
+    private void GoOn(Desk desk, RiverEnds ends, int last, in RiverReach reach, double along)
+    {
+        var rivers = ends.Rivers;
+        var (others, node) = (ends, rivers.DownOf(last));
+        var (from, water) = (_grid.Direction(rivers.CellOf(last)), rivers.DischargeOf(last));
+        if (rivers.TryGetJoint(node, out var joint))
+        {
+            (others, node) = (_large.Ends, joint.Node);
+        }
+        else if (node == last - 1)
+        {
+            // It ends in no other river.
+            return;
+        }
+
+        var t = others.Rivers.PlaceOfJoint(node, from, rivers.GoesOn(last) ? double.PositiveInfinity : water);
+        Follow(desk, others, node, t, RiverShape.WidthOf(reach.DischargeAt(reach.End)), rivers.Joins(last) ? Nowhere : along);
+    }
+
+    private static void Follow(Desk desk, RiverEnds ends, int node, double t, double width, double along)
+    {
+        var (rivers, left) = (ends.Rivers, GoesOn * desk.Grid);
+        while (left > 0 && rivers.DownOf(node) is >= 0 and var down && ends.HasWater(node))
+        {
+            var reach = ends.Reach(node);
+            var steps = desk.Places(reach, out _);
+            for (var k = (int)(t / reach.End * steps) + 1; k <= steps && left > 0; k++)
+            {
+                left -= desk.Go(desk.Laid[k], width, along, isFirst: false, isSpring: false);
+            }
+
+            (node, t) = (down, down == node - 1 ? 0 : rivers.PlaceOfJoint(down, node));
+        }
+    }
+
+    private static void LayArm(Desk desk, RiverEnds ends, int node, int number)
+    {
+        var (main, arm) = (ends.Reach(node), ends.Rivers.Arm(node, number));
+        var of = main.Arms.Span[number];
+        var steps = desk.Places(main, out var share);
+        if (share <= 0 || !desk.IsNear(main))
+        {
+            return;
+        }
+
+        // From before it leaves the other, as after it comes back.
+        var (width, left) = (RiverShape.WidthOf(arm.Most * share), GoesOn * desk.Grid);
+        var first = (int)Math.Ceiling(of.From / main.End * steps) - 1;
+        var begin = first;
+        for (; begin > 0 && left > 0; begin--)
+        {
+            left -= (desk.Laid[begin] - desk.Laid[begin - 1]).Length() * desk.Radius;
+        }
+
+        for (var k = begin; k <= first; k++)
+        {
+            desk.Go(desk.Laid[k], width, Nowhere, isFirst: k == begin, isSpring: k == begin);
+        }
+
+        steps = desk.Places(arm, out _);
+        for (var k = 0; k <= steps; k++)
+        {
+            desk.Go(desk.Laid[k], width, Nowhere, isFirst: first < 0 && k == 0, isSpring: first < 0 && k == 0);
+        }
+
+        Follow(desk, ends, node, of.To, width, Nowhere);
+        desk.End();
+    }
+
+    /// <summary>One thread's room for a Node's lines: some 600 KB.</summary>
+    internal sealed class Desk
+    {
+        private readonly Pick[] _lines = new Pick[Kinds * SurfaceChunk.TileLength];
+        private readonly Pick[] _narrow = new Pick[Kinds * SurfaceChunk.TileLength];
+        private readonly byte[] _count = new byte[Kinds * SurfaceChunk.TileLength];
+
+        // Of the river in hand the nearest of it to each sample, and which samples have any.
+        private readonly Near[] _near = new Near[SurfaceChunk.TileLength];
+        private readonly List<int> _touched = [];
+        private readonly double3[] _directions = new double3[SurfaceChunk.TileLength];
+        private double3[] _laid = new double3[256];
+        private double3[] _course = new double3[256];
+        private double[] _at = new double[256];
+        private double3 _right;
+        private double3 _up;
+        private double3 _out;
+        private double3 _middle;
+        private double _half;
+        private double _spacing;
+        private (double3 Place, double Width, double Along, bool IsSpring) _last;
+        private bool _hasLast;
+        private (double3 From, double3 To, double Width, double WidthTo, double Along, double AlongTo, bool IsSpring) _piece;
+        private bool _hasPiece;
+
+        internal List<int> Found { get; } = new(512);
+
+        internal NodeId Node { get; private set; }
+
+        internal double Radius { get; private set; }
+
+        /// <summary>Metres between two samples that are drawn.</summary>
+        internal double Grid { get; private set; }
+
+        internal ReadOnlySpan<double3> Laid => _laid;
+
+        internal void Begin(NodeId node, double radius, double spacing, double grid)
+        {
+            (Node, Radius, _spacing, Grid) = (node, radius, spacing, grid);
+            _lines.AsSpan().Clear();
+            _narrow.AsSpan().Clear();
+            _count.AsSpan().Clear();
+            (_hasLast, _hasPiece) = (false, false);
+
+            // The cube's face as a plane, as CubeSphere has it.
+            _out = CubeSphere.Direction(node.Face, 0.5, 0.5);
+            _right = (CubeSphere.Direction(node.Face, 1, 0.5) * Math.Sqrt(2)) - _out;
+            _up = (CubeSphere.Direction(node.Face, 0.5, 1) * Math.Sqrt(2)) - _out;
+            for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
+            {
+                for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
+                {
+                    _directions[SurfaceChunk.IndexOf(i, j)] = RockyGround.Direction(node, i, j);
+                }
+            }
+
+            _middle = CubeSphere.LatticeDirection(node, 1, 1, 2);
+            _half = 0;
+            for (var corner = 0; corner < 4; corner++)
+            {
+                _half = Math.Max(_half, (CubeSphere.LatticeDirection(node, corner & 1, corner >> 1, 1) - _middle).Length() * radius);
+            }
+        }
+
+        internal bool IsNear(in RiverReach reach)
+        {
+            var (middle, radius) = reach.Ball;
+            return (middle - _middle).Length() * Radius <= radius + _half + ((Reach + GoesOn) * Grid) + RiverShape.WidthOf(reach.Most);
+        }
+
+        /// <summary>Lays a reach into <see cref="Laid"/> for this grid: with its bends as far as that shows them. The same for every Node of a level.</summary>
+        /// <param name="reach">The reach.</param>
+        /// <param name="arms">How far its side arms are drawn by themselves, 0 to 1.</param>
+        /// <returns>How many pieces; one place more.</returns>
+        internal int Places(in RiverReach reach, out double arms)
+        {
+            arms = Math.Clamp((RiverShape.WidthOf(reach.Most) / (Arms * Grid)) - 1, 0, 1);
+            var length = (reach.WithoutBends(1) - reach.WithoutBends(0)).Length() * Radius;
+
+            // A bend of four steps shows, one of two doesn't.
+            var bends = Math.Clamp((length / reach.Bends / (2 * Grid)) - 1, 0, 1);
+            var steps = Math.Max(1, (int)Math.Ceiling(reach.End * length / (Grid * (bends > 0 ? AlongBends : AlongCourse))));
+            if (_laid.Length <= steps)
+            {
+                (_laid, _course, _at) = (new double3[2 * steps], new double3[2 * steps], new double[2 * steps]);
+            }
+
+            for (var k = 0; k <= steps; k++)
+            {
+                _at[k] = reach.End * k / steps;
+            }
+
+            var at = _at.AsSpan(0, steps + 1);
+            var laid = _laid.AsSpan(0, steps + 1);
+            if (bends > 0)
+            {
+                reach.Lay(at, laid);
+            }
+
+            if (bends < 1)
+            {
+                var course = _course.AsSpan(0, steps + 1);
+                reach.LayCourse(at, course);
+                for (var k = 0; k <= steps; k++)
+                {
+                    var place = bends > 0 ? course[k] + ((laid[k] - course[k]) * bends) : course[k];
+                    laid[k] = place * (1 / place.Length());
+                }
+            }
+
+            return steps;
+        }
+
+        /// <summary>On to the next place of a river.</summary>
+        /// <returns>How far that is, in metres.</returns>
+        internal double Go(double3 place, double width, double along, bool isFirst, bool isSpring)
+        {
+            var length = 0.0;
+            if (!isFirst && _hasLast)
+            {
+                length = (place - _last.Place).Length() * Radius;
+                if (length > 0)
+                {
+                    Put(isLast: false);
+                    (_piece, _hasPiece) = ((_last.Place, place, _last.Width, width, _last.Along, along, _last.IsSpring), true);
+                }
+            }
+
+            if (isFirst)
+            {
+                Put(isLast: false);
+            }
+
+            (_last, _hasLast) = ((place, width, along, isSpring), true);
+            return length;
+        }
+
+        /// <summary>The river ends at the last place.</summary>
+        internal void End()
+        {
+            Put(isLast: true);
+            _hasLast = false;
+        }
+
+        // Tells the piece in hand to all samples near it.
+        private void Put(bool isLast)
+        {
+            if (!_hasPiece)
+            {
+                return;
+            }
+
+            _hasPiece = false;
+            var (from, to, width, widthTo, along, alongTo, isSpring) = _piece;
+            if (!TryPlace(from, out var i, out var j) || !TryPlace(to, out var i2, out var j2))
+            {
+                return;
+            }
+
+            var most = (0.5 * Math.Max(width, widthTo)) + (Reach * Grid);
+            var around = most / _spacing * Shortest;
+            var (left, right) = ((int)Math.Max(-1, Math.Ceiling(Math.Min(i, i2) - around)), (int)Math.Min(SurfaceChunk.Samples, Math.Floor(Math.Max(i, i2) + around)));
+            var (low, high) = ((int)Math.Max(-1, Math.Ceiling(Math.Min(j, j2) - around)), (int)Math.Min(SurfaceChunk.Samples, Math.Floor(Math.Max(j, j2) + around)));
+            var way = to - from;
+            var (square, length) = (double3.Dot(way, way), way.Length());
+            for (var row = low; row <= high; row++)
+            {
+                for (var column = left; column <= right; column++)
+                {
+                    var index = SurfaceChunk.IndexOf(column, row);
+                    var place = _directions[index];
+                    var off = place - from;
+                    var at = double3.Dot(off, way) / square;
+                    var on = Math.Clamp(at, 0, 1);
+                    off -= way * on;
+                    var away = off.Length() * Radius;
+                    if (away > most)
+                    {
+                        continue;
+                    }
+
+                    // Of two pieces as near, which share the place between them, the one more to the side of it knows on which side that is.
+                    var side = double3.Dot(double3.Cross(way, off), place) * (Radius / length);
+                    ref var near = ref _near[index];
+                    if (near.IsThere && (away > near.Away * (1 + 1e-9) || (away > near.Away * (1 - 1e-9) && Math.Abs(side) <= near.Side)))
+                    {
+                        continue;
+                    }
+
+                    if (!near.IsThere)
+                    {
+                        _touched.Add(index);
+                    }
+
+                    var past = (isSpring ? Math.Max(0, -at) : 0) + (isLast ? Math.Max(0, at - 1) : 0);
+                    near = new Near(true, away, Math.Abs(side), side < 0, width + ((widthTo - width) * on), past * length * Radius, along + ((alongTo - along) * on));
+                }
+            }
+        }
+
+        /// <summary>A river is laid: what it is to each sample near it counts among the others there.</summary>
+        internal void EndRiver()
+        {
+            Put(isLast: false);
+            _hasLast = false;
+            var (most, both) = (Math.Sqrt(2) * Grid, Both * Grid);
+            foreach (var index in _touched)
+            {
+                ref var near = ref _near[index];
+                var full = near.Width;
+                near.IsThere = false;
+                if (full < 0.5 * Least * Grid)
+                {
+                    continue;
+                }
+
+                var share = Math.Clamp((full / (Least * Grid)) - 1, 0, 1);
+                var width = share > 0 ? (full * share) - (2 * near.Past) : -4;
+                var pick = new Pick((float)(near.IsRight ? -near.Away : near.Away), (float)(width == 0 ? -4 : width), (float)full);
+                if (near.Along <= both)
+                {
+                    Add(index, pick, share > 0, most);
+                }
+
+                if (near.Along >= -both)
+                {
+                    Add(SurfaceChunk.TileLength + index, pick, share > 0, most);
+                }
+            }
+
+            _touched.Clear();
+        }
+
+        // In any order the same is left.
+        private void Add(int at, in Pick pick, bool isDrawn, double most)
+        {
+            if (_lines[at].IsNone || pick.IsBefore(_lines[at], most))
+            {
+                _lines[at] = pick;
+            }
+
+            if (isDrawn)
+            {
+                _narrow[at] = _narrow[at].IsNone || (pick.Full, Math.Abs(pick.Across)).CompareTo((_narrow[at].Full, Math.Abs(_narrow[at].Across))) < 0 ? pick : _narrow[at];
+                _count[at] = (byte)Math.Min(2, _count[at] + 1);
+            }
+        }
+
+        /// <summary>How a sample lies to the rivers, in place of what it knows itself. Nothing else of its water changes.</summary>
+        /// <param name="index">The sample's (<see cref="SurfaceChunk.IndexOf"/>).</param>
+        /// <param name="water">What it knows.</param>
+        public void Tell(int index, ref RiverWater water)
+        {
+            var (through, joining) = (_lines[index], _lines[SurfaceChunk.TileLength + index]);
+            water = water with
+            {
+                Across = through.Across,
+                Width = through.Width,
+                IsJoining = false,
+                OtherAcross = joining.Across,
+                OtherWidth = joining.Width,
+                Narrow = _narrow[index].Side,
+                OtherNarrow = _narrow[SurfaceChunk.TileLength + index].Side,
+                IsCrowded = _count[index] > 1,
+                IsOtherCrowded = _count[SurfaceChunk.TileLength + index] > 1,
+                Inside = 0,
+                OtherInside = 0,
+            };
+        }
+
+        // Where a direction lies on the Node's grid, also beside it; false on the cube's far side.
+        private bool TryPlace(double3 direction, out double i, out double j)
+        {
+            (i, j) = (0, 0);
+            var deep = double3.Dot(direction, _out);
+            if (deep < Aside)
+            {
+                return false;
+            }
+
+            var size = (double)((long)SurfaceChunk.Quads << Node.Level);
+            i = (Along(double3.Dot(direction, _right) / deep) * size) - ((double)Node.X * SurfaceChunk.Quads);
+            j = (Along(double3.Dot(direction, _up) / deep) * size) - ((double)Node.Y * SurfaceChunk.Quads);
+            return true;
+
+            static double Along(double u) => u >= 0 ? 0.5 * Math.Sqrt(1 + (3 * u)) : 1 - (0.5 * Math.Sqrt(1 - (3 * u)));
+        }
+
+        private record struct Near(bool IsThere, double Away, double Side, bool IsRight, double Width, double Past, double Along);
+
+        // Across, the width there, and the river's own, which doesn't run out at its end.
+        private readonly record struct Pick(float Across, float Width, float Full)
+        {
+            public bool IsNone => Width == 0;
+
+            public RiverSide Side => new(Across, Width);
+
+            // The widest near enough that samples of one triangle may go by it and another; else the nearest. One that has ended comes last.
+            public bool IsBefore(in Pick other, double most)
+            {
+                var (rank, its) = (RankOf(this, most), RankOf(other, most));
+                return rank != its ? rank > its
+                    : rank == 2 ? (Full, -Math.Abs(Across)).CompareTo((other.Full, -Math.Abs(other.Across))) > 0
+                    : Math.Abs(Across) - (Full / 2) < Math.Abs(other.Across) - (other.Full / 2);
+            }
+
+            private static int RankOf(in Pick pick, double most) => pick.Width <= 0 ? 0 : Math.Abs(pick.Across) <= most ? 2 : 1;
+        }
+    }
+}

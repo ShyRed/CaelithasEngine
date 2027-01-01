@@ -39,6 +39,7 @@ internal sealed class RiverField
     // In metres, a little less than Earth's own, so that a body of Earth's size counts as one.
     // How far a river's level stays under ground that lies lower than it, in metres.
     private const double UnderGround = 0.2;
+    private const double FarUnder = 1_000;
 
     // How uneven a dry bed is, in metres, over some kilometres: by the noise's two largest sizes, and at most, so that nowhere its water comes through. And how
     // far the same moves what lies on it, in LiquidSample.LakeBed.
@@ -86,6 +87,7 @@ internal sealed class RiverField
         {
             _large = new RiverCells(waters.Ends, waters.NodeIn, fineSize);
             _rivers = new RiverStretches(_large, radius, _size, fineSize, own);
+            Lines = new RiverLines(_large, radius, _size, fineSize);
         }
     }
 
@@ -129,6 +131,31 @@ internal sealed class RiverField
 
     /// <summary>The body's lakes with water in the ground; null for none.</summary>
     public LakeField? Lakes { get; }
+
+    /// <summary>What far Nodes are told of their rivers; null on a body without any.</summary>
+    public RiverLines? Lines { get; }
+
+    /// <summary>Puts what a far Node is told of its rivers in place of what a sample of it knows itself (<see cref="RiverLines"/>).</summary>
+    /// <param name="lines">The Node's.</param>
+    /// <param name="index">The sample's (<see cref="SurfaceChunk.IndexOf"/>).</param>
+    /// <param name="height">The ground there, in metres.</param>
+    /// <param name="water">The water there.</param>
+    [HotPath]
+    public void Tell(RiverLines.Desk lines, int index, double height, ref RiverWater water)
+    {
+        // A sample that happens to lie in a river's bed would show it as a pond, where the river itself is a line or too narrow for one.
+        var isInBed = water.Width > 0 && water.Width < 2 * lines.Grid && water.Level > height;
+        lines.Tell(index, ref water);
+        if (isInBed)
+        {
+            water = water with { Level = height - UnderGround };
+        }
+        else if (water.Level == Dry && (water.Width > 0 || water.OtherWidth > 0) && double.IsNegativeInfinity(_sea))
+        {
+            // Where no sea says how high water stands, a line needs a level to be drawn at all: one that no ground comes near.
+            water = water with { Level = height - FarUnder };
+        }
+    }
 
     /// <summary>The body's fine cells along a face.</summary>
     public int FineSize { get; }

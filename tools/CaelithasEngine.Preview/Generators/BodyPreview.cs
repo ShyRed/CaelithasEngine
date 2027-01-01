@@ -55,7 +55,10 @@ internal sealed record BodyFile(
     double? Eccentricity = null,
     double? Midsummer = null,
     double? Day = null,
-    double? Year = null);
+    double? Year = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    int Places = 3);
 
 /// <summary>
 /// The Bake of a body: one of its layers as a map in Mollweide's projection, on which equal areas are equal. <c>height</c> in
@@ -66,6 +69,8 @@ internal sealed record BodyFile(
 /// year's mean wind, longer the stronger it is. <c>hardness</c> is how well rock withstands rivers, light where it is hard.
 /// <c>class</c> is the Surface Class, each of the default table in a colour like its ground's. <c>rivers</c> makes every Bake Region,
 /// a minute of work, and shows all rivers as they are in the game, with each place where one loses water in red, larger the more.
+/// <c>farRivers</c> looks straight down from 90 and from 1,200 km at <c>Places</c> places on rivers, the first at <c>Latitude</c> and <c>Longitude</c> if given, and
+/// counts how much of the rivers wide enough to show isn't drawn. Its picture is the first place's, with what is missing in red.
 /// </summary>
 internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 {
@@ -74,6 +79,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     private const string Water = "water";
     private const string Season = "season";
     private const string AllRivers = "rivers";
+    private const string FarRivers = "farRivers";
 
     // Regions made at once for that, beside the Seeds that run side by side.
     private const int RegionsAtOnce = 4;
@@ -127,7 +133,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
     // The Bake is Gameplay Output: its picture must match exactly.
     public override bool ExactPictures => true;
 
-    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness" | "class" | "rivers", "width": 512, "size": 64 | 256, "relief": 1, "oceanShare": 0.7, "plates": 24, "drift": 0.8, "volcanoChains": 3, "steepVolcanoes": 1, "oldRanges": 1, "youngRanges": 1, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "natural": true for the volcanoes and old ranges it would have; "lakes": true for its Climate's lakes; "world": "temperate" | "desert" | "ocean" | "frozen" | "rocky" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
+    public override string Summary => """a generated body's map: {"layer": "height" | "plate" | "uplift" | "water" | "temperature" | "season" | "rain" | "runoff" | "hardness" | "class" | "rivers" | "farRivers", "width": 512, "size": 64 | 256, "relief": 1, "oceanShare": 0.7, "plates": 24, "drift": 0.8, "volcanoChains": 3, "steepVolcanoes": 1, "oldRanges": 1, "youngRanges": 1, ...} (any number of a BodyRecipe and its Tectonics; "noPlates": true for noise alone; "natural": true for the volcanoes and old ranges it would have; "lakes": true for its Climate's lakes; "world": "temperate" | "desert" | "ocean" | "frozen" | "rocky" to start from; "light", "tilt", "eccentricity", "midsummer", "day", "year" for an orbit)""";
 
     protected override JsonTypeInfo<BodyFile> FileType => File;
 
@@ -143,9 +149,9 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             throw new RecipeException($"A body map has 64 or 256 cells along a cube face's edge, not {file.Size}.");
         }
 
-        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water or ClimateStage.Temperature or Season or RainStage.Rain or RainStage.Runoff or ErosionStage.Hardness or SurfaceClassStage.Layer or AllRivers))
+        if (file.Layer is not (HeightStage.Layer or HeightStage.Uplift or PlateStage.Layer or Water or ClimateStage.Temperature or Season or RainStage.Rain or RainStage.Runoff or ErosionStage.Hardness or SurfaceClassStage.Layer or AllRivers or FarRivers))
         {
-            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature', 'season', 'rain', 'runoff', 'hardness', 'class' or 'rivers', not '{file.Layer}'.");
+            throw new RecipeException($"A body map shows the layer 'height', 'plate', 'uplift', 'water', 'temperature', 'season', 'rain', 'runoff', 'hardness', 'class', 'rivers' or 'farRivers', not '{file.Layer}'.");
         }
 
         if (file.World is not (null or "temperate" or "desert" or "ocean" or "frozen" or "rocky"))
@@ -203,6 +209,11 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
         public override PreviewOutput Generate(ulong seed, GenScratch scratch)
         {
             var map = BodyBakes.BakeNow(For(seed), file.Size, scratch);
+            if (file.Layer == FarRivers)
+            {
+                return LookFromAfar(seed, map);
+            }
+
             var climate = new BodyClimate(map, For(seed));
             var sums = file.Layer == AllRivers ? RiverSums.Of(For(seed), map, RegionsAtOnce) : null;
             var image = Draw(map, climate, sums, WindInput.Of(For(seed), BodyNature.Of(For(seed))), new GenContext(scratch));
@@ -282,6 +293,67 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                     CoastRaggedness = file.CoastRaggedness ?? tectonics.CoastRaggedness,
                 },
             };
+        }
+
+        // In kilometres: where small rivers begin to show, and where large ones alone do.
+        private static readonly int[] Heights = [90, 1_200];
+
+        private PreviewOutput LookFromAfar(ulong seed, BodyMap map)
+        {
+            var (recipe, random) = (For(seed), new Random((int)seed));
+            var (places, heights, drained) = (new List<double3>(), map.Layer<float>(HeightStage.Layer), map.Layer<float>(DrainageStage.Drained));
+            if (file.Latitude is { } latitude && file.Longitude is { } longitude)
+            {
+                var (up, around) = (latitude * Math.PI / 180, longitude * Math.PI / 180);
+                places.Add(new double3(Math.Cos(up) * Math.Cos(around), Math.Cos(up) * Math.Sin(around), Math.Sin(up)));
+            }
+
+            // On land that drains more than most.
+            var wet = Enumerable.Range(0, map.Grid.Count).Where(cell => heights[cell] > 0).OrderByDescending(cell => drained[cell]).ToArray();
+            while (places.Count < file.Places)
+            {
+                places.Add(map.Grid.Direction(wet[random.Next(wet.Length / 8)]));
+            }
+
+            var sight = RiverSight.Of(recipe, map, places, 2 * Heights[^1] * 1_000.0 * 0.75, RegionsAtOnce);
+            var image = new RgbaImage(Heights.Length * RiverSight.Lines, RiverSight.Lines);
+            var pixels = Array.ConvertAll(Heights, _ => new byte[RiverSight.Lines * RiverSight.Lines]);
+            var counts = new RiverSight.Count[Heights.Length * places.Count];
+            Parallel.For(0, counts.Length, new ParallelOptions { MaxDegreeOfParallelism = RegionsAtOnce }, k =>
+                counts[k] = sight.Look(places[k / Heights.Length], Heights[k % Heights.Length] * 1_000.0, k < Heights.Length ? pixels[k] : null));
+            var metrics = new List<Metric>();
+            for (var k = 0; k < Heights.Length; k++)
+            {
+                var all = new RiverSight.Count();
+                for (var place = 0; place < places.Count; place++)
+                {
+                    all.Add(counts[(place * Heights.Length) + k]);
+                }
+
+                metrics.Add(new($"km{Heights[k]}Length", Math.Round(all.Length / 1_000)));
+                metrics.Add(new($"km{Heights[k]}MissingPercent", Math.Round(100 * all.Lost, 2)));
+                metrics.Add(new($"km{Heights[k]}FirstPercent", Math.Round(100 * counts[k].Lost, 2)));
+                metrics.Add(new($"km{Heights[k]}Gaps", all.Gaps));
+                foreach (var cause in Enum.GetValues<RiverSight.Cause>())
+                {
+                    metrics.Add(new($"km{Heights[k]}{cause}Percent", Math.Round(100 * all.Missing[(int)cause] / Math.Max(1, all.Length), 2)));
+                }
+
+                for (var level = 0; level < all.Levels.Length; level++)
+                {
+                    if (all.Levels[level] > 0)
+                    {
+                        metrics.Add(new($"km{Heights[k]}Level{level}Percent", Math.Round(100 * all.Levels[level] / all.Length, 1)));
+                    }
+                }
+
+                for (var at = 0; at < pixels[k].Length; at++)
+                {
+                    image.Set((k * RiverSight.Lines) + (at % RiverSight.Lines), at / RiverSight.Lines, pixels[k][at] switch { 1 => RiverColour, 2 => new(220, 30, 30), _ => new(214, 220, 200) });
+                }
+            }
+
+            return new PreviewOutput { Image = image, Hash = ContentHash.Of(image), Metrics = [.. metrics] };
         }
 
         private RgbaImage Draw(BodyMap map, BodyClimate climate, RiverSums? sums, WindInput wind, GenContext context)
