@@ -18,7 +18,7 @@ public readonly record struct ScatterVariant(int Species, VertexKind Kind);
 /// <summary>
 /// The CPU Scatter Layers of one Scatter, such as trees, bushes and rocks, drawn Node by Node as
 /// <see cref="SurfaceScatter.Place"/> placed them (<see cref="Renderer.AddScatter(SurfaceScatter, UniversePosition, ReadOnlySpan{ScatterVariant})"/>):
-/// one Instance Group per Node, each instance turned about its chunk's up axis and scaled as placed.
+/// one Instance Group per Node, each instance turned, leaning where its layer does, and scaled as placed.
 /// </summary>
 /// <remarks>
 /// <para>
