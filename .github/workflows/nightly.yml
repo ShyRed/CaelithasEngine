@@ -138,13 +138,17 @@ jobs:
           [ -f "$exe.exe" ] && exe="$exe.exe"
           "$exe"
       # Every notice and licence text the game must ship sits beside it, and NativeAOT kept the embedded engine Assets,
-      # which code names only by computed strings (ADR 0019, ADR 0022).
+      # which code names only by computed strings (ADR 0019, ADR 0022). The server makes no people, so NativeAOT leaves their
+      # base body out; the check fails once that changes, and the line here goes.
       - name: Check the published samples hold every notice and engine Asset
         shell: bash
         run: |
           for app in CaelithasKingdoms.Game CaelithasKingdoms.DedicatedServer; do
             exe="artifacts/aot/$app/$app"
             [ -f "$exe.exe" ] && exe="$exe.exe"
+            unused=""
+            [ "$app" = CaelithasKingdoms.DedicatedServer ] && unused="engine/humans/body.bin"
+            CAELITHAS_APP_UNUSED_ASSETS="$unused" \
             CAELITHAS_APP_DIR="artifacts/aot/$app" \
             CAELITHAS_APP_LOCKFILE="samples/CaelithasKingdoms/$app/packages.lock.json" \
             CAELITHAS_APP_EXE="$exe" \
