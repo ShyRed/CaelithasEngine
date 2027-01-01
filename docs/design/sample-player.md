@@ -42,7 +42,7 @@ Within 2.2 m of the tower's bench the key for using things (E, or the pad's left
 
 ## A horse that goes by itself
 
-Only a run has it, with `--on-foot` before it: nobody rides yet ([m4-horse.md](../plans/m4-horse.md)). `HorseRide` puts a [Long Body](long-bodies.md) into the player's Physics Scene and draws the horse by its three clips where that is. **The horse itself is `WholeHorse`:** body, coat, mane and tail, eyes and their materials, made once in the background and shown by any number of bodies (`HorseShown`), so that whatever shows a horse in the sample shows the same one. It is never seen without its hair, as it waits for all of it.
+Only a run has it, with `--on-foot` before it: nobody rides yet ([m4-horse.md](../plans/m4-horse.md)). `HorseRide` puts a [Long Body](long-bodies.md) into the player's Physics Scene and draws the horse by its three clips where that is. **The horse itself is `WholeHorse`:** body, coat, mane and tail, eyes and their materials, made once in the background and shown by any number of bodies (`HorseShown`), so that whatever shows a horse in the sample shows the same one. It is never seen without its hair, as it waits for all of it. **It is saddled:** `HorseTack` lays the engine's riding [Tack](tack.md) on it, in the leather, wool and iron that people's clothes are made of. Its reins lie before the saddle and its stirrups hang until somebody holds them; a grazing horse wears none.
 
 - `--ride 80:12,60:30:3.3,45:50:4.5` stands it at the first place, a bearing in degrees and metres from the start, and waits until it is made. The others are where it goes, each with its speed in m/s.
 - `--ride go` lets it go. At the last place it stops.

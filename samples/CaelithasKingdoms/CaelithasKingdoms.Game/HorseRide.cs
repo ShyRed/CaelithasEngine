@@ -19,7 +19,7 @@ internal readonly record struct RidePlace(double2 At, float Speed);
 
 // A horse without a rider that goes along a list of places by a Long Body (docs/design/long-bodies.md): only for a run that asks for one with --ride. It is in the player's Physics Scene, so trees, rocks, the wall
 // and the tower are in its way as they are in theirs. Owned by the main thread; a Frame allocates nothing once it is made.
-internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposable
+internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePlace[] places) : IDisposable
 {
     // What its body takes up.
     private const float Height = WholeHorse.Height;
@@ -34,6 +34,7 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
     private const double IsNear = 4;
 
     private const float HoofRadius = 0.1f;
+    private const double Gravity = 9.81;
 
     private readonly Handle<ClipFile>[] _clips =
     [
@@ -41,10 +42,12 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
     ];
 
     private readonly WholeHorse _horse = new(game);
+    private readonly HorseTack _tack = new(game, clothes);
     private Task<GaitDriver>? _fitting;
     private GaitDriver? _driver;
     private SwingingChains? _loose;
     private HorseShown? _shown;
+    private TackShown? _wears;
     private LongBody? _body;
     private FlatMap? _map;
     private double3 _looksAt;
@@ -52,7 +55,7 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
     private int _next = 1;
 
     // Whether it is made and stands at its first place.
-    public bool IsReady => _horse.IsReady && _driver is not null && _body is { Footing: Footing.Ground };
+    public bool IsReady => _horse.IsReady && _tack.IsReady && _driver is not null && _body is { Footing: Footing.Ground };
 
     // Whether it goes: until then it stands at its first place.
     public bool Goes { get; set; }
@@ -90,7 +93,7 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
     [HotPath]
     public void Show(FrameId frame, ISurface ground, double fieldOfView, double seconds)
     {
-        if (_body is not { } body || _driver is not { } driver || !_horse.IsReady)
+        if (_body is not { } body || _driver is not { } driver || !_horse.IsReady || !_tack.IsReady)
         {
             return;
         }
@@ -98,8 +101,10 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
         var place = body.ViewPosition.Offset;
         driver.Advance(ground, new CreatureMotion(place * (1 / place.Length()), body.ViewHeading, body.Speed, body.TurnRate), seconds);
         var at = new UniversePosition(frame, driver.Pose.Origin);
-        _loose?.Apply(driver.Pose, default, game.Rendering.WindAt(at), seconds);
+        var wind = game.Rendering.WindAt(at);
+        _loose?.Apply(driver.Pose, default, wind, seconds);
         (_shown ??= _horse.Show()).Put(at, driver.Pose);
+        (_wears ??= _tack.Show(_horse.Animal!.Skeleton.Bones.Length)).Put(at, driver.Pose, body.Up * -Gravity, wind, seconds);
         foreach (ref readonly var hoof in driver.Feet)
         {
             if (hoof.IsDown)
@@ -117,8 +122,10 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
     public void Dispose()
     {
         _shown?.Dispose();
+        _wears?.Dispose();
         _horse.Dispose();
-        (_shown, _body) = (null, null);
+        _tack.Dispose();
+        (_shown, _wears, _body) = (null, null, null);
     }
 
     // Comes round after the horse softly, and looks at its withers.
@@ -158,6 +165,7 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
     private void Make()
     {
         _horse.Make();
+        _tack.Make();
         if (_driver is null && _horse.Hair is { } hair && Array.TrueForAll(_clips, static clip => clip.IsReady))
         {
             // Longer than a Frame has to spare.
@@ -232,7 +240,7 @@ internal sealed class RideStep : IScriptedStep
             return StepStatus.Done;
         }
 
-        _scene.Ride ??= new HorseRide(_scene.Game, _places);
+        _scene.Ride ??= new HorseRide(_scene.Game, _scene.Clothes, _places);
         return _scene.Ride.IsReady ? StepStatus.Done : StepStatus.Waiting;
     }
 }
