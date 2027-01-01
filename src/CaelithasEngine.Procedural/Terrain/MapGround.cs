@@ -40,6 +40,9 @@ internal sealed class MapGround : IHeightField
     private readonly Fbm _grainBroad;
     private readonly Fbm _grainFine;
 
+    // Whether rivers count by themselves (ValleyLimits.IsFlat).
+    private readonly bool _isFlat;
+
     /// <param name="shape">What the body's coarse map gives.</param>
     /// <param name="rivers">The body's rivers and hills; null for noise alone.</param>
     /// <param name="smoothErrors">With rivers the Level Errors of the smooth ground they take: the map, the noise's first
@@ -55,6 +58,7 @@ internal sealed class MapGround : IHeightField
         (_broad, _fine) = shape.Noise(0, int.MaxValue);
         (_smoothBroad, _smoothFine) = shape.Noise(0, SmoothOctaves);
         (_grainBroad, _grainFine) = shape.Noise(SmoothOctaves, GrainEnd);
+        _isFlat = rivers is not null && ValleyLimits.IsFlat(rivers.HillsOf(shape.Strongest));
     }
 
     /// <summary>What rivers make of the ground; null for noise alone.</summary>
@@ -149,7 +153,7 @@ internal sealed class MapGround : IHeightField
             // Two quads a side, not 64: the grid of five levels up. There is one: samples lie as far apart as on Earth at least, so none so
             // close is above level 12.
             var level = node.Level - 5;
-            var off = OwnError(node, level) + YoungError(node, level, isUsual: false) + LakesOff(level, lakes, lowest, highest) + _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills, rivers.Width)) + 0.05;
+            var off = OwnError(node, level) + YoungError(node, level, isUsual: false) + LakesOff(level, lakes, lowest, highest) + _smoothErrors[level] + (rivers.Size * ValleyLimits.MostOff(rivers.SpacingOf(level), hills, rivers.Width)) + RiverError(level, levels) + 0.05;
             // A wide river may run between the nine, and on low land its bed is most of the relief: no deeper than the deepest, nor than
             // a bank falls over the Node.
             var (deepest, top, deep) = levels;
@@ -193,7 +197,7 @@ internal sealed class MapGround : IHeightField
         var (bed, water, _) = levels;
         if (bed <= water)
         {
-            (low, high) = (Math.Min(low, bed), Math.Max(high, water + (1.95 * WideHills * hills) + 30));
+            (low, high) = (Math.Min(low, bed), Math.Max(high, water + (1.95 * WideHills * hills) + (_isFlat ? Math.Max(30, ValleyLimits.OverWater(levels.Deepest, rivers.Size)) : 30)));
         }
 
         return RockyGround.Padded(low - (1.9 * rough), high + rough + young);
@@ -259,9 +263,17 @@ internal sealed class MapGround : IHeightField
     /// <param name="level">The grid's.</param>
     /// <param name="ordinary">That level's error.</param>
     /// <param name="lakes">Between what levels its lakes stand (<see cref="LakesIn"/>).</param>
+    /// <param name="levels">Those of its rivers, where <see cref="AsksForRivers"/>.</param>
     [HotPath]
-    public double NodeError(NodeId area, int level, double ordinary, (double Lowest, double Highest) lakes) =>
-        Math.Max(ordinary, YoungError(area, level, isUsual: true)) + OwnError(area, level) + LakesError(area, level, lakes);
+    public double NodeError(NodeId area, int level, double ordinary, (double Lowest, double Highest) lakes, in RiverLevels levels) =>
+        Math.Max(ordinary, YoungError(area, level, isUsual: true)) + OwnError(area, level) + LakesError(area, level, lakes) + RiverError(level, levels);
+
+    /// <summary>Whether a Node's rivers count in <see cref="NodeError"/>: on flat land alone, so that others needn't look for them.</summary>
+    public bool AsksForRivers => _isFlat;
+
+    // What a level's grid can miss of a river's bed and banks where no hills hide them.
+    private double RiverError(int level, in RiverLevels levels) =>
+        _isFlat ? ValleyLimits.RiverOff(Rivers!.Size * Rivers.SpacingOf(level), levels.Deepest, Rivers.Size) : 0;
 
     /// <summary>Between what levels the lakes stand that have a say in a Node: the body's, and a region's own. The lowest above the highest for none.</summary>
     [HotPath]

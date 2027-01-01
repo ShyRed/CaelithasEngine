@@ -723,7 +723,7 @@ public sealed class LakeTests
                 place += new double3(random.NextDouble() - 0.5, random.NextDouble() - 0.5, random.NextDouble() - 0.5) * (2 / (double)fine.Size);
                 var node = CubeSphere.NodeAt(place * (1 / place.Length()), level);
                 var bounds = ground.Bounds(node);
-                var error = ground.NodeError(node, level, errors[level], ground.LakesIn(node, null));
+                var error = ground.NodeError(node, level, errors[level], ground.LakesIn(node, null), RiverLevels.None);
                 for (var k = 0; k < 12; k++)
                 {
                     // A place in one of the Node's triangles, and what is drawn there.

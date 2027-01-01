@@ -80,6 +80,37 @@ internal static class ValleyLimits
     /// <param name="width">As for <see cref="UsuallyOff"/>.</param>
     public static double MostOff(double spacing, double hills, double width) => Margin * Of(Most, spacing, hills) * Math.Max(1, width / Wide);
 
+    // Up to what height of a body's highest hills its rivers count by themselves, in metres: higher ones hide them, as the search behind the tables found.
+    private const double Flat = 320;
+
+    // How far a grid lies off the kink at the water's edge, as a share of how far apart its points are.
+    private const double Kink = 0.2;
+
+    /// <summary>Whether a body's hills are so low that the tables say too little beside its rivers: a river's bed, its banks and the steps of its floor
+    /// don't go by the hills.</summary>
+    /// <param name="hills">How high its highest hills are, in metres of a body of Earth's cells.</param>
+    public static bool IsFlat(double hills) => hills <= Flat;
+
+    /// <summary>How far a river's floor and banks lie over its water at most, in metres: as <see cref="RiverField"/> makes them.</summary>
+    /// <param name="deepest">How deep the river is, which says how wide it is too; 0 for none.</param>
+    /// <param name="size">Metres of the body for one of a body of Earth's cells.</param>
+    public static double OverWater(double deepest, double size)
+    {
+        if (deepest <= 0)
+        {
+            return 0;
+        }
+
+        var (depth, width) = (deepest / RiverShape.DeepestPerDepth, RiverShape.WidthOf(RiverShape.DischargeOfDepth(deepest / RiverShape.DeepestPerDepth)));
+        return (1.6 * RiverShape.BanksOf(depth)) + (0.01 * width) + (((0.004 * 1_500) + 1) * size);
+    }
+
+    /// <summary>How far a grid lies off a river's bed and banks on flat land, in metres: no more than all of them, nor than the kink at the water's edge.</summary>
+    /// <param name="spacing">How far apart its points lie, in metres.</param>
+    /// <param name="deepest">As for <see cref="OverWater"/>.</param>
+    /// <param name="size">As for <see cref="OverWater"/>.</param>
+    public static double RiverOff(double spacing, double deepest, double size) => Math.Min(Kink * spacing, deepest + OverWater(deepest, size));
+
     /// <summary>Which column a spacing is looked up in, the coarser one of two.</summary>
     public static int ColumnOf(double spacing)
     {
