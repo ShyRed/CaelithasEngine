@@ -4,15 +4,10 @@ using Brutal.Numerics;
 using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
-using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Gameplay.Movement;
 using CaelithasEngine.Physics;
-using CaelithasEngine.Procedural.Creatures;
-using CaelithasEngine.Procedural.Meshes;
-using CaelithasEngine.Procedural.Textures;
 using CaelithasEngine.Rendering;
-using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
@@ -26,9 +21,8 @@ internal readonly record struct RidePlace(double2 At, float Speed);
 // and the tower are in its way as they are in theirs. Owned by the main thread; a Frame allocates nothing once it is made.
 internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposable
 {
-    // A sturdy horse as the maintainer chose it, and what its body takes up.
-    private const float Height = 1.5f;
-    private static readonly AnimalRecipe Horse = AnimalRecipe.From(AnimalPlan.BlackForestHorse, Height, Seed.From(3));
+    // What its body takes up.
+    private const float Height = WholeHorse.Height;
     private static readonly LongBodySettings Body = new() { Will = 0.7f };
 
     // The speeds its clips are played at as they are, in m/s.
@@ -46,15 +40,11 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
         game.Assets.Load<ClipFile>("animals/horse-walk.easy.clip"), game.Assets.Load<ClipFile>("animals/horse-trot.easy.clip"), game.Assets.Load<ClipFile>("animals/horse-canter.easy.clip"),
     ];
 
-    private GenerationScheduler? _scheduler;
-    private Animal? _animal;
-    private MeshBundle? _bundle;
-    private MaterialTextures? _hair;
+    private readonly WholeHorse _horse = new(game);
     private Task<GaitDriver>? _fitting;
     private GaitDriver? _driver;
     private SwingingChains? _loose;
-    private Mesh? _mesh;
-    private MeshInstance? _shown;
+    private HorseShown? _shown;
     private LongBody? _body;
     private FlatMap? _map;
     private double3 _looksAt;
@@ -62,7 +52,7 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
     private int _next = 1;
 
     // Whether it is made and stands at its first place.
-    public bool IsReady => _mesh is not null && _driver is not null && _body is { Footing: Footing.Ground };
+    public bool IsReady => _horse.IsReady && _driver is not null && _body is { Footing: Footing.Ground };
 
     // Whether it goes: until then it stands at its first place.
     public bool Goes { get; set; }
@@ -100,7 +90,7 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
     [HotPath]
     public void Show(FrameId frame, ISurface ground, double fieldOfView, double seconds)
     {
-        if (_body is not { } body || _driver is not { } driver || _mesh is null)
+        if (_body is not { } body || _driver is not { } driver || !_horse.IsReady)
         {
             return;
         }
@@ -109,9 +99,7 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
         driver.Advance(ground, new CreatureMotion(place * (1 / place.Length()), body.ViewHeading, body.Speed, body.TurnRate), seconds);
         var at = new UniversePosition(frame, driver.Pose.Origin);
         _loose?.Apply(driver.Pose, default, game.Rendering.WindAt(at), seconds);
-        _shown ??= game.Rendering.AddMesh(_mesh, at);
-        (_shown.Position, _shown.Rotation) = (at, driver.Pose.Axes);
-        _shown.SetPose(driver.Pose.Bones);
+        (_shown ??= _horse.Show()).Put(at, driver.Pose);
         foreach (ref readonly var hoof in driver.Feet)
         {
             if (hoof.IsDown)
@@ -128,14 +116,9 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
 
     public void Dispose()
     {
-        if (_shown is { } shown)
-        {
-            game.Rendering.RemoveMesh(shown);
-        }
-
-        _mesh?.Dispose();
-        _scheduler?.Dispose();
-        (_shown, _mesh, _scheduler, _body) = (null, null, null, null);
+        _shown?.Dispose();
+        _horse.Dispose();
+        (_shown, _body) = (null, null);
     }
 
     // Comes round after the horse softly, and looks at its withers.
@@ -174,57 +157,17 @@ internal sealed class HorseRide(GameContext game, RidePlace[] places) : IDisposa
 
     private void Make()
     {
-        if (_scheduler is null)
-        {
-            _scheduler = new GenerationScheduler(
-                new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Horse"), pool: game.Generation);
-            var sink = new Sink(this);
-            _scheduler.Add(new AnimalGenerator(), sink).Request(Horse, 0, out _);
-            _scheduler.Add(new AnimalMeshGenerator(), sink).Request(new AnimalMeshRecipe(Horse, AnimalCoat.ChestnutPaleLegs), 0, out _);
-            _scheduler.Add(new MaterialTextureGenerator(), sink, MaterialTextures.Codec).Request(MaterialRecipe.From(MaterialTemplate.SleekFur, Seed.From(63), 1024), 0, out _);
-        }
-
-        if (_mesh is not null && _driver is not null)
-        {
-            return;
-        }
-
-        _scheduler.Integrate();
-        if (_driver is null && _animal is { } animal && Array.TrueForAll(_clips, static clip => clip.IsReady))
+        _horse.Make();
+        if (_driver is null && _horse.Hair is { } hair && Array.TrueForAll(_clips, static clip => clip.IsReady))
         {
             // Longer than a Frame has to spare.
             _fitting ??= Task.Run(() => new GaitDriver(
-                animal.Skeleton, new StrideClips(animal.Skeleton, animal.Names).Add(Walk, _clips[0].Value).Add(Trot, _clips[1].Value).Add(Canter, _clips[2].Value)));
-            if (_fitting.IsCompleted)
+                hair.Skeleton, new StrideClips(hair.Skeleton, hair.Names).Add(Walk, _clips[0].Value).Add(Trot, _clips[1].Value).Add(Canter, _clips[2].Value)));
+            if (_fitting.IsCompleted && _horse.Swing(WholeHorse.Recipe.Seed) is { } loose)
             {
-                _driver = _fitting.GetAwaiter().GetResult();
-                _loose = ChainPlan.Of(animal) is { } plan ? new SwingingChains(animal.Skeleton, animal.Names, plan, Horse.Seed) : null;
+                (_driver, _loose) = (_fitting.GetAwaiter().GetResult(), loose);
             }
         }
-
-        if (_mesh is null && _bundle is { } bundle && _hair is { } hair)
-        {
-            // What colour it is comes with the mesh; the texture's own grey is made up for.
-            var orm = game.Rendering.CreateTexture(hair.OcclusionRoughnessMetallic);
-            _mesh = game.Rendering.CreateMesh(bundle, [new Material
-            {
-                BaseColor = new(1.4f, 1.4f, 1.4f, 1),
-                BaseColorTexture = game.Rendering.CreateTexture(hair.Albedo),
-                NormalTexture = game.Rendering.CreateTexture(hair.Normal),
-                MetallicRoughnessTexture = orm,
-                OcclusionTexture = orm,
-                HeightScale = 0,
-            }]);
-        }
-    }
-
-    private sealed class Sink(HorseRide ride) : IGenerationSink<AnimalRecipe, Animal>, IGenerationSink<AnimalMeshRecipe, MeshBundle>, IGenerationSink<MaterialRecipe, MaterialTextures>
-    {
-        public void Integrate(UInt128 key, in AnimalRecipe recipe, Animal output) => ride._animal = output;
-
-        public void Integrate(UInt128 key, in AnimalMeshRecipe recipe, MeshBundle output) => ride._bundle = output;
-
-        public void Integrate(UInt128 key, in MaterialRecipe recipe, MaterialTextures output) => ride._hair = output;
     }
 }
 
