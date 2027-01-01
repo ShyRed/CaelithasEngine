@@ -103,17 +103,20 @@ public sealed class ChainShapesTests
         Assert.True(!hasShapes || longest < 1.1f * (1 + plan.Fullness), $"Its chains get {longest:F2} times as far from each other as at rest.");
     }
 
-    // A rope that lies aslant on a ball comes to rest there, stays at rest while the body creeps, and falls once the ball is taken away.
-    [Fact]
-    public void Apply_OnAShapeThatIsTakenAway_RestsAndThenFalls()
+    // A rope that lies aslant on a ball comes to rest there, stays at rest while the body creeps, and falls once the ball is taken away: a ball on the body, or one beside it that goes along.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Apply_OnAShapeThatIsTakenAway_RestsAndThenFalls(bool isThing)
     {
         ImmutableArray<string> rope = [.. Enumerable.Range(0, 10).Select(static i => $"rope{i}")];
         var skeleton = new Skeleton([new Bone(-1, Vector3.Zero), new Bone(0, new Vector3(0.05f, -0.6f, 0)), .. Enumerable.Range(0, 10).Select(static i => new Bone(i == 0 ? 0 : i + 1, new Vector3(0, i * -0.1f, 0)))], []);
-        var plan = new ChainPlan { Chains = [new Chain(rope)], Joint = new ChainJoint { Drag = 1 }, Shapes = [new ChainShape("ball", Vector3.Zero, Vector3.Zero, 0.2f, 0.2f)] };
+        var plan = new ChainPlan { Chains = [new Chain(rope)], Joint = new ChainJoint { Drag = 1 }, Shapes = isThing ? [] : [new ChainShape("ball", Vector3.Zero, Vector3.Zero, 0.2f, 0.2f)], Things = isThing ? 2 : 0 };
         var chains = new SwingingChains(skeleton, new BoneNames(["hook", "ball", .. rope]), plan);
         var pose = new Pose(skeleton);
         for (var frame = 0; frame < 60 * 30 && !chains.IsAtRest; frame++)
         {
+            PutBall();
             chains.Apply(pose, Down, default, 1.0 / 60);
         }
 
@@ -125,6 +128,7 @@ public sealed class ChainShapesTests
         for (var frame = 0; frame < 10_000; frame++)
         {
             pose.Origin += new double3(8e-6, 0, 0);
+            PutBall();
             chains.Apply(pose, Down, default, 1.0 / 120);
         }
 
@@ -137,6 +141,11 @@ public sealed class ChainShapesTests
 
         Assert.True(Vector3.Distance(still[^1].Position, pose.Bones[^1].Position) < 0.002f, $"Woken by a breath of wind it is at {pose.Bones[^1].Position}, after {still[^1].Position}.");
 
+        if (isThing)
+        {
+            chains.RemoveThing(1);
+        }
+
         for (var frame = 0; frame < 60 * 30 && (frame < 60 || !chains.IsAtRest); frame++)
         {
             pose.Writable[1] = pose.Bones[1] with { Position = new Vector3(1, -0.6f, 0) };
@@ -144,6 +153,62 @@ public sealed class ChainShapesTests
         }
 
         Assert.True(MathF.Abs(pose.Bones[^1].Position.X) < 0.01f, $"Its end hangs at {pose.Bones[^1].Position}.");
+
+        void PutBall()
+        {
+            if (isThing)
+            {
+                var at = pose.Origin + new double3(0.05, -0.6, 0);
+                chains.SetThing(1, at, at, 0.2f);
+            }
+        }
+    }
+
+    // Somebody in a cloak sits down on a low plank and gets up again: the cloak comes to lie on it and on the ground, and goes through neither; without the two it goes deep into both. No strip is thrown about.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Apply_OnSomebodyWhoSitsDown_LaysTheCloakOnPlankAndGround(bool hasThings)
+    {
+        var (skeleton, names, plan) = (Worn.Value.Skeleton, Worn.Value.Names, ChainPlan.Of(Worn.Value) with { Things = 4 });
+        var (swinging, seated, driver) = (new SwingingChains(skeleton, names, plan), new Seated(skeleton, names, new Seat(default)), new GaitDriver(skeleton, Person.Value.Gait));
+        var (level, thing, axes) = (new HillySurface(Radius, height: 0, length: 20), new double3(0, Radius + 0.33, 0), doubleQuat.Identity);
+        var (at, heading) = seated.Stand(0, thing, axes, level);
+        var (deepest, fastest) = (float.MinValue, 0f);
+        var ends = new double3[plan.Chains.Length];
+        for (var i = 0; hasThings && i < 4; i++)
+        {
+            var middle = i < 3 ? thing + new double3(0, -0.036, (i - 1) * 0.11) : new double3(0, Radius - 25, 0);
+            swinging.SetThing(i, middle - new double3(i < 3 ? 0.65 : 0, 0, 0), middle + new double3(i < 3 ? 0.65 : 0, 0, 0), i < 3 ? 0.036f : 25);
+        }
+
+        for (var frame = 0; frame < 480; frame++)
+        {
+            _ = frame == 60 ? seated.SitDown() : frame == 300 && seated.GetUp();
+            driver.Advance(level, new CreatureMotion(Unit(at), heading, 0), 1.0 / 60);
+            seated.Apply(driver.Pose, thing, axes, 1.0 / 60, level);
+            swinging.Apply(driver.Pose, Down, default, 1.0 / 60);
+            for (var c = 0; c < plan.Chains.Length; c++)
+            {
+                for (var i = 0; i < plan.Chains[c].Bones.Length; i++)
+                {
+                    var end = End(plan.Chains[c], i, driver.Pose.Bones, names);
+                    var place = driver.Pose.Origin + new double3(end.X, end.Y, end.Z) - thing;
+
+                    // Into the plank's middle, between its edges, or into the ground.
+                    var across = Math.Max(Math.Abs(place.Y + 0.036), Math.Abs(place.Z) - 0.11);
+                    deepest = MathF.Max(deepest, (float)Math.Max(Math.Abs(place.X) < 0.6 ? 0.036 - across : -1, -0.33 - place.Y));
+                }
+
+                var hem = End(plan.Chains[c], plan.Chains[c].Bones.Length - 1, driver.Pose.Bones, names);
+                fastest = frame > 60 ? MathF.Max(fastest, (float)(new double3(hem.X, hem.Y, hem.Z) - ends[c]).Length() * 60) : 0;
+                ends[c] = new double3(hem.X, hem.Y, hem.Z);
+            }
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"cloak on a bench, {hasThings}: {deepest * 100:F1} cm inside, hem up to {fastest:F1} m/s");
+        Assert.True(hasThings ? deepest < 0.01f : deepest > 0.03f, $"The cloak gets {deepest * 100:F1} cm into plank or ground.");
+        Assert.True(!hasThings || fastest < 4, $"The hem is thrown at {fastest:F1} m/s.");
     }
 
     // On a strap in front of the left hip, against bare legs. The belt is above the thighs even when a sharp turn throws one up to level: what hangs

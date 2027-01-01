@@ -141,6 +141,11 @@ public sealed partial class GroundColliders
             Survey(character.Place);
         }
 
+        foreach (var body in _scene.LongBodies)
+        {
+            body.SurveyedAt = body.Place;
+            Survey(body.Place);
+        }
     }
 
     private void LetOneGo()
@@ -207,6 +212,14 @@ public sealed partial class GroundColliders
             }
         }
 
+        foreach (var body in _scene.LongBodies)
+        {
+            if (!(double3.Distance(body.Place, body.SurveyedAt) < _reach / 8))
+            {
+                return false;
+            }
+        }
+
         return true;
     }
 
@@ -217,6 +230,14 @@ public sealed partial class GroundColliders
         foreach (var character in _scene.Characters)
         {
             if (DistanceTo(node, character.Place) <= reach)
+            {
+                return true;
+            }
+        }
+
+        foreach (var body in _scene.LongBodies)
+        {
+            if (DistanceTo(node, body.Place) <= reach)
             {
                 return true;
             }
