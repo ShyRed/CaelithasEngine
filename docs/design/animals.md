@@ -1,6 +1,6 @@
 # Animals
 
-Status: a red deer hind and her coat (M4 slice B5) and a horse's body and strides (B9, pieces 1 and 2) are built; long hair has a page of its own ([hair.md](hair.md)) · Package: `CaelithasEngine.Procedural` (`Creatures`) · Part of [creatures.md](creatures.md)
+Status: a red deer hind and her coat (M4 slice B5) and a horse's body and strides (B9, pieces 1 and 2) are built; long hair and tack have pages of their own ([hair.md](hair.md), [tack.md](tack.md)) · Package: `CaelithasEngine.Procedural` (`Creatures`) · Part of [creatures.md](creatures.md)
 
 How an animal's bones, skin and coat come from a Body Plan. How it walks is in [gaits.md](gaits.md), and what grazes together in [herds.md](herds.md).
 

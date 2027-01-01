@@ -48,6 +48,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/creatures.md](design/creatures.md) | Creatures: the stone walker, how it walks, and how entities get from a Tick to the picture |
 | [design/animals.md](design/animals.md) | Animals from a Body Plan: bones, skin and coat of a deer and a horse, and what to keep to in a plan of one's own |
 | [design/hair.md](design/hair.md) | Long hair on animals: manes, forelocks, tails, fetlocks; how strips are laid, how they swing, what a game sets |
+| [design/tack.md](design/tack.md) | Saddle, bridle, reins, packs and halters on any animal: what a game sets, how they are laid on the skin, where riders go |
 | [design/herds.md](design/herds.md) | Steering over open ground, herds of anything that keep together, members that come and go, the reach that brings a muzzle to the grass |
 | [design/characters.md](design/characters.md) | Characters and the ground, things and water they meet: what is built, and what stays a game's own rule |
 | [design/long-bodies.md](design/long-bodies.md) | Something long that is steered, such as a horse or a hand cart: its shape, bends and slopes, and how much will of its own it has |

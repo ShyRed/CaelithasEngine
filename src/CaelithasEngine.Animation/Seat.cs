@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using CaelithasEngine.Procedural.Creatures;
 
 namespace CaelithasEngine.Animation;
 
@@ -33,6 +34,27 @@ public sealed record Seat
     {
         ArgumentException.ThrowIfNullOrEmpty(bone);
         Bone = bone;
+    }
+
+    /// <summary>A rider's seat on a saddle: upright, the soles in the stirrups and the hands at the reins, where its <see cref="TackPlan"/> has them. Where one gets on and off is the game's to add.</summary>
+    /// <param name="tack">The tack.</param>
+    /// <param name="seat">Which of its seats (<see cref="TackBundle.Seats"/>), for a back that carries two.</param>
+    /// <exception cref="ArgumentOutOfRangeException">It has no such seat: nobody sits on a pack saddle.</exception>
+    /// <example>
+    /// <code>
+    /// var seat = Seat.Of(tack) with { Exits = [new SeatExit(new Vector3(0.9f, 0, 0), Vector3.UnitX)] };
+    /// </code>
+    /// </example>
+    public static Seat Of(TackBundle tack, int seat = 0)
+    {
+        ArgumentNullException.ThrowIfNull(tack);
+        if (seat < 0 || seat >= tack.Seats.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(seat), seat, $"This tack has {tack.Seats.Length} seats, counted from 0.");
+        }
+
+        var at = tack.Seats[seat];
+        return new Seat(at.Bone, at.At) { Chest = 0, Pelvis = 0, Hands = [.. at.Hands.Select(static hand => new SeatHold(hand))], Feet = at.Feet };
     }
 
     /// <summary>The bone it is on; null on a thing.</summary>

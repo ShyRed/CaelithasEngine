@@ -22,7 +22,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     private const double Cell = 0.0095;
 
     // How far from the middle, as a share of the height, a left limb still has a say on the right, and the other way round.
-    private const double Middle = 0.03;
+    internal const double Middle = 0.03;
 
     /// <summary>The most triangles of an animal's Detail Levels, at a <see cref="AnimalMeshRecipe.Fineness"/> of 1.</summary>
     public static DetailBudgets Budgets => new(8_000, 3_000, 1_000, 400);
@@ -158,7 +158,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     }
 
     // Where the trunk is near, both legs of a pair have a say, on the shank of either too. So each loses its own across the middle.
-    private static void Split(AnimalLayout layout, Span<PartShare> shares, double left)
+    internal static void Split(AnimalLayout layout, Span<PartShare> shares, double left)
     {
         for (var i = 0; i < shares.Length; i++)
         {

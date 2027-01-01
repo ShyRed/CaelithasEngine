@@ -15,6 +15,8 @@ seated.Apply(driver.Pose, benchAt, benchAxes, seconds, ground);
 var isUp = seated.GetUp((at, way) => scene.HasRoom(new UniversePosition(frame, at)));
 ```
 
+A saddle's Seat comes out of its [Tack](tack.md): `Seat.Of(tack)`.
+
 ## Decisions
 
 | Topic | Decision | Why |

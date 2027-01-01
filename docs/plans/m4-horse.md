@@ -68,7 +68,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 | 3 | **Mane, tail and fetlock hair, and the head near by:** eyelids, open nostrils and ears, as at 2 m the head is what a rider sees; it grazes in the meadow | No hair inside the neck; no allocation; a sheet at 2 m | 2.5 |
 | 4 | **A long body,** steered | Never a trunk inside it; the same at 30 and 240 Frames a second | 2 |
 | 5 | **Seat,** proven on the bench; the engine's part built ([seats.md](../design/seats.md)) | Hips within 1 cm of the seat; off beside a wall | 2.5 |
-| 6 | **Saddle, bridle, reins** that fit any plan; chains held at both ends | On horse and donkey, nothing cuts in | 1.5 |
+| 6 | **Saddle, bridle, reins** that fit any plan, a goat's and a dragon's too ([tack.md](../design/tack.md)); chains held at both ends ([held-chains.md](../design/held-chains.md)); built | On horse, donkey, goat and dragon nothing cuts in, and riders are within 1 cm of saddle, irons and reins | 1.5 |
 | 7 | **Riding in the sample,** camera, Low | `LocalGpu` smoke run with a ride | 2 |
 
 **Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent. Built so, with the hock 10 degrees too bent and the trot shortened to an easy one: [what the clips are and aren't](../design/clip-import.md#in-the-sample).
@@ -78,6 +78,8 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 ## Budget
 
 Horse and rider together: at Low on the AMD integrated GPU 0.5 ms [calc], where one plain body took 0.19 [M]; at Ultra on the RTX 5090 under 0.25 ms [calc]; main thread 0.08 ms [A], for the own work of both, without the 0.06 ms that is paid once a Frame as soon as anything moves. The horse takes 0.046 of it: gait 0.011, hair that swings 0.035 [M, 2027-01-01]. Measured again in piece 7. The first number, 0.05, was from before anything was built. Near by 10,000 triangles at Low and 30,000 at Ultra, hair and saddle included.
+
+**Open: the triangles' sum.** Near by the horse's body has 20,480, hair 7,540, eyes 2,900 and tack 4,500: 35,400 before a rider, where 30,000 were guessed before any of them was made. Milliseconds count, not triangles (orchestrator, 2027-01-01): piece 7 measures horse, tack and rider together and sets the sum, at Low with the coarser levels from nearer by.
 
 **The world may cost more than the horse.** At 12 m/s instead of 3 the p95 Frame went from 11.5 to 16 ms on a laptop RTX 3070 [M] ([source](worlds-results-runtime.md#smooth-play)). On the integrated GPU nobody has measured it, as that chip is off for now; until it is, the gallop waits there.
 

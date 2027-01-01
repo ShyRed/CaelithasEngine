@@ -113,7 +113,7 @@ public sealed class HairTests
         Assert.InRange(tips - roots, 0.04f, 0.09f);
     }
 
-    private static Vector3[] Bent(DetailLevel level, Skeleton skeleton, Pose pose, bool isNormal = false)
+    internal static Vector3[] Bent(DetailLevel level, Skeleton skeleton, Pose pose, bool isNormal = false)
     {
         var bent = new Vector3[level.Vertices.Length];
         for (var v = 0; v < bent.Length; v++)
@@ -130,7 +130,7 @@ public sealed class HairTests
         return bent;
     }
 
-    private static ClipFile Clip(string name) =>
+    internal static ClipFile Clip(string name) =>
         ClipFile.TryRead(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "strides", name + ".clip")), out var clip, out var problem) ? clip : throw new InvalidDataException(problem);
 
     private static GenContext Fresh() => new(new GenScratch(64 << 20));

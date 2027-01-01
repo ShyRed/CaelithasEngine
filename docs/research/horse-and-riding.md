@@ -105,6 +105,28 @@ a [Ten horses, 2023](https://knowledge.lancashire.ac.uk/id/eprint/47003/1/Animal
 - **Uphill:** 7% slower at a trot on a slope of 11.8% ([Wickler 2000](https://journals.biologists.com/jeb/article-abstract/203/14/2195/8468/) [S]). No limit for steep ground was found.
 - **Jolt:** `CharacterVirtual` takes any convex shape. `SetRotation` only sets the turn and tests nothing; `SetShape` can test ([source](https://github.com/jrouwe/JoltPhysics/blob/master/Jolt/Physics/Character/CharacterVirtual.h) [V]).
 
+## 6. Saddle, bridle, reins (2027-01-01)
+
+Shares are of the withers' height, read off the CC0 side photograph of a saddled horse (`horse_saddled_cogdogblog`) [C]; what a rider's foot does, off plate 616.
+
+| What | Where and how large | Source |
+| --- | --- | --- |
+| Saddle, along the back | Well behind the shoulder blade, never past the 18th thoracic vertebra, which bears the last rib | [dvm360](https://www.dvm360.com/view/saddle-fit) [V] |
+| Saddle, over the spine | A channel clears the whole midline of the back | the same [V] |
+| Seat, pommel to cantle | 15 to 18 inches, 17 for most grown people (38 to 46, 43 cm); 0.32 on the photograph | [sizes](https://marystack.com/blog/how-to-measure-an-english-saddle/) [S] |
+| Flap | 13 to 17 inches long, 12 to 16 wide (33 to 43, 30 to 41 cm); its lower edge at 0.74 of the height | [sizes](https://www.bayequest.com/how-to-measure-a-saddle-step-by-step-guide/) [S], [C] |
+| Girth | About a hand behind the elbow, 0.06 wide | [Hrimnir](https://www.hrimnir.shop/horse/saddles/useful-information/saddle-fitting) [S], [C] |
+| Simple working tree | Two boards of beech along the ribs, two arches over the spine, a leather seat stretched between, felt below | [British saddle of 1912](https://www.awm.gov.au/collection/C1029963) [V] |
+| Stirrup leather | A strap of 54 inches (1.37 m), doubled, 19 to 25 mm wide, and 15 to 20 cm of iron; about as long as an arm | [Dover](https://www.doversaddlery.com/about-stirrup-leathers/a/425/) [V] |
+| Stirrup iron | The boot's width and an inch: 4.5 to 4.75 inches (11.4 to 12 cm) inside | [chart](https://theconnectedrider.com/stirrup-leathers-and-stirrup-irons/) [S] |
+| Sole of a rider's foot | 0.52 up | plate 616 [C] |
+| Noseband | Two fingers, 3 to 4 cm, below the cheekbone's ridge | [fitting guide](https://madbarn.com/bridle-fitting-for-horses/) [S] |
+| Throatlash | Loose by a fist, or four fingers | the same [S] |
+| Bit | Rings of 60 to 70 mm, 3 mm of room on either side of the mouth | [Horse and Hound](https://www.horseandhound.co.uk/features/how-to-measure-a-horse-bit-780004) [S] |
+| Reins | 48 inches for a pony, 52 for a cob, 54 for a large horse, from the bit to the buckle (1.22 to 1.37 m); the hand is before the buckle | [chart](https://www.tackoftheday.com/resources/sizing/bridle-sizing) [S] |
+
+**What the skin does under it** (our horse, measured on her mesh in walk, trot and canter): from 15 cm before to 15 cm behind the middle of the back it moves by at most 1.2 cm against the bone there, and under 0.5 cm nearly everywhere on the head. A hand further ahead, and on flank and belly, it goes 3 to 11 cm with the legs. So a saddle may be stiff with a pad below it, a girth has a narrow place to lie in, and a flap has to go with the skin.
+
 ## Reference Set
 
 15 photographs, 3 films and data for tests: [horse-reference-set.md](horse-reference-set.md).
@@ -113,5 +135,5 @@ a [Ten horses, 2023](https://knowledge.lancashire.ac.uk/id/eprint/47003/1/Animal
 
 - A free recording of a horse's gallop, or any with thighs and shanks that may ship.
 - The intervals of plates 574, 596, 615 and 616: *Animals in Motion* lists some. Without them speed follows from the grid and the stride.
-- How high a saddle and its stirrups sit; how riders get on, in numbers.
+- How riders get on, in numbers. How far a girth is from the elbow, from a vet.
 - Free pictures of a clothed rider close by without a face.
