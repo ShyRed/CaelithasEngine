@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using Brutal.Numerics;
 using CaelithasEngine.Animation;
@@ -10,21 +11,23 @@ using CaelithasEngine.Universe;
 
 namespace CaelithasKingdoms.Game;
 
-// The walkers of the morning, of stone and, if asked for, red deer hinds: an Authority moves them (WalkerSystem), and this draws them. Used after DawnFeature, so
+// The walkers of the morning, of stone and, if asked for, red deer hinds and horses: an Authority moves them (WalkerSystem), and this draws them. Used after DawnFeature, so
 // that a Frame reads the player's new place, and before the renderer. Only when there are walkers: a game without them hosts
 // no Authority and pays nothing.
-internal sealed class WalkerFeature((int Count, bool StopForPlayer, bool KeepTogether) stone, bool hasStructures, (int Count, HindPlace? At) hinds = default) : Feature
+internal sealed class WalkerFeature((int Count, bool StopForPlayer, bool KeepTogether) stone, bool hasStructures, (int Count, HindPlace? At) hinds = default, (int Count, HindPlace? At) horses = default) : Feature
 {
     private const string Flag = "--walkers";
     private const string HindFlag = "--hinds";
+    private const string HorseFlag = "--horses";
     private const string Push = "push";
     private const string Together = "together";
 
     // How many a game without a flag has.
     private const int Usual = 3;
     private const int UsualHinds = 8;
+    private const int UsualHorses = 1;
 
-    public override string UseCall => "Use(new WalkerFeature(stone, hasStructures, hinds))";
+    public override string UseCall => "Use(new WalkerFeature(stone, hasStructures, hinds, horses))";
 
     public override ProcessRoles Roles => ProcessRoles.Client;
 
@@ -53,37 +56,42 @@ internal sealed class WalkerFeature((int Count, bool StopForPlayer, bool KeepTog
     // --hinds 8: a herd of so many red deer hinds grazes in the meadow. As with the walkers, a command line that says nothing of
     // them has none, and a game started without any flag has the usual ones. --hinds 8:255:40 has them belong that way
     // from the start, in degrees from north over east, and that many metres off; --hinds 8:255:40:12 also keeps them within 12 m of there.
-    public static (int Count, HindPlace? At) ReadHinds(IReadOnlyList<string> args)
+    public static (int Count, HindPlace? At) ReadHinds(IReadOnlyList<string> args) => ReadHerd(args, HindFlag, "hinds walk", UsualHinds, WalkerRules.MostHinds, HindPlace.Usual.Within);
+
+    // --horses 1: so many horses graze on the way to the tower, by the same rules as the hinds; --horses 2:48:46:11 says where.
+    public static (int Count, HindPlace? At) ReadHorses(IReadOnlyList<string> args) => ReadHerd(args, HorseFlag, "horses graze", UsualHorses, WalkerRules.MostHorses, HindPlace.Horses.Within);
+
+    private static (int Count, HindPlace? At) ReadHerd(IReadOnlyList<string> args, string flag, string what, int usual, int most, double usualWithin)
     {
         var hasFlags = false;
         for (var i = 0; i < args.Count; i++)
         {
             hasFlags |= args[i].StartsWith("--", StringComparison.Ordinal);
-            if (args[i] == HindFlag)
+            if (args[i] == flag)
             {
                 var parts = (i + 1 < args.Count ? args[i + 1] : "").Split(':');
-                Span<double> numbers = [0, 0, HindPlace.Usual.Within];
+                Span<double> numbers = [0, 0, usualWithin];
                 var isRead = parts.Length is 1 or 3 or 4;
                 for (var k = 1; k < parts.Length && isRead; k++)
                 {
                     isRead = double.TryParse(parts[k], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[k - 1]) && double.IsFinite(numbers[k - 1]);
                 }
 
-                return isRead && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var hinds) && hinds <= WalkerRules.MostHinds
+                return isRead && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var count) && count <= most
                     && numbers[1] is >= 0 and <= WalkerSystem.Reach && numbers[2] is >= 4 and <= WalkerSystem.Reach
-                    ? (hinds, parts.Length == 1 ? null : new HindPlace(numbers[0], numbers[1], numbers[2]))
-                    : throw new ArgumentException($"{HindFlag} needs how many hinds walk, 0 to {WalkerRules.MostHinds}. It may take where they belong, such as {HindFlag} 8:255:40 for 40 m from the start at 255 degrees, {WalkerSystem.Reach:F0} m at most, and how far from there they go, 4 to {WalkerSystem.Reach:F0} m: {HindFlag} 8:255:40:12.", nameof(args));
+                    ? (count, parts.Length == 1 ? null : new HindPlace(numbers[0], numbers[1], numbers[2]))
+                    : throw new ArgumentException($"{flag} needs how many {what}, 0 to {most}. It may take where they belong, such as {flag} {usual}:255:40 for 40 m from the start at 255 degrees, {WalkerSystem.Reach:F0} m at most, and how far from there they go, 4 to {WalkerSystem.Reach:F0} m: {flag} {usual}:255:40:12.", nameof(args));
             }
         }
 
-        return (hasFlags ? 0 : UsualHinds, null);
+        return (hasFlags ? 0 : usual, null);
     }
 
     protected override void Validate(FeatureCheck check) => check.Require<AuthorityFeature>("UseAuthority()");
 
     protected override void Start(GameContext game)
     {
-        var rules = new WalkerRules(DawnWorld.Generate(DawnRecipe.Sample), stone.Count, hasStructures, stone.StopForPlayer, hinds.Count, hinds.At, stone.KeepTogether);
+        var rules = new WalkerRules(DawnWorld.Generate(DawnRecipe.Sample), stone.Count, hasStructures, stone.StopForPlayer, hinds.Count, hinds.At, stone.KeepTogether, horses.Count, horses.At);
         game.Authority.Add(new WalkerSystem(game.Authority.World, rules));
         var draw = new WalkerDraw(game, rules);
         game.Client.Add(draw);
@@ -92,7 +100,7 @@ internal sealed class WalkerFeature((int Count, bool StopForPlayer, bool KeepTog
     }
 }
 
-// --scare 75:24: from now on the hinds shy from a place that way from the start, in degrees from north over east, and that many metres off, and no longer from the player: so that a
+// --scare 75:24: from now on the hinds shy from a place, and horses look up at it, that way from the start, in degrees from north over east, and that many metres off, and no longer from the player: so that a
 // run can look at them from the side as they go.
 internal sealed class ScareStep : IScriptedStep
 {
@@ -122,8 +130,8 @@ internal sealed class ScareStep : IScriptedStep
 internal static class WalkerFeatures
 {
     // None leaves the game as it is without them: no Authority, no World and no Tick.
-    public static EngineAppBuilder UseWalkers(this EngineAppBuilder builder, (int Count, bool StopForPlayer, bool KeepTogether) stone, bool hasStructures, (int Count, HindPlace? At) hinds) =>
-        stone.Count + hinds.Count == 0 ? builder : builder.UseAuthority().Use(new WalkerFeature(stone, hasStructures, hinds));
+    public static EngineAppBuilder UseWalkers(this EngineAppBuilder builder, (int Count, bool StopForPlayer, bool KeepTogether) stone, bool hasStructures, (int Count, HindPlace? At) hinds, (int Count, HindPlace? At) horses) =>
+        stone.Count + hinds.Count + horses.Count == 0 ? builder : builder.UseAuthority().Use(new WalkerFeature(stone, hasStructures, hinds, horses));
 }
 
 // Owned by the main thread. Allocates nothing in a Frame once every stone has its mesh.
@@ -133,7 +141,11 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
     private readonly WalkerRules _rules;
     private readonly long _delay;
     private readonly PlayerState[] _player = new PlayerState[1];
+    private static readonly ImmutableArray<double> Often = Resting.Often(WalkerHerds.Hinds);
+
     private readonly Figures _walkers;
+    private readonly WholeHorse? _horse;
+    private readonly MeadowHorse[] _horses = [];
     private readonly FlatMap _map;
     private DawnScene? _scene;
     private int _morning;
@@ -145,24 +157,30 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
 
         // Two Ticks ago, so that there is a newer state to blend towards even when a Tick starts late.
         _delay = 2 * game.Time.TimestampFrequency / game.Authority.TicksPerSecond;
-        _walkers = new Figures(game, rules.Bodies);
+        _walkers = new Figures(game, rules.Bodies[..(rules.StoneCount + rules.HindCount)]);
+        if (rules.HorseCount > 0)
+        {
+            var horse = _horse = new WholeHorse(game);
+            _horses = [.. rules.Bodies[_walkers.Count..].Select(body => new MeadowHorse(game, horse, body))];
+        }
+
         _map = new FlatMap(rules.World.Point, rules.World.Ground.Radius);
     }
 
     // Whether they are drawn: a measurement's segment compares the walk without (Walkers=false). They go on unseen.
     public bool IsShown { get; set; } = true;
 
-    // What frightens the hinds in place of the player, on the map around the start; null is the player.
+    // What frightens the hinds, and has the horses look up, in place of the player, on the map around the start; null is the player.
     public double2? Scare { get; set; }
 
     // How many walkers are drawn.
-    public int CountShown => IsShown ? _walkers.Count : 0;
+    public int CountShown => IsShown ? _walkers.Count + _horses.Length : 0;
 
     // Whether every stone and every animal has its mesh.
-    public bool IsMade => _walkers.IsMade;
+    public bool IsMade => _walkers.IsMade && _horse is not { IsReady: false };
 
-    // A walker's stones as the renderer has them, or an animal's one body; null is one that isn't drawn.
-    public ReadOnlySpan<MeshInstance?> StonesOf(int walker) => _walkers[walker].Stones;
+    // A walker's stones as the renderer has them, an animal's one body, or a horse's body, hair and eyes; null is one that isn't drawn.
+    public ReadOnlySpan<MeshInstance?> StonesOf(int walker) => walker < _walkers.Count ? _walkers[walker].Stones : _horses[walker - _walkers.Count].Parts;
 
     [HotPath]
     public void Frame(in FrameContext frame)
@@ -180,6 +198,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         }
 
         _walkers.Make();
+        _horse?.Make();
         if (!IsShown)
         {
             Clear();
@@ -205,7 +224,15 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
                 }
             }
 
-            Draw(_walkers[to.Walker.Id], WalkerState.Between(from, to, seen.Part), scene);
+            var now = WalkerState.Between(from, to, seen.Part);
+            if (to.Walker.Id < _walkers.Count)
+            {
+                Draw(_walkers[to.Walker.Id], now, scene);
+            }
+            else
+            {
+                Draw(_horses[to.Walker.Id - _walkers.Count], now, scene);
+            }
         }
     }
 
@@ -213,6 +240,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
     {
         Clear();
         _walkers.Dispose();
+        _horse?.Dispose();
     }
 
     private void Tell(DawnScene scene, bool isPlaying, long timestamp)
@@ -238,7 +266,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         var seconds = Math.Max(0, now.Age - walker.Age);
         walker.Driver.Advance(_rules.World.Ground, motion, seconds);
         walker.Grazing?.Apply(_rules.World.Ground, motion, now.Habit, now.Age, seconds, walker.Driver.Pose);
-        walker.Rest?.Apply(walker.Driver.Pose, seconds, Resting.Often(now.Habit));
+        walker.Rest?.Apply(walker.Driver.Pose, seconds, Often[now.Habit]);
         walker.Age = now.Age;
         var frame = scene.View!.Camera.Position.Frame;
         _walkers.Show(walker, frame, seconds);
@@ -247,10 +275,28 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
         scene.Player.PutWalker(now.Walker.Id, walker.Body.Physics, new UniversePosition(frame, walker.Driver.Pose.Origin), walker.Driver.Pose.Axes);
     }
 
+    [HotPath]
+    private void Draw(MeadowHorse horse, in WalkerState now, DawnScene scene)
+    {
+        if (!horse.Make())
+        {
+            return;
+        }
+
+        var camera = scene.View!.Camera;
+        var frame = camera.Position.Frame;
+        horse.Show(now, _rules.World.Ground, camera, frame, QualityLevel.Of(scene.DrawnGraphics).SwingHeight);
+        scene.Player.PutWalker(now.Walker.Id, _rules.Bodies[now.Walker.Id].Physics, new UniversePosition(frame, horse.Pose!.Origin), horse.Pose.Axes);
+    }
+
     // Takes the stones out of the renderer and out of the player's way; their meshes stay for the next morning.
     private void Clear()
     {
         _scene?.Player.TakeWalkers();
         _walkers.Clear();
+        foreach (var horse in _horses)
+        {
+            horse.Clear();
+        }
     }
 }

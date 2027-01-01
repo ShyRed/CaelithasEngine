@@ -3,7 +3,6 @@ using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Analysis;
-using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Gameplay.Movement;
 using CaelithasEngine.Physics;
@@ -25,21 +24,11 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
     private const float Height = WholeHorse.Height;
     private static readonly LongBodySettings Body = new() { Will = 0.7f };
 
-    // The speeds its clips are played at as they are, in m/s.
-    private const float Walk = 1.5f;
-    private const float Trot = 3.3f;
-    private const float Canter = 4.5f;
-
     // It is at a place once it is this near, in metres: a canter's bend is 7 m wide.
     private const double IsNear = 4;
 
     private const float HoofRadius = 0.1f;
     private const double Gravity = 9.81;
-
-    private readonly Handle<ClipFile>[] _clips =
-    [
-        game.Assets.Load<ClipFile>("animals/horse-walk.easy.clip"), game.Assets.Load<ClipFile>("animals/horse-trot.easy.clip"), game.Assets.Load<ClipFile>("animals/horse-canter.easy.clip"),
-    ];
 
     private readonly WholeHorse _horse = new(game);
     private readonly HorseTack _tack = new(game, clothes);
@@ -101,10 +90,10 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
         var place = body.ViewPosition.Offset;
         driver.Advance(ground, new CreatureMotion(place * (1 / place.Length()), body.ViewHeading, body.Speed, body.TurnRate), seconds);
         var at = new UniversePosition(frame, driver.Pose.Origin);
-        var wind = game.Rendering.WindAt(at);
-        _loose?.Apply(driver.Pose, default, wind, seconds);
+        var (wind, down) = (game.Rendering.WindAt(at), body.Up * -Gravity);
+        _loose?.Apply(driver.Pose, down, wind, seconds);
         (_shown ??= _horse.Show()).Put(at, driver.Pose);
-        (_wears ??= _tack.Show(_horse.Animal!.Skeleton.Bones.Length)).Put(at, driver.Pose, body.Up * -Gravity, wind, seconds);
+        (_wears ??= _tack.Show(_horse.Animal!.Skeleton.Bones.Length)).Put(at, driver.Pose, down, wind, seconds);
         foreach (ref readonly var hoof in driver.Feet)
         {
             if (hoof.IsDown)
@@ -166,15 +155,10 @@ internal sealed class HorseRide(GameContext game, PersonClothes clothes, RidePla
     {
         _horse.Make();
         _tack.Make();
-        if (_driver is null && _horse.Hair is { } hair && Array.TrueForAll(_clips, static clip => clip.IsReady))
+        _fitting ??= _horse.Drive();
+        if (_driver is null && _fitting is { IsCompleted: true } && _horse.Swing(WholeHorse.Recipe.Seed) is { } loose)
         {
-            // Longer than a Frame has to spare.
-            _fitting ??= Task.Run(() => new GaitDriver(
-                hair.Skeleton, new StrideClips(hair.Skeleton, hair.Names).Add(Walk, _clips[0].Value).Add(Trot, _clips[1].Value).Add(Canter, _clips[2].Value)));
-            if (_fitting.IsCompleted && _horse.Swing(WholeHorse.Recipe.Seed) is { } loose)
-            {
-                (_driver, _loose) = (_fitting.GetAwaiter().GetResult(), loose);
-            }
+            (_driver, _loose) = (_fitting.GetAwaiter().GetResult(), loose);
         }
     }
 }

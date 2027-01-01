@@ -237,7 +237,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
-    // Three stone walkers beside the field wall: an Authority on its own thread moves them while Frames draw them, without a
+    // Three stone walkers beside the field wall, and a horse that grazes: an Authority on its own thread moves them while Frames draw them, without a
     // validation error, and a Frame with all their stones in it allocates nothing. Its screenshot is kept for a person. Then the
     // main menu and a second morning: they begin it anew, and don't fly there from where the first one ended. It ends before the
     // guard at the ruined tower, who breathes and looks at the player, for a screenshot and in the Frames that allocate nothing.
@@ -252,7 +252,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var guard = folder.Combine("out", "guard.png");
         string[] args =
         [
-            "--walkers", "3", "--structures", "--guard",
+            "--walkers", "3", "--horses", "1", "--structures", "--guard",
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "meadow", "--face", "265", "--settle", "--wait", "60", "--screenshot", walkers,
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
@@ -295,6 +295,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.True(app.Context.Services.TryGet<WalkerDraw>(out var draw) && draw.IsMade, "A walker's stone has no mesh yet.");
         for (var i = 0; i < draw.CountShown; i++)
         {
+            Assert.NotEmpty(draw.StonesOf(i).ToArray());
             Assert.DoesNotContain(null, draw.StonesOf(i).ToArray());
         }
 
@@ -583,8 +584,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     // where it was first seen in one, and the longest way of any from one Frame to the next, in metres.
     private sealed class WalkerWatch : Feature, IFrameSystem
     {
-        private readonly double3?[] _first = new double3?[WalkerRules.Most + WalkerRules.MostHinds];
-        private readonly double3?[] _last = new double3?[WalkerRules.Most + WalkerRules.MostHinds];
+        private readonly double3?[] _first = new double3?[WalkerRules.Most + WalkerRules.MostHinds + WalkerRules.MostHorses];
+        private readonly double3?[] _last = new double3?[WalkerRules.Most + WalkerRules.MostHinds + WalkerRules.MostHorses];
 
         public int Mornings { get; private set; }
 
@@ -605,7 +606,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
             for (var i = 0; i < draw.CountShown; i++)
             {
-                var place = draw.StonesOf(i)[0]?.Position.Offset;
+                var place = draw.StonesOf(i) is [var first, ..] ? first?.Position.Offset : null;
                 if (place is { } at)
                 {
                     Mornings += i == 0 && _last[i] is null ? 1 : 0;
