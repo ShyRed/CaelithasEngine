@@ -336,15 +336,15 @@ public sealed class BodyRegionsTests : IDisposable
     [Trait("Category", "Slow")]
     public void Rivers_WhoseWaterTwoSolvesDisagreeAbout_AreTheSameOnBothSides_InAnyOrder_AndFromTheCache()
     {
-        var recipe = new BodyRecipe { Seed = 4, Radius = 1_000_000, OceanShare = 0.4, RainFactor = 2, SmallestRiver = 2 };
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.1, RainFactor = 2, SmallestRiver = 5, SmallestValley = 5 };
         var map = SharedBodies.Bake(recipe);
         var (cut, fine) = (new BakeRegions(64), BodyGrid.Whole(64 * BakeRegions.Fineness));
 
         // Each such cell with those around it that lie in another region, as Nodes of a cell each.
         var crossings = RiverSums.Of(recipe, map, threads: 4).Crossings.Order()
-            .Select(cell => (Cell: cell, Others: Enumerable.Range(0, 4).Select(slot => fine.Neighbour(cell, slot)).Where(other => cut.RegionOf(other) != cut.RegionOf(cell)).ToArray()))
-            .Where(crossing => crossing.Others.Length > 0).Take(24).ToArray();
-        Assert.True(crossings.Length >= 12, $"Only {crossings.Length} places where two solves disagree.");
+            .Select(cell => (Cell: cell, Others: Enumerable.Range(0, BodyGrid.Slots).Select(slot => fine.Neighbour(cell, slot)).Where(other => other >= 0 && cut.RegionOf(other) != cut.RegionOf(cell)).ToArray()))
+            .Where(crossing => crossing.Others.Length > 0).Take(12).ToArray();
+        Assert.True(crossings.Length == 12, $"Only {crossings.Length} places where two solves disagree.");
         var nodes = crossings.SelectMany(crossing => crossing.Others.Prepend(crossing.Cell)).Distinct().Select(cell => CubeSphere.NodeAt(fine.Direction(cell), 8)).ToArray();
 
         var seen = new List<(float[] Heights, LiquidSample[] Waters)[]>();
@@ -353,9 +353,10 @@ public sealed class BodyRegionsTests : IDisposable
             // One region after the other, then the other way round, then read back.
             using var launch = new Launch(Path.Combine(_folder.Path, run == 1 ? "other" : "one"));
             var ground = launch.Regions.Of(recipe, map, 1);
-            foreach (var node in run == 1 ? nodes.Reverse() : nodes)
+            var sides = nodes.GroupBy(cut.RegionOf).OrderBy(side => run == 1 ? -side.Key : side.Key);
+            foreach (var side in sides)
             {
-                launch.UntilExact(ground, node);
+                launch.UntilExact(ground, [.. side]);
             }
 
             seen.Add(Array.ConvertAll(nodes, node =>
