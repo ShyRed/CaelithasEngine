@@ -1,0 +1,110 @@
+using System.Numerics;
+using Brutal.Numerics;
+using CaelithasEngine.Gameplay.Movement;
+using CaelithasEngine.Physics;
+using CaelithasEngine.Universe;
+
+namespace CaelithasEngine.Gameplay.Tests;
+
+/// <summary>Somebody steers a long body by its paces, seen by how the body goes in its Physics Scene.</summary>
+public sealed class PacesTests
+{
+    private static readonly double3 North = new(0, 0, 1);
+
+    // A horse with three paces and a hand cart with one. A tap goes a pace faster, and not past the last; one back goes slower; it slows down for a sharp bend and is fast again after it; without a way it stops. It is the same at 30 and at
+    // 240 Frames a second.
+    [Theory]
+    [InlineData("horse")]
+    [InlineData("cart")]
+    public void Steer_ByTaps_GoesThePacesAndStops(string kind)
+    {
+        float[] speeds = kind == "horse" ? [1.5f, 3.3f, 4.5f] : [1.2f];
+        var settings = kind == "horse" ? new LongBodySettings { Will = 0.7f } : new LongBodySettings { Length = 2.4f, Radius = 0.55f, Height = 1.1f, StepHeight = 0.15f, Pivot = -0.3f, TopSpeed = 1.6f };
+        var (slow, fast) = (Ride(30), Ride(240));
+        Assert.InRange(double3.Distance(slow, fast), 0, 0.15);
+
+        double3 Ride(int rate)
+        {
+            using var scene = Hall();
+            var (body, paces) = (scene.AddLongBody(new UniversePosition(default, default), North, settings), new Paces(new PacePlan([.. speeds])));
+            Go(North, 3);
+            Assert.Equal(speeds[0], body.Speed, 0.01);
+            for (var pace = 1; pace <= speeds.Length; pace++)
+            {
+                paces.Faster();
+                Go(North, 3);
+                Assert.Equal(speeds[Math.Min(pace, speeds.Length - 1)], body.Speed, 0.01);
+            }
+
+            var east = new double3(1, 0, 0);
+            Go(east, 0.5);
+            Go(east, 5);
+            Assert.InRange(double3.Dot(body.Heading, east), 0.99, 1);
+            Assert.Equal(speeds[^1], body.Speed, 0.01);
+            if (speeds.Length > 1)
+            {
+                paces.Slower();
+                Go(east, 3);
+                Assert.Equal(speeds[^2], body.Speed, 0.01);
+            }
+
+            Go(default, 4);
+            Assert.Equal(0, body.Speed, 1e-6);
+            Assert.Equal(0, paces.Pace);
+            return body.Position.Offset;
+
+            void Go(double3 way, double seconds)
+            {
+                for (var i = 0; i < seconds * rate; i++)
+                {
+                    body.Input = paces.Steer(way, body.Heading);
+                    scene.Advance(TimeSpan.FromSeconds(1.0 / rate));
+                }
+            }
+        }
+    }
+
+    // While somebody gets on it stands, whatever the player's keys say and however near a tree is that its will would rather be off from, and forgets the pace it had.
+    [Fact]
+    public void Steer_WhileItIsToStand_StaysWhereItIs()
+    {
+        using var scene = Hall();
+        scene.AddStatic(new PhysicsDescription(0, default, capsules: [new CapsuleCollider(new Vector3(0, 0, 0), new Vector3(0, 5, 0), 0.25f)]), new UniversePosition(default, new double3(0.7, 0, 1.2)));
+        var (body, paces) = (scene.AddLongBody(new UniversePosition(default, default), North, new LongBodySettings { Will = 1 }), new Paces(new PacePlan([1.5f, 3.3f])) { Pace = 2, Stands = true });
+        scene.Advance(TimeSpan.FromSeconds(0.1));
+        var (place, heading) = (body.Position.Offset, body.Heading);
+        for (var i = 0; i < 240; i++)
+        {
+            body.Input = paces.Steer(new double3(1, 0, 0), body.Heading);
+            scene.Advance(TimeSpan.FromSeconds(1 / 60.0));
+        }
+
+        Assert.InRange(double3.Distance(place, body.Position.Offset), 0, 0.001);
+        Assert.InRange(double3.Dot(heading, body.Heading), 0.99999, 1.00001);
+        Assert.Equal(0, paces.Pace);
+    }
+
+    // A stick that is tilted further and further goes through all paces, and a hand that trembles at the border of two doesn't change between them.
+    [Fact]
+    public void TiltTo_FurtherAndBack_TakesEachPaceOnce()
+    {
+        var (paces, taken) = (new Paces(new PacePlan([1.5f, 3.3f, 4.5f])), new List<int> { 0 });
+        for (var i = 0; i <= 400; i++)
+        {
+            paces.TiltTo((i <= 200 ? i / 200.0 : (400 - i) / 200.0) + (i % 2 == 0 ? 0.02 : 0));
+            if (paces.Pace != taken[^1])
+            {
+                taken.Add(paces.Pace);
+            }
+        }
+
+        Assert.Equal([0, 1, 2, 3, 2, 1, 0], taken);
+    }
+
+    private static PhysicsScene Hall()
+    {
+        var scene = new PhysicsScene(new UniversePosition(default, default), Gravity.Uniform(new double3(0, -9.81, 0)));
+        scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(new Vector3(0, -1, 0), Quaternion.Identity, new Vector3(200, 1, 200))]), new UniversePosition(default, default));
+        return scene;
+    }
+}

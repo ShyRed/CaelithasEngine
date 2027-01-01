@@ -38,6 +38,29 @@ public sealed class EyeCameraTests
         Assert.Equal(85 * Degree, mouse.Pitch, 1e-9);
     }
 
+    // Somebody rides to the east and last looked north. For a second and a half nothing happens, then the view comes round and never past it, at any rate of Frames; and a touch of the mouse stops it.
+    [Theory]
+    [InlineData(30)]
+    [InlineData(240)]
+    public void ComeRound_OnceNobodyLooksElsewhere_FacesTheWayAndStopsAtATouch(int rate)
+    {
+        var (eyes, east, turned) = (Eyes(new LookSettings { MouseDegreesPerPixel = 0.1 }), new double3(1, 0, 0), new List<double>());
+        for (var frame = 0; frame < 5 * rate; frame++)
+        {
+            eyes.LookBy(default, default, 1.0 / rate);
+            eyes.ComeRound(east, 1.0 / rate);
+            turned.Add(Math.Atan2(eyes.Heading.X, -eyes.Heading.Z) / Degree);
+        }
+
+        Assert.Equal(0, turned[(int)(1.4 * rate)], 1e-9);
+        Assert.InRange(turned[2 * rate], 25, 60);
+        Assert.Equal(90, turned[^1], 0.1);
+        Assert.All(turned.Zip(turned.Skip(1)), static pair => Assert.InRange(pair.Second - pair.First, -1e-9, 12));
+        eyes.LookBy(new float2(-900, 0), default, 1.0 / rate);
+        eyes.ComeRound(east, 1.0 / rate);
+        Assert.InRange(double3.Dot(North, eyes.Heading), 0.999999, 1.000001);
+    }
+
     // Right round a body over both poles: it ends facing as it began, and never turns aside by itself.
     [Fact]
     public void Follow_AroundABody_KeepsFacingAhead()
