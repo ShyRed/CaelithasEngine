@@ -810,8 +810,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
     }
 
-    // The ground with its layers. A Quality without hexagons takes the even copies of the colours, whose repeat draws no grid (assets/cook.settings.json), and of
-    // the rock's relief, as walls are seen whole.
+    // The ground with its layers. A Quality without hexagons takes the even copies, whose repeat draws no grid (assets/cook.settings.json).
     // Each is loaded with the first Quality that asks.
     private TerrainMaterial GroundOf(in QualityLevel quality)
     {
@@ -821,7 +820,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         {
             Shore = Layer(Soil, isEven),
             Flat = Layer(StonyGrass, isEven),
-            Steep = Layer(Rock, isEven, hasEvenRelief: isEven),
+            Steep = Layer(Rock, isEven),
 
             // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
             // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
@@ -2015,8 +2014,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private static bool Settled(Handle<Texture> texture) => texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);
 
-    private TerrainLayer Layer(string stem, bool isEven, bool hasEvenRelief = false) =>
-        new(_game.Assets.Load<Texture>(stem + (isEven ? "_diff_1k.jpg.even.ktx2" : "_diff_1k.jpg.ktx2")), _game.Assets.Load<Texture>(stem + (hasEvenRelief ? "_nor_gl_1k.jpg.even.ktx2" : "_nor_gl_1k.jpg.ktx2")));
+    private TerrainLayer Layer(string stem, bool isEven) =>
+        new(_game.Assets.Load<Texture>(stem + (isEven ? "_diff_1k.jpg.even.ktx2" : "_diff_1k.jpg.ktx2")), _game.Assets.Load<Texture>(stem + (isEven ? "_nor_gl_1k.jpg.even.ktx2" : "_nor_gl_1k.jpg.ktx2")));
 
     // A direction at an altitude and azimuth from a point, in the body-fixed frame: HomeSky's east and north there.
     private static double3 Horizontal(double3 point, double altitude, double azimuth)
