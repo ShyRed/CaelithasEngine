@@ -78,6 +78,9 @@ public sealed class ClipImportTests
     [InlineData("{ \"source\": \"walk.bvh\", \"clips\": { \"a\": { \"stride\": true, \"end\": 0.9 } } }", null, "no whole stride")]
     [InlineData("{ \"source\": \"walk.bvh\", \"bones\": \"unreal\", \"clips\": { \"a\": {} } }", null, "'unreal' lacks hips")]
     [InlineData("{ \"source\": \"walk.bvh\", \"boneMap\": { \"hips\": \"Pelvis\" }, \"clips\": { \"a\": {} } }", null, "no such bone")]
+    [InlineData("{ \"source\": \"walk.bvh\", \"body\": { \"hips\": \"hips\", \"legs\": [[\"leftUpperLeg\"]] }, \"clips\": { \"a\": {} } }", null, "at least two 'legs'")]
+    [InlineData("{ \"source\": \"walk.bvh\", \"body\": { \"hips\": \"hips\", \"low\": 0, \"legs\": [[\"a\", \"b\"], [\"c\", \"d\"]] }, \"clips\": { \"a\": {} } }", null, "'low' is more than 0")]
+    [InlineData("{ \"source\": \"walk.bvh\", \"bones\": \"same\", \"body\": { \"hips\": \"trunk\", \"legs\": [[\"a\", \"b\"], [\"c\", \"d\"]] }, \"clips\": { \"a\": {} } }", null, "lacks trunk")]
     [InlineData("{ \"source\": \"walk.bvh\", \"clips\": { \"a\": {} } }", "Frames:\t121>Frames:\t999999999", "bytes behind them hold")]
     [InlineData("{ \"source\": \"walk.bvh\", \"clips\": { \"a\": {} } }", "CHANNELS 3>CHANNELS 7", "0 to 6")]
     [InlineData("{ \"source\": \"walk.bvh\", \"clips\": { \"a\": {} } }", "MOTION>", "is missing at byte")]
@@ -93,6 +96,34 @@ public sealed class ClipImportTests
         var refused = Assert.Throws<InvalidDataException>(() => Import(list, "walk.bvh", Encoding.UTF8.GetBytes(movements)));
 
         Assert.Contains(expected, refused.Message, StringComparison.Ordinal);
+    }
+
+    // A body with four legs, which the list names by their bones: each hoof's footfall is found, when it lands after the left hind one and for how long it stands, in shares of a stride, as they were traced. In the walk each
+    // lands by itself, one side after the other, in the trot two land crosswise at once, in the canter all but two by themselves, the left fore one last. And the clip says how the legs stand that it was traced for, so that another animal can go by it.
+    [Theory]
+    [InlineData("walk", 1.3f, 0.59f, 0.23f, 0.5f, 0.73f)]
+    [InlineData("trot", 3.3f, 0.445f, 0.5f, 0.5f, 0)]
+    [InlineData("canter", 4.3f, 0.45f, 0.3f, 0.65f, 0.92f)]
+    public void Import_AHorse_FindsTheFootfallsOfAllItsLegs(string gait, float speed, float stands, float leftFore, float rightHind, float rightFore)
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "Assets", "animals");
+        var asset = Assert.Single(Import(File.ReadAllText(Path.Combine(folder, $"horse-{gait}.clips")), $"horse-{gait}.bvh", File.ReadAllBytes(Path.Combine(folder, $"horse-{gait}.bvh"))));
+        Assert.True(ClipFile.TryRead(asset.Content, out var clip, out var problem), problem);
+
+        Assert.Equal(speed, clip.Speed, 0.05f);
+        Assert.Equal(4, clip.Contacts.Length);
+        Assert.All(clip.Contacts, contact => Assert.Equal(stands, (contact.Lifts - contact.Lands) / clip.Seconds, 0.07f));
+        Assert.Equal(leftFore, After("left foreleg 5"), 0.03f);
+        Assert.Equal(rightHind, After("right hind leg 4"), 0.03f);
+        Assert.Equal(rightFore, After("right foreleg 5"), 0.03f);
+
+        // The cannon bone of a hind leg hangs nearly straight down, and leads to the foot.
+        var stance = clip.Stance[clip.Bones.IndexOf("left hind leg 3")];
+        Assert.Equal("left hind leg 4", clip.Bones[stance.Next]);
+        Assert.InRange(stance.Way.Y, -1, -0.9f);
+
+        float After(string foot) => ((Lands(foot) - Lands("left hind leg 4") + (1.05f * clip.Seconds)) % clip.Seconds / clip.Seconds) - 0.05f;
+        float Lands(string foot) => clip.Contacts.Single(contact => clip.Bones[contact.Bone] == foot).Lands;
     }
 
     // The committed walk (Assets/clip-seeds) cooks into the same bytes on every machine. A change in them bumps ClipImporter.Version.

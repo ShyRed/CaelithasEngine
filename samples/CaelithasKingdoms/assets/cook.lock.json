@@ -2,6 +2,93 @@
   "version": 1,
   "sources": [
     {
+      "path": "animals/horse-canter.bvh",
+      "sha256": "7949cc85872b4d039d6bdd1e5a28c169413e7e0154f59d5e1df3f17741e805cf",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "900f83ebad00bf513490d1e96eb25f70",
+      "outputs": []
+    },
+    {
+      "path": "animals/horse-canter.clips",
+      "sha256": "abb2f8fefd073e94cac702a2680eb532771fd2aa3bf28c51a1090e37bcc45012",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "clips",
+      "key": "82b6827dc9901747fac372e073cb8d99",
+      "outputs": [
+        {
+          "name": "animals/horse-canter.easy.clip",
+          "compression": "zstandard",
+          "length": 14772,
+          "hash": "f667e30274915d32d8bb753239525934",
+          "info": "29 bones, 0.59 s loop, 4.28 m/s, 4 footfalls"
+        }
+      ],
+      "dependencies": [
+        "animals/horse-canter.bvh"
+      ]
+    },
+    {
+      "path": "animals/horse-trot.bvh",
+      "sha256": "004c99d927bb17bb5700ff141a1abb9ea115d27c5c550299776f8c788cd1f518",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "8417f4b86fabe25bea2fa24d1793dd8d",
+      "outputs": []
+    },
+    {
+      "path": "animals/horse-trot.clips",
+      "sha256": "1043161d4db893f46841efba680d500a6ac43fd35a7a1eab64c5b9ae7689b3d0",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "clips",
+      "key": "0f115de01af813cf0d7eff88f38f24c6",
+      "outputs": [
+        {
+          "name": "animals/horse-trot.easy.clip",
+          "compression": "zstandard",
+          "length": 16820,
+          "hash": "46eb84e1fffaa8bbd1cffda24792d046",
+          "info": "29 bones, 0.68 s loop, 3.30 m/s, 4 footfalls"
+        }
+      ],
+      "dependencies": [
+        "animals/horse-trot.bvh"
+      ]
+    },
+    {
+      "path": "animals/horse-walk.bvh",
+      "sha256": "22ea9666cf818ca5731b29bf2c16702fff2f6e759db214ee1f6c97223c6b4e8e",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "271e9801ef04a636e8b30d7e90310ee1",
+      "outputs": []
+    },
+    {
+      "path": "animals/horse-walk.clips",
+      "sha256": "69aa50e7050462db0d8edd60af0d56d47dd7d50ccdb5cba459bc7f12861f5752",
+      "importer": "clip",
+      "importerVersion": 2,
+      "settings": "clips",
+      "key": "b0f9d040fd6636dfca3485019f959359",
+      "outputs": [
+        {
+          "name": "animals/horse-walk.easy.clip",
+          "compression": "zstandard",
+          "length": 27572,
+          "hash": "af8f163a90daead93978a4e896f113d8",
+          "info": "29 bones, 1.15 s loop, 1.30 m/s, 4 footfalls"
+        }
+      ],
+      "dependencies": [
+        "animals/horse-walk.bvh"
+      ]
+    },
+    {
       "path": "audio/scroll_003.ogg",
       "sha256": "c2fecaa6e37c73d7141d0bd303d1c2231428d97c19ce83d50236a56804818643",
       "importer": "ogg",

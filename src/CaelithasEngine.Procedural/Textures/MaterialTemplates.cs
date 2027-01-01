@@ -42,7 +42,8 @@ internal static class MaterialTemplates
         MaterialTemplate.Metal => Metal(),
         MaterialTemplate.Quilted => Quilted(),
         MaterialTemplate.SleekFur => SleekFur(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, GreyWood, Wool, Leather, Ash, AshenCoal, Embers, Metal, Quilted or SleekFur."),
+        MaterialTemplate.WornWood => WornWood(),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, GreyWood, Wool, Leather, Ash, AshenCoal, Embers, Metal, Quilted, SleekFur or WornWood."),
     };
 
     // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
@@ -279,6 +280,24 @@ internal static class MaterialTemplates
         colour = g.Blend(BlendMode.Lerp, colour, g.Constant(0.012), cracks, opacity: 0.88);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.007), height, g.Constant(0.88), g.HeightToAO(height, 0.01, 0.007), g.Constant(0)));
+    }
+
+    // Fibres and bands only shade it, so nothing of them is seen from two steps off but a direction. Pores are short grooves, more of them in some bands than in others.
+    private static TextureGraph WornWood()
+    {
+        var g = new TextureGraphBuilder();
+        var sway = g.Noise(NoiseKind.Fbm, cells: 2, octaves: 2, seed: 1, cellsDown: 1);
+        var fibres = g.Warp(g.Noise(NoiseKind.Fbm, cells: 96, octaves: 3, seed: 0, cellsDown: 3), sway, 0.004);
+        var bands = g.Warp(g.Noise(NoiseKind.Fbm, cells: 20, octaves: 3, seed: 2, cellsDown: 1), sway, 0.012);
+        var pores = g.Blend(
+            BlendMode.Multiply,
+            g.Levels(g.Noise(NoiseKind.Fbm, cells: 128, octaves: 2, seed: 3, cellsDown: 14), 0.64, 0.74), g.Levels(bands, 0.45, 0.65));
+        var wood = g.Blend(BlendMode.Lerp, g.Levels(bands, 0.2, 0.8), g.Levels(fibres, 0.28, 0.72), g.Constant(0.4));
+        var height = g.Blend(BlendMode.Lerp, g.Levels(wood, 0, 1, 0.8, 1), g.Constant(0.3), pores, opacity: 0.7);
+        var colour = g.Map(wood, [ColourStop.FromSrgb(0.1, 196, 188, 180), ColourStop.FromSrgb(0.5, 216, 211, 206), ColourStop.FromSrgb(0.9, 232, 230, 228)]);
+        colour = g.Blend(BlendMode.Lerp, colour, g.Constant(0.2), pores, opacity: 0.55);
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(height, 0.0012), height, g.Levels(wood, 0, 1, 0.62, 0.5), g.HeightToAO(height, 0.004, 0.003), g.Constant(0)));
     }
 
     // One end of a trunk, its middle in the tile's: year rings, a few cracks from the middle outwards, and across all of it what the

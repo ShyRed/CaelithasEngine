@@ -218,6 +218,17 @@ public sealed class Reach
         _share.Goal = default;
     }
 
+    // Is there by a share of the way, at once, for who eases the way themselves.
+    internal void Hold(Vector3 place, Vector3? facing, float share)
+    {
+        (_place.Goal, _share.Goal, _facingShare.Goal) = (place, new Vector3(share, 0, 0), new Vector3(facing is null ? 0 : 1, 0, 0));
+        _facing.Goal = facing is { } way ? Vector3.Normalize(way) : _facing.Goal;
+        _place.Settle();
+        _share.Settle();
+        _facingShare.Settle();
+        _facing.Settle();
+    }
+
     /// <summary>Moves the reach on, and puts it over a pose.</summary>
     /// <param name="pose">The pose, as gait and layers left it. It is changed.</param>
     /// <param name="seconds">The time since the last call.</param>

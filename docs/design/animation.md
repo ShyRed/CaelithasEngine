@@ -1,6 +1,6 @@
 # Animation
 
-Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code, clips cooked from files ([clip-import.md](clip-import.md)) and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); who stands about built ([standing.md](standing.md), B8); limbs that reach for a place built (`Reach`, [herds.md](herds.md#grazing-and-other-reaches), B6); states of a whole body built ([body-states.md](body-states.md), B8); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
+Status: gaits, IK of two and three bones and foot placement for rigid creatures built (`GaitDriver`, M4 slice B2, [creatures.md](creatures.md)); meshes that bend built ([posed-meshes.md](posed-meshes.md), B4); clips written in code, clips cooked from files ([clip-import.md](clip-import.md)) and layers over a pose built (`Clip`, `PoseLayers`, B8); what hangs and swings built ([swinging-chains.md](swinging-chains.md), B12's first part); who stands about built ([standing.md](standing.md), B8); limbs that reach for a place built (`Reach`, [herds.md](herds.md#grazing-and-other-reaches), B6); states of a whole body built ([body-states.md](body-states.md), B8); who sits built ([seats.md](seats.md), B9); the rest designed · Packages: `CaelithasEngine.Animation` (headless), GPU skinning in `CaelithasEngine.Rendering`
 
 Animation moves skeletons: characters, **Mounts**, generated creatures, NPCs, and the wheels, rotors and control surfaces of **Vehicles**. It plays clips, blends them, bends limbs with IK, and walks generated creatures with a gait that fits their body. Poses are cheap enough to run for crowds, and the **Authority** can compute them without a GPU, so lag-compensated hits use real hitbox poses.
 
@@ -63,7 +63,7 @@ layers.Apply(driver.Pose, seconds);
 ### Blending, layers and state machines
 
 - Nodes: `Clip`, `Blend1D` (speed), `Blend2D` (direction), `Additive`, `Layer` (bone mask, weight), `Mirror`. Transitions cross-fade, with an inertialising option.
-- A `HandPose` (built) says how fingers are held, from straight ones, so that it looks alike on any body: relaxed, loose fist, grip, or a game's own. Two in one `Clip` give the way between.
+- A `HandPose` (built) says how fingers are held, from straight ones, so that it looks alike on any body: relaxed, loose fist, a grip square to the hand, one round a pole that lies slantwise in it ([staffs.md](staffs.md#in-a-hand)), or a game's own. Two in one `Clip` give the way between.
 - Layers use named bone masks (upper body, arms, head). Montages are one-shot clips on a layer with blend in and out; the machine resumes after.
 - State machines are code-first ([body-states.md](body-states.md)). More than about 12 states means split into layers.
 

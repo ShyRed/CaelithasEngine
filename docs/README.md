@@ -49,11 +49,14 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/animals.md](design/animals.md) | Animals from a Body Plan: bones, skin and coat of a deer and a horse, and what to keep to in a plan of one's own |
 | [design/herds.md](design/herds.md) | Steering over open ground, herds of anything that keep together, members that come and go, the reach that brings a muzzle to the grass |
 | [design/characters.md](design/characters.md) | Characters and the ground, things and water they meet: what is built, and what stays a game's own rule |
+| [design/long-bodies.md](design/long-bodies.md) | Something long that is steered, such as a horse or a hand cart: its shape, bends and slopes, and how much will of its own it has |
 | [design/humans.md](design/humans.md) | Humans: the base data, the Generators, Skeleton and Garments, stage by stage, and the content notice |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
 | [design/cloaks.md](design/cloaks.md) | Cloaks: how one is laid over what somebody wears, its strips of bones, its capsules |
 | [design/gaits.md](design/gaits.md) | How bodies on two to eight legs walk, trot and run without a clip, and go over from one gait to another |
+| [design/seats.md](design/seats.md) | Who sits down, sits and gets up: a bench, a thwart, a horse's back; the way there for any height, feet that stay, exits |
 | [design/standing.md](design/standing.md) | Who stays where they are: breathing, shifting the weight, looking round and at who comes |
+| [design/staffs.md](design/staffs.md) | Spears, glaives, paddles and sticks from numbers: a shaft and an outline; how a guard holds one that stands on the ground |
 | [design/swinging-chains.md](design/swinging-chains.md) | What hangs and swings: ropes, banners, tails; how a step works, the air at a place |
 | [design/posed-meshes.md](design/posed-meshes.md) | Meshes that bend on bones: the posing pass, their motion, shadows and Detail Levels |
 | [design/networking.md](design/networking.md) | Sessions, Transports, Replication, Interest, prediction, Voice Chat transport |

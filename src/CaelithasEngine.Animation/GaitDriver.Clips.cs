@@ -38,6 +38,10 @@ public sealed partial class GaitDriver
     private const float MostSunk = 0.14f;
     private const float MostDown = 0.03f;
 
+    // The same for one on several legs whose gait only begins, within so many strides, or changes: which leg is due then says little, and the others carry.
+    private const float MostBehind = 0.008f;
+    private const double FirstSteps = 1.5;
+
     // From how fast sideways, in metres a second, or how fast round, in radians a second, somebody turns sharply.
     private const double Sideways = 0.3;
     private const double Swift = 2;
@@ -70,6 +74,8 @@ public sealed partial class GaitDriver
     private readonly StrideClips? _clips;
     private readonly FootShape[] _shapes = [];
     private readonly ClipFoot[] _clipFeet = [];
+    private readonly bool _landsOtherwise;
+    private bool _isChanging;
     private Lowering _lowering;
 
     // How fast the body goes to its left, in metres a second. Nobody walks sideways by these clips, but whoever turns faces where they are going only a moment later, and feet have to land where the body will be.
@@ -92,6 +98,7 @@ public sealed partial class GaitDriver
         _clips = strides;
         _shapes = [.. skeleton.Legs.Select(leg => new FootShape(leg, skeleton))];
         _clipFeet = new ClipFoot[skeleton.Legs.Length];
+        _landsOtherwise = LandsOtherwise(_gaits);
     }
 
     // What a foot needs to know of its way by the clip, in the body's axes: how far it is from where the clip has it.
@@ -121,6 +128,7 @@ public sealed partial class GaitDriver
 
         // How much of its leg it is short of as it stands, however low the body is by then.
         public float Short;
+        public bool IsBehind;
         public bool Stood;
 
         // It landed out of turn, and stays as it landed until its time has come.
@@ -168,7 +176,34 @@ public sealed partial class GaitDriver
             _gait.Stand(_gait.Speed * (down + air), down / (down + air));
         }
 
-        _gait.Phases.CopyTo(_phases, 0);
+        if (_landsOtherwise)
+        {
+            // While feet go over to another order, one may be left standing that has long lifted in the new one: it may lift then, as others carry the body.
+            SlideLandings(strides);
+            _isChanging = IsOnItsWay() || Math.Abs(_overSpeed) > 0.1;
+        }
+        else
+        {
+            _gait.Phases.CopyTo(_phases, 0);
+        }
+    }
+
+    // Whether feet land in another order in one stride than in another, as in a trot and a canter. A person's walk and run differ by some hundredths, which is how well a landing is known.
+    private static bool LandsOtherwise(Gait[] gaits)
+    {
+        for (var i = 1; i < gaits.Length; i++)
+        {
+            for (var leg = 0; leg < gaits[i].Phases.Length; leg++)
+            {
+                var way = gaits[i].Phases[leg] - gaits[i - 1].Phases[leg];
+                if (MathF.Abs(way - MathF.Round(way)) > 0.05f)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // The two strides it is between, and how much of it is the second.
@@ -220,10 +255,27 @@ public sealed partial class GaitDriver
     // How far it turns in a time. By clips no farther than somebody turns in a step: a turn on the heel is over long before the foot lands.
     private double Turns(double rate, double seconds) => _clips is null ? rate * seconds : Math.Clamp(rate * seconds, -MostTurn, MostTurn);
 
+    // Whether any foot still lands at another time than the gait has it land. How the gaits are mixed comes to rest only little by little, so the last thousandths of a stride don't count: it would go on changing for good.
+    private bool IsOnItsWay()
+    {
+        for (var i = 0; i < _phases.Length; i++)
+        {
+            var way = _gait.Phases[i] - _phases[i];
+            if (MathF.Abs(way - MathF.Round(way)) > 0.003f)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Whether somebody who turns has left a foot so far behind that the body would have to crouch for it: it lifts. Never on the way straight on, where a foot is out of reach for a moment at each step down a steep slope: it would
-    // lift before its time, and in a few strides both legs would swing together.
+    // lift before its time, and in a few strides both legs would swing together. While the gait changes only one that is behind its hip was left: one that has just landed ahead, where a steep slope falls away, comes within reach.
     private bool IsOutOfReach(int leg) =>
-        _clips is not null && _sinceTurn < StillLeft && _clipFeet[leg].Short > MostDown * _legs.Length(leg);
+        _clips is not null
+        && ((_sinceTurn < StillLeft && _clipFeet[leg].Short > MostDown * _legs.Length(leg))
+            || (_landsOtherwise && (_isChanging || _walked < FirstSteps) && _clipFeet[leg].IsBehind && _clipFeet[leg].Short > MostBehind * _legs.Length(leg)));
 
     // A foot in the air turns on to where the body faces by now, by the share of what is left. Mixed between where it pointed and where it will, it would spin round at once when somebody turns back.
     private static double3 TurnsTo(double3 heading, in BodyFrame body, double part, double before)
@@ -346,6 +398,11 @@ public sealed partial class GaitDriver
     private float FollowsLeg(int leg, Vector3 place, Quaternion sole, in LegMoment now)
     {
         const float Little = 0.01f;
+        if (_shapes[leg].IsHoof)
+        {
+            return 0;
+        }
+
         var aside = MathF.Abs(Standing(leg, place, sole, now).X - now.Ankle.X) / _legs.Length(leg);
         var up = (float)(Smooth(Math.Clamp(now.Roll / HeelIsUp, 0, 1)) * (1 - Smooth(Math.Clamp((aside / FarAside) - 1, 0, 1))));
         if (up == 0)
@@ -381,6 +438,7 @@ public sealed partial class GaitDriver
                 var up = MostHeel(i, since);
                 by.Heel = Math.Clamp(missing - (float)_lowering.Sunk, 0, up);
                 by.Short = missing - (float)_lowering.Sunk;
+                by.IsBehind = by.Ankle.Position.Z < bones[_skeleton.Legs[i].Upper].Position.Z;
                 need = MathF.Max(need, MathF.Min(missing - up, MostSunk * length));
 
                 // At each foot's first step after standing also what it will be short of in a moment, by where the clip has the leg then and how the ground rises: uphill the hips have to be lower than somebody stands, and come too late if
@@ -416,9 +474,9 @@ public sealed partial class GaitDriver
         }
     }
 
-    // How far a heel may come up by that share of the stride since its foot landed: the body has to be over it first.
+    // How far a heel may come up by that share of the stride since its foot landed: the body has to be over it first. One that landed a moment before its time has only just begun, however large that share is.
     private float MostHeel(int leg, double since) =>
-        _shapes[leg].Toes < 0 ? 0 : Lowering.MostHeel * _legs.Length(leg) * (float)Smooth(Math.Clamp((since / _gait.Duty * 1.5) - 0.5, 0, 1));
+        _shapes[leg].Toes < 0 || _clipFeet[leg].IsEarly || since > 1 - OutOfTurn ? 0 : Lowering.MostHeel * _legs.Length(leg) * (float)Smooth(Math.Clamp((since / _gait.Duty * 1.5) - 0.5, 0, 1));
 
     private void BendByClip(int leg, Span<BoneTransform> bones, float share)
     {
@@ -441,7 +499,31 @@ public sealed partial class GaitDriver
 
         var knee = Vector3.Transform(by.Knee, bones[0].Rotation);
         var pole = Vector3.Transform(_skeleton.Legs[leg].Pole, bones[_skeleton.Bones[upper].Parent].Rotation);
+        if (_skeleton.Legs[leg].Cannon >= 0)
+        {
+            // Of the many ways a leg of three bones reaches its foot it takes the clip's: knee and hock go on from how that has them.
+            _legs.BendOn(leg, bones, foot, OnItsSide(Vector3.Lerp(pole, knee, share), pole, foot.Position - hip), asBent: true);
+            return;
+        }
+
         _legs.Bend(leg, bones, foot, Vector3.Lerp(pole, knee, share), (float)Folds(_feet[leg], _skeleton.Legs[leg].Fold));
+    }
+
+    // Where a leg's upper joint points, but always to the side it does at rest. The clip's way is for the clip's foot: where a hoof still stands that has long lifted there, as a gait changes, that way can lie along the leg,
+    // and an elbow went from one side to the other within a Frame.
+    private static Vector3 OnItsSide(Vector3 towards, Vector3 pole, Vector3 way)
+    {
+        const float Least = 0.25f;
+        var along = Vector3.Normalize(way);
+        var side = pole - (along * Vector3.Dot(pole, along));
+        var length = side.Length();
+        if (length < 1e-3f)
+        {
+            return towards;
+        }
+
+        side /= length;
+        return towards + (side * MathF.Max(0, Least - Vector3.Dot(towards, side)));
     }
 
     // Where the ankle is over a foot that stands: on its heel, flat, or rolled over its ball and toes.

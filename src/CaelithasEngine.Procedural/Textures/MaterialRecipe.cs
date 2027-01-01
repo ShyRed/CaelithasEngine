@@ -109,6 +109,12 @@ public enum MaterialTemplate
     /// that the coat's own colours are multiplied by. One repeat is about half a metre.
     /// </summary>
     SleekFur,
+
+    /// <summary>
+    /// Planed wood that hands have worn smooth, such as a spear's or a tool's shaft: faint fibres along v, broader bands of early and late wood, and short dark pores as ash has. No cracks, and a dull sheen. A grey
+    /// of about 0.7 on average that the wood's own colour is multiplied by. One repeat is 30 cm.
+    /// </summary>
+    WornWood,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

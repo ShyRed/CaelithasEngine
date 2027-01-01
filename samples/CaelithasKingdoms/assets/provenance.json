@@ -160,6 +160,66 @@
       "licence": "MIT",
       "sha256": "fda32476faa77674858507b40150d43914ac43e7f0c73a378445e605a2ddae25",
       "modified": false
+    },
+    {
+      "path": "animals/horse-walk.bvh",
+      "kind": "movement",
+      "title": "A heavy horse walks, one stride, traced from a plate of 1887",
+      "author": "CaelithasEngine, after Eadweard Muybridge",
+      "licence": "MIT",
+      "source": "https://commons.wikimedia.org/wiki/File:Horse_Hansel_walking,_free_%28rbm-QP301M8-1887-574%29.jpg",
+      "version": "Animal Locomotion, plate 574 (Horse Hansel walking, free), public domain; its points read by us and solved for our bones",
+      "sha256": "22ea9666cf818ca5731b29bf2c16702fff2f6e759db214ee1f6c97223c6b4e8e",
+      "modified": true
+    },
+    {
+      "path": "animals/horse-walk.clips",
+      "kind": "movement",
+      "title": "Which clip is cooked of the walk, and which bones are the legs",
+      "author": "CaelithasEngine",
+      "licence": "MIT",
+      "sha256": "69aa50e7050462db0d8edd60af0d56d47dd7d50ccdb5cba459bc7f12861f5752",
+      "modified": false
+    },
+    {
+      "path": "animals/horse-trot.bvh",
+      "kind": "movement",
+      "title": "A horse trots at an easy pace, one stride, traced from a plate of 1887",
+      "author": "CaelithasEngine, after Eadweard Muybridge",
+      "licence": "MIT",
+      "source": "https://commons.wikimedia.org/wiki/File:Horse_Eagle_trotting,_free_%28rbm-QP301M8-1887-596%29.jpg",
+      "version": "Animal Locomotion, plate 596 (Horse Eagle trotting, free), public domain; its points read by us and solved for our bones",
+      "sha256": "004c99d927bb17bb5700ff141a1abb9ea115d27c5c550299776f8c788cd1f518",
+      "modified": true
+    },
+    {
+      "path": "animals/horse-trot.clips",
+      "kind": "movement",
+      "title": "Which clip is cooked of the trot, and which bones are the legs",
+      "author": "CaelithasEngine",
+      "licence": "MIT",
+      "sha256": "1043161d4db893f46841efba680d500a6ac43fd35a7a1eab64c5b9ae7689b3d0",
+      "modified": false
+    },
+    {
+      "path": "animals/horse-canter.bvh",
+      "kind": "movement",
+      "title": "A heavy horse canters, one stride, traced from a plate of 1887",
+      "author": "CaelithasEngine, after Eadweard Muybridge",
+      "licence": "MIT",
+      "source": "https://commons.wikimedia.org/wiki/File:Horse_Hansel_cantering,_bareback_with_rider_%28rbm-QP301M8-1887-615%29.jpg",
+      "version": "Animal Locomotion, plate 615 (Horse Hansel cantering, bareback with rider), public domain; its points read by us and solved for our bones",
+      "sha256": "7949cc85872b4d039d6bdd1e5a28c169413e7e0154f59d5e1df3f17741e805cf",
+      "modified": true
+    },
+    {
+      "path": "animals/horse-canter.clips",
+      "kind": "movement",
+      "title": "Which clip is cooked of the canter, and which bones are the legs",
+      "author": "CaelithasEngine",
+      "licence": "MIT",
+      "sha256": "abb2f8fefd073e94cac702a2680eb532771fd2aa3bf28c51a1090e37bcc45012",
+      "modified": false
     }
   ]
 }

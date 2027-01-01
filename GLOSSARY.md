@@ -313,6 +313,10 @@ _Avoid_: patch, cloth (that is what it may look like), shell, surface (that is w
 A piece of timber sawn square: a bench's seat, a beam, a post, a door's board. `BoardGenerator` makes it; a round log or a split one is cut wood, `WoodGenerator`'s.
 _Avoid_: plank (one laid flat, in the sample), timber, lumber
 
+**Staff**:
+A long round shaft that stands on its foot, and what sits on it: a spear, a glaive, a paddle, or nothing on a walking staff. `StaffGenerator` makes it from its length, its head's outline and what is wound round it.
+_Avoid_: pole (a body's, or the way a knee points), weapon (a game's rule), polearm
+
 **Vessel**:
 A hollow thing of clay turned on a wheel: a jug, a bowl, a storage pot. `VesselGenerator` makes it from its outer line, its wall and its handles.
 _Avoid_: vase, container (that may hold items in a game), ship
@@ -881,7 +885,7 @@ Some bones of a body, such as an arm, that play a Clip over what a gait or an ea
 _Avoid_: animation track, override, slot
 
 **Hand Pose**:
-How the fingers of a person's hand are held, counted from straight ones: relaxed, a loose fist, a grip. It fits any body with fingers and becomes part of a Clip. `HandPose` holds it.
+How the fingers of a person's hand are held, counted from straight ones: relaxed, a loose fist, a grip, or closed round a pole that lies slantwise in the hand. It fits any body with fingers and becomes part of a Clip. `HandPose` holds it.
 _Avoid_: gesture, grasp, finger rig
 
 **Chain**:
@@ -941,12 +945,20 @@ One thing the members of a Herd do for a while, such as grazing or walking on: a
 _Avoid_: state, behaviour (alone), activity, animation
 
 **Physics Scene**:
-What holds the bodies of one Zone: collision ground, fixed things, Moving Bodies and Characters, near an origin of its own. A game makes one, or none.
+What holds the bodies of one Zone: collision ground, fixed things, Moving Bodies, Characters and Long Bodies, near an origin of its own. A game makes one, or none.
 _Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
 
 **Character**:
 A body that walks in a Physics Scene: an upright capsule that stands, steps, jumps, slides, wades and floats, whoever or whatever steers it. In lower case it is any person or creature of the story.
 _Avoid_: character controller, capsule, pawn
+
+**Long Body**:
+A body with a length and a heading that is steered in a Physics Scene: a Mount, a hand cart, a hull. It is told which way and how fast, goes only the way it faces, and turns only as far as there is room.
+_Avoid_: vehicle controller, long character, horse body
+
+**Will**:
+How much a Long Body looks out for itself, from 0 to 1: how far it leaves the way it is told, to get round something, and whether it brakes in time before what it can't cross. 0 does as it is told.
+_Avoid_: obedience, AI, autopilot
 
 **Moving Body**:
 What goes where the game says in a Physics Scene and pushes Characters out of its way: a Creature's trunk, a gate, a cart. Nothing pushes it back.

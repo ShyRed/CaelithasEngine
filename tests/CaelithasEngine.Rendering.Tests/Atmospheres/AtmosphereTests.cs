@@ -13,6 +13,7 @@ using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Materials;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
+using CaelithasEngine.Rendering.Output;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Tests.Views;
@@ -1454,7 +1455,7 @@ public sealed unsafe class AtmosphereTests : IDisposable
         var held = Allocated(renderer.Gpu);
         renderer.Settings = renderer.Settings with { Mist = MistQuality.Off };
         host.Client.RunFrame();
-        const long Grids = 3L * 160 * 90 * 64 * 8;
+        const long Grids = 4L * 160 * 90 * 64 * 8;
         Assert.True(held - Allocated(renderer.Gpu) >= Grids, $"Switched off, the mist gave {held - Allocated(renderer.Gpu)} bytes back, not its grids' {Grids}.");
         Assert.DoesNotContain(renderer.Plan.Passes, p => p.Pass.Name.StartsWith("mist", StringComparison.Ordinal));
         renderer.Settings = renderer.Settings with { TemporalAa = true, RenderScale = 0.5f };
@@ -1470,6 +1471,100 @@ public sealed unsafe class AtmosphereTests : IDisposable
         Assert.True(shaded > 2 * none, $"In the shadow the sky lights the mist to {shaded}, against {none} without it.");
         Assert.True(shaded < 0.8 * lit, $"The mist shows {shaded} in the block's shadow and {lit} in the sun: no shaft.");
         Assert.InRange(followed / shaded, 0.9, 1.1);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
+    // A lamp glows in the mist of a dark night: before a black wall, on a line that passes it 3 m off, the air shows what it scatters of the
+    // lamp's light, by strength, distance and angle, within 5%. A block beside the lamp takes the light from the air behind it: a dark
+    // shaft, and a lamp with a beam glows only in it. Seen by an eye set for the night the glow is held as the lit ground is. A layer may take twice the light or none, and a lamp
+    // that goes out takes its glow with it at once, though the mist's other light follows over many Frames.
+    [Fact]
+    public void A_lamp_glows_in_the_mist_and_a_block_beside_it_cuts_a_shaft()
+    {
+        using var folder = new TemporaryFolder();
+        var size = new int2(128, 128);
+        using var host = Start(nameof(AtmosphereTests) + " lamp in mist", folder, size);
+        var renderer = host.Game.Rendering;
+        var (zone, atmosphere) = EarthZone(renderer, AtmosphereDesc.Earth);
+        renderer.Light = new DirectionalLight(zone, new double3(0, -1, 0), new float3(1), 0.05f);
+        renderer.Exposure = new Exposure(6);
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.High, TemporalAa = true };
+        var mist = new MistLayer(0.01, 10_000, 0);
+        atmosphere.Mist = mist;
+        var (vertices, indices) = ViewTests.Cube();
+        var cube = renderer.CreateMesh(vertices, indices);
+        var wall = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, 0, -80)));
+        wall.Scale = 100;
+        wall.Albedo = default;
+        var block = renderer.AddMesh(cube, new UniversePosition(zone, new double3(0, 50, 0)));
+        block.Scale = 1.5f;
+        block.Albedo = default;
+        renderer.AddView(new Camera { Position = new UniversePosition(zone, new double3(0, 4, 0)) });
+        renderer.ViewPass!.LocalShadowOverride = new LocalShadowSettings(1, 256, 4, OnlyStanding: false, Faces: 6, CasterLevels: false, FadeSeconds: 0);
+        using var readback = new SceneReadback(renderer, size);
+        double Air(int settle = 4)
+        {
+            readback.Capture(host, settle);
+            return AtmosphereReference.Luminance(readback.Mean(size.X / 2, size.Y / 2)) / renderer.Exposure.Scale;
+        }
+
+        var dark = Air(40);
+        var lamp = renderer.AddLight(new UniversePosition(zone, new double3(3, 4, -10)));
+        (lamp.Candela, lamp.Reach) = (100, 40);
+        var glow = Air() - dark;
+        var expected = MistTests.FineGlow(0.01, 10, 3, 40, 30, mist.LocalLightsNear) * lamp.Candela;
+        // The block's near face, 0.75 m from the lamp and 1.5 m wide, hides the air up to 45° to both sides.
+        block.Position = new UniversePosition(zone, new double3(1.5, 4, -10));
+        var shaft = Air() - dark;
+        var expectedShaft = MistTests.FineGlow(0.01, 10, 3, 40, 30, mist.LocalLightsNear, shaded: 3) * lamp.Candela;
+        block.Position = new UniversePosition(zone, new double3(0, 50, 0));
+
+        // A lamp with a beam: across the line it lights the same air, but only where the beam passes; turned away it lights none of it.
+        lamp.Cone = new LightCone(new double3(-1, 0, 0), 0.6, 0.7);
+        var beam = Air() - dark;
+        lamp.Cone = new LightCone(new double3(1, 0, 0), 0.6, 0.7);
+        var away = Air() - dark;
+        lamp.Cone = null;
+
+        atmosphere.Mist = mist with { LocalLights = 2 };
+        var twice = Air() - dark;
+        atmosphere.Mist = mist with { LocalLights = 0 };
+        var none = Air() - dark;
+        atmosphere.Mist = mist;
+
+        // At EV100 -4 the glow lies some four stops over Middle Grey.
+        renderer.Exposure = new Exposure(-4);
+        var start = 0.18f * MathF.Pow(2, (float)renderer.PostEffects.HoldColorStops);
+        var held = Air();
+        var expectedHeld = OutputColor.HoldColor(new float3((float)(expected * renderer.Exposure.Scale)), start).X / renderer.Exposure.Scale;
+        renderer.Exposure = new Exposure(6);
+
+        // Without mist, as at every Quality below Ultra, the lamp costs neither a grid nor a dispatch.
+        var bytes = Allocated(renderer.Gpu);
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.Off };
+        Air();
+        const long Grids = 4L * 160 * 90 * 128 * 8;
+        Assert.True(bytes - Allocated(renderer.Gpu) >= Grids, $"Switched off beside a lamp, the mist gave {bytes - Allocated(renderer.Gpu)} bytes back, not its grids' {Grids}.");
+        Assert.DoesNotContain(renderer.Plan.Passes, p => p.Pass.Name.StartsWith("mist", StringComparison.Ordinal));
+        renderer.Settings = renderer.Settings with { Mist = MistQuality.High };
+        Air(40);
+        Assert.True(renderer.RemoveLight(lamp));
+        var gone = Air(1) - dark;
+
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"beside the lamp {glow:E3} cd/m², expected {expected:E3}, {shaft:E3} behind the block, expected {expectedShaft:E3}, {dark:E3} without the lamp; {held:E3} at night, expected {expectedHeld:E3}; {beam:E3} from a beam across, {away:E3} from one turned away, {twice:E3} at twice the light, {none:E3} at none, {gone:E3} once it is out");
+        Assert.Equal(1, glow / expected, 0.05);
+        Assert.Equal(1, shaft / expectedShaft, 0.1);
+        Assert.True(expectedShaft < 0.75 * expected, "The block hides too little of the air to test.");
+        Assert.InRange(beam / glow, 0.2, 0.95);
+        Assert.InRange(away / glow, -0.01, 0.01);
+        Assert.Equal(2, twice / glow, 0.05);
+
+        // The black wall has a sheen of the lamp, mist or not.
+        Assert.InRange(none / glow, -0.01, 0.02);
+        Assert.True(expected > 1.5 * expectedHeld, "The glow is too dim to be held.");
+        Assert.Equal(1, held / expectedHeld, 0.1);
+        Assert.InRange(gone / glow, -0.01, 0.2);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 

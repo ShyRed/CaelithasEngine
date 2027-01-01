@@ -275,7 +275,7 @@ public sealed unsafe partial class Renderer : IDisposable
             MainSwapchain.VSync = settings.VSync;
             MainSwapchain.Careful = options.CarefulSubmits;
             cleanup.Add(MainSwapchain);
-            _pipelineCache = new PipelineCache(Gpu, assets.Cache, logger);
+            _pipelineCache = new PipelineCache(Gpu, assets.Cache, shaders, logger);
             cleanup.Add(_pipelineCache);
             Timings = CreateTimings(Gpu);
             cleanup.Add(Timings);

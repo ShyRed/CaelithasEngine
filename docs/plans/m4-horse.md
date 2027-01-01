@@ -1,6 +1,6 @@
 # B9: a horse, a Seat and riding
 
-Status: **accepted** on 2026-12-31, the trial and the body (piece 1, [animals.md](../design/animals.md#a-horse-and-what-it-brought)) built · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-31; the trial, the body (piece 1, [animals.md](../design/animals.md#a-horse-and-what-it-brought)), the clips (piece 2) and the long body (piece 4, [long-bodies.md](../design/long-bodies.md)) built · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
 
 **At the end:** a sturdy chestnut horse with a light mane grazes by the tower. You get on, walk, trot and canter over the meadow, get off, and sit down on the bench by the fire.
 
@@ -48,7 +48,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 - **The rider hangs on the horse's pose,** not beside it on a clock of their own. The hips follow the seat with a share and a delay for each axis; the back takes most of it up, so the head stays calm.
 - **Hands and feet** go to places on the horse by `Reach`. It refuses legs today, as feet would leave the ground; for somebody seated it may not.
-- **On and off** is a Montage between an exit and the seat. Off goes where `HasRoom` allows, else by another exit.
+- **On and off** is a way worked out between an exit and the seat, not a clip, so that it fits every height; getting onto the horse adds a Montage of its own, as a leg goes over its back. Off goes where `HasRoom` allows, else by another exit.
 - **Who sits where** is the Authority's to say, one to a Seat. The Seat names what the input goes to; a bench names nothing. The rider's Character leaves the scene meanwhile, and `Herd.Lead` already takes a ridden member.
 
 ## The ride
@@ -67,11 +67,11 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 | 2 | **Clips for any body:** stance and footfalls of four legs in Cook, uneven gaits, three clips | A hoof on the ground moves under 1 cm; hips within 1 cm of the clip; no jump between gaits | 2 |
 | 3 | **Mane, tail and fetlock hair, and the head near by:** eyelids, open nostrils and ears, as at 2 m the head is what a rider sees; it grazes in the meadow | No hair inside the neck; no allocation; a sheet at 2 m | 2.5 |
 | 4 | **A long body,** steered | Never a trunk inside it; the same at 30 and 240 Frames a second | 2 |
-| 5 | **Seat,** proven on the bench | Hips within 1 cm of the seat; off beside a wall | 2.5 |
+| 5 | **Seat,** proven on the bench; the engine's part built ([seats.md](../design/seats.md)) | Hips within 1 cm of the seat; off beside a wall | 2.5 |
 | 6 | **Saddle, bridle, reins** that fit any plan; chains held at both ends | On horse and donkey, nothing cuts in | 1.5 |
 | 7 | **Riding in the sample,** camera, Low | `LocalGpu` smoke run with a ride | 2 |
 
-**Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent.
+**Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent. Built so, with the hock 10 degrees too bent and the trot shortened to an easy one: [what the clips are and aren't](../design/clip-import.md#in-the-sample).
 
 17 days, 13 to 20 possible: the head near by was added to piece 3 after the first sheet. **Order:** 0, then 1 to 3. Pieces 4 and 5 can go beside them. What pieces 2 and 7 waited for is on main since 2026-12-31: gaits that go over into one another (#660), movements at rest (#665), an upright walk (#670), feet under any pose (#677), clips by stride, blended by speed (#682, [m4-people-clips.md](m4-people-clips.md)), and the traveller by clips (#688).
 
@@ -79,7 +79,15 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 Horse and rider together: at Low on the AMD integrated GPU 0.5 ms [calc], where one plain body took 0.19 [M]; at Ultra on the RTX 5090 under 0.25 ms [calc]; main thread 0.05 ms [A]. Near by 10,000 triangles at Low and 30,000 at Ultra, hair and saddle included.
 
-**The world may cost more than the horse.** At 12 m/s instead of 3 the p95 Frame went from 11.5 to 16 ms on a laptop RTX 3070 [M] ([source](worlds-results-runtime.md#smooth-play)). On the integrated GPU nobody has measured it. Piece 4 does, with the camera alone; if it doesn't hold, the gallop waits.
+**The world may cost more than the horse.** At 12 m/s instead of 3 the p95 Frame went from 11.5 to 16 ms on a laptop RTX 3070 [M] ([source](worlds-results-runtime.md#smooth-play)). On the integrated GPU nobody has measured it, as that chip is off for now; until it is, the gallop waits there.
+
+**On the RTX 5090 it hardly costs more** [M]: the camera alone at the forest's edge, Ultra at 1080p, two windows of 12 s each by turns, over ground it had been over once before (2027-01-01).
+
+| | 3 m/s | 9 m/s |
+| --- | --- | --- |
+| GPU, p50 and p95 | 3.85 and 4.5 to 4.8 ms | 4.1 and 4.7 to 4.8 ms |
+| Main thread, p50 and p95 | 2.7 and 3.2 ms | 2.7 and 3.4 to 3.5 ms |
+| Frames slower than 60 a second | 0 | 0 |
 
 ## Risks
 

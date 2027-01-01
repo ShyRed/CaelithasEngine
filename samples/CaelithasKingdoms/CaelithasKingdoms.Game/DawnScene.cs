@@ -217,6 +217,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // How far behind the player a Scripted Run looks from, in metres (--behind): it has the player's eyes unless it asks, whatever the settings say.
     public double? RunBehind { get; set; }
 
+    // A horse that goes by itself, in a run that asked for one (--ride); else null.
+    public HorseRide? Ride { get; set; }
+
+    public GameContext Game => _game;
+
     // Whether the traveller seen from behind wears their cloak (--cloak).
     public bool WearsCloak { get => _figure.WearsCloak; set => _figure.WearsCloak = value; }
 
@@ -556,6 +561,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             renderer.RemoveMesh(_model);
         }
 
+        EndRide();
         _player.Leave();
         _figure.Hide();
         IsOnFoot = false;
@@ -1309,6 +1315,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     public void Dispose()
     {
+        EndRide();
         _player.Dispose();
         _figure.Dispose();
         _forest?.Dispose();
@@ -1435,6 +1442,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             return false;
         }
 
+        if (IsAtHome)
+        {
+            Ride?.Steer(_player, _world!.Point, _world.Ground);
+        }
+
         _player.Frame(
             walker, input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
             input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds);
@@ -1471,6 +1483,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var walker = _walker!;
         var behind = IsOnFoot ? _player.Behind : null;
         _view!.Camera = behind?.Camera ?? walker.Camera;
+        if (Ride is { } ride && IsOnFoot && IsAtHome)
+        {
+            ride.Show(_view.Camera.Position.Frame, _world!.Ground, walker.Camera.VerticalFieldOfView, seconds);
+            _view.Camera = ride.Watch is null ? _view.Camera : ride.Camera;
+        }
+
         if (behind is { HidesBody: false })
         {
             _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds);
@@ -1483,6 +1501,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 _figure.Make();
             }
         }
+    }
+
+    private void EndRide()
+    {
+        Ride?.Dispose();
+        Ride = null;
     }
 
     // At home what is drawn is exact. The same object as long as the world is, as feet take another for ground that changed.
