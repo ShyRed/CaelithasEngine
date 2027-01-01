@@ -30,7 +30,7 @@ public sealed class AmbientOcclusionTests : IDisposable
     // its brightness: on the RTX 5090 4.5% and 1.3% with the slices every other texel takes.
     // gap: how far the bar stands before the cloth, in metres; step: how far it goes a Frame, or by parallax the camera; most: the error allowed.
     [Theory]
-    [InlineData(0.06, 0.0333, false, 0.04)]
+    [InlineData(0.06, 0.0333, false, 0.03)]
     [InlineData(1.5, 0.03, true, 0.011)]
     public void What_something_just_uncovered_shows_no_more_grain_than_the_rest(double gap, double step, bool parallax, double most)
     {
