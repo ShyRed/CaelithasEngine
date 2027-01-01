@@ -808,6 +808,7 @@ internal sealed class ForestAssets : IDisposable
                         AlphaMode = AlphaMode.Mask,
                         DoubleSided = true,
                         Foliage = true,
+                        Thin = true,
                         Coarse = coarse,
                     };
                 default:

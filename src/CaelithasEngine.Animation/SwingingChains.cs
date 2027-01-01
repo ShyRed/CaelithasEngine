@@ -28,7 +28,7 @@ namespace CaelithasEngine.Animation;
 /// swinging.Apply(driver.Pose, gravity, wind, seconds);
 /// </code>
 /// </example>
-public sealed class SwingingChains
+public sealed partial class SwingingChains
 {
     /// <summary>How long a step is.</summary>
     public const double StepSeconds = 1.0 / 120;
@@ -168,7 +168,7 @@ public sealed class SwingingChains
         }
 
         var swings = new bool[bones.Length];
-        var (lines, links) = (new List<Line>(), new List<Link>());
+        var (lines, links, lineOf) = (new List<Line>(), new List<Link>(), new List<int>());
         foreach (var chain in plan.Chains)
         {
             if (chain.Bones.IsDefaultOrEmpty)
@@ -176,7 +176,8 @@ public sealed class SwingingChains
                 throw new ArgumentException("A chain needs a bone at least.", nameof(plan));
             }
 
-            if (chain.Bones.All(name => names.IndexOf(name) >= 0))
+            lineOf.Add(chain.Bones.All(name => names.IndexOf(name) >= 0) ? lines.Count : -1);
+            if (lineOf[^1] >= 0)
             {
                 Add(chain);
             }
@@ -184,6 +185,7 @@ public sealed class SwingingChains
 
         (_skeleton, _lines, _links) = (skeleton, [.. lines], [.. links]);
         _points = new Point[_links.Length];
+        (_lineOf, _holds) = ([.. lineOf], new Hold[_lines.Length]);
         (_turns, _restTurns, _drawn) = (new Quaternion[bones.Length], new Quaternion[bones.Length], new Quaternion[bones.Length]);
         var most = _lines.Length == 0 ? 0 : _lines.Max(static line => line.Count);
         (_ways, _shares, _pulls) = (new Vector3[most], new float[most], new float[most]);
@@ -219,6 +221,30 @@ public sealed class SwingingChains
             {
                 throw new ArgumentException($"The chain that begins with '{names.All[_links[line.First].Bone]}' hangs on another chain. Make them one, or hang it on the body.", nameof(plan));
             }
+        }
+
+        for (var c = 0; c < _lineOf.Length; c++)
+        {
+            if (_lineOf[c] >= 0)
+            {
+                _holds[_lineOf[c]].Bone = HolderOf(plan.Chains[c]);
+                (_holds[_lineOf[c]].At, _holds[_lineOf[c]].By) = plan.Chains[c].Hold is { } at ? (at.At, By.Plan) : (default, By.None);
+            }
+        }
+
+        // The bone its other end is held on, which mustn't swing itself; -1 for none.
+        int HolderOf(Chain chain)
+        {
+            if (chain.Hold is not { } hold)
+            {
+                return -1;
+            }
+
+            var bone = names.IndexOf(hold.Bone);
+            return bone < 0 || swings[bone] || carried.Contains(bone) ? throw new ArgumentException($"The chain that begins with '{chain.Bones[0]}' can't be held on '{hold.Bone}': {(bone < 0 ? "the body has no such bone" : "that swings itself")}.", nameof(plan))
+                : chain.Bones.Length < 2 ? throw new ArgumentException($"'{chain.Bones[0]}' is a chain of one bone: it can't be held at its other end, as it can't get shorter.", nameof(plan))
+                : _isLinked ? throw new ArgumentException($"The chain that begins with '{chain.Bones[0]}' is linked to others: those can't be held at their other end.", nameof(plan))
+                : float.IsFinite(hold.At.LengthSquared()) ? bone : throw new ArgumentException($"{hold} is no place.", nameof(plan));
         }
 
         // How far each joint's end is from the one beside it.
@@ -313,7 +339,7 @@ public sealed class SwingingChains
     private const float Nowhere = 1e6f;
 
     /// <summary>Whether all hangs still, so that every Frame gives the same pose.</summary>
-    public bool IsAtRest => _still >= RestSteps || _shown == 0;
+    public bool IsAtRest => _still >= RestSteps || (_shown == 0 && !HasHolds());
 
     /// <summary>
     /// How high the body is on the screen, as a share of the screen's height: its own height ÷ (2 × its distance × the tangent of half the camera's vertical field of view), and the largest of several views.
@@ -395,6 +421,12 @@ public sealed class SwingingChains
 
         if (!IsShown(seconds))
         {
+            if (HasHolds())
+            {
+                _pull = fall;
+                KeepHolds(pose, seconds);
+            }
+
             return;
         }
 
@@ -404,6 +436,7 @@ public sealed class SwingingChains
         var moved = Single(pose.Origin - _origin);
         var isJump = Hang(bones, axes, moved);
         Place(bones, pose.Origin, axes, moved, isNew: isJump || !_hasPose);
+        Grip(bones, pose.Origin, axes, moved, seconds, isJump || !_hasPose);
         _origin = pose.Origin;
         if (!_hasPose)
         {
@@ -631,9 +664,9 @@ public sealed class SwingingChains
                     PushOut(_near.AsSpan(0, near));
                 }
 
-                foreach (ref readonly var line in _lines.AsSpan())
+                for (var l = 0; l < _lines.Length; l++)
                 {
-                    Straighten(line);
+                    Tighten(l, share);
                 }
             }
 
@@ -653,7 +686,7 @@ public sealed class SwingingChains
     [HotPath]
     private bool IsAsItWas(Vector3 pull, Vector3 wind)
     {
-        var isSame = pull == _pull && wind == _wind;
+        var isSame = pull == _pull && wind == _wind && HoldsStill();
         foreach (ref readonly var line in _lines.AsSpan())
         {
             isSame &= Vector3.DistanceSquared(line.FromPlace, line.Place) < 1e-10f && line.FromTurn == line.Turn;
@@ -732,7 +765,7 @@ public sealed class SwingingChains
             point.Offset = point.Before + (speed * Step);
         }
 
-        Straighten(line);
+        Tighten(number, share);
     }
 
     // The way from a joint of one of the linked chains' neighbours to the other's, or to its own at an edge, as they hung at the last step.
@@ -1016,33 +1049,18 @@ public sealed class SwingingChains
 
         // Slowly at both ends of the way to the pose and back.
         var shown = (float)(_shown * _shown * (3 - (2 * _shown)));
-        foreach (ref readonly var line in _lines.AsSpan())
+        for (var l = 0; l < _lines.Length; l++)
         {
+            ref readonly var line = ref _lines[l];
             var above = Vector3.Zero;
-            var on = bones[line.On];
-            var place = on.Position + Vector3.Transform(line.Root, on.Rotation);
-            var (turn, posed) = (on.Rotation, on.Rotation);
-            for (var i = line.First; i < line.First + line.Count; i++)
+            for (var i = 0; i < line.Count; i++)
             {
-                ref readonly var link = ref _links[i];
-                var end = Vector3.Lerp(_points[i].Before, _points[i].Offset, share);
-                var way = Vector3.Transform(end - above, toBody);
-                var length = way.Length();
-                turn *= _turns[link.Bone];
-                var aim = Vector3.Transform(link.Rest, turn) / link.Length;
-                turn = Quaternion.Normalize((length > 1e-6f ? Between(aim, way / length) : Quaternion.Identity) * turn);
-                var drawn = turn;
-                if (shown < 1)
-                {
-                    posed = Quaternion.Normalize(posed * _turns[link.Bone]);
-                    drawn = shown > 0 ? Quaternion.Slerp(posed, turn, shown) : posed;
-                }
-
-                bones[link.Bone] = new BoneTransform(place, drawn);
-                _drawn[link.Bone] = drawn;
-                place += Vector3.Transform(link.Rest, drawn);
+                var end = Vector3.Lerp(_points[line.First + i].Before, _points[line.First + i].Offset, share);
+                _ways[i] = end - above;
                 above = end;
             }
+
+            Draw(l, bones, toBody, shown);
         }
 
         var rest = _skeleton.Bones;
@@ -1052,6 +1070,36 @@ public sealed class SwingingChains
             ref readonly var on = ref bones[parent];
             bones[bone] = new BoneTransform(on.Position + Vector3.Transform(rest[bone].Position - rest[parent].Position, on.Rotation), Quaternion.Normalize(on.Rotation * _turns[bone]));
             _drawn[bone] = bones[bone].Rotation;
+        }
+    }
+
+    // One chain, whose bones' ways are in _ways. shown: how much of its swing shows, the rest is its pose. One that is held has both its ends where they are now, whatever shows.
+    [HotPath]
+    private void Draw(int number, Span<BoneTransform> bones, Quaternion toBody, float shown)
+    {
+        ref readonly var line = ref _lines[number];
+        var isHeld = BringDrawn(number, bones, Quaternion.Conjugate(toBody), shown);
+        var on = bones[line.On];
+        var place = on.Position + Vector3.Transform(line.Root, on.Rotation);
+        var (turn, posed) = (on.Rotation, on.Rotation);
+        for (var i = line.First; i < line.First + line.Count; i++)
+        {
+            ref readonly var link = ref _links[i];
+            var way = Vector3.Transform(_ways[i - line.First], toBody);
+            var length = way.Length();
+            turn *= _turns[link.Bone];
+            var aim = Vector3.Transform(link.Rest, turn) / link.Length;
+            turn = Quaternion.Normalize((length > 1e-6f ? Between(aim, way / length) : Quaternion.Identity) * turn);
+            var drawn = turn;
+            if (shown < 1 && !isHeld)
+            {
+                posed = Quaternion.Normalize(posed * _turns[link.Bone]);
+                drawn = shown > 0 ? Quaternion.Slerp(posed, turn, shown) : posed;
+            }
+
+            bones[link.Bone] = new BoneTransform(place, drawn);
+            _drawn[link.Bone] = drawn;
+            place += Vector3.Transform(link.Rest, drawn);
         }
     }
 

@@ -908,6 +908,10 @@ _Avoid_: spring bone, jiggle bone, dynamic bone, physics bone
 Chains side by side that hold on to each other by threads across, which may slacken but not stretch, as the strips of one piece of cloth: a banner, a cloak.
 _Avoid_: cloth simulation, soft body, chain sheet (a Sheet is a mesh)
 
+**Held Chain**:
+A Chain whose other end is held too, on a bone or anywhere a game says: a rein in a hand, a rope on a ring. Slack it hangs, taut it is straight, and it never stretches.
+_Avoid_: rope constraint, tether, cable
+
 **Chain Plan**:
 Which bones of a body are Chains, how each joint swings (its pull back, drag, weight, mass, air, flutter and radius) and which capsules on bones they bump against, its shapes. Data that a game sets.
 _Avoid_: spring settings, chain config
