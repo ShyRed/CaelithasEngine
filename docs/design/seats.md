@@ -1,6 +1,6 @@
 # Seats
 
-Status: built (piece 5 of [m4-horse.md](../plans/m4-horse.md#the-seat), M4 slice B9) · Package: `CaelithasEngine.Animation` · Code: `Seat`, `Seated`, `Rider` · Part of [animation.md](animation.md) · Research: [sitting-down.md](../research/sitting-down.md)
+Status: built (piece 5 of [m4-horse.md](../plans/m4-horse.md#the-seat), M4 slice B9) · Package: `CaelithasEngine.Animation` · Code: `Seat`, `Seated`, `SeatWalk`, `Rider` · Part of [animation.md](animation.md) · Research: [sitting-down.md](../research/sitting-down.md)
 
 How a body sits down on something, sits there and gets up again: a bench by a fire, a chair, a boat's thwart, a horse's back. A **Seat** is data: a place on a thing or on a bone of another body. `Seated` puts one body on it.
 
@@ -87,5 +87,5 @@ A seat that heaves as at a trot, at 30 and at 240 Frames a second: the head stay
 - **Nobody rises to the trot:** they sit it out. In a gallop one would stand in the irons; neither is built.
 - **What hangs on a body** lies on a seat only where the game says so, by [things beside the body](swinging-chains.md#things-beside-the-body).
 - **A seat much higher than the hips** is hopped onto: the feet leave the ground before the hips are up, and nothing pushes.
-- **Nobody walks there by themselves.** `Stand` says where to.
+- **`SeatWalk` takes somebody there,** to the nearest exit they can get on by: it says which way to go and to face, and sits them down once they stand still. It goes straight and round nothing, and gives up after 5 s.
 - **Not replicated.** Which Seat, which exit and when it began say it all; a game sends those, and calls `Put` for who is late.

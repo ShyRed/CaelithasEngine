@@ -115,20 +115,21 @@ internal sealed class HorseRide
 }
 
 // --ride 80:12,60:30:3.3,45:50:4.5: a horse stands at the first place, a bearing in degrees from north over east and metres from the start, and waits. --ride go: it goes on to the others, each with how fast it goes
-// there, in m/s; with the traveller on it as well. --ride tower, alone or in place of the first one: from where it stands as one plays. Needs --on-foot before it, as the player's Physics Scene is what it goes in.
+// there, in m/s; with the traveller on it as well. --ride over: the same, and waits until it has been everywhere. --ride tower, alone or in place of the first one: from where it stands as one plays. Needs --on-foot before it, as the player's Physics Scene is what it goes in.
 internal sealed class RideStep : IScriptedStep
 {
     private const string Example = "--ride 80:12,60:30:3.3,45:50:4.5";
     private readonly DawnScene _scene;
     private readonly RidePlace[]? _places;
+    private readonly bool _waits;
     private bool _hasBegun;
 
     public RideStep(DawnScene scene, string value)
     {
         _scene = scene;
-        if (value is "go" or "tower")
+        if (value is "go" or "over" or "tower")
         {
-            _places = value == "go" ? null : [RidePlace.Tower];
+            (_places, _waits) = (value == "tower" ? [RidePlace.Tower] : null, value == "over");
             return;
         }
 
@@ -152,7 +153,7 @@ internal sealed class RideStep : IScriptedStep
 
             if (!isRead || numbers[1] is < 0 or > 300 || numbers[2] is <= 0 or > 10)
             {
-                throw new ArgumentException($"--ride needs two places or more, each a bearing in degrees, metres from the start up to 300 and, if wanted, m/s up to 10, such as {Example}, or tower or go, not '{value}'.", nameof(value));
+                throw new ArgumentException($"--ride needs two places or more, each a bearing in degrees, metres from the start up to 300 and, if wanted, m/s up to 10, such as {Example}, or tower, go or over, not '{value}'.", nameof(value));
             }
 
             var (sin, cos) = Math.SinCos(numbers[0] * Math.PI / 180);
@@ -180,7 +181,7 @@ internal sealed class RideStep : IScriptedStep
             }
 
             ride.Goes = true;
-            return StepStatus.Done;
+            return _waits && !ride.IsOver ? StepStatus.Running : StepStatus.Done;
         }
 
         if (_scene.Saddle() is not { } horse)
@@ -234,5 +235,64 @@ internal sealed class WatchStep : IScriptedStep
         ride.Watch = _watch;
         _scene.View!.Cut();
         return StepStatus.Done;
+    }
+}
+
+// --use saddle: presses the key for using things, and waits until the traveller sits there: saddle, bench, or feet for getting up from either. --walk 52:72: they walk to a place, a bearing in degrees and metres from the start.
+internal sealed class SeatStep(DawnScene scene, string value) : IScriptedStep
+{
+    private readonly string _where = value is "saddle" or "bench" or "feet" ? value : throw new ArgumentException($"--use needs saddle, bench or feet, where the traveller is to be afterwards, not '{value}'.", nameof(value));
+    private bool _asked;
+
+    public StepStatus Advance()
+    {
+        if (!scene.IsOnFoot)
+        {
+            return StepStatus.Failed("--use needs the player on their feet: --on-foot before it.");
+        }
+
+        if (!_asked)
+        {
+            _asked = true;
+            scene.Use();
+            return StepStatus.Running;
+        }
+
+        return scene.SitsOn == _where ? StepStatus.Done : StepStatus.Running;
+    }
+}
+
+internal sealed class WalkStep : IScriptedStep
+{
+    private readonly DawnScene _scene;
+    private readonly double2 _to;
+    private bool _asked;
+
+    public WalkStep(DawnScene scene, string value)
+    {
+        var parts = value.Split(':');
+        if (parts.Length != 2 || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var bearing) || !double.IsFinite(bearing)
+            || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) || metres is not (>= 0 and <= 300))
+        {
+            throw new ArgumentException($"--walk needs a bearing in degrees and metres from the start up to 300, such as --walk 52:72, not '{value}'.", nameof(value));
+        }
+
+        var (sin, cos) = Math.SinCos(bearing * Math.PI / 180);
+        (_scene, _to) = (scene, new double2(sin, cos) * metres);
+    }
+
+    public StepStatus Advance()
+    {
+        if (!_scene.IsOnFoot)
+        {
+            return StepStatus.Failed("--walk needs the player on their feet: --on-foot before it.");
+        }
+
+        if (!_asked)
+        {
+            (_asked, _scene.WalksTo) = (true, _to);
+        }
+
+        return _scene.WalksTo is null ? StepStatus.Done : StepStatus.Running;
     }
 }

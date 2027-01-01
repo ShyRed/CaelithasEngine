@@ -303,6 +303,55 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
     }
 
+    // The traveller walks up to the saddled horse by the tower and gets on, rides by the keys and then to a few places at a walk, a trot and a canter, gets off, sits down on the bench by the fire, and goes back to the horse. Each step waits
+    // until it has happened, so one that never does fails the run. Nothing of it is a validation error, and a Frame on the horse allocates nothing. Its screenshots are kept for a person.
+    [Fact]
+    public void The_traveller_rides_the_horse_and_sits_down_by_the_fire()
+    {
+        var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
+        Assert.True(File.Exists(pack), $"The ride needs the sample's cooked Pack at {pack}, as the morning does.");
+
+        using var folder = new TemporaryFolder();
+        var (ride, bench) = (folder.Combine("out", "ride.png"), folder.Combine("out", "ride-bench.png"));
+        string[] args =
+        [
+            "--structures", "--guard", "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "way:56.25,65.4,77,1.7,-10,240", "--on-foot", "--behind", "3.5",
+            "--ride", "tower,49.04:65.46:1.5,36.08:61.45:3.3,30.04:40.57:4.5,60.68:37.84:4.5,65.51:55.53:3.3,54.07:67.27:1.5", "--use", "saddle",
+            "--hold", "Key/W", "--wait", "8", "--press", "Key/ShiftLeft", "--wait", "8", "--press", "Key/S", "--wait", "4", "--release", "Key/W", "--wait", "8",
+            "--ride", "go", "--wait", "40", "--screenshot", ride, "--ride", "over", "--use", "feet",
+            "--walk", "52.36:72.14", "--walk", "53.01:74.92", "--walk", "53.18:76.62", "--use", "bench", "--wait", "4", "--screenshot", bench,
+            "--use", "feet", "--walk", "53.01:74.92", "--walk", "52.36:72.14", "--walk", "54.3:66.2", "--use", "saddle", "--hold", "Key/W", "--wait", "8",
+            "--quit",
+            "--validation", "--timeout", "600",
+        ];
+        var time = new FakeTimeProvider();
+        using var app = KingdomsGame.Build(args, builder =>
+        {
+            builder.Time = time;
+            builder.SettingsStore = new InMemorySettingsStore { Text = Settings };
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Ride", Size = new int2(640, 360) } });
+            builder.UseAssets(new AssetOptions
+            {
+                AssetsDirectory = folder.Combine("assets"),
+                PacksDirectory = Path.GetDirectoryName(pack)!,
+                CacheDirectory = cache.Directory,
+            });
+            builder.Use(new FixedStep(time));
+        });
+
+        var exitCode = (ExitCode)KingdomsGame.Run(app);
+
+        Assert.Equal(ExitCode.Passed, exitCode);
+        Keep(ride, "ride");
+        Keep(bench, "ride-bench");
+        Assert.True(app.Context.Services.TryGet<DawnScene>(out var scene));
+        Assert.Equal("saddle", scene.SitsOn);
+        Assert.InRange(scene.Saddled!.Speed, 1, 5);
+        Allocations.AssertNone(app.Context.Client.RunFrame, runs: 50);
+        Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
+    }
+
     // The home's sky over a generated body (docs/plans/worlds-sessions-runtime.md, W2c): Play waits until its map is made,
     // and its orbit and coast stops draw without a validation error, the way down between them too, while its ground changes
     // step by step as it is made (W2e). In between the main menu ends the morning, and the next Play goes on with the ground as

@@ -23,7 +23,7 @@ Show(horse.ViewPosition, horse.ViewRotation);
 | Ground | Four feet are let down, fore and hind, left and right. They give height, tilt and steepness | A hull that lay on the ground itself would catch on every bump |
 | Turning | Jolt is asked first, in parts of at most 10 cm at its ends | `CharacterVirtual.SetRotation` tests nothing |
 | Steering | Data: which way, how fast (`LongBodyInput`) | A rider, an AI, a script and somebody who pushes a cart all say the same |
-| Gaits | Not here: whoever steers names the speed | A cart has none, and a horse's come with its clips |
+| Gaits | Not here: whoever steers names the speed. `Paces` in Gameplay picks one from a list (`PacePlan`), by taps, by a key that is held or by a stick's tilt, slows down for a sharp bend, and has the body stand while somebody gets on | A cart has one, and a horse's come with its clips |
 | Will | A number, 0 to 1, and 0 at first | How much a mount thinks for itself is a game's taste |
 | Exactness | As exact as the rest of the Physics Scene: the Authority corrects | Jolt isn't exact between machines ([physics.md](physics.md#decisions-at-a-glance)) |
 

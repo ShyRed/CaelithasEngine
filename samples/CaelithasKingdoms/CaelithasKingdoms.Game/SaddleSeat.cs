@@ -25,6 +25,9 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
     // Cloth sags between its strips.
     private const float Sags = 0.03f;
 
+    // How thick a rod stands for the saddle's cantle, in metres.
+    private const float Cantle = 0.05f;
+
     private readonly Paces _paces = new(new PacePlan([1.5f, 3.3f, 4.5f]));
     private readonly ExitRoom _hasRoom = (at, _) => player.HasRoom(at);
     private Rider? _rider;
@@ -212,7 +215,10 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
         var (radius, top) = (at.On.Wide, at.At.Y);
         Rod(0, new Vector3(0, top - radius, -0.72f), new Vector3(0, top - radius, 0.25f), radius + Sags);
         Rod(1, new Vector3(0, top - (1.9f * radius), -0.6f), new Vector3(0, top - (1.9f * radius), 0.3f), radius + Sags);
-        for (var i = 2; i < Things; i++)
+
+        // The saddle's cantle stands up behind them.
+        Rod(2, at.At + new Vector3(-0.15f, at.On.Clear - Cantle, -0.2f), at.At + new Vector3(0.15f, at.On.Clear - Cantle, -0.2f), Cantle + Sags);
+        for (var i = 3; i < Things; i++)
         {
             hangs.RemoveThing(i);
         }

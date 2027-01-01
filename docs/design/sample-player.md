@@ -1,6 +1,6 @@
 # The player in the sample
 
-Status: built (M4, B3) · Code: `PlayerBody`, `ControlSettings`, `DawnScene.WalkOnFoot` in the sample's game · Extends [sample-game.md](sample-game.md) · The engine's part: [characters.md](characters.md)
+Status: built (M4, B3) · Code: `PlayerBody`, `PlayerSeat`, `SaddleSeat`, `ControlSettings`, `DawnScene.WalkOnFoot` in the sample's game · Extends [sample-game.md](sample-game.md) · The engine's part: [characters.md](characters.md)
 
 Ground, trunks, rocks, the wall and the tower stop the player. They jump, slide on steep ground, wade, and float in deep water, at home and on other worlds. The mouse looks around.
 
@@ -40,13 +40,24 @@ Within 2.2 m of the tower's bench the key for using things (E, or the pad's left
 - **The player's body goes on standing before the bench.** So nobody else can take that place, and the way up is always free. The camera comes down with the hips, at the player's own eyes too, and may look round freely.
 - **No hint on the screen:** the sample has none for anything yet.
 
-## A horse that goes by itself
+## On the horse
 
-Only a run has it, with `--on-foot` before it: nobody rides yet ([m4-horse.md](../plans/m4-horse.md)). `HorseRide` puts a [Long Body](long-bodies.md) into the player's Physics Scene and draws the horse by its three clips where that is. **The horse itself is the scene's** (`HomeHorses`), for the ride and for whoever else shows one. A `HorseKind` says what makes one: body, coat and hair. Each kind is a `WholeHorse`, made once in the background and shown by any number of bodies (`HorseShown`); textures, materials and the clips they share. It is never seen without its hair, as it waits for all of it. **It is saddled:** `HorseTack` lays the engine's riding [Tack](tack.md) on it, in the leather, wool and iron that people's clothes are made of. Its reins lie over the pommel and its stirrups hang until somebody holds them; a grazing horse wears none.
+A chestnut horse waits saddled beside the tower's door (`SaddledHorse`), its side to whoever comes from the start, off the way to the fire. Within 2.4 m of her the key for using things takes the traveller to her stirrup, at the side they are nearer to, and they get on ([seats.md](seats.md#over-a-back)). The same key stops her and gets them off, by the side they came or by the other if something stands there; with no room at all they stay. `SaddleSeat` joins the engine's parts and has the sample's rules: anybody may ride her, and nobody falls off.
 
-- `--ride 80:12,60:30:3.3,45:50:4.5` stands it at the first place, a bearing in degrees and metres from the start, and waits until it is made. The others are where it goes, each with its speed in m/s.
-- `--ride go` lets it go. At the last place it stops.
-- `--watch 40:6:1.8` looks at it from 40 degrees round to its left from behind, 6 m off and 1.8 m up, and comes along. `--watch off` goes back to the player.
+- **Keys:** the keys to walk say where to, as seen from the camera. Each tap of the key to run is a gait faster, each tap back one slower; letting go stops her softly. On a pad the left stick's tilt picks the gait. She goes 1.5, 3.3 and 4.5 m/s, slower in a sharp bend, and round trees by her own will ([long-bodies.md](long-bodies.md)).
+- **She stands** while somebody gets on or off, and stays where she was left. Who walks into her is stopped.
+- **The camera** comes round behind her softly as she goes, once nobody has looked elsewhere for a second and a half. It stands 1.4 times as far off as behind a walker, 0.7 m higher, and by her body and not her back, so the picture doesn't jog. The player's own eyes do the same.
+- **The player's body leaves the Physics Scene** while they ride, and comes back where there is room. Meanwhile the forest, the grass and the Camera Stops ask the Ground Camera, which goes along at their eyes. Whoever puts that elsewhere, such as a Camera Stop, takes the player off her.
+- **A torch stays in the right hand,** and the left one has both reins.
+- **The cloak lies over her rump** and the saddle, which it is told of as rods.
+- **The horse itself is the scene's** (`HomeHorses`), for the ride and for whoever else shows one. A `HorseKind` says what makes one: body, coat and hair. Each kind is a `WholeHorse`, made once in the background and shown by any number of bodies (`HorseShown`); textures, materials and the clips they share. It is never seen without its hair. `HorseTack` lays the engine's riding [Tack](tack.md) on this one, in the leather, wool and iron that people's clothes are made of; a grazing horse wears none.
+
+In a Scripted Run she is there only if it asks, with `--on-foot` and `--structures` before it:
+
+- `--ride tower,49:65:1.5,36:61:3.3`: she stands by the tower and is to go to the other places, each a bearing in degrees, metres from the start and a speed in m/s. With a place instead of `tower` she stands there. `--ride go` lets her go, by herself or under the traveller, who then steers her there by her gaits; `--ride over` waits until she has been everywhere.
+- `--use saddle` presses the key and waits until the traveller rides; `--use feet` until they stand, `--use bench` until they sit by the fire. `--walk 52:72` walks them to a place.
+- `--watch 40:6:1.8` looks at her from 40 degrees round to her left from behind, 6 m off and 1.8 m up, and comes along. `--watch off` goes back to the player.
+- In a clip of one take `--tour 0.2:use,6.5:ride,63:to:52:72` does the same at set times.
 
 ## Settings
 

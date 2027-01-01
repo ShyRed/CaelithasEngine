@@ -268,6 +268,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         return _saddled;
     }
 
+    // Where the player is: on the saddle, on the bench, on their feet, or null on the way.
+    public string? SitsOn => _player.IsRiding ? "saddle" : _bench is { IsSitting: true } ? "bench" : _saddle is { IsBusy: true } || _bench is { IsBusy: true } ? null : "feet";
+
     // Puts the horse where a run's ride begins.
     public void BeginRide() => Ride!.Begin(_saddled!, _world!.Point, _world.Ground);
 

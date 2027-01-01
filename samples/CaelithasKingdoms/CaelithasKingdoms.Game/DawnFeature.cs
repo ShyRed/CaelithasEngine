@@ -57,6 +57,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--on-foot", () => new OnFootStep(scene));
         game.ScriptedRun.AddStep("--behind", value => new BehindStep(scene, value), example: "3.5");
         game.ScriptedRun.AddStep("--ride", value => new RideStep(scene, value), example: "80:12,60:30:3.3,45:50:4.5");
+        game.ScriptedRun.AddStep("--use", value => new SeatStep(scene, value), example: "saddle");
+        game.ScriptedRun.AddStep("--walk", value => new WalkStep(scene, value), example: "52:72");
         game.ScriptedRun.AddStep("--watch", value => new WatchStep(scene, value), example: "40:6:1.8");
         game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
