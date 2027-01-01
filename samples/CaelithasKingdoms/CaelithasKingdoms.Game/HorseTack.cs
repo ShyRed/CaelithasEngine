@@ -68,7 +68,7 @@ internal sealed class HorseTack : IDisposable
     }
 }
 
-// The tack on one horse: its mesh, and the reins and stirrups that swing. Who holds them says so at Lines before Put; else the reins lie before the saddle and the stirrups hang.
+// The tack on one horse: its mesh, and the reins and stirrups that swing. Who holds them says so at Lines before Put; else the reins lie over the pommel and the stirrups hang.
 internal sealed class TackShown(Renderer rendering, TackBundle tack, Mesh mesh, int bones) : IDisposable
 {
     private readonly Pose _pose = new(tack.Skeleton);
