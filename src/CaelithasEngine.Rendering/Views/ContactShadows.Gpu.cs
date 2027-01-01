@@ -18,7 +18,7 @@ internal sealed unsafe partial class ContactShadows : IDisposable
     public static readonly ShaderRequest Shader = new("engine/shaders/contact-shadows.slang", "contactShadows");
 
     private const VkFormat Format = VkFormat.R32SFloat;
-    private const int Bindings = 3;
+    private const int Bindings = 4;
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
@@ -31,6 +31,7 @@ internal sealed unsafe partial class ContactShadows : IDisposable
     private readonly VkDescriptorSet[] _sets = new VkDescriptorSet[Swapchain.FramesInFlight];
     private readonly VkImageView[] _setDepth = new VkImageView[Swapchain.FramesInFlight];
     private readonly VkImageView[] _setNormals = new VkImageView[Swapchain.FramesInFlight];
+    private readonly VkImageView[] _setMaterials = new VkImageView[Swapchain.FramesInFlight];
     private readonly int[] _setGeneration = new int[Swapchain.FramesInFlight];
     private VkImage _image;
     private VkImageView _view;
@@ -70,7 +71,7 @@ internal sealed unsafe partial class ContactShadows : IDisposable
         GpuDevice.Check(table.vkCreateSampler.Invoke(handle, &samplerInfo, null, &sampler), "vkCreateSampler");
         _nearest = sampler;
 
-        // 0: the depth target; 1: the thin G-buffer's normals; 2: the result.
+        // 0: the depth target; 1: the thin G-buffer's normals; 2: the result; 3: the thin G-buffer's materials.
         var bindings = stackalloc VkDescriptorSetLayoutBinding[Bindings];
         for (var i = 0; i < Bindings; i++)
         {
@@ -80,7 +81,7 @@ internal sealed unsafe partial class ContactShadows : IDisposable
                 DescriptorType = i switch
                 {
                     0 => VkDescriptorType.CombinedImageSampler,
-                    1 => VkDescriptorType.SampledImage,
+                    1 or 3 => VkDescriptorType.SampledImage,
                     _ => VkDescriptorType.StorageImage,
                 },
                 DescriptorCount = 1,
@@ -101,7 +102,7 @@ internal sealed unsafe partial class ContactShadows : IDisposable
 
         var sizes = stackalloc VkDescriptorPoolSize[3];
         sizes[0] = new VkDescriptorPoolSize { Type = VkDescriptorType.CombinedImageSampler, DescriptorCount = _sets.Length };
-        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.SampledImage, DescriptorCount = _sets.Length };
+        sizes[1] = new VkDescriptorPoolSize { Type = VkDescriptorType.SampledImage, DescriptorCount = 2 * _sets.Length };
         sizes[2] = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageImage, DescriptorCount = _sets.Length };
         var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = _sets.Length, PoolSizeCount = 3, PoolSizes = sizes };
         VkDescriptorPool pool;
@@ -201,13 +202,13 @@ internal sealed unsafe partial class ContactShadows : IDisposable
         _fresh = false;
     }
 
-    // In the Views pass, inside the window where the depth target is read-only and the normals sampled
+    // In the Views pass, inside the window where the depth target is read-only and the normals and materials sampled
     // (ViewPass.RecordDepthReads), after its barrier from an earlier View's shading reads: this View's march over its area.
     [HotPath]
-    public void Record(VkCommandBuffer commands, int slot, VkImageView depthView, VkImageView normalsView, in ContactView view)
+    public void Record(VkCommandBuffer commands, int slot, VkImageView depthView, VkImageView normalsView, VkImageView materialsView, in ContactView view)
     {
         ref var table = ref _device.PInvoke;
-        var set = SetFor(slot, depthView, normalsView);
+        var set = SetFor(slot, depthView, normalsView, materialsView);
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
         var push = new Push { Projection = view.Projection, Area = view.Area, ToLight = view.ToLight, Jitter = view.Jitter };
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
@@ -227,23 +228,26 @@ internal sealed unsafe partial class ContactShadows : IDisposable
         table.vkDestroySampler.Invoke(handle, _nearest, null);
     }
 
-    private VkDescriptorSet SetFor(int slot, VkImageView depthView, VkImageView normalsView)
+    private VkDescriptorSet SetFor(int slot, VkImageView depthView, VkImageView normalsView, VkImageView materialsView)
     {
         if (ReceiverImages.Bits(_setDepth[slot]) != ReceiverImages.Bits(depthView) || ReceiverImages.Bits(_setNormals[slot]) != ReceiverImages.Bits(normalsView)
-            || _setGeneration[slot] != _generation)
+            || ReceiverImages.Bits(_setMaterials[slot]) != ReceiverImages.Bits(materialsView) || _setGeneration[slot] != _generation)
         {
             var infos = stackalloc VkDescriptorImageInfo[Bindings];
             infos[0] = new VkDescriptorImageInfo { Sampler = _nearest, ImageView = depthView, ImageLayout = VkImageLayout.DepthStencilReadOnlyOptimal };
             infos[1] = new VkDescriptorImageInfo { ImageView = normalsView, ImageLayout = VkImageLayout.ShaderReadOnlyOptimal };
             infos[2] = new VkDescriptorImageInfo { ImageView = _view, ImageLayout = VkImageLayout.General };
+            infos[3] = infos[1] with { ImageView = materialsView };
             var writes = stackalloc VkWriteDescriptorSet[Bindings];
             var set = _sets[slot];
             writes[0] = new VkWriteDescriptorSet { DstSet = set, DstBinding = 0, DescriptorCount = 1, DescriptorType = VkDescriptorType.CombinedImageSampler, ImageInfo = infos };
             writes[1] = new VkWriteDescriptorSet { DstSet = set, DstBinding = 1, DescriptorCount = 1, DescriptorType = VkDescriptorType.SampledImage, ImageInfo = infos + 1 };
             writes[2] = new VkWriteDescriptorSet { DstSet = set, DstBinding = 2, DescriptorCount = 1, DescriptorType = VkDescriptorType.StorageImage, ImageInfo = infos + 2 };
+            writes[3] = writes[1] with { DstBinding = 3, ImageInfo = infos + 3 };
             _device.PInvoke.vkUpdateDescriptorSets.Invoke(_device.Handle, Bindings, writes, 0, null);
             _setDepth[slot] = depthView;
             _setNormals[slot] = normalsView;
+            _setMaterials[slot] = materialsView;
             _setGeneration[slot] = _generation;
         }
 

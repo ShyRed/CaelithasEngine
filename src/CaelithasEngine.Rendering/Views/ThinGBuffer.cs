@@ -28,11 +28,12 @@ internal readonly record struct ThinGBuffer(GraphResource Normals, GraphResource
     public const float MotionLargest = 64;
 
     // The material byte: bits 0 and 1 the Shading Preset's Index, bits 2 to 4 what drew the pixel (Surface), bit 5 set
-    // where the surface sways in the wind, bit 6 inside a Detail Level fade. 0 where nothing drew.
+    // where the surface sways in the wind, bit 6 inside a Detail Level fade, bit 7 where it is thin (Material.Thin). 0 where nothing drew.
     public const int SurfaceShift = 2;
     public const int PresetMask = 3;
     public const int SwaysBit = 1 << 5;
     public const int FadingBit = 1 << 6;
+    public const int ThinBit = 1 << 7;
 
     // shading.slang's octahedralUnorm: a unit vector as its octahedral pair, the upper half kept and the lower folded
     // over its edges, each in [0, 65535].

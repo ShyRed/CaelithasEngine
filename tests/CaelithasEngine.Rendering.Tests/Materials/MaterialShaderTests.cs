@@ -49,6 +49,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(MaterialRecord.AlphaModeBits, Convert.ToUInt32(constants["AlphaModeBits"], 16));
         Assert.Equal(MaterialRecord.DoubleSidedBit, Convert.ToUInt32(constants["DoubleSidedBit"], 16));
         Assert.Equal(MaterialRecord.FoliageBit, Convert.ToUInt32(constants["FoliageBit"], 16));
+        Assert.Equal(MaterialRecord.ThinBit, Convert.ToUInt32(constants["ThinBit"], 16));
         Assert.Equal(MaterialRecord.CutoffShift, int.Parse(constants["CutoffShift"], CultureInfo.InvariantCulture));
         Assert.Equal(MaterialRecord.HeightScaleShift, int.Parse(constants["HeightScaleShift"], CultureInfo.InvariantCulture));
         Assert.Equal(MaterialRecord.HeightScaleBits, Convert.ToUInt32(constants["HeightScaleBits"], 16));

@@ -18,7 +18,7 @@ bodyMesh.SetPose(driver.Pose.Bones[..animal.Skeleton.Bones.Length]);
 hairMesh.SetPose(driver.Pose.Bones);
 ```
 
-The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided` and `Foliage`, so that light comes through from behind.
+The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided`, `Foliage`, so that light comes through from behind, and `Thin`, so that a strand doesn't shade the neck behind it as a solid thing would ([contact-shadows.md](contact-shadows.md)).
 
 - **A game sets,** tuft by tuft (`HairTuft`): the part it grows on, where along and around it, length at both ends and in the middle, how it thins out, how steeply it stands and how soon it falls, to which side, locks, waves, colour at root and tip, and the chains it swings by.
 - **Unlike uses:** the horse's mane of 0.6 m that falls to one side and swings; the donkey's of 8 cm that stands on end and has no bones, with a brush at the tail's end alone (`TestAnimals`). A lion's mane or a cow's tail are other numbers.
@@ -76,7 +76,6 @@ The card's clock wandered between windows, so these are the passes that hair tou
 - **Pressed on by a storm, some still sinks in:** in a side wind of 14 m/s some 1% of a mane goes 1 to 3 cm into the neck, and single strips of the tail up to 7 cm into the legs. In gaits and usual wind it is under half a percent.
 - **Strips don't push each other,** and hair doesn't meet a saddle or a rider yet.
 
-- **A dark, grainy edge under moving hair:** [contact shadows](contact-shadows.md) take a strand for 30 cm thick and shade the skin close behind it in full. Without them it is gone; the render scale and the shadow map have no part in it.
 
 ## Tests
 

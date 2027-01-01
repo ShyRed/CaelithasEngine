@@ -17,6 +17,8 @@ internal sealed unsafe partial class ViewPass
     private VkImageView _occlusionDepthView;
     private VkImage _occlusionNormals;
     private VkImageView _occlusionNormalsView;
+    private VkImage _contactMaterials;
+    private VkImageView _contactMaterialsView;
     private bool _occlusionResolved;
     private OcclusionView[] _occlusionViews = [];
     private bool _occlusionThisFrame;
@@ -223,8 +225,9 @@ internal sealed unsafe partial class ViewPass
 
     // In the Views pass, between View v's depth pre-pass and its shading, before a later View draws over its area: its
     // GTAO and its contact shadows from this Frame's depth and normals, which its shading then reads. One window for
-    // both: the depth target from attachment to read-only and the normal target from attachment to sampled, and back.
-    // Under MSAA both are the resolved targets, which the pre-pass's last scope wrote in the colour output stage.
+    // both: the depth target from attachment to read-only, the normal target from attachment to sampled and, for contact
+    // shadows, the material target too, and back.
+    // Under MSAA all are the resolved targets, which the pre-pass's last scope wrote in the colour output stage.
     [HotPath]
     private void RecordDepthReads(VkCommandBuffer commands, int slot, int v, VkImage depth, IViewPassMarks? marks)
     {
@@ -237,7 +240,7 @@ internal sealed unsafe partial class ViewPass
 
         ref var table = ref _device.PInvoke;
         var resolved = _occlusionResolved;
-        var images = stackalloc VkImageMemoryBarrier2[2];
+        var images = stackalloc VkImageMemoryBarrier2[3];
         images[0] = new VkImageMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | (resolved ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0),
@@ -264,6 +267,8 @@ internal sealed unsafe partial class ViewPass
             Image = _occlusionNormals,
             SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
         };
+        images[2] = images[1] with { Image = _contactMaterials };
+        var count = contact ? 3 : 2;
 
         // The images these passes write: an earlier View's shading read them, and an earlier run wrote them.
         var readers = new VkMemoryBarrier2
@@ -273,7 +278,7 @@ internal sealed unsafe partial class ViewPass
             DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
             DstAccessMask = VkAccessFlags2.ShaderStorageReadBit | VkAccessFlags2.ShaderStorageWriteBit | VkAccessFlags2.ShaderSampledReadBit,
         };
-        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &readers, ImageMemoryBarrierCount = 2, ImageMemoryBarriers = images };
+        var dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &readers, ImageMemoryBarrierCount = count, ImageMemoryBarriers = images };
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
         if (_occlusionThisFrame)
         {
@@ -284,7 +289,7 @@ internal sealed unsafe partial class ViewPass
         if (contact)
         {
             marks?.Mark(commands, slot, ViewStep.Occluded);
-            _contact.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _contactViews[v]);
+            _contact.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _contactMaterialsView, _contactViews[v]);
         }
 
         // Back for the shading's depth test, the next View's pre-pass and, under MSAA, its resolves into both targets.
@@ -306,6 +311,7 @@ internal sealed unsafe partial class ViewPass
             OldLayout = VkImageLayout.ShaderReadOnlyOptimal,
             NewLayout = VkImageLayout.ColorAttachmentOptimal,
         };
+        images[2] = images[1] with { Image = _contactMaterials };
         var done = new VkMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
@@ -313,7 +319,7 @@ internal sealed unsafe partial class ViewPass
             DstStageMask = VkPipelineStageFlags2.FragmentShaderBit,
             DstAccessMask = VkAccessFlags2.ShaderSampledReadBit,
         };
-        dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &done, ImageMemoryBarrierCount = 2, ImageMemoryBarriers = images };
+        dependency = new VkDependencyInfo { MemoryBarrierCount = 1, MemoryBarriers = &done, ImageMemoryBarrierCount = count, ImageMemoryBarriers = images };
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
         if (!contact)
         {

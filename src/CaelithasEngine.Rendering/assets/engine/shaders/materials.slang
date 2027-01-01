@@ -19,6 +19,7 @@ struct MaterialRecord
                                       // behind (shading.slang's transmission); bits 4-15: the height map's depth,
                                       // in 1/16384 texture repeats (0: no parallax); bits 16-31: alpha cutoff, unorm16,
                                       // whose last bit says that the higher hexagon shows where two meet (tiling.slang)
+                                      // and the one before that it is thin (contact-shadows.slang)
 };
 
 static const uint MaterialRecordBytes = 64;
@@ -27,6 +28,7 @@ static const uint AlphaModeBits = 0x3;
 static const uint DoubleSidedBit = 0x4;
 static const uint FoliageBit = 0x8;
 static const uint HigherHexagonBit = 0x10000;
+static const uint ThinBit = 0x20000;
 static const uint CutoffShift = 16;
 static const uint HeightScaleShift = 4;
 static const uint HeightScaleBits = 0xFFF;

@@ -1045,9 +1045,15 @@ public sealed unsafe class ViewTests : IDisposable
         var camera = new Camera { Orientation = Rotation.About(double3.UnitX, -0.25), Position = new UniversePosition(root, new double3(0, 2.5, 9)) };
         var view = renderer.AddView(camera);
         AddTestScene(renderer, root);
+
+        // A thin board a little before the red cube's face, which the sun grazes.
+        var (vertices, indices) = Cube();
+        var board = renderer.AddMesh(renderer.CreateMesh(vertices, indices, [new MeshDetailLevel(0, indices.Length, 0)], new Material { Thin = true }), new UniversePosition(root, new double3(-1.2, 0.6, 1.5)));
+        board.Scale = 0.9;
         host.Client.RunFrame();
         var size = renderer.MainSwapchain.Extent;
         using var depth = new TargetReadback(renderer.Gpu, size, onArm: true);
+        using var materials = new TargetReadback(renderer.Gpu, size, sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
         using var normals = new TargetReadback(renderer.Gpu, size, sizeof(uint), VkImageAspectFlags.ColorBit, onArm: true);
         using var contact = new ContactReadback(renderer.Gpu, renderer.ViewPass!.Contact, size);
         renderer.Graph.AddPass("depth readback", RenderPhase.Capture, TargetReadback.Record, depth)
@@ -1055,6 +1061,9 @@ public sealed unsafe class ViewTests : IDisposable
             .KeepAlive();
         renderer.Graph.AddPass("normal readback", RenderPhase.Capture, TargetReadback.Record, normals)
             .Use(renderer.GBuffer.Normals, ResourceAccess.TransferSource)
+            .KeepAlive();
+        renderer.Graph.AddPass("material readback", RenderPhase.Capture, TargetReadback.Record, materials)
+            .Use(renderer.GBuffer.Materials, ResourceAccess.TransferSource)
             .KeepAlive();
         renderer.Graph.AddPass("contact readback", RenderPhase.Capture, ContactReadback.Record, contact).KeepAlive();
         foreach (var (area, phase) in ((ViewArea, int?)[])[(ViewArea.Full, null), (new ViewArea(0.2f, 0.25f, 0.7f, 0.7f), 3)])
@@ -1065,6 +1074,7 @@ public sealed unsafe class ViewTests : IDisposable
             Allocations.AssertNone(host.Client.RunFrame, runs: 4);
             depth.Arm();
             normals.Arm();
+            materials.Arm();
             contact.Arm();
             host.Client.RunFrame();
             renderer.Gpu.WaitIdle();
@@ -1073,12 +1083,13 @@ public sealed unsafe class ViewTests : IDisposable
             var (offset, pixels) = area.Pixels(size);
             var z = Crop(depth.Read<float>(), size, offset, pixels);
             var packed = Crop(normals.Read<uint>(), size, offset, pixels);
+            var bytes = Crop(materials.Read<ushort>(), size, offset, pixels).Select(static texel => (byte)(texel >> 8)).ToArray();
             var gpu = Crop(contact.Read(), size, offset, pixels);
             var cameraView = new CameraView(camera, pixels.X / (double)pixels.Y);
             var toLight = cameraView.Direction(FrameTransform.Identity, sun);
             var jitter = phase is { } p ? TemporalAa.NdcJitterOf(p, pixels) : default;
             var steps = renderer.ViewPass.ContactSteps;
-            var (differ, shaded) = (0, 0);
+            var (differ, shaded, softer) = (0, 0, 0);
             for (var y = 0; y < pixels.Y; y++)
             {
                 for (var x = 0; x < pixels.X; x++)
@@ -1086,7 +1097,8 @@ public sealed unsafe class ViewTests : IDisposable
                     var i = (y * pixels.X) + x;
                     var normal = ThinGBuffer.DecodeNormal(new uint2(packed[i] & 0xFFFF, packed[i] >> 16));
                     var noise = ContactShadows.Noise(new int2(x, y) + offset, phase ?? 0);
-                    var cpu = ContactShadows.March(z, pixels, new int2(x, y), normal, cameraView.Projection, jitter, toLight, steps, noise);
+                    var cpu = ContactShadows.March(z, pixels, new int2(x, y), normal, cameraView.Projection, jitter, toLight, steps, noise, bytes);
+                    softer += cpu > ContactShadows.March(z, pixels, new int2(x, y), normal, cameraView.Projection, jitter, toLight, steps, noise) + 0.1f ? 1 : 0;
                     differ += Math.Abs(cpu - gpu[i]) > 0.01f ? 1 : 0;
                     shaded += gpu[i] < 0.75f ? 1 : 0;
                 }
@@ -1095,6 +1107,7 @@ public sealed unsafe class ViewTests : IDisposable
             Assert.True(steps > 0, "Contact shadows did not draw at the default settings.");
             Assert.True(differ <= pixels.X * pixels.Y / 100, $"{area}: {differ} of {pixels.X * pixels.Y} pixels differ from the CPU mirror.");
             Assert.True(shaded >= 20, $"{area}: only {shaded} pixels are in contact shadow.");
+            Assert.True(softer >= 10, $"{area}: the thin board softens only {softer} pixels.");
         }
 
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
