@@ -33,7 +33,8 @@ The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided`, `Foliage`, 
 | Roofed | What grows higher up lies over what begins below it | In any other order roots showed on top of other hair as small rectangles |
 | Strips run side by side | All strips of a tuft have their rows as far from where the hair parts, closer together at the root, and lie off the skin by metres, not by a share of their length | Straight pieces of unlike length cut through each other on a round neck and showed as torn steps. It also takes a tenth fewer triangles |
 | Nothing is lifted | A strip that an ear or a horn would lift isn't grown | It lay over the ear like a ribbon |
-| A mane that falls to one side has short hair on the other | Two tufts without chains, short hair and longer strands among it, that begin under the mane beyond the crest | The smooth core beneath showed there as a grey ridge, and strips that began on this side as a row of roof tiles |
+| A mane that falls to one side has hair on the other | One tuft of very uneven strands, on chains that hang (`Hangs` 0.9). It begins under the mane beyond the crest | The smooth core beneath showed there as a grey ridge, and strips that began on this side as a row of roof tiles. In locks with gaps the strands stood out as a comb on a bent neck |
+| Dense hair where the neck leaves the withers | A tuft of its own over both sides, without chains, 0.2 to 0.4 m long | The skin there is drawn out to four times its length as she grazes: a line of hair was left. Chains drew it under the skin, and shorter hair didn't get over the broad top |
 | What falls to one side grows on that side | Not across the whole crest | From the far side it climbed over the crest in loops |
 | Lit as the shape it lies on | Normals mix the strip's own with the skin's | Each strip lit as a card, a mane looks like a stack of paper |
 | Core | What the plan already shapes as hair, a tail or a cropped mane, is drawn thinner beneath (`HairTuft.Core`) | It closes the gaps between strips |
@@ -51,11 +52,12 @@ By the same chains as everything else ([swinging-chains.md](swinging-chains.md))
 - **A chain falls as finely as its strips** and has its bones along that way. Laid in as many steps as it has bones, hair that falls soon went straight through the neck.
 - **Bones as short as the skin is curved.** With two for a forelock the straight bone cut through the brow, was pushed out, and the forelock stood up like a crest. Four do.
 - **Capsules fill the flat sections** of all parts the chains can reach, each as thick as fits inside the body. Too thick, they lift hair that lies on the skin; too thin, hair sinks in.
-- **Strays that fall to the other side** go with the skin: a chain on this side would pull them through the neck.
+- **It goes on hanging on a neck that goes down** (`HairSwing.Hangs`, `ChainJoint.Hangs`): chains swing about the pose, and a pose that only bends the neck would have the mane stand off it like a comb. 0.6 for the mane, as real ones partly go along with the neck, 1 for the forelock. With her head at the grass 0.9% of a horse's hair is over 1 cm inside her; without it 5%.
+- **Strays that fall to the other side** (`HairTuft.Astray`) have no chains and go with the skin, as a chain on this side would pull them through the neck. On an animal that grazes they stood back into the foreleg, so the horse has none: what falls to her left has chains of its own.
 
 ## Quality
 
-A horse's hair has 8,400, 3,200, 890 and 290 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by, with the same chains. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
+A horse's hair has 8,600, 3,100, 900 and 300 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by, with the same chains. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
 
 ## Cost
 

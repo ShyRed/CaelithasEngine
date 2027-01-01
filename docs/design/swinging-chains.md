@@ -61,6 +61,8 @@ Here each joint is pulled to **its own place in the pose**, counted from what th
 - **Far joints pull a chain straighter** than in VRM, where a bend is carried on to the end. A mane that should lie along a turned neck needs less `PullBack` towards its end (`Chain.Joints`).
 - `gravityPower` goes to `Weight`, `dragForce` to `Drag` as a rate; neither carries over as a number.
 
+**What hangs on something that tilts** may go on hanging (`ChainJoint.Hangs`, 0 to 1): its place in the pose is then turned back towards where down is, by the `pull` that `Apply` is given. A bone whose `Weight` is 0 doesn't fall by itself, so without this it goes along as if it were stiff. It holds for a body too small to swing, too.
+
 ## The air at a place
 
 `Renderer.WindAt(position)` is the Wind at a place, gusts included. There are two kinds of gusts in the renderer. A tree's have a phase drawn by lot for each tree and know no place ([foliage.md](foliage.md#wind)). The grass's travel over the ground, and those are what `WindAt` gives, so a banner fills as the grass below it bends. `Wind.Gusts` says how much, as for trees: 0 is steady, 1 between still air and twice the mean. How far the gusts have gone is held in one place in the engine, `GustDrift`: the grass's shader and `WindAt` both read it, and M4's weather core later stands in for it there. **Next user:** Effects (smoke, sparks, a torch) take `Renderer.Wind` with one gust for the whole picture today. They can ask `WindAt` for the air where they are, so that smoke bends with the grass around the fire.
