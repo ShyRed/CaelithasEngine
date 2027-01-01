@@ -29,7 +29,7 @@ A saddle's Seat comes out of its [Tack](tack.md), with the way onto it from eith
 | On the seat | The hips are where the seat is in that very Frame; only how it tips comes with a share and a delay for each axis | Hips that lag hover over a horse's back |
 | The back | Takes up what the pelvis tips: a third of it is left at the chest and nothing at the head | Riders' heads are the calmest part of them |
 | Hands | On the thighs; or on what the Seat names, such as reins; or by the Seat's own clip of back and arms | |
-| Off | `GetUp` asks the game for each exit whether there is room, the one they came by first. None: false, and they stay | Nobody gets up into a wall |
+| Off | `GetUp` asks the game for each exit whether there is room, the one they came by first. None: false, and they stay. A game that would rather have them come down a little farther away asks `PhysicsScene.RoomNear`, and tells the `Rider` where (`EndAt`) | Nobody gets up into a wall, and nobody is held on a back by a stone below the stirrup |
 | A change of mind | Half way down `GetUp` turns back, and `SitDown` half way up: from where the hips are, and the speed they have dies out over half a second | Waiting until the way is over feels stuck; turned at once, hips would jerk |
 | The seat is gone | `Release`: from how they were, and as fast as they moved, into the poses the game gives from then on, of who stands or falls | A bench may be taken away, a horse may throw its rider |
 | What the hands carry | Wins: a layer or a `Reach` that holds a torch or a spear goes on after `Seated`. The other hand lies on its thigh | The Seat needs to know nothing of what is carried |

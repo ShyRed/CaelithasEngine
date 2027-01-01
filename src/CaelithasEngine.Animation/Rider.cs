@@ -50,6 +50,7 @@ public sealed class Rider
     private double3 _off;
     private double _aside;
     private bool _wasActive;
+    private double3? _ends;
 
     /// <summary>A rider who stands.</summary>
     /// <param name="skeleton">The rider's bones.</param>
@@ -117,6 +118,10 @@ public sealed class Rider
         set => field = value >= 0 && float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "A rein is taken up by a share of 0 or more.");
     } = 0.05f;
 
+    /// <summary>Where they come to stand as they get off, if not right at the exit, such as where <c>PhysicsScene.RoomNear</c> found room: they get down as always, and over there as the foot leaves the stirrup.</summary>
+    /// <param name="place">Between their feet, from the body's centre in the body-fixed frame, in metres.</param>
+    public void EndAt(double3 place) => _ends = place;
+
     /// <summary>Moves it on: puts the body where it gets on or off, then onto the seat, closes its fists, and says to the tack's lines who holds them. Before the lines' own <see cref="SwingingChains.Apply"/>.</summary>
     /// <param name="pose">The rider's pose, as they stand. It is changed. While they don't sit, get on or off it stays as it is.</param>
     /// <param name="mount">The pose of what they ride in this Frame, once all is done to it.</param>
@@ -145,6 +150,11 @@ public sealed class Rider
 
                 // Put on it from elsewhere, as after a load, they begin right there.
                 (_off, _aside) = _off.Length() < Near && Seated.Share <= 0 && !Seated.IsSitting ? (_off, _aside) : (default, 0);
+            }
+
+            if (_ends is { } ends)
+            {
+                (_off, _aside, _ends) = (ends - at, 0, null);
             }
 
             var left = 1 - Math.Max(Seated.FootOn(0), Seated.FootOn(1));
