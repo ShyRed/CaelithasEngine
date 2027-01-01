@@ -20,7 +20,9 @@ Grass casts no shadow-map shadow: the cascades leave the GPU Scatter out ([gpu-c
   - The maintainer chose these numbers as one set from a sheet of variants: 96 px held to 2.5 m, 30 cm + 2% a metre, later hits to 0.8. Reach and fade alone, at twice and three times the reach, changed nothing at the Meadow Camera Stop. A metre's thickness darkened it a little more, at the risk of near things shading far ground.
   - **Thin things** (`Material.Thin`, bit 7 of the pre-pass's material byte), such as hair on a neck, count for 3 cm plus 2% of the distance, at least a step, and leave a third of the shade (0.35). Taken for 30 cm of solid, each strand shaded the neck behind it in full, one pixel at a time, and a moving mane had a black, grainy edge. The ray goes on past it, as something solid may follow.
     - Less thickness alone kept most of the edge: hair hangs 0.5 to 2.5 cm off a neck, less than a step of the ray. No shade at all lost the soft contact of a lock.
-    - Grass stays solid, for the reason above.
+    - **Leaves are thin too,** by their material's own word (`ForestAssets`, trees and shrubs; maintainer, 2027-01-01). Taken for solid, a leaf a hand's breadth before a trunk bit a grainy piece out of the sun spot on it. A forest gets about 0.2% lighter.
+    - Grass and its flowers stay solid, for the reason above.
+    - **Impostors stay solid:** their atlas doesn't tell leaf from bark. Trees become one far past the 50 m where contact shadows end, and a shrub only where they begin to fade.
   - Halos: none at the Edge Camera Stop's trunks over far ground. Past 35 m the thickness passes a metre, where the fade has begun.
   - Grass that casts into the cascades would give the rest of the meadow's shade ([#247](https://github.com/ShyRed/CaelithasEngine/issues/247)).
   - The ray starts 1.5 pixel footprints off its surface along the normal, so open ground never meets itself.
