@@ -176,12 +176,16 @@ public sealed class MaterialGeneratorTests
     // What a kind of ground asks for is what its maps show, whatever its Seed: its colour, how large its stones are, how much lichen is on it, and how much
     // its brightness varies, which photographs have far more of than paint (docs/research/volcanic-ground.md). Broken lava, cinder and a river's gravel
     // come from one Recipe, and so do the plains of a hot and a cold desert, as bright as satellites see stony desert; dunes and a beach come from another, and
-    // are as bright as the sand that is asked for (docs/research/desert-ground.md). A dry lake's salt and mud come from a third.
+    // are as bright as the sand that is asked for (docs/research/desert-ground.md). A dry lake's salt and mud come from a third. Broken lava, pale lichen over
+    // black gaps, varies most: by 1.03, and a standard deviation of 0.02 from Seed to Seed. The first Seed's, the most of 2,566, varies by 1.10.
     [Fact]
     public void Ground_AnySeed_ShowsWhatItsRecipeAsksFor()
     {
         const int size = 256;
-        Gen.ULong.Sample(number =>
+        Shows(324785888649);
+        Gen.ULong.Sample(Shows, iter: 3);
+
+        static void Shows(ulong number)
         {
             var seed = Seed.From(number);
             var lava = Seen(GroundMaterials.Of(new LavaGround(), seed, size));
@@ -193,7 +197,7 @@ public sealed class MaterialGeneratorTests
             var mud = Seen(GroundMaterials.Of(CrustGround.Mud, seed, size));
             foreach (var (name, seen, least, most, calm, rough) in (ReadOnlySpan<(string, Ground, double, double, double, double)>)
                 [
-                    ("lava", lava, 0.010, 0.030, 0.3, 1.1), ("broken lava", broken, 0.025, 0.060, 0.3, 1.1), ("cinder", cinder, 0.030, 0.070, 0.3, 1.1), ("gravel", gravel, 0.12, 0.26, 0.3, 1.1), ("stony plain", plain, 0.13, 0.18, 0.4, 1.1),
+                    ("lava", lava, 0.010, 0.030, 0.3, 1.1), ("broken lava", broken, 0.025, 0.060, 0.3, 1.2), ("cinder", cinder, 0.030, 0.070, 0.3, 1.1), ("gravel", gravel, 0.12, 0.26, 0.3, 1.1), ("stony plain", plain, 0.13, 0.18, 0.4, 1.1),
                     ("cold plain", Seen(GroundMaterials.Of(RubbleGround.ColdPlain, seed, size)), 0.12, 0.19, 0.25, 1.1), ("dune", Seen(GroundMaterials.Of(SandGround.Dune, seed, size)), 0.32, 0.37, 0.1, 1.1),
                     ("beach", Seen(GroundMaterials.Of(SandGround.Beach, seed, size)), 0.31, 0.36, 0.05, 1.1), ("salt", salt, 0.45, 0.62, 0.03, 0.3), ("mud", mud, 0.15, 0.26, 0.1, 0.5),
                 ])
@@ -231,7 +235,7 @@ public sealed class MaterialGeneratorTests
             // The form for weak GPUs has all of the gaps' darkness in its colour.
             var weak = Seen(GroundMaterials.Of(RubbleGround.BrokenLava, seed, size, isPlain: true));
             Assert.True(weak.Brightness < broken.Brightness, $"seed {number}: {weak} beside {broken}");
-        }, iter: 3);
+        }
     }
 
     private readonly record struct Ground(double Brightness, double Varies, double RedToBlue);
