@@ -26,7 +26,7 @@ public sealed class BenchSeatTests
         var human = new HumanGenerator().Generate(HumanRecipe.From(1.74f, Seed.From(7)) with { Male = 0.8f }, new GenContext(new GenScratch(0)));
         var (skeleton, names) = (human.Skeleton, human.Names);
         var moves = new TravellerMoves(skeleton, names, new GaitDriver(skeleton, new StrideClips(skeleton, names).Add(1.4f, TravellerMovesTests.Clip("strides", "walk")).Add(3, TravellerMovesTests.Clip("strides", "run"))), null, null, null);
-        var (hasRoom, turned) = (false, 0);
+        var (hasRoom, turned, began) = (false, 0, 0);
         var bench = new BenchSeat(place.Bench, world.Ground, (_, _) => hasRoom);
         bench.Fit(skeleton, names);
 
@@ -82,6 +82,7 @@ public sealed class BenchSeatTests
             }
 
             stood = now;
+            began = began == 0 && bench.Share > 0 ? frame : began;
             if (bench.IsSitting)
             {
                 sits++;
@@ -93,7 +94,7 @@ public sealed class BenchSeatTests
             }
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"flame at least {near:F2} m from head, trunk and left arm");
+        TestContext.Current.TestOutputHelper?.WriteLine($"flame at least {near:F2} m from head, trunk and left arm; down after {(began - 30) * Frame:F2} s; slides {slides * 1000:F1} mm");
         Assert.True(near > 0.35, $"The torch burns {near * 100:F0} cm from them.");
         Assert.Equal(isNear, sat);
         Assert.Equal(along > 1 ? 2 : 0, turned);

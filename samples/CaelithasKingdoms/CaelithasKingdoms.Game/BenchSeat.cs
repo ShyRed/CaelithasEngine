@@ -22,8 +22,8 @@ internal sealed class BenchSeat
     private const double Slows = 0.45;
 
     // How far they may still be turned from the way they face on the bench, as a cosine, and for how long their feet have to be still first: they take a last step to be side by side.
-    private const double Turned = 0.9995;
-    private const double Stands = 0.5;
+    private const double Turned = 0.995;
+    private const double Stands = 0.1;
 
     // Off the plank's middle, away from the guard's hat, and on it a little behind its middle.
     private const float Aside = -0.2f;
@@ -71,7 +71,7 @@ internal sealed class BenchSeat
         (_place, _axes, _ground, _hasRoom) = (site.Origin, new doubleQuat(turn.X, turn.Y, turn.Z, turn.W), ground, hasRoom);
 
         // A plank that sags lies lowest in its middle.
-        // A rod is round at its ends: only a little beyond the plank is it as thick as elsewhere at the plank's own corner.
+        // A rod is round at its ends, so it goes on a little beyond the plank: there it is as thick as elsewhere up to the plank's corners.
         var (half, wide, high) = (site.X * ((bench.Seat.Length / 2) + Sags), bench.Seat.Width / 2, bench.Seat.Thickness / 2);
         for (var i = 0; i < 3; i++)
         {
