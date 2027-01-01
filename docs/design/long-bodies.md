@@ -33,6 +33,7 @@ Show(horse.ViewPosition, horse.ViewRotation);
 
 - **Only the way it faces.** It gains and loses speed by `Acceleration` and `Braking`. What it rubs along pushes it aside, no faster than `Give`: head on into a trunk it stops and doesn't step round it.
 - **Bends** have a radius of `LeastBend` at least, and of the speed's square over `SideGrip`: 2.5 m at a walk, 7 m at 4.5 m/s, 28 m at 9. It turns on the spot by `SpotTurn`, which fades until 1 m/s; with 0 it must roll to turn. From standing it turns first and then goes, if its way is more than about 30 degrees off.
+- **On slippery ground** braking, gaining speed and bends have only what the ground holds ([ground-friction.md](ground-friction.md)), and a will looks as much farther ahead.
 - **It turns about its `Pivot`:** a horse about its middle, a cart about its axle, a boat about a place ahead of its middle.
 - **An end that would swing into a wall** pushes the whole body off that wall, as fast as `Give` allows. Without that, whoever stands along a wall could never leave it.
 - **The hull tilts with the ground** under fore and hind feet, again only where there is room. On 30 degrees the ground at its front is more than half a metre above that under its middle. Beyond the feet its underside rises (`Rake`), or its nose would run into the far side of a hollow before its feet get there. So its front reaches over a low wall, as a horse's head does.

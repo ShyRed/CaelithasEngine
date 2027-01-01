@@ -52,6 +52,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/herds.md](design/herds.md) | Steering over open ground, herds of anything that keep together, members that come and go, the reach that brings a muzzle to the grass |
 | [design/characters.md](design/characters.md) | Characters and the ground, things and water they meet: what is built, and what stays a game's own rule |
 | [design/long-bodies.md](design/long-bodies.md) | Something long that is steered, such as a horse or a hand cart: its shape, bends and slopes, and how much will of its own it has |
+| [design/ground-friction.md](design/ground-friction.md) | How slippery each Surface Class is to who walks or rides: mud, scree, a game's own; grip, slopes, a slide that looks like one |
 | [design/humans.md](design/humans.md) | Humans: the base data, the Generators, Skeleton and Garments, stage by stage, and the content notice |
 | [design/animation.md](design/animation.md) | Skeletons, blending, IK, procedural gaits, animation Detail Levels |
 | [design/cloaks.md](design/cloaks.md) | Cloaks: how one is laid over what somebody wears, its strips of bones, its capsules |
