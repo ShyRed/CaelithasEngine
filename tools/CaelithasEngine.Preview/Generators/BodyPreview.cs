@@ -354,7 +354,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
         }
 
         // Losses by cause, and of those a player sees, a river a tenth narrower or more: how many, how long and how wide. And where one goes on a tenth, or
-        // half, wider than all that comes to it.
+        // half, wider at once than all that comes to it.
         private static Metric[] MetricsOf(RiverSums sums)
         {
             var metrics = new List<Metric> { new("cellsSmall", sums.Cells.Small), new("cellsLarge", sums.Cells.Large), new("endDry", sums.Dry), new("crossings", sums.Crossings.Count), new("fromNothing", sums.Gaps.Count(gap => gap.Came == 0)) };
@@ -368,8 +368,8 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                 metrics.Add(new($"{name}Halved", seen.Count(gap => gap.Width < 0.5 * gap.Widest)));
                 metrics.Add(new($"{name}NarrowerCells", seen.Sum(gap => gap.Length)));
                 metrics.Add(new($"{name}WidestLost", losses.Length == 0 ? 0 : Math.Round(losses.Max(gap => gap.Widest - gap.Width), 1)));
-                metrics.Add(new($"{name}Wider", sums.Gaps.Count(gap => gap.Cause == cause && gap.Wider > 1.1)));
-                metrics.Add(new($"{name}HalfWider", sums.Gaps.Count(gap => gap.Cause == cause && gap.Wider > 1.5)));
+                metrics.Add(new($"{name}Wider", sums.Gaps.Count(gap => gap.Cause == cause && !gap.IsEven && gap.Wider > 1.1)));
+                metrics.Add(new($"{name}HalfWider", sums.Gaps.Count(gap => gap.Cause == cause && !gap.IsEven && gap.Wider > 1.5)));
             }
 
             return [.. metrics];

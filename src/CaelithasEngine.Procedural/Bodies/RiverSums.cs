@@ -15,6 +15,7 @@ internal sealed class RiverSums
     private readonly Dictionary<int, int> _largest = [];
     private readonly Dictionary<int, double> _brought = [];
     private readonly Dictionary<int, int> _largestApart = [];
+    private readonly HashSet<int> _even = [];
 
     private RiverSums()
     {
@@ -52,8 +53,9 @@ internal sealed class RiverSums
     /// <param name="Goes">What goes on.</param>
     /// <param name="Widest">The widest that comes, in metres.</param>
     /// <param name="Length">Over how many cells from there on the river has less than came; 0 for a gain.</param>
+    /// <param name="IsEven">Whether a river widens evenly to it over its last stretch, so that none is wide at once.</param>
     /// <param name="Most">The most water it had on the last <see cref="RegionRivers.Carried"/> cells, in cubic metres a second; 0 for a gain.</param>
-    public readonly record struct Gap(Cause Cause, int Cell, double Came, double Goes, double Widest, int Length, double Most = 0)
+    public readonly record struct Gap(Cause Cause, int Cell, double Came, double Goes, double Widest, int Length, double Most = 0, bool IsEven = false)
     {
         /// <summary>The share of <see cref="Most"/> that is lost there.</summary>
         public double Lost => IsLoss ? (Came - Goes) / Math.Max(Most, Came) : 0;
@@ -175,6 +177,7 @@ internal sealed class RiverSums
             var to = down < 0 ? -1 : rivers.CellOf(down);
             var way = ways[at] & 15;
             var isTurned = to >= 0 && way != RegionRivers.Ends && solve.Grid.BodyCell(solve.Grid.Neighbour(at, way)) != to;
+            _ = rivers.GoesOn(node) && _even.Add(rivers.CellOf(down));
             _cells.Add(cell, new Cell(rivers.DischargeOf(node), to, false, rivers.IsFromLake(node), isTurned, to >= 0 && waters.NodeIn(to) >= 0));
             Dry += node == river.First && river.End == RiverEnd.DryGround && way != RegionRivers.Ends ? 1 : 0;
         }
@@ -227,7 +230,7 @@ internal sealed class RiverSums
             if (brought > cell.Water * (1 + Rounding) || (isSource && brought < cell.Water * (1 - Rounding)))
             {
                 var widest = brought > 0 ? _cells[_largestApart[at]].Water : 0;
-                Gaps.Add(new Gap(isSource ? Cause.Source : Cause.Joint, at, brought, cell.Water, RiverShape.WidthOf(widest), LengthFrom(at, widest)));
+                Gaps.Add(new Gap(isSource ? Cause.Source : Cause.Joint, at, brought, cell.Water, RiverShape.WidthOf(widest), LengthFrom(at, widest), IsEven: _even.Contains(at)));
             }
 
             // It grows evenly over each coarse cell, whatever comes in beside it there.

@@ -144,7 +144,7 @@ internal sealed class RegionRivers
         BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters, double least, double wet = 0, RegionRivers? before = null)
     {
         var cells = new Cells(cut, region, change, solves, shape, waters);
-        var rivers = cells.Rivers(least);
+        var rivers = cells.Rivers(least, wet);
         var (all, field) = cells.Lakes(rivers);
         var isFinal = cells.Final();
         var missing = cells.Missing.ToArray();
@@ -198,6 +198,9 @@ internal sealed class RegionRivers
         private readonly Dictionary<int, int> _bedOf = [];
         private readonly int[] _bed;
         private readonly FineGround _ground;
+
+        // The least water of a river that has any.
+        private long _brook;
 
         public Cells(BakeRegions cut, int region, BodyLayer<float> change, ReadOnlySpan<BodyMap?> solves, MapShape shape, BodyWaters waters)
         {
@@ -505,8 +508,10 @@ internal sealed class RegionRivers
             }
         }
 
-        public RiverNetwork Rivers(double least)
+        public RiverNetwork Rivers(double least, double wet)
         {
+            _brook = (long)Math.Ceiling(RiverShape.DischargeOf(Math.Max(least, wet)) / _waters.Shape.CubicMetres);
+
             // Wide enough, or what one that is runs to: that takes no look farther than one cell.
             var enough = RiverShape.DischargeOf(least) / _waters.Shape.CubicMetres;
             var isRiver = new bool[_grid.Count];
@@ -520,6 +525,12 @@ internal sealed class RegionRivers
                         isRiver[next] = true;
                     }
                 }
+            }
+
+            // And what goes on as a large river, however little that is.
+            for (var cell = 0; cell < isRiver.Length; cell++)
+            {
+                isRiver[cell] |= GoesOnAsLarge(cell);
             }
 
             if (_steep is not null)
@@ -565,6 +576,29 @@ internal sealed class RegionRivers
             return network;
         }
 
+        // Whether a cell's river goes on as a large one, from that one's spring: the one with most water of all that come there. A large river has all its water
+        // from its spring on, and mostly more than small ones bring. So this one widens to it evenly on its last stretch, from a brook where next to nothing
+        // comes: a large river that begins as wide as it is would stand there out of nowhere.
+        private bool GoesOnAsLarge(int cell)
+        {
+            if (!IsStream(cell) || _down[cell] is not (>= 0 and var spring) || _held[spring] != Water.River
+                || _waters.NodeIn(_grid.BodyCell(spring)) is not (>= 0 and var node) || _waters.Rivers.AboveOf(node) >= 0)
+            {
+                return false;
+            }
+
+            for (var slot = 0; slot < BodyGrid.Slots; slot++)
+            {
+                if (_grid.Neighbour(spring, slot) is >= 0 and var other && other != cell && IsStream(other) && _down[other] == spring
+                    && (_flow[other], _grid.BodyCell(other)).CompareTo((_flow[cell], _grid.BodyCell(cell))) > 0)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         // A steep volcano has gullies of its own, and a river's valley would take the place of its flank. So none begins on one: rain sinks into it
         // and comes out at its foot. One that comes from beyond goes on over it.
         private void BeginAtTheFoot(bool[] isRiver)
@@ -603,14 +637,16 @@ internal sealed class RegionRivers
         private RiverCell Made(int cell, bool[] isRiver, int[] place, double enough)
         {
             var next = _down[cell];
-            var made = new RiverCell(_grid.BodyCell(cell), next >= 0 && isRiver[next] ? place[next] : -1, _flow[cell], _level[cell]);
+            var goesOn = GoesOnAsLarge(cell);
+            var water = goesOn ? Math.Max(_flow[cell], Math.Min(_brook, _waters.Rivers.WaterOf(_waters.NodeIn(_grid.BodyCell(next))))) : _flow[cell];
+            var made = new RiverCell(_grid.BodyCell(cell), next >= 0 && isRiver[next] ? place[next] : -1, water, _level[cell]) { GoesOn = goesOn };
             if (next >= 0 && (_held[next] != Water.None || IsInLake(next)))
             {
                 var node = _held[next] == Water.River ? _waters.NodeIn(_grid.BodyCell(next)) : -1;
                 made = made with { Mouth = _grid.BodyCell(next), MouthLevel = _level[next] };
                 if (node >= 0)
                 {
-                    var joint = _waters.Rivers.JointAt(node, _whole.Direction(_grid.BodyCell(cell)), _flow[cell] * _waters.Shape.CubicMetres);
+                    var joint = _waters.Rivers.JointAt(node, _whole.Direction(_grid.BodyCell(cell)), goesOn ? double.PositiveInfinity : _flow[cell] * _waters.Shape.CubicMetres);
                     made = made with { MouthLevel = (float)joint.Level, Joint = joint };
                 }
             }
