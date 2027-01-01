@@ -18,6 +18,7 @@
 [[vk::binding(0, 0)]] Sampler2D<float> depthTarget;                       // reversed-Z, 0 at infinity; nearest
 [[vk::binding(1, 0)]] [format("rg16ui")] Texture2D<uint2> normals;         // the pre-pass's normal target (ThinGBuffer)
 [[vk::binding(2, 0)]] [format("r32f")] RWTexture2D<float> result;          // 1 lit, 0 in full contact shadow
+[[vk::binding(3, 0)]] [format("rg8ui")] Texture2D<uint2> materials;        // the pre-pass's material target; y: the byte, bit 7 where the surface is thin
 
 // ContactShadows' numbers: see there.
 static const float ReachPixels = 96.0;
@@ -26,6 +27,9 @@ static const float Longest = 2.5;
 static const float ThicknessBase = 0.3;
 static const float ThicknessPerMetre = 0.02;
 static const float ThicknessSteps = 1.5;
+static const float ThinBase = 0.03;
+static const float ThinShade = 0.35;
+static const uint ThinSurfaceBit = 1u << 7;
 static const float NormalOffset = 1.5;
 static const float Bias = 0.001;
 static const float FarHit = 0.8;
@@ -96,6 +100,7 @@ float march(int2 pixel)
     float noise = noiseAt(pixel, jitter.z);
     float reach = clamp(ReachPixels * footprint, Shortest, Longest);
     float stepDepth = ThicknessSteps * abs(toLight.z) * reach / float(steps);
+    float light = 1.0;
     for (uint i = 0; i < steps; i++)
     {
         float t = (float(i) + noise) / float(steps) * reach;
@@ -103,13 +108,13 @@ float march(int2 pixel)
         float dr = -r.z;
         if (dr <= near)
         {
-            return 1.0;
+            return light;
         }
 
         int2 s = int2(floor((((float2(r.x * projection.x, -r.y * projection.y) / dr) + jitter.xy) * 0.5 + 0.5) * size));
         if (any(s < 0) || any(s >= area.zw))
         {
-            return 1.0;
+            return light;
         }
 
         float sz = depthTarget.Load(int3(s + area.xy, 0));
@@ -124,11 +129,20 @@ float march(int2 pixel)
         {
             float occlusion = 1.0 - ((1.0 - FarHit) * float(i) / float(steps));
             float fade = saturate((FadeEnd - d) / (FadeEnd - FadeStart));
-            return 1.0 - (occlusion * fade);
+            if ((materials.Load(int3(s + area.xy, 0)).y & ThinSurfaceBit) == 0)
+            {
+                return min(light, 1.0 - (occlusion * fade));
+            }
+
+            // A thin thing shades a part of what is close behind it, and the ray goes on: something solid may follow.
+            if (behind < max(ThinBase + (ThicknessPerMetre * ds), stepDepth))
+            {
+                light = min(light, 1.0 - (occlusion * fade * ThinShade));
+            }
         }
     }
 
-    return 1.0;
+    return light;
 }
 
 [shader("compute")]

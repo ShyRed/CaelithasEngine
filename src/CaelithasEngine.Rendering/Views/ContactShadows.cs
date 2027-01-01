@@ -23,6 +23,10 @@ internal sealed partial class ContactShadows
     public const float ThicknessPerMetre = 0.02f;
     public const float ThicknessSteps = 1.5f;
 
+    // A thin surface (Material.Thin) is taken for this thick, plus the same a metre and no less than a step, and leaves this share of the shade: a strand over a neck covers a part of its pixel, and what it hangs over is close behind it. The ray goes on past it, as something solid may follow.
+    public const float ThinBase = 0.03f;
+    public const float ThinShade = 0.35f;
+
     // How far the ray starts off its own surface along the normal, in the pixel's footprints there, so open ground never
     // meets itself between pixel centres; then a hit must lie this share of the distance behind the sample.
     public const float NormalOffset = 1.5f;
@@ -63,9 +67,11 @@ internal sealed partial class ContactShadows
     // march. depth is reversed-Z with an infinite far plane (near / distance, 0 for the sky), size pixels; normal and
     // toLight are unit, in view axes; projection is CameraView.Projection (x = f / aspect, y = f, z = near); jitter is
     // this Frame's in NDC units, which the depth was drawn with. A surface facing away from the light reads 1: it takes
-    // no direct light, and what it passes through from behind (foliage transmission) keeps its glow.
+    // no direct light, and what it passes through from behind (foliage transmission) keeps its glow. materials are the
+    // pre-pass's material bytes; without them nothing is thin.
     public static float March(
-        ReadOnlySpan<float> depth, int2 size, int2 pixel, float3 normal, float4 projection, float2 jitter, float3 toLight, int steps, float noise)
+        ReadOnlySpan<float> depth, int2 size, int2 pixel, float3 normal, float4 projection, float2 jitter, float3 toLight, int steps, float noise,
+        ReadOnlySpan<byte> materials = default)
     {
         var z = depth[(pixel.Y * size.X) + pixel.X];
         if (z <= 0 || steps <= 0 || Dot(normal, toLight) <= 0)
@@ -89,6 +95,7 @@ internal sealed partial class ContactShadows
         var facing = MathF.Max(Dot(normal, toEye), 0.25f);
         var start = p + (normal * (NormalOffset * footprint / facing));
         var length = LengthAt(d, size.Y, projection.Y);
+        var light = 1f;
         var stepDepth = ThicknessSteps * MathF.Abs(toLight.Z) * length / steps;
         for (var i = 0; i < steps; i++)
         {
@@ -97,14 +104,14 @@ internal sealed partial class ContactShadows
             var dr = -r.Z;
             if (dr <= near)
             {
-                return 1;
+                return light;
             }
 
             var sx = (int)MathF.Floor(((((r.X * projection.X / dr) + jitter.X) * 0.5f) + 0.5f) * size.X);
             var sy = (int)MathF.Floor(((((-r.Y * projection.Y / dr) + jitter.Y) * 0.5f) + 0.5f) * size.Y);
             if ((uint)sx >= (uint)size.X || (uint)sy >= (uint)size.Y)
             {
-                return 1;
+                return light;
             }
 
             var sz = depth[(sy * size.X) + sx];
@@ -119,11 +126,19 @@ internal sealed partial class ContactShadows
             {
                 var occlusion = 1 - ((1 - FarHit) * i / steps);
                 var fade = Math.Clamp((FadeEnd - d) / (FadeEnd - FadeStart), 0f, 1f);
-                return 1 - (occlusion * fade);
+                if (materials.IsEmpty || (materials[(sy * size.X) + sx] & ThinGBuffer.ThinBit) == 0)
+                {
+                    return Math.Min(light, 1 - (occlusion * fade));
+                }
+
+                if (behind < MathF.Max(ThinBase + (ThicknessPerMetre * ds), stepDepth))
+                {
+                    light = Math.Min(light, 1 - (occlusion * fade * ThinShade));
+                }
             }
         }
 
-        return 1;
+        return light;
     }
 
     // A pixel's width at distance d, in metres.

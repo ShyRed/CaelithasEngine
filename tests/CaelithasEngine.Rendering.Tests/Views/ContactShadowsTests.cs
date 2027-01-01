@@ -84,6 +84,21 @@ public sealed class ContactShadowsTests
         Assert.Equal(1f, behind);
     }
 
+    // A strip of hair that hangs a centimetre and a half before a neck, in light that grazes it, leaves a soft shade under its edge, where a solid one leaves a dark one, and doesn't hide the shade of something solid farther on.
+    [Fact]
+    public void A_thin_thing_shades_softly_and_hides_nothing_solid()
+    {
+        var neck = new Box(new float3(-1f, 0, -3.5f), new float3(1f, 2f, -3f));
+        var (low, high) = (new float3(-0.3f, 1.2f, -2.985f), new float3(0.3f, 1.5f, -2.98f));
+        var ledge = new Box(new float3(-0.3f, 1.3f, -3f), new float3(0.3f, 1.34f, -2.7f));
+        var (under, steps) = (new float3(0, 1.185f, -3f), ContactShadows.StepsFor(ShadowQuality.High));
+        float Shade(params Box[] boxes) => new Scene(1.5f, 5f, Sun(60f, 100f), boxes, 1280, 720).MeanAt(under, steps);
+        var (solid, thin) = (Shade(neck, new Box(low, high)), Shade(neck, new Box(low, high, IsThin: true)));
+        Assert.True(solid < 0.3f, $"Under a solid strip the neck read {solid}.");
+        Assert.InRange(thin, 1 - ContactShadows.ThinShade - 0.01f, 0.9f);
+        Assert.Equal(Shade(neck, ledge), Shade(neck, ledge, new Box(low with { Y = 1.25f }, high with { Y = 1.29f }, IsThin: true)), 0.15f);
+    }
+
     // A surface facing away from the sun reads lit, so a backlit blade keeps the light it passes from behind.
     [Fact]
     public void A_surface_facing_away_from_the_sun_reads_lit()
@@ -120,7 +135,7 @@ public sealed class ContactShadowsTests
         return new float3(MathF.Cos(e) * MathF.Sin(a), MathF.Sin(e), -MathF.Cos(e) * MathF.Cos(a));
     }
 
-    private readonly record struct Box(float3 Min, float3 Max);
+    private readonly record struct Box(float3 Min, float3 Max, bool IsThin = false);
 
     // Open ground at y = 0 with boxes on it, seen from an eye at (0, eye, 0) looking along −z, pitched down: the depth
     // and normals the pre-pass would draw, in view axes, and the march over them.
@@ -146,6 +161,7 @@ public sealed class ContactShadowsTests
             _toLight = ToView(sun);
             Depth = new float[_w * _h];
             Normals = new float3[_w * _h];
+            Materials = new byte[_w * _h];
             for (var y = 0; y < _h; y++)
             {
                 for (var x = 0; x < _w; x++)
@@ -156,7 +172,7 @@ public sealed class ContactShadowsTests
                     var ray = ToWorld(new float3(ndc.X / _projection.X, -ndc.Y / _projection.Y, -1));
                     var origin = new float3(0, eye, 0);
                     var best = float.PositiveInfinity;
-                    var normal = default(float3);
+                    var (normal, isThin) = (default(float3), false);
                     if (ray.Y < 0)
                     {
                         best = -eye / ray.Y;
@@ -167,7 +183,7 @@ public sealed class ContactShadowsTests
                     {
                         if (Hit(origin, ray, box, out var t, out var n) && t < best)
                         {
-                            (best, normal) = (t, n);
+                            (best, normal, isThin) = (t, n, box.IsThin);
                         }
                     }
 
@@ -175,6 +191,7 @@ public sealed class ContactShadowsTests
                     var i = (y * _w) + x;
                     Depth[i] = float.IsPositiveInfinity(best) ? 0 : Near / best;
                     Normals[i] = ToView(normal);
+                    Materials[i] = (byte)(isThin ? ThinGBuffer.ThinBit : 0);
                 }
             }
         }
@@ -187,8 +204,10 @@ public sealed class ContactShadowsTests
 
         public float3[] Normals { get; }
 
+        public byte[] Materials { get; }
+
         public float March(int2 pixel, int steps, int phase) =>
-            ContactShadows.March(Depth, new int2(_w, _h), pixel, Normals[(pixel.Y * _w) + pixel.X], _projection, _jitter, _toLight, steps, ContactShadows.Noise(pixel, phase));
+            ContactShadows.March(Depth, new int2(_w, _h), pixel, Normals[(pixel.Y * _w) + pixel.X], _projection, _jitter, _toLight, steps, ContactShadows.Noise(pixel, phase), Materials);
 
         // The march at the pixel showing this point, averaged over TAA's phases.
         public float MeanAt(float3 point, int steps)
