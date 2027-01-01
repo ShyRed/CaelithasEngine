@@ -41,6 +41,7 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Procedural.Creatures.Animal",
         "CaelithasEngine.Procedural.Creatures.AnimalCrest",
         "CaelithasEngine.Procedural.Creatures.AnimalGait",
+        "CaelithasEngine.Procedural.Creatures.AnimalHollow",
         "CaelithasEngine.Procedural.Creatures.AnimalHoof",
         "CaelithasEngine.Procedural.Creatures.AnimalJoint",
         "CaelithasEngine.Procedural.Creatures.AnimalLeg",

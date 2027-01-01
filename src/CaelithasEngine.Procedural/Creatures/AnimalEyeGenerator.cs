@@ -74,7 +74,9 @@ public sealed class AnimalEyeGenerator : Generator<AnimalEyeRecipe, MeshBundle>
             levels[level] = mesh.ToDetailLevel(0.002f * level, Switches[level]);
         }
 
-        return MeshBundle.Create(levels, Budgets, PhysicsDescription.None, joints: animal.Skeleton.Joints);
+        // The lids wear the coat's texture as the skin about them does.
+        var bundle = MeshBundle.Create(levels, Budgets, PhysicsDescription.None, joints: animal.Skeleton.Joints);
+        return recipe.Coat is { MetresPerTile: not 0 } hair ? bundle.WithUvsAlong(body, hair.MetresPerTile) : bundle;
     }
 }
 
@@ -114,6 +116,9 @@ internal sealed class AnimalEye
         _centre = _from + (_out * (Skin(0, 0) + (0.3f * _radius) - _radius));
     }
 
+    // Room for the ball in the head's own mesh, which is too coarse to follow the skin to the millimetre and would come out in front of it.
+    public Loft Socket => new([Station.Round(_centre, 1.08f * _radius)]);
+
     public void LayBall(ref MeshDraft mesh, int rows, int columns)
     {
         // From the pole out to where the lids cover it.
@@ -133,7 +138,7 @@ internal sealed class AnimalEye
     // The upper lid for 1, the lower one for -1: from the ball over its edge and out onto the skin.
     public void LayLid(ref MeshDraft mesh, int above, int rows, int columns)
     {
-        var (open, reach) = (above > 0 ? _eyes.Above : _eyes.Below, above > 0 ? 1.45f : 1.3f);
+        var (open, reach) = (above > 0 ? _eyes.Above : _eyes.Below, above > 0 ? 1.75f : 1.65f);
         Lay(ref mesh, rows + 1, columns, (down, round) =>
         {
             var turn = MathF.PI * (above > 0 ? 1 - round : round);
@@ -143,12 +148,12 @@ internal sealed class AnimalEye
             var spread = Smooth(out1);
 
             // Its edge is an almond on the ball, its other end a wider one on the skin.
-            var a = float.Lerp(_eyes.Opening * cos, 1.6f * cos, out1) * _radius;
+            var a = float.Lerp(_eyes.Opening * cos, 1.85f * cos, out1) * _radius;
             var b = float.Lerp(open * MathF.Pow(sin, 0.8f), reach * sin, out1) * above * _radius;
             var ball = MathF.Sqrt(Math.Max((_radius * _radius) - (a * a) - (b * b), 0));
             var lid = MathF.Sqrt(Math.Max((1.44f * _radius * _radius) - (a * a) - (b * b), 0));
             var skin = Skin(a, b) - Vector3.Distance(_centre, _from);
-            var height = row < 0.5f ? ball - (0.02f * _radius) : float.Lerp(Math.Max(lid, skin + (0.03f * _radius)), skin - (0.04f * _radius), spread);
+            var height = row < 0.5f ? ball - (0.02f * _radius) : float.Lerp(Math.Max(lid, skin + (0.03f * _radius)), skin - (0.02f * _radius), spread);
             var at = _centre + (_along * a) + (_up * b) + (_out * height);
             var coat = _paint is null ? Vector3.One : Coat(at);
             return (at, default, Vector3.Lerp(_eyes.Edge, coat, Smooth((out1 - 0.02f) / 0.2f)));

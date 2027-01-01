@@ -1,4 +1,5 @@
 using System.Numerics;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Meshes;
@@ -262,19 +263,43 @@ public sealed class AnimalGeneratorTests
         var context = new GenContext(new GenScratch(64 << 20));
         var head = new AnimalGenerator().Generate(recipe, context).Skeleton.Head;
         var body = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe) { Fineness = 1.6f, Eyes = eyes }, context).Levels[0];
+
+        // What the lids lie on: the same head without the socket and without the bump that stands for an eye.
+        var blind = recipe with { Plan = recipe.Plan with { Parts = [.. recipe.Plan.Parts.Where(part => part.Name != eyes.Part)] } };
+        var skin = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(blind) { Fineness = 1.6f }, context).Levels[0];
         var made = new AnimalEyeGenerator().Generate(new AnimalEyeRecipe(recipe, eyes), context).Levels[0];
         Assert.All(made.Weights.ToArray(), weights => Assert.Equal((head, BoneWeights.Whole), weights[0]));
         var (radius, ball) = (eyes.Radius * height, made.Submeshes[(int)AnimalEyeGenerator.Ball]);
-        var highest = 0f;
+        var (highest, top) = (0f, default(MeshFileVertex));
         for (var i = 0; i < made.Indices.Length; i++)
         {
             var out1 = Off(made.Vertices[(int)made.Indices[i]].Position);
             var isBall = i < ball.IndexCount;
-            highest = isBall ? Math.Max(highest, out1) : highest;
+            (highest, top) = isBall && out1 > highest ? (out1, made.Vertices[(int)made.Indices[i]]) : (highest, top);
             Assert.True(isBall || out1 < 0.6f * radius, $"A lid stands {out1 * 1000:F1} mm out of the skin.");
         }
 
         Assert.InRange(highest, 0.1f * radius, 0.6f * radius);
+
+        // The skin leaves the ball free: none of it stands before it in the almond where the lids are open, which lies lower ahead.
+        var centre = top.Position - (radius * top.Normal);
+        var level = Vector3.Normalize(new Vector3(-Math.Sign(centre.X) * MathF.Sin(eyes.Forward), 0, MathF.Cos(eyes.Forward)));
+        var along = (level * MathF.Cos(eyes.Tilt)) - (Vector3.UnitY * MathF.Sin(eyes.Tilt));
+        var across = (level * MathF.Sin(eyes.Tilt)) + (Vector3.UnitY * MathF.Cos(eyes.Tilt));
+        var before = 0;
+        for (var t = 0; t < body.Indices.Length; t += 3)
+        {
+            var (p, q, r) = (body.Vertices[(int)body.Indices[t]].Position, body.Vertices[(int)body.Indices[t + 1]].Position, body.Vertices[(int)body.Indices[t + 2]].Position);
+            for (var i = 0; i < 64 && Vector3.Distance(p, centre) < 4 * radius; i++)
+            {
+                var (u, v) = ((i % 8) / 7f, i / 8 / 7f);
+                var at = (Vector3.Lerp(p, Vector3.Lerp(q, r, u), v) - centre) / radius;
+                var (a, b) = (Vector3.Dot(at, along) / eyes.Opening, Vector3.Dot(at, across) / (Vector3.Dot(at, across) > 0 ? eyes.Above : eyes.Below));
+                before += at.Length() > 1 && Vector3.Dot(at, top.Normal) > 0 && (a * a) + (b * b) < 1 ? 1 : 0;
+            }
+        }
+
+        Assert.Equal(0, before);
         var ends = made.Vertices.ToArray().Where(static vertex => vertex.TexCoord0.Y > 0.0999f).Skip(1).Select(vertex => Off(vertex.Position)).ToArray();
         TestContext.Current.TestOutputHelper?.WriteLine($"{kind}: the ball stands {highest * 1000:F1} mm out, the lids end {ends.Min() * 1000:F1} to {ends.Max() * 1000:F1} mm off the skin");
 
@@ -282,13 +307,13 @@ public sealed class AnimalGeneratorTests
         float Off(Vector3 at)
         {
             var (best, far) = (0, float.MaxValue);
-            for (var v = 0; v < body.Vertices.Length; v++)
+            for (var v = 0; v < skin.Vertices.Length; v++)
             {
-                var d = Vector3.DistanceSquared(at, body.Vertices[v].Position);
+                var d = Vector3.DistanceSquared(at, skin.Vertices[v].Position);
                 (best, far) = d < far ? (v, d) : (best, far);
             }
 
-            return Vector3.Dot(at - body.Vertices[best].Position, body.Vertices[best].Normal);
+            return Vector3.Dot(at - skin.Vertices[best].Position, skin.Vertices[best].Normal);
         }
     }
 

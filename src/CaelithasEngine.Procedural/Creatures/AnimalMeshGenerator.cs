@@ -56,13 +56,22 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
 
         // First, so that a broken plan is refused before the mesh is made.
         var animal = recipe.Animal;
-        var joints = new AnimalGenerator().Generate(animal, context).Skeleton.Joints;
+        var grown = new AnimalGenerator().Generate(animal, context);
         var plan = animal.Plan;
         var layout = new AnimalLayout(plan);
         recipe.Hair?.Validate(plan);
         var body = ShapeOf(animal, layout, recipe.Hair, recipe.Fineness, recipe.Eyes);
         var (height, _) = animal.Own();
         var paint = recipe.Coat is { } coat ? new Paint(coat, animal, height, layout, recipe.Fineness) : null;
+        if (recipe.Eyes is { } eyes)
+        {
+            eyes.Validate();
+            var whole = new AnimalEyeRecipe(animal, eyes);
+            var (left, right) = (new AnimalEye(whole, grown, layout, body, null, 1).Socket, new AnimalEye(whole, grown, layout, body, null, -1).Socket);
+            body.Cut(left, 0.3f * eyes.Radius * (float)height);
+            body.Cut(right, 0.3f * eyes.Radius * (float)height);
+        }
+
         var budgets = BudgetsAt(recipe.Fineness);
         var level0 = body.ToMesh(new ShapeMeshing { Cell = (float)(Cell * height / recipe.Fineness), MaxTriangles = budgets.Of(0) }, context);
         Span<PartShare> shares = stackalloc PartShare[ShapeDraft.MaxParts];
@@ -92,7 +101,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
             }
         }
 
-        var bundle = SolidMesh.Levels(ref level0, budgets, PhysicsDescription.None, context, joints: joints);
+        var bundle = SolidMesh.Levels(ref level0, budgets, PhysicsDescription.None, context, joints: grown.Skeleton.Joints);
         return recipe.Coat is { MetresPerTile: not 0 } hair ? bundle.WithUvsAlong(body, hair.MetresPerTile) : bundle;
     }
 

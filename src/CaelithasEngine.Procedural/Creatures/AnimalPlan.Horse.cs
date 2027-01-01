@@ -50,7 +50,7 @@ public sealed partial record AnimalPlan
 
                 // Open ahead and a little outwards, like a rolled leaf.
                 Hollows = [new([
-                    new(0.745f, 1.095f, 0.71f, 1.094f, 0.007f, 0.037f), new(0.752f, 1.113f, 0.7f, 1.111f, 0.0115f, 0.042f), new(0.752f, 1.133f, 0.7f, 1.131f, 0.01f, 0.046f), new(0.745f, 1.148f, 0.71f, 1.147f, 0.0065f, 0.05f),
+                    new(0.745f, 1.095f, 0.71f, 1.094f, 0.007f, 0.037f), new(0.752f, 1.113f, 0.7f, 1.111f, 0.0115f, 0.042f), new(0.752f, 1.133f, 0.7f, 1.131f, 0.01f, 0.046f), new(0.747f, 1.151f, 0.71f, 1.15f, 0.0085f, 0.05f), new(0.738f, 1.167f, 0.712f, 1.166f, 0.006f, 0.053f),
                 ], Fineness: 1.6f)],
             },
             new("eye", [new(0.781f, 1f, 0.769f, 0.981f, 0.011f, 0.0525f), new(0.797f, 0.989f, 0.785f, 0.971f, 0.011f, 0.0505f)], []) { Onto = 2, Blend = 0.003f, Reach = 0.003f, IsPaired = true },
