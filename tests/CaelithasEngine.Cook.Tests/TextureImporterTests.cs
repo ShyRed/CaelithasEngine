@@ -89,9 +89,9 @@ public sealed class TextureImporterTests
     [InlineData("terrain/cliff.png", "normal", "normal bc5 renormalised-box-mips")]
     [InlineData("terrain/cliff_n.png", "normal-dx", "normal-dx bc5 flip-green renormalised-box-mips")]
     [InlineData("ui/mask_icon.png", "colour", "colour bc7-srgb box-mips")]
-    [InlineData("terrain/rock.png", "colour+even", "colour bc7-srgb box-mips even-copy-0.06")]
-    [InlineData("terrain/mud.png", "colour+even:0.15", "colour bc7-srgb box-mips even-copy-0.15")]
-    [InlineData("terrain/rock_nor_gl.png", "normal+even", "normal bc5 renormalised-box-mips even-copy-0.06")]
+    [InlineData("terrain/rock.png", "colour+even", "colour bc7-srgb box-mips even-mips-0.06")]
+    [InlineData("terrain/mud.png", "colour+even:0.15", "colour bc7-srgb box-mips even-mips-0.15")]
+    [InlineData("terrain/rock_nor_gl.png", "normal+even", "normal bc5 renormalised-box-mips even-mips-0.06")]
     public void Settings_SourceNameOrOption_SaysWhatTheTextureHolds(string name, string? option, string expected)
     {
         var importer = new TextureImporter();
@@ -123,6 +123,10 @@ public sealed class TextureImporterTests
         Assert.InRange(fine, fineBefore * 0.9, fineBefore * 1.3);
         Assert.InRange(mean, meanBefore * 0.97, meanBefore * 1.03);
 
+        // A level whose texels are wider than what goes has only the repeat left, so it is the mean.
+        var chain = TextureMips.Chain(TextureKind.Colour, level0, evenWidth: TextureMips.EvenWidth);
+        Assert.Equal((true, false), (IsPlain(chain.Single(level => level.Width == 16)), IsPlain(chain.Single(level => level.Width == 64))));
+
         // A normal map's broad slope goes likewise.
         for (var t = 0; t < Size * Size; t++)
         {
@@ -141,6 +145,8 @@ public sealed class TextureImporterTests
         importer.Import(new ImportSource(name, Fixture("colour_64.png"), importer.Settings(name, "colour+even")), both);
         Assert.Equal(["terrain/colour_64.png.even.ktx2", "terrain/colour_64.png.ktx2"], both.Assets.Select(asset => asset.Name.Value).Order(StringComparer.Ordinal));
         Assert.Equal(Assert.Single(plain.Assets).Content, both.Assets.Single(asset => asset.Name.Value == "terrain/colour_64.png.ktx2").Content);
+
+        static bool IsPlain(MipLevel level) => level.Texels.Where((_, i) => i % 4 == 0).Distinct().Count() == 1;
 
         // Of the red: how far means of columns 4 wide lie apart, how far neighbours do, and the mean.
         static (double Broad, double Fine, double Mean) Variation(MipLevel level)
