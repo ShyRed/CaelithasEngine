@@ -104,7 +104,7 @@ A horse stands on a hoof that turns against the bone above it (`Leg.Hoof`); a de
 
 - **Down under the weight** (`Leg.Gives`), most in the middle of the stand and not at all as the hoof lands and lifts. It goes by where the foot is under the body and by how much the body moves, so one that stands still stands as its Skeleton does.
 - **Tucked in the air** (`Leg.Tucks`), at its most when the leg is folded most (`Leg.Fold`).
-- **It rolls later:** a hoof lies flat until the body is 0.4 of the way behind it, not 0.3.
+- **It rolls later,** 0.4 of the way behind, not 0.3, and by a clip only as far as its leg is behind.
 
 **A body tilts about the point over its feet,** not about its first bone, if it has more than two legs. For the hind that is the same place. A horse's first bone is its pelvis: on a slope of 12 degrees its chest would be lifted 8 cm too far off its forelegs [calc].
 
