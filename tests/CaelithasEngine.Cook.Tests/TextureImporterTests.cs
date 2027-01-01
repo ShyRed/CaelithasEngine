@@ -90,6 +90,7 @@ public sealed class TextureImporterTests
     [InlineData("terrain/cliff_n.png", "normal-dx", "normal-dx bc5 flip-green renormalised-box-mips")]
     [InlineData("ui/mask_icon.png", "colour", "colour bc7-srgb box-mips")]
     [InlineData("terrain/rock.png", "colour+even", "colour bc7-srgb box-mips even-copy-0.06")]
+    [InlineData("terrain/mud.png", "colour+even:0.15", "colour bc7-srgb box-mips even-copy-0.15")]
     [InlineData("terrain/rock_nor_gl.png", "normal+even", "normal bc5 renormalised-box-mips even-copy-0.06")]
     public void Settings_SourceNameOrOption_SaysWhatTheTextureHolds(string name, string? option, string expected)
     {

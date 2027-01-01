@@ -19,11 +19,13 @@ A ground texture of 4 m comes back 250 times in a kilometre. Under grass nobody 
 
 ## Even copies
 
-Without hexagons it is the colour's broad places that draw the grid, not the relief: seen from so far that a 4 m repeat is 11 pixels wide, the sample's rock varied by 11.3 % in its colour, most of it in three regular lines, and by 2.8 % in the light on its normals [calc, on the files].
+Without hexagons it is mostly the colour's broad places that draw the grid: seen from so far that a 4 m repeat is 11 pixels wide, the sample's rock varied by 11.3 % in its colour, most of it in three regular lines, and by 2.8 % in the light on its normals [calc, on the files].
 
-So Cook makes an even copy of a colour that asks for one ([asset-cook.md](asset-cook.md#texture-and-ogg-import-slice-9)), and a game loads it where its ground has no hexagons: what is brighter or darker than the rest over more than a sixteenth of the tile comes to the mean. At 11 pixels a repeat both together then vary by 3.3 % in place of 11.7. The sample does so for its three photographs at Low. Nothing more is read while drawing.
+So Cook makes an even copy of a texture that asks for one ([asset-cook.md](asset-cook.md#texture-and-ogg-import-slice-9)), and a game loads it where its ground has no hexagons: what is broader than a width comes to the mean, and what is finer stays. Nothing more is read while drawing. The sample does so at Low for its three photographs.
 
-**It isn't for ground with hexagons:** close up it takes about a third of the contrast, which there hides nothing. So High keeps the full colours.
+- **The width is each texture's own:** the widest at which its line is about as weak as High's. Wider keeps more of the texture near by, and more of its grid. That keeps more than a narrow width at less than full strength does: grassland at 0.15 keeps 12.4 % of its 16.9 % of variation near by with a line of 5.0 %, and at 0.06 and seven tenths 11.4 % with one of 5.7 % [calc].
+- **In the sample** 0.15 for grass, 0.12 for mud, and 0.06 for rock, whose walls are seen whole. There the relief has an even copy too.
+- **Not for ground with hexagons:** it takes contrast near by, which there hides nothing. So High keeps the full textures.
 
 ## Decisions
 

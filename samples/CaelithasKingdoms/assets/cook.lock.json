@@ -257,14 +257,14 @@
       "sha256": "57b8041bfe0d0f01430e4dbaad45e7ddddf0a9fc97317f90dbc51f7b0d9e1b5d",
       "importer": "texture",
       "importerVersion": 2,
-      "settings": "colour bc7-srgb box-mips even-copy-0.06",
-      "key": "1d2fd47fdfbf6f719f1c4949573b59a2",
+      "settings": "colour bc7-srgb box-mips even-copy-0.15",
+      "key": "f465179d6aebb433c5bbd85e2e9797c3",
       "outputs": [
         {
           "name": "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg.even.ktx2",
           "compression": "stored",
-          "length": 1314060,
-          "hash": "b7fb12c176ce25dba0279a3ce0f524df",
+          "length": 1317064,
+          "hash": "8d3a9d81957058c4492d7f702612d94d",
           "info": "Bc7Srgb, 1024 x 1024, 11 levels"
         },
         {
@@ -298,14 +298,14 @@
       "sha256": "df3f135c899f10a3b018738343b222cbc67d13e7c76c5d8da834a3d34c984417",
       "importer": "texture",
       "importerVersion": 2,
-      "settings": "colour bc7-srgb box-mips even-copy-0.06",
-      "key": "ddeadcb11c0bdf86a97916066758a016",
+      "settings": "colour bc7-srgb box-mips even-copy-0.12",
+      "key": "de6d8ab6ce61e3cf6cea700893d890ea",
       "outputs": [
         {
           "name": "terrain/brown-mud/brown_mud_diff_1k.jpg.even.ktx2",
           "compression": "stored",
-          "length": 1080273,
-          "hash": "3d223cf4d679cbd004e504e92d64f749",
+          "length": 1082585,
+          "hash": "891624489c1ab68a540ab10758cb2eac",
           "info": "Bc7Srgb, 1024 x 1024, 11 levels"
         },
         {

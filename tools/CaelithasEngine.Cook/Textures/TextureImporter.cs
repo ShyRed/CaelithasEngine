@@ -41,8 +41,8 @@ public sealed class TextureImporter : IImporter
 
     private const string EvenChoice = "+even";
 
-    // The width is part of the settings, so that another one cooks again.
-    private static readonly string EvenSettings = string.Create(CultureInfo.InvariantCulture, $" even-copy-{TextureMips.EvenWidth}");
+    // In the settings, with the width behind it.
+    private const string EvenSettings = " even-copy-";
 
     /// <inheritdoc/>
     public string Id => "texture";
@@ -101,7 +101,8 @@ public sealed class TextureImporter : IImporter
     /// <remarks>
     /// The choice is the kind a PNG or JPEG holds, whatever its name says: <c>colour</c>, <c>data</c>, <c>normal</c>
     /// (OpenGL style) or <c>normal-dx</c> (DirectX style). Any but data takes <c>+even</c>, as in <c>colour+even</c>,
-    /// for its even copy beside it.
+    /// for its even copy beside it, and the width in tiles from which on it is evened out, as in <c>colour+even:0.15</c>
+    /// (<see cref="TextureMips.EvenWidth"/> unless it says so). The wider, the more of the texture stays, and the more of its grid.
     /// </remarks>
     public string Settings(AssetName source, string choice)
     {
@@ -112,10 +113,23 @@ public sealed class TextureImporter : IImporter
             throw new InvalidDataException("the texture importer takes an option only for a PNG or JPEG.");
         }
 
-        var isEven = choice.EndsWith(EvenChoice, StringComparison.Ordinal);
-        return KindNamed(isEven ? choice[..^EvenChoice.Length] : choice) is { } kind and not TextureKind.Hdr && !(isEven && kind == TextureKind.Data)
-            ? SettingsOf(kind) + (isEven ? EvenSettings : "")
-            : throw new InvalidDataException($"'{choice}' is not a texture kind; use colour, data, normal or normal-dx, and +even behind any but data.");
+        var at = choice.IndexOf(EvenChoice, StringComparison.Ordinal);
+        if (KindNamed(at < 0 ? choice : choice[..at]) is { } kind and not TextureKind.Hdr)
+        {
+            if (at < 0)
+            {
+                return SettingsOf(kind);
+            }
+
+            var behind = choice.AsSpan(at + EvenChoice.Length);
+            var width = TextureMips.EvenWidth;
+            if (kind != TextureKind.Data && (behind.IsEmpty || (behind[0] == ':' && double.TryParse(behind[1..], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out width) && width is > 0 and <= 0.5)))
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"{SettingsOf(kind)}{EvenSettings}{width}");
+            }
+        }
+
+        throw new InvalidDataException($"'{choice}' is not a texture kind; use colour, data, normal or normal-dx, and behind any but data +even, or +even:0.1 with a width over 0 and at most 0.5.");
     }
 
     /// <inheritdoc/>
@@ -135,9 +149,9 @@ public sealed class TextureImporter : IImporter
             var settings = source.Settings.Length > 0 ? source.Settings : Settings(source.Name);
             var kind = KindNamed(settings[..settings.IndexOf(' ')]) ?? throw new ArgumentException($"'{settings}' are not texture settings.", nameof(source));
             ktx2 = Cook(kind, source.Content.Span);
-            if (settings.EndsWith(EvenSettings, StringComparison.Ordinal))
+            if (settings.IndexOf(EvenSettings, StringComparison.Ordinal) is > 0 and var at)
             {
-                var even = Cook(kind, source.Content.Span, TextureMips.EvenWidth);
+                var even = Cook(kind, source.Content.Span, double.Parse(settings.AsSpan(at + EvenSettings.Length), CultureInfo.InvariantCulture));
                 output.Add(AssetName.Parse(source.Name.Value + ".even.ktx2"), even, PackCompression.Stored, Describe(even));
             }
         }
