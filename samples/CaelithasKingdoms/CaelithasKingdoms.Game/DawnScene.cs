@@ -149,6 +149,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private HomeGuard? _guardPlace;
     private TowerGuard? _guard;
     private BenchSeat? _bench;
+
+    // Whether the player is to use what is near in their next step, without the key.
+    private bool _uses;
     private SampleWood? _wood;
 
     // The other world's stones, and what they are for.
@@ -1423,7 +1426,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         var move = input.Value(KingdomsActions.Move);
-        var goes = Bench?.Frame(_player.Feet.Position, _figure.Heading, input.Pressed(KingdomsActions.Interact), (move.X * move.X) + (move.Y * move.Y) > 0.04, seconds);
+        var goes = Bench?.Frame(_player.Feet.Position, _figure.Heading, input.Pressed(KingdomsActions.Interact) || _uses, (move.X * move.X) + (move.Y * move.Y) > 0.04, seconds);
+        _uses = false;
         _player.Frame(
             walker, move, input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
             input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds, goes, SitsLower * (Bench?.Share ?? 0));
@@ -1436,6 +1440,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         UpdateMist(seconds);
         return true;
     }
+
+    // As if the key for using things went down, for a tour while a clip is recorded: between two clips time would go on unseen.
+    public void Use() => _uses = true;
 
     // The bench by the tower's fire while the player is at home.
     private BenchSeat? Bench => IsAtHome ? _bench : null;

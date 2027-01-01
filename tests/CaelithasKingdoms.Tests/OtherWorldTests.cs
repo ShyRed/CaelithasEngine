@@ -206,6 +206,7 @@ public sealed class OtherWorldTests
     [Theory]
     [InlineData("4:go,9:down:15,31:home", 3)]
     [InlineData("0:go", 1)]
+    [InlineData("0.6:use,5.3:use", 2)]
     [InlineData("4:go,3:home", 0)]
     [InlineData("4:down", 0)]
     [InlineData("go", 0)]

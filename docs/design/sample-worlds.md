@@ -22,7 +22,7 @@ The player's way to other planets, and the run steps for looking at generated bo
 - **`--world grey-moon`** asks for a planet of the menu by its name, as if the player had picked it.
 - **`--go`** cuts to the orbit of the one asked for last, once its map is laid out and a landing place is found. There, `--stop` takes `land`, `orbit`, `globe` and a place, `at:<latitude>,<longitude>,<azimuth>[,<height>[,<pitch>[,<minutes after sunrise>]]]`, and `--descend` goes down.
 - **`--home`** cuts back to where the player stood.
-- **`--tour 4:go,9:down:15,31:home`** does these at their seconds while a `--record` or a `--measure` without segments after it runs. `land` cuts to the ground.
+- **`--tour 4:go,9:down:15,31:home`** does these at their seconds while a `--record` or a `--measure` without segments after it runs. `land` cuts to the ground. `use` is the key for using things, such as the bench at home.
 - **`--time hold`** stops Universe Time, so that two runs show a place under the same sun. **`--time 6000`** lets it jump ahead by so many seconds, held or not: 6,000 are five minutes of play.
 
 **Why the home's own Star System:** it has rocky worlds from 6,592 W/m² down to 27, with days of 20.5 hours to locked ones, and they share its sun and stars. Worlds of other stars need a second sun and sky first.
