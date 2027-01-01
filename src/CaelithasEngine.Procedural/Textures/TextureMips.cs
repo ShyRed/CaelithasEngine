@@ -124,21 +124,22 @@ public static class TextureMips
     }
 
     /// <summary>
-    /// Evens out a tiling colour: what is brighter or darker than the rest over about <paramref name="width"/> of the tile
-    /// comes to the tile's mean brightness, and what is finer stays. Hue stays too.
+    /// Evens out a tiling colour or normal map: what is brighter, darker or tilted over about <paramref name="width"/> of the tile
+    /// comes to the tile's mean brightness, or level, and what is finer stays. Hue stays too.
     /// </summary>
     /// <remarks>
-    /// A tile's broad light and dark places are what draws a grid once it repeats many times in view. This takes them out
+    /// A tile's broad light and dark places, and its broad slopes in the light, are what draws a grid once it repeats many times in view. This takes them out
     /// for good, so nothing more is read while drawing. It costs the contrast of anything wider than
     /// <paramref name="width"/>, so a surface whose repeat is hidden in another way, such as by hex tiling, looks better without it
     /// (docs/design/texture-repeat.md). The tile's edges are taken as meeting, as they do when it repeats. Transparent texels
     /// don't count. Exact on every OS, as the rest of the chain.
     /// </remarks>
-    /// <param name="level0">The first level of a <see cref="TextureKind.Colour"/> texture, as <see cref="FromBytes"/> gives it.</param>
+    /// <param name="kind">What the texels hold: colour or normals.</param>
+    /// <param name="level0">The first level, as <see cref="FromBytes"/> gives it.</param>
     /// <param name="width">How wide the finest thing is that is evened out, in tiles: <see cref="EvenWidth"/> unless there is a reason.</param>
-    /// <exception cref="ArgumentException">The level isn't colour.</exception>
+    /// <exception cref="ArgumentException">Another kind, of which nobody sees light and dark.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The width isn't over 0 and at most half a tile.</exception>
-    public static MipLevel Even(MipLevel level0, double width = EvenWidth)
+    public static MipLevel Even(TextureKind kind, MipLevel level0, double width = EvenWidth)
     {
         ArgumentNullException.ThrowIfNull(level0);
         if (!(width > 0 && width <= 0.5))
@@ -146,9 +147,14 @@ public static class TextureMips
             throw new ArgumentOutOfRangeException(nameof(width), width, "A width is a share of the tile, over 0 and at most 0.5.");
         }
 
-        if (level0.Straight is null)
+        if (IsNormal(kind))
         {
-            throw new ArgumentException("Only colour is evened out.", nameof(level0));
+            return Level(level0, width);
+        }
+
+        if (kind != TextureKind.Colour)
+        {
+            throw new ArgumentException($"Only colour and normals are evened out, not {kind}.", nameof(kind));
         }
 
         // Light and alpha apart, so that what is transparent weighs nothing.
@@ -178,7 +184,7 @@ public static class TextureMips
             for (var c = 0; c < 3; c++)
             {
                 even[(t * 4) + c] = Math.Min(texels[(t * 4) + c] * factor, texels[(t * 4) + 3]);
-                straight[(t * 4) + c] = Math.Min(level0.Straight[(t * 4) + c] * factor, 1f);
+                straight[(t * 4) + c] = Math.Min(level0.Straight![(t * 4) + c] * factor, 1f);
             }
 
             even[(t * 4) + 3] = texels[(t * 4) + 3];
@@ -310,6 +316,29 @@ public static class TextureMips
         }
 
         return level with { Texels = texels };
+    }
+
+    // Normals less their own broad tilt.
+    private static MipLevel Level(MipLevel level0, double width)
+    {
+        var (texels, count) = ((float[])level0.Texels.Clone(), level0.Width * level0.Height);
+        var (x, y) = (new double[count], new double[count]);
+        for (var t = 0; t < count; t++)
+        {
+            (x[t], y[t]) = (texels[t * 4], texels[(t * 4) + 1]);
+        }
+
+        Blur(x, level0.Width, level0.Height, width);
+        Blur(y, level0.Width, level0.Height, width);
+        for (var t = 0; t < count; t++)
+        {
+            texels[t * 4] -= (float)x[t];
+            texels[(t * 4) + 1] -= (float)y[t];
+        }
+
+        var level = new MipLevel(level0.Width, level0.Height, texels);
+        Normalise(level);
+        return level;
     }
 
     // Three box filters in each direction, near a Gaussian whose standard deviation is half the width. The sides meet.

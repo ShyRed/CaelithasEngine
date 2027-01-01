@@ -2,6 +2,7 @@
   "options": {
     "terrain/aerial-grass-rock/aerial_grass_rock_diff_1k.jpg": "colour+even",
     "terrain/brown-mud/brown_mud_diff_1k.jpg": "colour+even",
-    "terrain/rock-face/rock_face_diff_1k.jpg": "colour+even"
+    "terrain/rock-face/rock_face_diff_1k.jpg": "colour+even",
+    "terrain/rock-face/rock_face_nor_gl_1k.jpg": "normal+even"
   }
 }

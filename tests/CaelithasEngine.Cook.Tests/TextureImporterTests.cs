@@ -90,6 +90,7 @@ public sealed class TextureImporterTests
     [InlineData("terrain/cliff_n.png", "normal-dx", "normal-dx bc5 flip-green renormalised-box-mips")]
     [InlineData("ui/mask_icon.png", "colour", "colour bc7-srgb box-mips")]
     [InlineData("terrain/rock.png", "colour+even", "colour bc7-srgb box-mips even-copy-0.06")]
+    [InlineData("terrain/rock_nor_gl.png", "normal+even", "normal bc5 renormalised-box-mips even-copy-0.06")]
     public void Settings_SourceNameOrOption_SaysWhatTheTextureHolds(string name, string? option, string expected)
     {
         var importer = new TextureImporter();
@@ -113,13 +114,25 @@ public sealed class TextureImporterTests
         }
 
         var level0 = TextureMips.FromBytes(TextureKind.Colour, Size, Size, rgba);
-        var even = TextureMips.Even(level0);
+        var even = TextureMips.Even(TextureKind.Colour, level0);
 
         var (broadBefore, fineBefore, meanBefore) = Variation(level0);
         var (broad, fine, mean) = Variation(even);
         Assert.InRange(broad, 0, broadBefore / 20);
         Assert.InRange(fine, fineBefore * 0.9, fineBefore * 1.3);
         Assert.InRange(mean, meanBefore * 0.97, meanBefore * 1.03);
+
+        // A normal map's broad slope goes likewise.
+        for (var t = 0; t < Size * Size; t++)
+        {
+            (rgba[t * 4], rgba[(t * 4) + 1], rgba[(t * 4) + 2]) = ((byte)(128 + (40 * Math.Sin(Math.Tau * (t % Size) / Size)) + ((t & 1) == 0 ? 20 : -20)), 128, 240);
+        }
+
+        var normals = TextureMips.FromBytes(TextureKind.Normal, Size, Size, rgba);
+        var (slope, grain, _) = Variation(normals);
+        var (left, kept, _) = Variation(TextureMips.Even(TextureKind.Normal, normals));
+        Assert.InRange(left, 0, slope / 20);
+        Assert.InRange(kept, grain * 0.9, grain * 1.1);
 
         var (plain, both) = (new ImportOutput(), new ImportOutput());
         var (importer, name) = (new TextureImporter(), AssetName.Parse("terrain/colour_64.png"));

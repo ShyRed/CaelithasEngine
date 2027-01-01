@@ -20,8 +20,8 @@ namespace CaelithasEngine.Cook.Textures;
 /// BC6H. Every step gives the same bytes on Windows and Linux (docs/design/asset-cook.md).
 /// </para>
 /// <para>
-/// A colour texture that asks for it (<c>colour+even</c> in <c>cook.settings.json</c>) cooks to a second one as well,
-/// <c>&lt;name&gt;.even.ktx2</c>, without its broad light and dark places (<see cref="TextureMips.Even"/>): for ground that is
+/// A colour or normal map that asks for it (<c>colour+even</c>, <c>normal+even</c> in <c>cook.settings.json</c>) cooks to a second one as well,
+/// <c>&lt;name&gt;.even.ktx2</c>, without its broad light and dark places or slopes (<see cref="TextureMips.Even"/>): for ground that is
 /// drawn without hex tiling, where those draw a grid.
 /// </para>
 /// <para>Bump <see cref="Version"/> with any change to the output, including a new caelithas_texenc.</para>
@@ -39,7 +39,7 @@ public sealed class TextureImporter : IImporter
         "gloss", "glossiness", "smoothness",
     ];
 
-    private const string EvenChoice = "colour+even";
+    private const string EvenChoice = "+even";
 
     // The width is part of the settings, so that another one cooks again.
     private static readonly string EvenSettings = string.Create(CultureInfo.InvariantCulture, $" even-copy-{TextureMips.EvenWidth}");
@@ -100,7 +100,8 @@ public sealed class TextureImporter : IImporter
     /// <inheritdoc/>
     /// <remarks>
     /// The choice is the kind a PNG or JPEG holds, whatever its name says: <c>colour</c>, <c>data</c>, <c>normal</c>
-    /// (OpenGL style) or <c>normal-dx</c> (DirectX style). <c>colour+even</c> is colour with its even copy beside it.
+    /// (OpenGL style) or <c>normal-dx</c> (DirectX style). Any but data takes <c>+even</c>, as in <c>colour+even</c>,
+    /// for its even copy beside it.
     /// </remarks>
     public string Settings(AssetName source, string choice)
     {
@@ -111,14 +112,10 @@ public sealed class TextureImporter : IImporter
             throw new InvalidDataException("the texture importer takes an option only for a PNG or JPEG.");
         }
 
-        if (choice == EvenChoice)
-        {
-            return SettingsOf(TextureKind.Colour) + EvenSettings;
-        }
-
-        return KindNamed(choice) is { } kind and not TextureKind.Hdr
-            ? SettingsOf(kind)
-            : throw new InvalidDataException($"'{choice}' is not a texture kind; use colour, colour+even, data, normal or normal-dx.");
+        var isEven = choice.EndsWith(EvenChoice, StringComparison.Ordinal);
+        return KindNamed(isEven ? choice[..^EvenChoice.Length] : choice) is { } kind and not TextureKind.Hdr && !(isEven && kind == TextureKind.Data)
+            ? SettingsOf(kind) + (isEven ? EvenSettings : "")
+            : throw new InvalidDataException($"'{choice}' is not a texture kind; use colour, data, normal or normal-dx, and +even behind any but data.");
     }
 
     /// <inheritdoc/>
@@ -136,10 +133,11 @@ public sealed class TextureImporter : IImporter
         else
         {
             var settings = source.Settings.Length > 0 ? source.Settings : Settings(source.Name);
-            ktx2 = Cook(KindNamed(settings[..settings.IndexOf(' ')]) ?? throw new ArgumentException($"'{settings}' are not texture settings.", nameof(source)), source.Content.Span);
+            var kind = KindNamed(settings[..settings.IndexOf(' ')]) ?? throw new ArgumentException($"'{settings}' are not texture settings.", nameof(source));
+            ktx2 = Cook(kind, source.Content.Span);
             if (settings.EndsWith(EvenSettings, StringComparison.Ordinal))
             {
-                var even = Cook(TextureKind.Colour, source.Content.Span, TextureMips.EvenWidth);
+                var even = Cook(kind, source.Content.Span, TextureMips.EvenWidth);
                 output.Add(AssetName.Parse(source.Name.Value + ".even.ktx2"), even, PackCompression.Stored, Describe(even));
             }
         }
@@ -170,7 +168,7 @@ public sealed class TextureImporter : IImporter
     /// <remarks>Level 0 keeps the image's own texels, the colour of transparent ones included; only normal maps are renormalised.</remarks>
     /// <param name="kind">What the image holds.</param>
     /// <param name="image">A PNG, JPEG or Radiance HDR file.</param>
-    /// <param name="evenWidth">For colour only: evens it out first, as <see cref="TextureMips.Even"/> says.</param>
+    /// <param name="evenWidth">For colour and normals: evens them out first, as <see cref="TextureMips.Even"/> says.</param>
     /// <exception cref="InvalidDataException">
     /// stb_image can't read the image, an HDR kind was given an LDR image, or a side is over <see cref="Ktx2File.MaxDimension"/>.
     /// </exception>
@@ -193,7 +191,7 @@ public sealed class TextureImporter : IImporter
         using var ldr = new StbBytes(Stb.LoadFromMemory(image, 4));
         CheckSize(ldr.Image.Width, ldr.Image.Height);
         var level0 = TextureMips.FromBytes(kind, ldr.Image.Width, ldr.Image.Height, ldr.Image.AsSpan());
-        var levels = TextureMips.Chain(kind, evenWidth is { } width ? TextureMips.Even(level0, width) : level0);
+        var levels = TextureMips.Chain(kind, evenWidth is { } width ? TextureMips.Even(kind, level0, width) : level0);
         var blocks = new List<byte[]>(levels.Count);
         for (var i = 0; i < levels.Count; i++)
         {

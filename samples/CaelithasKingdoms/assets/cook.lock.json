@@ -363,9 +363,16 @@
       "sha256": "e2682e1286c8b6aca7e01ba7b8fe1726cb6606042b9ee70d097aa67470d410ef",
       "importer": "texture",
       "importerVersion": 2,
-      "settings": "normal bc5 renormalised-box-mips",
-      "key": "6d27f8815b45e982999364960ae733b9",
+      "settings": "normal bc5 renormalised-box-mips even-copy-0.06",
+      "key": "f78365e96cb82c0b7f028ffa130b3354",
       "outputs": [
+        {
+          "name": "terrain/rock-face/rock_face_nor_gl_1k.jpg.even.ktx2",
+          "compression": "stored",
+          "length": 1377451,
+          "hash": "b0b4cd0e954631277809182266d22700",
+          "info": "Bc5Unorm, 1024 x 1024, 11 levels"
+        },
         {
           "name": "terrain/rock-face/rock_face_nor_gl_1k.jpg.ktx2",
           "compression": "stored",
