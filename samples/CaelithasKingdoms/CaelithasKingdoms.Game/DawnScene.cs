@@ -81,6 +81,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // Higher than this the player flies or looks down from somewhere, and has no body.
     private const double TallestEye = 2.5;
+
+    // How far the eyes come down as the player sits on the bench, in metres: as far as their hips.
+    private const double SitsLower = 0.5;
     private const long Minute = 60_000_000;
 
     // The sun at the home, as an Atmosphere has it unless set.
@@ -158,6 +161,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private readonly bool _hasGuard;
     private HomeGuard? _guardPlace;
     private TowerGuard? _guard;
+    private BenchSeat? _bench;
+
+    // Whether the player is to use what is near in their next step, without the key.
+    private bool _uses;
     private SampleWood? _wood;
 
     // The other world's stones, and what they are for.
@@ -474,6 +481,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _structures.Add(_wallPlace);
             _structures.Add(_towerPlace);
             _structures.Hang(_towerPlace, HomeBanner.Sample);
+            // Their body goes on standing before the bench while they sit: it holds the place they get up to, however near the fire lies.
+            _bench = new BenchSeat(_towerPlace.Bench, world.Ground, (at, _) => _player.HasRoom(at) || (at - _player.Feet.Position).Length() < 0.2);
             _guard = _guardPlace is { } place ? new TowerGuard(_game, _clothes, _body, place, world.Ground) : null;
         }
 
@@ -572,6 +581,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _player.Leave();
         _figure.Hide();
         IsOnFoot = false;
+        _bench = null;
         _forest?.Dispose();
         _structures?.Dispose();
         _guard?.Dispose();
@@ -1498,14 +1508,17 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             return false;
         }
 
+        var move = input.Value(KingdomsActions.Move);
+        var goes = Bench?.Frame(_player.Feet.Position, _figure.Heading, input.Pressed(KingdomsActions.Interact) || _uses, (move.X * move.X) + (move.Y * move.Y) > 0.04, seconds);
+        _uses = false;
         if (IsAtHome)
         {
             Ride?.Steer(_player, _world!.Point, _world.Ground);
         }
 
         _player.Frame(
-            walker, input.Value(KingdomsActions.Move), input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
-            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds);
+            walker, move, input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
+            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds, goes, SitsLower * (Bench?.Share ?? 0));
         (_velocity, _turn, _ground) = (_player.Velocity, default, walker.StandHeight);
         if (_player.Stepped > 0)
         {
@@ -1515,6 +1528,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         UpdateMist(seconds);
         return true;
     }
+
+    // As if the key for using things went down, for a tour while a clip is recorded: between two clips time would go on unseen.
+    public void Use() => _uses = true;
+
+    // The bench by the tower's fire while the player is at home.
+    private BenchSeat? Bench => IsAtHome ? _bench : null;
 
     // The player's key between their eyes and behind, and their wheel. The settings keep both for the next start.
     private void SwitchView(PlayerInput input)
@@ -1545,9 +1564,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             _view.Camera = ride.Watch is null ? _view.Camera : ride.Camera;
         }
 
-        if (behind is { HidesBody: false })
+        var bench = IsOnFoot && Bench is { } near && (near.IsBusy || near.IsNear(_player.Feet.Position)) ? near : null;
+        if (behind is { HidesBody: false } || bench is not null)
         {
-            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds);
+            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds, bench, isSeen: behind is { HidesBody: false });
         }
         else
         {
