@@ -27,6 +27,17 @@ public sealed partial record HairPlan
                 Core = 0.85f,
             },
             .. Fetlocks("hind leg", 8.4f, 10.4f, 11), .. Fetlocks("foreleg", 8.3f, 10.2f, 11),
+            // What of the mane falls to her left. It begins under the mane, a little to the right of the crest, so that no root shows: short hair all along, and longer strands among it. Last, as a tuft's own chance hangs on its place here.
+            new("mane")
+            {
+                From = 0.1f, To = 5.9f, Around = 0.06f, Width = 0.08f, Length = 0.06f, MiddleLength = 0.1f, EndLength = 0.085f, Strips = 130, StripWidth = 0.019f, Layers = 1, Rise = 0.02f, Falls = 0.78f, Side = 1,
+                Uneven = 0.5f, UnevenWidth = 0.6f, Wave = 0.03f, Root = Flaxen, Tip = Pale,
+            },
+            new("mane")
+            {
+                From = 0.3f, To = 5.7f, Around = 0.06f, Width = 0.08f, Length = 0.14f, MiddleLength = 0.22f, EndLength = 0.13f, Strips = 34, StripWidth = 0.016f, Layers = 2, Rise = 0.02f, Falls = 0.78f, Side = 1,
+                Locks = 12, Uneven = 0.5f, UnevenWidth = 0.5f, Wave = 0.035f, Root = Flaxen, Tip = Pale,
+            },
         ],
     };
 

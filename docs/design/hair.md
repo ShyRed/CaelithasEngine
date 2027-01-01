@@ -33,6 +33,7 @@ The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided`, `Foliage`, 
 | Roofed | What grows higher up lies over what begins below it | In any other order roots showed on top of other hair as small rectangles |
 | Strips run side by side | All strips of a tuft have their rows as far from where the hair parts, closer together at the root, and lie off the skin by metres, not by a share of their length | Straight pieces of unlike length cut through each other on a round neck and showed as torn steps. It also takes a tenth fewer triangles |
 | Nothing is lifted | A strip that an ear or a horn would lift isn't grown | It lay over the ear like a ribbon |
+| A mane that falls to one side has short hair on the other | Two tufts without chains, short hair and longer strands among it, that begin under the mane beyond the crest | The smooth core beneath showed there as a grey ridge, and strips that began on this side as a row of roof tiles |
 | What falls to one side grows on that side | Not across the whole crest | From the far side it climbed over the crest in loops |
 | Lit as the shape it lies on | Normals mix the strip's own with the skin's | Each strip lit as a card, a mane looks like a stack of paper |
 | Core | What the plan already shapes as hair, a tail or a cropped mane, is drawn thinner beneath (`HairTuft.Core`) | It closes the gaps between strips |
@@ -54,7 +55,7 @@ By the same chains as everything else ([swinging-chains.md](swinging-chains.md))
 
 ## Quality
 
-A horse's hair has 7,500, 2,600, 760 and 240 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by, with the same chains. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
+A horse's hair has 8,400, 3,200, 890 and 290 triangles in its four Detail Levels, with fewer and wider strips from level to level. Low draws the coarser ones from nearer by, with the same chains. For Ultra `HairRecipe.Fineness` gives up to twice as many strips, each half as wide.
 
 ## Cost
 
