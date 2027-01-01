@@ -13,7 +13,7 @@ public sealed class IslandGroundTests
     // no more than is said, or an island would be left out or drawn as a lump.
     [Theory]
     [InlineData("even", 6_371_000, false)]
-    [InlineData("high among low", 6_371_000, false)]
+    [InlineData("high among low", 6_371_000, false, Traits = ["Category", "Slow"])]
     [InlineData("clumps", 1_000_000, false)]
     [InlineData("high among low", 6_371_000, true)]
     [InlineData("skerries", 6_371_000, true, Traits = ["Category", "Slow"])]
@@ -26,7 +26,7 @@ public sealed class IslandGroundTests
         var recipe = plain with { Landforms = new Landforms { Pins = [pin], Islands = shape } };
         var middle = PlaceOf(pin);
         using var launch = new BodyRegionsTests.Launch();
-        var (surface, bare) = (Ground(recipe, middle), Ground(plain, middle));
+        var (surface, bare) = (Ground(recipe, 0), Ground(plain, 12));
 
         // Over some hundred kilometres, where the archipelago is whole.
         var heights = Enumerable.Range(0, 20_000).Select(k => surface(NodeAt(12)).Sample(Beside(k * 2.399963, 120_000 * size * Math.Sqrt(k / 20_000.0))).Height).ToArray();
@@ -164,7 +164,8 @@ public sealed class IslandGroundTests
             double3 At(double3 at) => Unit(at) * (radius + ground.Sample(Unit(at)).Height);
         }
 
-        Func<NodeId, ISurface> Ground(BodyRecipe body, double3 around)
+        // least: the largest Node that is asked for, as a small one needs fewer of the regions around.
+        Func<NodeId, ISurface> Ground(BodyRecipe body, int least)
         {
             var map = SharedBodies.Bake(body);
             if (!hasRivers)
@@ -174,8 +175,8 @@ public sealed class IslandGroundTests
             }
 
             var regions = launch.Regions.Of(body, map, 1);
-            var home = regions.Cut.NodeOf(regions.Cut.RegionOf(CubeSphere.NodeAt(around, 12)));
-            launch.UntilExact(regions, home);
+            var home = regions.Cut.NodeOf(regions.Cut.RegionOf(NodeAt(12)));
+            launch.UntilExact(regions, least > home.Level ? NodeAt(least) : home);
             return node => regions.TryGround(node.Level < home.Level ? home : node, out var exact) ? exact : throw new InvalidOperationException($"{node} has no ground.");
         }
     }

@@ -17,7 +17,7 @@ public sealed class RegionErosionTests
     [Theory]
     [InlineData("Earth's size")]
     [InlineData("high relief")]
-    [InlineData("the smallest")]
+    [InlineData("the smallest", Traits = ["Category", "Slow"])]
     public void Rivers_OnNeighbouringRegions_ShapeTheLand_AndFitTogether(string world)
     {
         var recipe = world switch
