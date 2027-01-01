@@ -1,5 +1,4 @@
 using System.Numerics;
-using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Meshes;
@@ -270,18 +269,20 @@ public sealed class AnimalGeneratorTests
         var made = new AnimalEyeGenerator().Generate(new AnimalEyeRecipe(recipe, eyes), context).Levels[0];
         Assert.All(made.Weights.ToArray(), weights => Assert.Equal((head, BoneWeights.Whole), weights[0]));
         var (radius, ball) = (eyes.Radius * height, made.Submeshes[(int)AnimalEyeGenerator.Ball]);
-        var (highest, top) = (0f, default(MeshFileVertex));
+        var highest = 0f;
         for (var i = 0; i < made.Indices.Length; i++)
         {
             var out1 = Off(made.Vertices[(int)made.Indices[i]].Position);
             var isBall = i < ball.IndexCount;
-            (highest, top) = isBall && out1 > highest ? (out1, made.Vertices[(int)made.Indices[i]]) : (highest, top);
+            highest = isBall ? Math.Max(highest, out1) : highest;
             Assert.True(isBall || out1 < 0.6f * radius, $"A lid stands {out1 * 1000:F1} mm out of the skin.");
         }
 
         Assert.InRange(highest, 0.1f * radius, 0.6f * radius);
 
         // The skin leaves the ball free: none of it stands before it in the almond where the lids are open, which lies lower ahead.
+        var dry = new AnimalEyeGenerator().Generate(new AnimalEyeRecipe(recipe, eyes with { Wet = 0 }), context).Levels[0];
+        var top = Enumerable.Range(0, (int)dry.Submeshes[(int)AnimalEyeGenerator.Ball].IndexCount).Select(i => dry.Vertices[(int)dry.Indices[i]]).MaxBy(vertex => Off(vertex.Position));
         var centre = top.Position - (radius * top.Normal);
         var level = Vector3.Normalize(new Vector3(-Math.Sign(centre.X) * MathF.Sin(eyes.Forward), 0, MathF.Cos(eyes.Forward)));
         var along = (level * MathF.Cos(eyes.Tilt)) - (Vector3.UnitY * MathF.Sin(eyes.Tilt));
