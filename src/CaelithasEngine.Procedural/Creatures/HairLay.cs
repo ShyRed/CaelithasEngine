@@ -215,7 +215,7 @@ internal sealed class HairLay
 
         // As tiles on a roof: what grows higher up lies over what begins below it, so no root shows on top of other hair.
         var gap = Off + (Layer * tuft.Layers * (1 - (side == 0 ? way : beside)));
-        var all = Math.Max((int)MathF.Round(Math.Clamp(5 + (15 * patch.Longest), 4, MostRows) * rows), 2);
+        var all = Math.Max((int)MathF.Round(Math.Clamp(1 + (26 * patch.Longest), 4, MostRows) * rows), 2);
         var (path, outs) = (new Vector3[(all * Fine) + 1], new Vector3[(all * Fine) + 1]);
         if (!Fall(patch, way, around, length, new Fallen(gap, side, sway), path, outs))
         {
@@ -237,7 +237,7 @@ internal sealed class HairLay
         }
 
         downs[++most] = length;
-        var (half, tone) = (0.5f * tuft.StripWidth * _height * wider, 1 + (0.07f * Even(own, 5)));
+        var (half, tone) = (0.5f * tuft.StripWidth * (1 + (tuft.UnevenWidth * Even(own, 8))) * _height * wider, 1 + (0.07f * Even(own, 5)));
         var (left, wide) = (own.At(6).ToUnitSingle(), 2 * half * HairGenerator.TilesPerMetre / wider);
         // A lock waves as one, each of its strips a little before or after the others.
         var beat = locks.Length > 0 ? patch.Seed.At((ulong)Math.Min((int)(way * locks.Length), locks.Length - 1) + 2_000_000).ToUnitSingle() + (0.12f * Even(own, 7)) : own.At(7).ToUnitSingle();
