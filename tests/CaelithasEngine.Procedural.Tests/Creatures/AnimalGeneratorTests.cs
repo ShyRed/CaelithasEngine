@@ -1,4 +1,5 @@
 using System.Numerics;
+using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Procedural.Meshes;
@@ -248,6 +249,98 @@ public sealed class AnimalGeneratorTests
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{limb}: {squeezed:F1} cm² of skin squeezed to about a third or less");
         Assert.InRange(squeezed, 0, most);
+    }
+
+    // Eyes fit any animal by three numbers: on a horse and on a hind the ball stands a little out of the skin, and the lids end in it all round, so no edge shows. Nothing of them hangs on another bone than the head's.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("horse", 1.5f)]
+    [InlineData("hind", 1.05f)]
+    public void Eyes_sit_in_the_skin(string kind, float height)
+    {
+        var eyes = kind == "horse" ? AnimalEyes.Horse : AnimalEyes.RedDeer;
+        var recipe = AnimalRecipe.From(Plan(kind), height, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
+        var context = new GenContext(new GenScratch(64 << 20));
+        var head = new AnimalGenerator().Generate(recipe, context).Skeleton.Head;
+        var body = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe) { Fineness = 1.6f, Eyes = eyes }, context).Levels[0];
+
+        // What the lids lie on: the same head without the socket and without the bump that stands for an eye.
+        var blind = recipe with { Plan = recipe.Plan with { Parts = [.. recipe.Plan.Parts.Where(part => part.Name != eyes.Part)] } };
+        var skin = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(blind) { Fineness = 1.6f }, context).Levels[0];
+        var made = new AnimalEyeGenerator().Generate(new AnimalEyeRecipe(recipe, eyes), context).Levels[0];
+        Assert.All(made.Weights.ToArray(), weights => Assert.Equal((head, BoneWeights.Whole), weights[0]));
+        var (radius, ball) = (eyes.Radius * height, made.Submeshes[(int)AnimalEyeGenerator.Ball]);
+        var (highest, top) = (0f, default(MeshFileVertex));
+        for (var i = 0; i < made.Indices.Length; i++)
+        {
+            var out1 = Off(made.Vertices[(int)made.Indices[i]].Position);
+            var isBall = i < ball.IndexCount;
+            (highest, top) = isBall && out1 > highest ? (out1, made.Vertices[(int)made.Indices[i]]) : (highest, top);
+            Assert.True(isBall || out1 < 0.6f * radius, $"A lid stands {out1 * 1000:F1} mm out of the skin.");
+        }
+
+        Assert.InRange(highest, 0.1f * radius, 0.6f * radius);
+
+        // The skin leaves the ball free: none of it stands before it in the almond where the lids are open, which lies lower ahead.
+        var centre = top.Position - (radius * top.Normal);
+        var level = Vector3.Normalize(new Vector3(-Math.Sign(centre.X) * MathF.Sin(eyes.Forward), 0, MathF.Cos(eyes.Forward)));
+        var along = (level * MathF.Cos(eyes.Tilt)) - (Vector3.UnitY * MathF.Sin(eyes.Tilt));
+        var across = (level * MathF.Sin(eyes.Tilt)) + (Vector3.UnitY * MathF.Cos(eyes.Tilt));
+        var before = 0;
+        for (var t = 0; t < body.Indices.Length; t += 3)
+        {
+            var (p, q, r) = (body.Vertices[(int)body.Indices[t]].Position, body.Vertices[(int)body.Indices[t + 1]].Position, body.Vertices[(int)body.Indices[t + 2]].Position);
+            for (var i = 0; i < 64 && Vector3.Distance(p, centre) < 4 * radius; i++)
+            {
+                var (u, v) = ((i % 8) / 7f, i / 8 / 7f);
+                var at = (Vector3.Lerp(p, Vector3.Lerp(q, r, u), v) - centre) / radius;
+                var (a, b) = (Vector3.Dot(at, along) / eyes.Opening, Vector3.Dot(at, across) / (Vector3.Dot(at, across) > 0 ? eyes.Above : eyes.Below));
+                before += at.Length() > 1 && Vector3.Dot(at, top.Normal) > 0 && (a * a) + (b * b) < 1 ? 1 : 0;
+            }
+        }
+
+        Assert.Equal(0, before);
+        var ends = made.Vertices.ToArray().Where(static vertex => vertex.TexCoord0.Y > 0.0999f).Skip(1).Select(vertex => Off(vertex.Position)).ToArray();
+        TestContext.Current.TestOutputHelper?.WriteLine($"{kind}: the ball stands {highest * 1000:F1} mm out, the lids end {ends.Min() * 1000:F1} to {ends.Max() * 1000:F1} mm off the skin");
+
+        // How far a place is outside the skin, by the nearest of its triangles' corners.
+        float Off(Vector3 at)
+        {
+            var (best, far) = (0, float.MaxValue);
+            for (var v = 0; v < skin.Vertices.Length; v++)
+            {
+                var d = Vector3.DistanceSquared(at, skin.Vertices[v].Position);
+                (best, far) = d < far ? (v, d) : (best, far);
+            }
+
+            return Vector3.Dot(at - skin.Vertices[best].Position, skin.Vertices[best].Normal);
+        }
+    }
+
+    // A horse's ears are open and her nostrils are holes, on a mesh fine enough to hold their walls. On a coarser one they are closed, and it is made all the same.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Ears_and_nostrils_are_hollow_where_the_mesh_can_hold_them()
+    {
+        var plan = AnimalPlan.BlackForestHorse;
+        var filled = plan with { Parts = [.. plan.Parts.Select(static part => part with { Hollows = [] })] };
+        var (fine, coarse) = (Volume(filled, 1.6f) - Volume(plan, 1.6f), Volume(filled, 1) - Volume(plan, 1));
+        TestContext.Current.TestOutputHelper?.WriteLine($"{fine:F0} cm³ are hollow, {coarse:F0} on a coarse mesh");
+        Assert.InRange(fine, 60, 300);
+        Assert.Equal(0, coarse);
+
+        static double Volume(AnimalPlan plan, float fineness)
+        {
+            var recipe = AnimalRecipe.From(plan, 1.5f, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
+            var mesh = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe) { Fineness = fineness }, new GenContext(new GenScratch(64 << 20))).Levels[0];
+            var volume = 0.0;
+            for (var i = 0; i < mesh.Indices.Length; i += 3)
+            {
+                volume += Vector3.Dot(mesh.Vertices[(int)mesh.Indices[i]].Position, Vector3.Cross(mesh.Vertices[(int)mesh.Indices[i + 1]].Position, mesh.Vertices[(int)mesh.Indices[i + 2]].Position)) / 6;
+            }
+
+            return volume * 1e6;
+        }
     }
 
     // A plan with more bones than a body has room for is refused for that, and at once: the mesh is never begun.

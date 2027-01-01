@@ -142,6 +142,9 @@ public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Secti
     /// <summary>Whether it ends flat, as a hoof does, and not round, as a snout.</summary>
     public bool EndsFlat { get; init; }
 
+    /// <summary>What is hollow in it, such as an ear or a nostril: forms that are taken away from it and from all it grows on. None by default. For looks alone.</summary>
+    public ImmutableArray<AnimalHollow> Hollows { get; init; } = [];
+
     /// <summary>Where it lies along the part it grows from, if it bends with that all along, as a mane or a comb of spikes does. For a part without joints; by default such a part moves with one bone, as an eye does.</summary>
     public AnimalCrest? Crest { get; init; }
 
@@ -157,12 +160,7 @@ public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Secti
         writer.Write(Sections.Length);
         foreach (var section in Sections)
         {
-            writer.Write(section.UpperAhead);
-            writer.Write(section.UpperUp);
-            writer.Write(section.LowerAhead);
-            writer.Write(section.LowerUp);
-            writer.Write(section.Wide);
-            writer.Write(section.Side);
+            section.Write(ref writer);
         }
 
         writer.Write(Joints.Length);
@@ -201,6 +199,12 @@ public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Secti
             }
         }
 
+        writer.Write(Hollows.Length);
+        foreach (var hollow in Hollows)
+        {
+            hollow.Write(ref writer);
+        }
+
         writer.Write(Crest is not null);
         if (Crest is { } crest)
         {
@@ -214,6 +218,27 @@ public sealed record AnimalPart(string Name, ImmutableArray<AnimalSection> Secti
             writer.Write(loose.PullBack);
             writer.Write(loose.Drag);
         }
+    }
+}
+
+/// <summary>A hollow in an <see cref="AnimalPart"/>, as a loft through cross-sections like the part itself. It may stick out of the skin where it opens.</summary>
+/// <remarks>What it leaves of the part has to be two cells of the mesh thick, about 2 cm on a horse at a fineness of 1.6; thinner walls are refused.</remarks>
+/// <param name="Sections">Its cross-sections, two at least.</param>
+/// <param name="Blend">How round its edge is, as a share of the shoulder height.</param>
+/// <param name="Fineness">How fine a mesh must be to hold its walls (<see cref="AnimalMeshRecipe.Fineness"/>): a coarser one is made without it.</param>
+[GameplayOutput]
+public sealed record AnimalHollow(ImmutableArray<AnimalSection> Sections, float Blend = 0.004f, float Fineness = 1)
+{
+    internal void Write(ref RecipeWriter writer)
+    {
+        writer.Write(Sections.Length);
+        foreach (var section in Sections)
+        {
+            section.Write(ref writer);
+        }
+
+        writer.Write(Blend);
+        writer.Write(Fineness);
     }
 }
 
@@ -237,7 +262,18 @@ public readonly record struct AnimalCrest(float From, float To);
 /// <param name="Wide">Half its width.</param>
 /// <param name="Side">How far to the left its middle is.</param>
 [GameplayOutput]
-public readonly record struct AnimalSection(float UpperAhead, float UpperUp, float LowerAhead, float LowerUp, float Wide, float Side = 0);
+public readonly record struct AnimalSection(float UpperAhead, float UpperUp, float LowerAhead, float LowerUp, float Wide, float Side = 0)
+{
+    internal void Write(ref RecipeWriter writer)
+    {
+        writer.Write(UpperAhead);
+        writer.Write(UpperUp);
+        writer.Write(LowerAhead);
+        writer.Write(LowerUp);
+        writer.Write(Wide);
+        writer.Write(Side);
+    }
+}
 
 /// <summary>Where a bone of an <see cref="AnimalPart"/> begins.</summary>
 /// <param name="Ahead">How far ahead.</param>

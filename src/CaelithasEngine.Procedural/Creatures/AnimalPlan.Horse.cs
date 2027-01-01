@@ -46,9 +46,19 @@ public sealed partial record AnimalPlan
             new("ear", [
                 new(0.72f, 1.07f, 0.688f, 1.07f, 0.016f, 0.03f), new(0.729f, 1.115f, 0.677f, 1.111f, 0.025f, 0.042f), new(0.728f, 1.147f, 0.68f, 1.144f, 0.022f, 0.05f),
                 new(0.721f, 1.172f, 0.692f, 1.171f, 0.014f, 0.054f), new(0.717f, 1.187f, 0.697f, 1.187f, 0.0099f, 0.055f),
-            ], [new(0.705f, 1.1f, 0.036f, 0.6f)]) { Onto = 2, Blend = 0.012f, Reach = 0.05f, IsPaired = true, Loose = new(PullBack: 7, Drag: 15) },
+            ], [new(0.705f, 1.1f, 0.036f, 0.6f)]) { Onto = 2, Blend = 0.012f, Reach = 0.05f, IsPaired = true, Loose = new(PullBack: 7, Drag: 15),
+
+                // Open ahead and a little outwards, like a rolled leaf.
+                Hollows = [new([
+                    new(0.745f, 1.095f, 0.71f, 1.094f, 0.007f, 0.037f), new(0.752f, 1.113f, 0.7f, 1.111f, 0.0115f, 0.042f), new(0.752f, 1.133f, 0.7f, 1.131f, 0.01f, 0.046f), new(0.747f, 1.151f, 0.71f, 1.15f, 0.0085f, 0.05f), new(0.738f, 1.167f, 0.712f, 1.166f, 0.006f, 0.053f),
+                ], Fineness: 1.6f)],
+            },
             new("eye", [new(0.781f, 1f, 0.769f, 0.981f, 0.011f, 0.0525f), new(0.797f, 0.989f, 0.785f, 0.971f, 0.011f, 0.0505f)], []) { Onto = 2, Blend = 0.003f, Reach = 0.003f, IsPaired = true },
-            new("nostril", [new(0.847f, 0.818f, 0.835f, 0.802f, 0.0099f, 0.034f), new(0.857f, 0.801f, 0.84f, 0.787f, 0.0099f, 0.033f)], []) { Onto = 2, Blend = 0.006f, Reach = 0.004f, IsPaired = true },
+            new("nostril", [new(0.847f, 0.818f, 0.835f, 0.802f, 0.0099f, 0.034f), new(0.857f, 0.801f, 0.84f, 0.787f, 0.0099f, 0.033f)], [])
+            {
+                Onto = 2, Blend = 0.006f, Reach = 0.004f, IsPaired = true,
+                Hollows = [new([new(0.822f, 0.822f, 0.837f, 0.799f, 0.007f, 0.06f), new(0.822f, 0.821f, 0.836f, 0.8f, 0.0065f, 0.037f), new(0.82f, 0.82f, 0.83f, 0.804f, 0.006f, 0.03f)], Fineness: 1.6f)],
+            },
             // A cropped mane, which bends with the neck.
             new("mane", [
                 new(0.21f, 1.0f, 0.2f, 0.94f, 0.012f), new(0.27f, 1.045f, 0.29f, 0.98f, 0.017f), new(0.35f, 1.095f, 0.375f, 1.02f, 0.018f),

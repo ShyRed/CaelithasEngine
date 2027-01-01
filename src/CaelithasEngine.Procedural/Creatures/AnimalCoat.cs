@@ -49,6 +49,7 @@ public sealed partial record AnimalCoat
             writer.Write(zone.Width);
             writer.Write(zone.Soft);
             writer.Write(zone.SoftAround);
+            writer.Write(zone.IsInside);
         }
 
         writer.Write(Mottle);
@@ -91,6 +92,9 @@ public readonly record struct CoatZone(string Part, Vector3 Colour)
 
     /// <summary>Over what width it fades at its sides, in half turns.</summary>
     public float SoftAround { get; init; } = 0.1f;
+
+    /// <summary>Whether it is what one sees inside the part's hollows (<see cref="AnimalPart.Hollows"/>), such as a nostril's dark, and nowhere else. Where along and around doesn't count then.</summary>
+    public bool IsInside { get; init; }
 
     // How much of the coat is of this zone at a place. Around is towards the other of a pair.
     internal double At(double along, double around, bool isPaired)

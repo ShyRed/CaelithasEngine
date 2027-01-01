@@ -39,7 +39,7 @@ internal sealed class HairLay
     // The same for each bone of a chain, which is as long as some rows: it must hang as its strips do.
     private const int Finest = 12;
     private const float Close = 1.5f;
-    private const int MostRows = 14;
+    private const int MostRows = 13;
 
     // What the texture of hair darkens a colour to on average: a strip that begins in the coat is that much lighter there.
     private const float Grey = 0.68f;
@@ -63,7 +63,7 @@ internal sealed class HairLay
         _names = animal.Names.All;
         _layout = new AnimalLayout(_plan);
         _body = AnimalMeshGenerator.ShapeOf(recipe.Animal, _layout, _hair);
-        _paint = recipe.Coat is { } coat ? new AnimalMeshGenerator.Paint(coat, recipe.Animal, animal.Height) : null;
+        _paint = recipe.Coat is { } coat ? new AnimalMeshGenerator.Paint(coat, recipe.Animal, animal.Height, _layout, 1) : null;
         for (var t = 0; t < _hair.Tufts.Length; t++)
         {
             for (var l = 0; l < _layout.Limbs.Length; l++)
@@ -139,7 +139,7 @@ internal sealed class HairLay
             for (var l = 0; l < locks.Length; l++)
             {
                 var own = patch.Seed.At((ulong)l + 1_000_000);
-                locks[l] = (1 + (tuft.Uneven * Even(own, 0)), 0.12f * Even(own, 1));
+                locks[l] = (1 + (tuft.Uneven * Even(own, 0)), 0.05f * Even(own, 1));
             }
 
             for (var i = 0; i < count; i++)
@@ -276,7 +276,7 @@ internal sealed class HairLay
             // The strips of a lock share its length and close up towards its middle.
             var one = Math.Min((int)(way * locks.Length), locks.Length - 1);
             length *= locks[one].Long;
-            sway += patch.Ahead * (locks[one].Lean + (0.75f * ((((one + 0.5f) / locks.Length) - way) * patch.Long / length)));
+            sway += patch.Ahead * (locks[one].Lean + (0.5f * ((((one + 0.5f) / locks.Length) - way) * patch.Long / length)));
         }
 
         var isAstray = own.At(4).ToUnitSingle() < tuft.Astray;
@@ -288,7 +288,7 @@ internal sealed class HairLay
 
         // As tiles on a roof: what grows higher up lies over what begins below it, so no root shows on top of other hair.
         var gap = Off + (Layer * tuft.Layers * (1 - (side == 0 ? way : beside)));
-        var all = Math.Max((int)MathF.Round(Math.Clamp(3 + (14 * patch.Longest), 3, MostRows) * rows), 2);
+        var all = Math.Max((int)MathF.Round(Math.Clamp(5 + (15 * patch.Longest), 4, MostRows) * rows), 2);
         var (path, outs) = (new Vector3[(all * Fine) + 1], new Vector3[(all * Fine) + 1]);
         if (!Fall(patch, way, around, length, new Fallen(gap, side, sway), path, outs))
         {
@@ -326,7 +326,7 @@ internal sealed class HairLay
             var going = Vector3.Normalize(path[Math.Min(step + 2, path.Length - 1)] - path[Math.Max(step - 1, 0)]);
             var across = Vector3.Cross(going, outHere);
             across = across.LengthSquared() > 1e-8f ? Vector3.Normalize(across) : patch.Ahead;
-            var at = here + (across * (wave * Smooth(1.3f * v) * MathF.Sin(phase + (11 * v))));
+            var at = here + (across * (wave * Smooth(1.3f * v) * MathF.Sin(phase + (8 * v))));
 
             // Hair is lit as the shape it lies on and not as so many cards.
             var normal = Vector3.Normalize(Vector3.Cross(across, going) + (0.8f * outHere));
