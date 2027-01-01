@@ -95,6 +95,8 @@ public sealed partial class StrideClipsTests
     [InlineData("person", 0)]
     [InlineData("person", 12)]
     [InlineData("person", -12)]
+    [InlineData("person", 15)]
+    [InlineData("person", -15)]
     [InlineData("person", 0, 1.2)]
     [InlineData("person", 0, 0, 0.7)]
     [InlineData("person", 0, 0, 2.2)]
@@ -105,21 +107,35 @@ public sealed partial class StrideClipsTests
     [InlineData("stone", 0)]
     [InlineData("stone", 12)]
     [InlineData("more bones", 0)]
-    public void Advance_AtAnySpeedOnAnyGround_KeepsItsFeetAndNeverJumps(string body, double degrees, double turns = 0, double speed = 0)
+    [InlineData("person", 12, 0, 0, "crest")]
+    [InlineData("person", -12, 0, 0, "crest")]
+    [InlineData("person", 0, 0, 1.4, "rough")]
+    [InlineData("person", 0, 0, 3, "rough")]
+    public void Advance_AtAnySpeedOnAnyGround_KeepsItsFeetAndNeverJumps(string body, double degrees, double turns = 0, double speed = 0, string shape = "even")
     {
+        // A crest is where a slope turns down again, or up after a hollow; rough is a meadow of bumps some centimetres high.
         var (skeleton, names) = Body(body);
-        var ground = new Slope(degrees);
+        var ground = new Slope(degrees, turnsAt: shape == "crest" ? 10 : null, isRough: shape == "rough");
 
         // A stone twice as tall goes faster by the same walk, and never runs.
         var isStone = body == "stone";
         var walk = isStone ? new StrideClip(Clip("walk"), skeleton, names).Speed : 1.4f;
         var strides = isStone ? new StrideClips(skeleton, names).Add(walk, Clip("walk")) : Strides(skeleton, names);
         var frames = Walk(new GaitDriver(skeleton, strides), ground, speed, seconds: 13, walk, isStone ? walk : 3, turns);
-        KeepsFeetAndBones(skeleton, names, frames, slides: isStone ? 0.02f : 0.011f, turns: 0.35f, atFirst: isStone && degrees > 0 ? 0.025f : null);
+        KeepsFeetAndBones(skeleton, names, frames, slides: isStone ? 0.02f : Math.Abs(degrees) > 12 ? 0.015f : 0.011f, turns: 0.35f, atFirst: isStone && degrees > 0 ? 0.025f : null, shape == "even" ? ground : null, hangs: isStone ? 0.03f : degrees > 12 ? 0.025f : 0.02f);
+        if (speed == 0 && shape == "even")
+        {
+            // Gone steadily no foot that stands hangs over the ground by a centimetre. In the first step and as the gait changes it may for a moment. A stone's legs are too short for the walk.
+            foreach (var (from, to) in ((double, double)[])[(2.2, 4), (5.5, 8), (9.8, 11)])
+            {
+                KeepsFeetAndBones(skeleton, names, frames[(int)(from / Frame)..(int)(to / Frame)], slides: 0.02f, turns: 0.35f, ground: ground, hangs: isStone ? 0.03f : 0.01f);
+            }
+        }
 
         TakesTurns(frames, speed == 0 ? [(1.6, 4), (4.8, 8), (8.8, 11)] : [(3, 13)]);
 
-        var push = Push([.. frames.Select(static frame => frame.Over)], Frame, isLoop: false);
+        var push = Push([.. frames.Select(static frame => frame.Over + frame.Ground)], Frame, isLoop: false);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{body} at {degrees} degrees, {shape}: pushed by {push.Up:F2} g up and {push.Down:F2} g down");
         Assert.True(push is { Up: < 1.71f, Down: < 1.6f }, $"The hips are pushed by {push.Up:F2} g up and {push.Down:F2} g down.");
     }
 
@@ -193,10 +209,12 @@ public sealed partial class StrideClipsTests
     }
 
     // Feet that stand stay where they are, but for so many metres (atFirst: at the first steps from standing), and no bone turns by more than so much in a sixtieth of a second.
-    private static void KeepsFeetAndBones(Skeleton skeleton, BoneNames names, List<Moment> frames, float slides, float turns, float? atFirst = null)
+    // Given the ground, none of them hangs over it either, by more than so much.
+    private static void KeepsFeetAndBones(Skeleton skeleton, BoneNames names, List<Moment> frames, float slides, float turns, float? atFirst = null, Slope? ground = null, float hangs = 0.02f)
     {
         var toes = skeleton.Legs.Select(leg => Enumerable.Range(0, skeleton.Bones.Length).FirstOrDefault(i => skeleton.Bones[i].Parent == leg.Foot, -1)).ToArray();
         var slid = new float[skeleton.Legs.Length];
+        var (slide, hang) = ((Most: 0f, At: 0.0, Leg: 0), (Most: 0.0, At: 0.0, Leg: 0));
         for (var i = 1; i < frames.Count; i++)
         {
             var (before, now) = (frames[i - 1], frames[i]);
@@ -209,11 +227,21 @@ public sealed partial class StrideClipsTests
 
             for (var leg = 0; leg < slid.Length; leg++)
             {
+                if (ground is not null && now.Down[leg])
+                {
+                    var over = Sole(skeleton, now, leg).Min(at => at.Length() - Radius - ground.Sample(at / at.Length()).Height);
+                    hang = over > hang.Most ? (over, i * Frame, leg) : hang;
+                }
+
                 // It rolls from its heel over its ball to its tip, so of the three that one stands which moves least.
                 slid[leg] = before.Down[leg] && now.Down[leg] ? slid[leg] + Sole(skeleton, before, leg).Zip(Sole(skeleton, now, leg), static (a, b) => Along(b - a, b)).Min() : 0;
-                Assert.True(slid[leg] < (i * Frame < 2.6 ? atFirst ?? slides : slides), $"{i * Frame:F2} s: foot {leg} stands and slides, {slid[leg] * 100:F1} cm since it landed.");
+                slide = slid[leg] > slide.Most && !(i * Frame < 2.6 && slid[leg] < atFirst) ? (slid[leg], i * Frame, leg) : slide;
             }
         }
+
+        // The worst of the whole run, not the first that is too much.
+        Assert.True(slide.Most < slides, $"{slide.At:F2} s: foot {slide.Leg} stands and slides, {slide.Most * 100:F1} cm since it landed.");
+        Assert.True(hang.Most < hangs, $"{hang.At:F2} s: foot {hang.Leg} stands {hang.Most * 100:F1} cm over the ground.");
     }
 
     // While somebody goes at one speed the second foot lands about half way between two landings of the first. Down a slope a first try hopped along on both at once, and every other number was fine.
@@ -236,7 +264,7 @@ public sealed partial class StrideClipsTests
         Assert.True(strides > 2, $"Only {strides} strides to look at.");
     }
 
-    private sealed record Moment(BoneTransform[] Bones, bool[] Down, double3 Origin, doubleQuat Axes, float Over);
+    private sealed record Moment(BoneTransform[] Bones, bool[] Down, double3 Origin, doubleQuat Axes, float Over, float Ground = 0);
 
     private static List<Moment> Walk(GaitDriver driver, Slope ground, double speed, double seconds, double walk = 1.4, double run = 3, double turns = 0, Func<double, double>? goes = null)
     {
@@ -261,7 +289,7 @@ public sealed partial class StrideClipsTests
             }
 
             way += now * Frame;
-            var turn = now > 0 ? turns * Frame : 0;
+            var turn = now > 0 || goes is not null ? turns * Frame : 0;
             var left = double3.Cross(up, ahead);
             ahead = (ahead * Math.Cos(turn)) + (left * Math.Sin(turn));
             up += ahead * (now * Frame / Radius);
@@ -270,7 +298,7 @@ public sealed partial class StrideClipsTests
             ahead /= ahead.Length();
             driver.Advance(ground, new CreatureMotion(up, ahead, now, turn / Frame), Frame);
             var pose = driver.Pose;
-            moments.Add(new Moment(pose.Bones.ToArray(), [.. driver.Feet.ToArray().Select(static foot => foot.IsDown)], pose.Origin, pose.Axes, pose.Bones[0].Position.Y + (float)(pose.Origin.Length() - Radius - (turns == 0 ? way * ground.Rise : 0))));
+            moments.Add(new Moment(pose.Bones.ToArray(), [.. driver.Feet.ToArray().Select(static foot => foot.IsDown)], pose.Origin, pose.Axes, pose.Bones[0].Position.Y + (float)(pose.Origin.Length() - Radius - (turns == 0 ? ground.At(way) : 0)), (float)(turns == 0 ? ground.At(way) : 0)));
         }
 
         return moments;
@@ -400,8 +428,11 @@ public sealed partial class StrideClipsTests
     }
 
     // Ground that rises or falls evenly along the way.
-    private sealed class Slope(double degrees) : ISurface
+    private sealed class Slope(double degrees, double? turnsAt = null, bool isRough = false) : ISurface
     {
+        // How high it is so far along the way.
+        public double At(double way) => isRough ? (0.05 * Math.Sin(way * 1.9)) + (0.035 * Math.Sin((way * 3.7) + 1)) + (0.02 * Math.Sin((way * 8.3) + 2)) : turnsAt is { } top ? Rise * (top - Math.Abs(way - top)) : Rise * way;
+
         public double Rise { get; } = Math.Tan(degrees * Math.PI / 180);
 
         public double Radius => StrideClipsTests.Radius;
@@ -418,8 +449,10 @@ public sealed partial class StrideClipsTests
         {
             var along = Math.Atan2(direction.Z, direction.Y);
             var (up, ahead) = (new double3(0, Math.Cos(along), Math.Sin(along)), new double3(0, -Math.Sin(along), Math.Cos(along)));
-            var normal = up - (ahead * Rise);
-            return new SurfaceSample(along * Radius * Rise, normal / normal.Length());
+            var way = along * Radius;
+            var rise = isRough || turnsAt is not null ? (At(way + 0.02) - At(way - 0.02)) / 0.04 : Rise;
+            var normal = up - (ahead * rise);
+            return new SurfaceSample(At(way), normal / normal.Length());
         }
     }
 }

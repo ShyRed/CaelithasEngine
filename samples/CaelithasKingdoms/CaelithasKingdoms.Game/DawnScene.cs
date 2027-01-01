@@ -7,9 +7,11 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
 using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Effects;
 using CaelithasEngine.Procedural.Wood;
 using CaelithasEngine.Procedural.Lookouts;
+using CaelithasEngine.Procedural.Weather;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Bodies;
@@ -19,6 +21,7 @@ using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.UI;
 using CaelithasEngine.UI.Bodies;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Atmospheres;
 using CaelithasEngine.Universe.Galaxy;
 using CaelithasEngine.Universe.Rails;
 using CaelithasEngine.Universe.Surfaces;
@@ -122,6 +125,16 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private DirectionalLight _menuLight;
     private Wind _menuWind;
     private Wind _wind;
+
+    // The first morning's wind, or a run's, for whoever asks for the air at a place, and the seconds its gusts have passed in. Once the body's weather is made that
+    // takes its place, with the same gusts.
+    private SteadyWind? _air;
+    private WeatherOnItsWay? _weather;
+    private double _gustSeconds;
+
+    // When Renderer.Wind was last set, by both clocks.
+    private double _windSeconds;
+    private UniverseTime _windNow;
     private double? _windSpeed;
     private ReferenceFrames? _frames;
 
@@ -582,7 +595,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         renderer.AutoExposure = null;
         renderer.Exposure = Exposure.Daylight;
         renderer.Light = _menuLight;
-        renderer.Wind = _menuWind;
+        (renderer.Wind, renderer.Air) = (_menuWind, null);
+        _weather = null;
         renderer.Frames = null;
         _worlds?.Clear();
         (_worlds, _away, _trip, _tour, _descent, IsHeld) = (null, null, null, null, null, false);
@@ -617,6 +631,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var input = frame.Input;
         var seconds = Math.Min(frame.Delta.TotalSeconds, MaxFrameTime);
         var playing = ui.Current is null;
+        _gustSeconds += seconds;
         if (input.Pressed(KingdomsActions.Pause))
         {
             // Escape and Start are also the kit's Back: from Settings they return here, and only on the pause Screen
@@ -881,8 +896,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     public double TurnDegrees { get; set; }
 
     /// <summary>
-    /// The morning's wind speed in m/s, in place of <see cref="DawnRecipe.WindSpeed"/>: 0 for still air, null for the
-    /// recipe's. Applies at once while the morning runs, else when it starts.
+    /// The wind's speed in m/s, in place of <see cref="DawnRecipe.WindSpeed"/> and of all weather: 0 for still air, null for the
+    /// recipe's and the weather's. Applies at once while the morning runs, else when it starts.
     /// </summary>
     public double? WindSpeed
     {
@@ -911,7 +926,68 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private void ApplyWind()
     {
         _wind = MorningWind(_world!.Recipe, _world.Point, IsOnBody ? _body : _home, _windSpeed);
-        _game.Rendering.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
+        var blows = _wind.Speed > 0;
+        var gusts = BodyWeather.GustSeedOf(_generated?.Body.Recipe.Seed ?? _world.Recipe.WeatherSeed);
+        _air = blows ? new SteadyWind(_world.Atmosphere) { Mean = _wind.Direction * (_wind.Speed / _wind.Direction.Length()), Seed = gusts } : null;
+        SetWind();
+    }
+
+    // Whether the weather is there, or none is on its way.
+    public bool IsWeatherMade => _weather?.IsDone ?? true;
+
+    // Has the body's weather made: the home's over a small map of its own, a --body run's over its Body Map once that has its rain.
+    private void MakeWeather()
+    {
+        if (_weather is not null || _windSpeed is not null || _world is not { Recipe.Weather: { } recipe } world)
+        {
+            return;
+        }
+
+        if (_generated is null)
+        {
+            _weather = new WeatherOnItsWay(world.MakeWeather);
+        }
+        else if (_generated.Body.Bake is { Coarse: { } map } bake)
+        {
+            // Its coasts and slopes are those that the player sees.
+            var own = new WeatherRecipe();
+            var weather = recipe with { AroundStar = BodyOrbit.AroundStar(world.System, world.System.Home), Spin = world.Sky.Spin, Breezes = own.Breezes, SlopeWinds = own.SlopeWinds, Thermals = own.Thermals };
+            _weather = new WeatherOnItsWay(() => new BodyWeather(map, bake.Recipe, weather));
+        }
+    }
+
+    // The weather's wind for all that has one for the whole picture, such as the trees. They gust by the recipe's share where no front adds any.
+    internal static Wind WeatherWind(DawnRecipe recipe, BodyWeather weather, double3 direction, FrameId body, UniverseTime now)
+    {
+        var here = weather.At(direction, height: 0, now);
+        return new Wind(body, here.Wind, (float)here.Wind.Length(), (float)Math.Min(1, recipe.WindGusts * here.Gusts / BodyWeather.PlainGusts));
+    }
+
+    // Swaying foliage fills the screen: reduced motion stills it, as it stills the stars.
+    private void SetWind()
+    {
+        MakeWeather();
+        var renderer = _game.Rendering;
+        var gusts = new UniverseTime((long)(_gustSeconds * UniverseTime.MicrosecondsPerSecond));
+        var now = Now;
+        var weather = _windSpeed is null ? _weather?.Weather : null;
+        if (weather is not null)
+        {
+            // At once after a jump in time, as at a stop of a run, else slowly.
+            var goal = WeatherWind(_world!.Recipe, weather, _walker!.Direction, _wind.Frame, now);
+            _wind = Math.Abs(now - _windNow) > 2 * Minute ? goal : _wind.Towards(goal, _gustSeconds - _windSeconds);
+        }
+
+        (_windSeconds, _windNow) = (_gustSeconds, now);
+        renderer.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
+
+        // A wind that is the same all day has its gusts at real pace. The weather's are asked for at the ordinary pace while the day is warped too, or there would be none
+        // from 60 times on and the grass would stand bent and still. What carries them then is the wind of now and no longer that of their minute's middle, so they drift
+        // a little faster or slower while the wind turns.
+        renderer.Air = _game.Ui.ReducedMotion ? null
+            : weather is not null ? new AirField(_wind.Frame, weather, new WindTime(now, gusts, Math.Min(Rate, DefaultRate)))
+            : _air is not null ? new AirField(_wind.Frame, _air, WindTime.AtRealPace(gusts))
+            : null;
     }
 
     // Turns the player to face an azimuth in degrees, clockwise from north, and to look that many degrees above the horizon if set.
@@ -1807,7 +1883,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             }
 
             _game.Rendering.SkyObjects.Moon = null;
-            _game.Rendering.Wind = Wind.Still;
+            (_game.Rendering.Wind, _game.Rendering.Air) = (Wind.Still, null);
             return;
         }
 
@@ -1823,8 +1899,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             HomeAngularRadius = Math.Asin(world.Sky.Radius / world.Sky.MoonOrbit.PositionAt(now).Length()),
         };
 
-        // Swaying foliage fills the screen: reduced motion stills it, as it stills the stars.
-        renderer.Wind = _game.Ui.ReducedMotion ? Wind.Still : _wind;
+        SetWind();
     }
 
     // The stars once their worker has them, wherever the player is.

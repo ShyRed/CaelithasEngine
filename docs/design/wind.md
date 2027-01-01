@@ -25,7 +25,7 @@ Status: built (M4, B10c, [plan](../plans/m4-weather.md)) · Package: `CaelithasE
 - **Relief:** the part of the wind that runs at a slope loses up to half and climbs with the rest: the lift along a ridge. A summit reaches into the faster wind above, a hollow is sheltered. The Body Map knows ranges and wide valleys only, so a glider hands in the slope of the exact ground below it, and a banner in a clearing its own roughness.
 - **Nothing for nothing:** level bodies keep and read no relief, `Gustiness = 0` skips the gusts, and a body without air has neither.
 - **Cost** [M], in a shared lane: 3.6 µs with gusts by the ground, 3.8 µs aloft with thermals, 2.3 µs for the mean, 0.4 µs for a `SteadyWind`. The wind is asked for at three to five times, and those share the search for the systems. What hangs on one body, such as a Creature's tail, ears and mane, shares one read: within a metre or two the gust is the same (correlation 0.98 at 5 m).
-- **On the GPU** the gusts are a map round each camera: [gust-map.md](gust-map.md). `Renderer.Wind` stays only as an override for tests and fixed scenes. Who moves over when is in the [plan](../plans/m4-weather.md#who-reads-the-wind).
+- **On the GPU** the gusts are a map round each camera: [gust-map.md](gust-map.md). `Renderer.Wind` is still what trees, clouds and Effects read, until they move over. Who moves over when is in the [plan](../plans/m4-weather.md#who-reads-the-wind).
 - **Water** receives smoothed wind, fetch and storm age from the same Weather Systems ([water.md](water.md)). Swell comes from the storm list.
 
 | Mean wind at 10 m, Earth's size, Seed 47 [M] | Without drag | With it | Measured |
@@ -57,6 +57,22 @@ Built (B10b, part 3), in `Air` alone. `Breezes`, `SlopeWinds` and `Thermals` of 
 | Fastest sinking there | 0.6 m/s, where some overlap | – |
 | `Air` at 500 m over dry land at noon, and over the game's own ground | 3.7 and 3.8 µs | |
 
+## A body without a Body Map
+
+`BodyWeather.WithoutMap` makes the weather of a body whose ground a game makes in another way, as the sample's home: over a small map of its own, from a `BodyRecipe` with that body's size, mass and orbit. Its winds, seasons and fronts are right for such a body, its coasts and hills are not those that a player sees. So the game picks a Seed with land where it plays, leaves breezes and slope winds out, and hands in the ground near by with `Over`. With 32 cells a face it takes 0.12 s for the map and 0.11 s for the weather on a worker [M, shared lane]; 16 cells are hardly quicker, 64 take 0.54 s in all, and a place's mean and strongest hours are the same over any of them, to 0.2 m/s. Until it is made, a `SteadyWind` with `BodyWeather.GustSeedOf` blows with the same gusts.
+
+## Through a front, from Frame to Frame
+
+No gust pattern jumps as the wind turns. At 60 Frames a second, at the sample's meadow, the most that a gust changed in one Frame, as a share of its own strength (a jump would be near 1) [M]:
+
+| The wind turns in a real minute | At 20 times | At 60 | At 300 | A steady wind |
+| --- | --- | --- | --- | --- |
+| 2 degrees, as usual | 0.033 | 0.034 | 0.037 | 0.03 |
+| 23 degrees, one hour in a hundred | 0.019 | 0.029 | 0.053 | 0.02 |
+| 123 degrees, the sharpest front of 60 days | 0.014 | 0.025 | 0.063 | 0.01 to 0.02 |
+
+At 60 and 300 times the gusts were asked for at 20 (`WindTime.Rate`), as the sample does, so that grass goes on swaying while a player warps the day. What carries them is then the wind of now and no longer that of their minute's middle, so they drift too fast or too slowly while the wind turns.
+
 ## Limits
 
-The windiest hours are too windy: one in a hundred has over 15 m/s over open grass and 22 at sea, where winds of these means usually have about 10 and 17 (a Rayleigh spread) [calc]. Lows add up where they meet. Thermals have no cloud on top, draw no air in at their foot and don't line up with the wind; their cores are wider and they are fewer than measured ones, so that a glider can circle in them. The land breeze is as deep as the sea breeze, where Earth's is a quarter of it, and no front runs inland. A breeze doesn't know lakes. Nothing lies in the lee of a hill but the hill's own slope, and no wall or wood shelters what is behind it. The wind aloft doesn't turn with height. When a game changes its rate at once, a pattern gets the wind of another minute and the gust jumps: from 1 to 20 times by less than 0.1 m/s in most weather, but by 2.4 of a gust's 7 m/s, and up to 9 in one case of ten, in the hundredth of places where the wind turns fastest at a quarter of Earth's size [M]. That is one flick at a front, and only then. Within a small `WeatherOverride`, whose wind changes much from one end to the other, gusts are drawn out.
+The windiest hours are too windy: one in a hundred has over 15 m/s over open grass and 22 at sea, where winds of these means usually have about 10 and 17 (a Rayleigh spread) [calc]. Lows add up where they meet. Thermals have no cloud on top, draw no air in at their foot and don't line up with the wind; their cores are wider and they are fewer than measured ones, so that a glider can circle in them. The land breeze is as deep as the sea breeze, where Earth's is a quarter of it, and no front runs inland. A breeze doesn't know lakes. Nothing lies in the lee of a hill but the hill's own slope, and no wall or wood shelters what is behind it. The wind aloft doesn't turn with height. When a game changes its rate at once, a pattern gets the wind of another minute and the gust jumps: from 1 to 20 times by less than 0.1 m/s in most weather, but by 2.4 of a gust's 7 m/s, and up to 9 in one case of ten, in the hundredth of places where the wind turns fastest at a quarter of Earth's size [M]. That is one flick at a front, and only then. A `WeatherOverride` that a game adds and that begins within the same minute does it too, by 1.4 m/s for a wind of 10 that turns by a quarter [M]: let it begin a minute later, or live with the flick. Within a small `WeatherOverride`, whose wind changes much from one end to the other, gusts are drawn out.

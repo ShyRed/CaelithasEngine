@@ -13,6 +13,9 @@ public readonly record struct AnimalMeshRecipe(AnimalRecipe Animal, AnimalCoat? 
     /// Triangles grow with its square (<see cref="AnimalMeshGenerator.BudgetsAt"/>), and so do the seconds it takes.</summary>
     public float Fineness { get; init; } = 1;
 
+    /// <summary>The hair it wears as a mesh of its own (<see cref="HairGenerator"/>): what the plan shapes as hair, such as a tail, is drawn thinner beneath it (<see cref="HairTuft.Core"/>). Null, the default, for none.</summary>
+    public HairPlan? Hair { get; init; }
+
     /// <inheritdoc/>
     public void Write(ref RecipeWriter writer)
     {
@@ -20,5 +23,7 @@ public readonly record struct AnimalMeshRecipe(AnimalRecipe Animal, AnimalCoat? 
         writer.Write(Coat is not null);
         Coat?.Write(ref writer);
         writer.Write(Fineness);
+        writer.Write(Hair is not null);
+        Hair?.Write(ref writer);
     }
 }

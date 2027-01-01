@@ -42,8 +42,9 @@ internal static class MaterialTemplates
         MaterialTemplate.Metal => Metal(),
         MaterialTemplate.Quilted => Quilted(),
         MaterialTemplate.SleekFur => SleekFur(),
+        MaterialTemplate.Hair => Hair(),
         MaterialTemplate.WornWood => WornWood(),
-        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, GreyWood, Wool, Leather, Ash, AshenCoal, Embers, Metal, Quilted, SleekFur or WornWood."),
+        _ => throw new ArgumentOutOfRangeException(nameof(template), template, "Pick a MaterialTemplate: Bark, Leaf, Rock, Moss, Soil, Grass, Twig, Needles, FieldStone, SplitWood, SawnWood, Charcoal, Cloth, Fur, Clay, GreyWood, Wool, Leather, Ash, AshenCoal, Embers, Metal, Quilted, SleekFur, WornWood or Hair."),
     };
 
     // A Leaf Generator atlas as a material: its upper face, coverage, relief and roughness. The lower face,
@@ -431,6 +432,21 @@ internal static class MaterialTemplates
         var colour = g.Map(height, [new ColourStop(0.1, 0.36, 0.35, 0.34), new ColourStop(0.5, 0.7, 0.7, 0.7), new ColourStop(0.9, 1, 1, 1)]);
         return g.Build(new MaterialChannels(
             colour, g.HeightToNormal(height, 0.008), height, g.Levels(height, 0, 1, 0.9, 0.72), g.HeightToAO(height, 0.02, 0.008), g.Constant(0)));
+    }
+
+    // Strands of a millimetre in locks of half a centimetre. How many are left falls from the root at the top edge to the middle of the tile; a ragged beginning lets one strip lie on another without an edge.
+    private static TextureGraph Hair()
+    {
+        var g = new TextureGraphBuilder();
+        var fine = g.Noise(NoiseKind.Fbm, cells: 200, octaves: 2, seed: 1, cellsDown: 1);
+        var locks = g.Noise(NoiseKind.Fbm, cells: 34, octaves: 2, seed: 2, cellsDown: 1);
+        var strands = g.Blend(BlendMode.Lerp, fine, locks, g.Constant(0.3));
+        var left = g.Gradient(GradientKind.Vertical, centreX: 0.5, centreY: 0, scaleX: 1, scaleY: 0.5);
+        var dense = g.Blend(BlendMode.Subtract, g.Blend(BlendMode.Add, strands, g.Levels(left, 0, 0.92, -0.22, 0.24)), g.Levels(left, 0.86, 1, 0, 0.45));
+        var colour = g.Map(fine, [new ColourStop(0.3, 0.36, 0.32, 0.27), new ColourStop(0.48, 0.74, 0.71, 0.66), new ColourStop(0.68, 1, 1, 1)]);
+        colour = g.Blend(BlendMode.Multiply, colour, g.Levels(locks, 0.32, 0.66, 0.7, 1));
+        return g.Build(new MaterialChannels(
+            colour, g.HeightToNormal(strands, 0.004), strands, g.Levels(fine, 0.3, 0.7, 0.6, 0.42), g.Levels(strands, 0.25, 0.6, 0.6, 1), g.Constant(0), g.Levels(dense, 0.44, 0.56)));
     }
 
     // Strands 2 mm wide and some 6 cm long in half a metre, close to the skin. Light shows them, more than their colour does.

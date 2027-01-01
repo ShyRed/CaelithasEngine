@@ -58,7 +58,8 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
         var joints = new AnimalGenerator().Generate(animal, context).Skeleton.Joints;
         var plan = animal.Plan;
         var layout = new AnimalLayout(plan);
-        var body = ShapeOf(animal, layout);
+        recipe.Hair?.Validate(plan);
+        var body = ShapeOf(animal, layout, recipe.Hair);
         var (height, _) = animal.Own();
         var paint = recipe.Coat is { } coat ? new Paint(coat, animal, height) : null;
         var budgets = BudgetsAt(recipe.Fineness);
@@ -95,31 +96,39 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
     }
 
     // The animal as a Shape, one part a limb and in their order.
-    internal static ShapeDraft ShapeOf(in AnimalRecipe recipe, AnimalLayout layout)
+    internal static ShapeDraft ShapeOf(in AnimalRecipe recipe, AnimalLayout layout, HairPlan? hair = null)
     {
-        var plan = recipe.Plan;
-        var (height, girth) = recipe.Own();
+        var (height, _) = recipe.Own();
         var body = new ShapeDraft();
         foreach (var limb in layout.Limbs)
         {
-            var part = plan.Parts[limb.Part];
-            var stations = new Station[part.Sections.Length];
-            for (var s = 0; s < stations.Length; s++)
-            {
-                var section = part.Sections[s];
-                var (ahead, up) = ((double)section.UpperAhead - section.LowerAhead, (double)section.UpperUp - section.LowerUp);
-                var tall = Math.Sqrt((ahead * ahead) + (up * up));
-                var centre = new Vector3(
-                    (float)(limb.Side * section.Side * height), (float)((section.UpperUp + section.LowerUp) * height / 2), (float)((section.UpperAhead + section.LowerAhead) * height / 2));
-                var half = (float)(tall * height / 2);
-                stations[s] = new Station(centre, new Vector3(0, (float)(up / tall), (float)(ahead / tall)), half, half, (float)(section.Wide * height * (limb.Part == 0 ? girth : 1)), 0.25f);
-            }
-
-            var loft = new Loft(stations, part.EndsFlat ? LoftEnds.Flat : LoftEnds.Round);
-            _ = body.Add(loft, limb.Onto, (float)(part.Blend * height), (float)(part.Reach * height));
+            var part = recipe.Plan.Parts[limb.Part];
+            _ = body.Add(LoftOf(recipe, limb, hair?.CoreOf(part.Name) ?? 1), limb.Onto, (float)(part.Blend * height), (float)(part.Reach * height));
         }
 
         return body;
+    }
+
+    // One of its limbs, so much thinner than the plan has it, but never thinner than the coarsest grid can hold.
+    internal static Loft LoftOf(in AnimalRecipe recipe, in AnimalLayout.Limb limb, float core)
+    {
+        var part = recipe.Plan.Parts[limb.Part];
+        var (height, girth) = recipe.Own();
+        var stations = new Station[part.Sections.Length];
+        for (var s = 0; s < stations.Length; s++)
+        {
+            var section = part.Sections[s];
+            var (ahead, up) = ((double)section.UpperAhead - section.LowerAhead, (double)section.UpperUp - section.LowerUp);
+            var tall = Math.Sqrt((ahead * ahead) + (up * up));
+            var centre = new Vector3(
+                (float)(limb.Side * section.Side * height), (float)((section.UpperUp + section.LowerUp) * height / 2), (float)((section.UpperAhead + section.LowerAhead) * height / 2));
+            var half = Thinner(tall * height / 2);
+            stations[s] = new Station(centre, new Vector3(0, (float)(up / tall), (float)(ahead / tall)), half, half, Thinner(section.Wide * height * (limb.Part == 0 ? girth : 1)), 0.25f);
+        }
+
+        return new Loft(stations, part.EndsFlat ? LoftEnds.Flat : LoftEnds.Round);
+
+        float Thinner(double thick) => (float)Math.Min(thick, Math.Max(thick * core, 1.05 * Cell * height));
     }
 
     // Where the trunk is near, both legs of a pair have a say, on the shank of either too. So each loses its own across the middle.
@@ -135,7 +144,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
         }
     }
 
-    private static void Weigh(AnimalPlan plan, AnimalLayout layout, ReadOnlySpan<PartShare> shares, Span<double> weights)
+    internal static void Weigh(AnimalPlan plan, AnimalLayout layout, ReadOnlySpan<PartShare> shares, Span<double> weights)
     {
         foreach (var share in shares)
         {
@@ -186,7 +195,7 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
 
     // The coat at a place: each part's colour there by its say, and brightness that varies from tuft to tuft, longer along the body than across.
     [VisualOutput]
-    private sealed class Paint
+    internal sealed class Paint
     {
         private readonly AnimalCoat _coat;
         private readonly CoatZone[][] _zones;
@@ -213,7 +222,9 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
             _own = (float)(1 + (coat.Variety * ((2 * own.ToUnitDouble()) - 1))) * Vector3.Lerp(Vector3.One, coat.Other, own.At(1).ToUnitSingle());
         }
 
-        public uint At(AnimalLayout layout, ReadOnlySpan<PartShare> shares, Vector3 at)
+        public uint At(AnimalLayout layout, ReadOnlySpan<PartShare> shares, Vector3 at) => Rgba(ColourAt(layout, shares, at));
+
+        public Vector3 ColourAt(AnimalLayout layout, ReadOnlySpan<PartShare> shares, Vector3 at)
         {
             var (sum, whole) = (Vector3.Zero, 0f);
             foreach (var share in shares)
@@ -230,9 +241,10 @@ public sealed class AnimalMeshGenerator : Generator<AnimalMeshRecipe, MeshBundle
             }
 
             var tuft = _tufts.Sample(new double3(at.X, at.Y, 0.55 * at.Z) / _height);
-            sum *= _own * ((float)Math.Max(0, 1 + (_coat.Mottle * tuft)) / whole);
-            return Byte(sum.X) | (Byte(sum.Y) << 8) | (Byte(sum.Z) << 16) | 0xFF000000;
+            return sum * _own * ((float)Math.Max(0, 1 + (_coat.Mottle * tuft)) / whole);
         }
+
+        public static uint Rgba(Vector3 colour) => Byte(colour.X) | (Byte(colour.Y) << 8) | (Byte(colour.Z) << 16) | 0xFF000000;
 
         private static uint Byte(float value) => (uint)Math.Clamp((value * 255) + 0.5f, 0, 255);
     }
