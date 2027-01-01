@@ -195,6 +195,7 @@ public sealed class CookTests : IDisposable
     [InlineData("audio/cut.ogg", "cut", "audio/cut.ogg: the ogg importer refused it: The page at byte")]
     [InlineData("audio/bad.ogg", "bad setup", "audio/bad.ogg: the ogg importer refused it: It does not decode")]
     [InlineData("textures/bark.png", "option sideways", "textures/bark.png: its option in cook.settings.json is refused: 'sideways' is not a texture kind")]
+    [InlineData("textures/bark.png", "option colour+even:2", "textures/bark.png: its option in cook.settings.json is refused: 'colour+even:2' is not a texture kind")]
     [InlineData("audio/wind.ogg", "option normal", "audio/wind.ogg: its option in cook.settings.json is refused: the ogg importer takes no options")]
     [InlineData("textures/bark.png", "option elsewhere", "textures/gone.png: cook.settings.json gives it an option, but it is not a source")]
     public void Cook_DamagedSourceOrOption_IsRefusedNamingWhy(string name, string content, string expected)
