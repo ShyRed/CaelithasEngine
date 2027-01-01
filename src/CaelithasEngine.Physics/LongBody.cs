@@ -242,6 +242,7 @@ public sealed partial class LongBody
         _isPlaced = false;
         _isAhead = !_scene.HasGroundAt(Place);
         _wayOut = default;
+        _came = default;
         ForgetWay();
         _body.SetUp(Axes.ToFloat(_up));
         Put();
@@ -314,7 +315,7 @@ public sealed partial class LongBody
     private void Go()
     {
         var (way, most) = Choose();
-        var off = Off(way);
+        var off = Off(_back > 0 ? Level(_came) ?? way : way);
         GainSpeed(most, off);
         var turn = GainTurn(off);
         var from = (Place, _heading, _pitch);

@@ -41,45 +41,42 @@ public sealed partial class LongBody
     // The best with all of its gap, for when less doesn't open any either.
     private (double Aside, double Open, double Worth) _wide;
 
-    // For how long it may not get round before it steps back, in seconds, and for how long it has to turn freely before it goes on.
+    // For how long it may not get round before it steps back, or back before it gives that up, in seconds. Turning slower than this, in radians a second, is no turning.
     private const double Blocked = 0.5;
-    private const double Free = 0.25;
-
-    // Turning slower than this, in radians a second, is no turning.
     private const double Creeps = 0.15;
 
-    // How far it still steps back, in metres, for as long as it can't turn, and for how many steps it couldn't, or could again.
+    // How far it still steps back, in metres, for how many steps it couldn't turn or step back, and which way it faced when it last went ahead: out of a lane it backs as it came in.
     private double _back;
     private int _blocked;
-    private int _free;
+    private double3 _came;
 
-    private void ForgetWay() => (_aside, _open, _look, _squeezes, _best, _wide, _back, _blocked, _free) = (0, 0, 0, false, default, default, 0, 0, 0);
+    private void ForgetWay() => (_aside, _open, _look, _squeezes, _best, _wide, _back, _blocked) = (0, 0, 0, false, default, default, 0, 0);
 
-    // Between two walls the way out may be behind it, where it never looks: told to go round and held from turning, it steps back, turning as far as it can, until there is room.
+    // Between two walls the way out may be behind it, where it never looks: told to go round and held from turning, it steps back by half its length, and tries again.
     private void SeeWhetherItTurns(double3 from, double3 faced)
     {
+        _came = _speed > Stands || _came == default ? _heading : _came;
         if (_settings.Will <= 0 || _settings.BackSpeed <= 0 || _input.Speed <= 0)
         {
             return;
         }
 
-        var told = Level(_input.Way) ?? _heading;
-        var turned = DetMath.Atan2(double3.Dot(double3.Cross(faced, _heading), _up), double3.Dot(faced, _heading));
-        var isHeld = Math.Abs(Off(told)) > FarOff && Math.Abs(turned) < Creeps * StepSeconds;
         if (_back > 0)
         {
-            _free = isHeld ? 0 : _free + 1;
-            var went = -double3.Dot(Place - from, _heading);
+            var went = double3.Dot(from - Place, _heading);
             _blocked = went < 1e-4 ? _blocked + 1 : 0;
-            _back = _free * StepSeconds > Free || _blocked * StepSeconds > Free ? 0 : _back - Math.Max(went, 0);
-            _blocked = _back > 0 ? _blocked : 0;
-            return;
+            _back -= Math.Max(went, 0);
+        }
+        else
+        {
+            var turned = double3.Cross(faced, _heading).Length();
+            var isHeld = Math.Abs(_speed) < Stands && turned < Creeps * StepSeconds && Math.Abs(Off(Level(_input.Way) ?? _heading)) > FarOff;
+            _blocked = isHeld ? _blocked + 1 : 0;
         }
 
-        _blocked = isHeld && Math.Abs(_speed) < Stands ? _blocked + 1 : 0;
         if (_blocked * StepSeconds >= Blocked)
         {
-            (_back, _blocked, _free) = (_settings.Length, 0, 0);
+            (_back, _blocked) = (_back > 0 ? 0 : _settings.Length / 2, 0);
         }
     }
 
