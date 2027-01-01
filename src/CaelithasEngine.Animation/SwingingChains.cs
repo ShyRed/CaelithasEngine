@@ -38,6 +38,12 @@ public sealed class SwingingChains
 
     private const float Step = (float)StepSeconds;
 
+    /// <summary>How long chains take to go back to their pose when their body has become small on the screen, and to swing in full again when it has grown.</summary>
+    public const double FadeSeconds = 0.8;
+
+    // So much larger than where they stop a body has to be before they start again, or one at just that distance would switch to and fro.
+    private const float Regrown = 1.25f;
+
     // Farther than this since the last Frame, or turned by more than a quarter: a jump, not a movement.
     private const float Jump = 2;
 
@@ -106,6 +112,11 @@ public sealed class SwingingChains
     private double _left;
     private double _drift;
     private bool _hasPose;
+
+    // Below which height on the screen they stop, whether they are to swing, and how much of it shows: 1 as they swing, 0 as they are posed. Below 0: not known yet.
+    private readonly float _stops;
+    private bool _isNear = true;
+    private double _shown = -1;
     private int _still;
     private Vector3 _pull;
     private Vector3 _wind;
@@ -142,6 +153,12 @@ public sealed class SwingingChains
             throw new ArgumentException($"Linked chains may go farther apart by a share of 0 to 1, not {plan.Fullness}.", nameof(plan));
         }
 
+        if (!(plan.SwitchScreenHeight is >= 0 and <= 1))
+        {
+            throw new ArgumentException($"Chains stop to swing below a share of 0 to 1 of the screen's height, not {plan.SwitchScreenHeight}.", nameof(plan));
+        }
+
+        _stops = plan.SwitchScreenHeight;
         (_closest, _farthest) = (1 - plan.Slack, 1 + plan.Fullness);
         var isLeg = new bool[bones.Length];
         foreach (var leg in skeleton.Legs)
@@ -296,11 +313,18 @@ public sealed class SwingingChains
     private const float Nowhere = 1e6f;
 
     /// <summary>Whether all hangs still, so that every Frame gives the same pose.</summary>
-    public bool IsAtRest => _still >= RestSteps;
+    public bool IsAtRest => _still >= RestSteps || _shown == 0;
+
+    /// <summary>
+    /// How high the body is on the screen, as a share of the screen's height: its own height ÷ (2 × its distance × the tangent of half the camera's vertical field of view), and the largest of several views.
+    /// 1 until it is set. Below the plan's <see cref="ChainPlan.SwitchScreenHeight"/> the chains stop.
+    /// </summary>
+    /// <remarks>They go over to their pose, and back, within <see cref="FadeSeconds"/>. They start again at 1.25 times the height they stop at.</remarks>
+    public float ScreenHeight { get; set; } = 1;
 
     /// <summary>Lets them hang as the next pose has them, without a swing: for a body that begins anew somewhere else.</summary>
     /// <remarks>A jump of more than 2 m, or by more than a quarter turn, from one Frame to the next is seen without it.</remarks>
-    public void Reset() => _hasPose = false;
+    public void Reset() => (_hasPose, _shown) = (false, -1);
 
     /// <summary>
     /// Says where a thing is that isn't on the body: a capsule, or a few side by side for a plank. It stays there until it is set again, each Frame if it moves. One of many metres' radius right under the ground is a floor.
@@ -369,6 +393,11 @@ public sealed class SwingingChains
             throw new ArgumentOutOfRangeException(nameof(wind), "The pull and the wind are finite.");
         }
 
+        if (!IsShown(seconds))
+        {
+            return;
+        }
+
         var bones = pose.Writable;
         TakeTurns(bones);
         var axes = Single(pose.Axes);
@@ -390,6 +419,24 @@ public sealed class SwingingChains
         }
 
         Draw(bones, Quaternion.Conjugate(axes));
+    }
+
+    // Whether anything of their swing shows, after so much more time. Once nothing does they begin anew when it does again.
+    [HotPath]
+    private bool IsShown(double seconds)
+    {
+        _isNear = ScreenHeight >= (_isNear ? _stops : Math.Min(_stops * Regrown, 1));
+        if (_shown == 0 && !_isNear)
+        {
+            return false;
+        }
+
+        // At first it is as it should be, without a way there.
+        _hasPose &= _shown != 0;
+        _shown = _shown < 0 ? (_isNear ? 1 : 0) : Math.Clamp(_shown + ((_isNear ? seconds : -seconds) / FadeSeconds), 0, 1);
+
+        // The Frame in which nothing shows any more still puts them at their pose: nobody else may.
+        return true;
     }
 
     // How the pose turns the chains' bones and what hangs on them, each seen from the bone before it. A rope or a banner that nobody poses keeps
@@ -966,12 +1013,15 @@ public sealed class SwingingChains
     private void Draw(Span<BoneTransform> bones, Quaternion toBody)
     {
         var share = (float)(_left / StepSeconds);
+
+        // Slowly at both ends of the way to the pose and back.
+        var shown = (float)(_shown * _shown * (3 - (2 * _shown)));
         foreach (ref readonly var line in _lines.AsSpan())
         {
             var above = Vector3.Zero;
             var on = bones[line.On];
             var place = on.Position + Vector3.Transform(line.Root, on.Rotation);
-            var turn = on.Rotation;
+            var (turn, posed) = (on.Rotation, on.Rotation);
             for (var i = line.First; i < line.First + line.Count; i++)
             {
                 ref readonly var link = ref _links[i];
@@ -981,9 +1031,16 @@ public sealed class SwingingChains
                 turn *= _turns[link.Bone];
                 var aim = Vector3.Transform(link.Rest, turn) / link.Length;
                 turn = Quaternion.Normalize((length > 1e-6f ? Between(aim, way / length) : Quaternion.Identity) * turn);
-                bones[link.Bone] = new BoneTransform(place, turn);
-                _drawn[link.Bone] = turn;
-                place += Vector3.Transform(link.Rest, turn);
+                var drawn = turn;
+                if (shown < 1)
+                {
+                    posed = Quaternion.Normalize(posed * _turns[link.Bone]);
+                    drawn = shown > 0 ? Quaternion.Slerp(posed, turn, shown) : posed;
+                }
+
+                bones[link.Bone] = new BoneTransform(place, drawn);
+                _drawn[link.Bone] = drawn;
+                place += Vector3.Transform(link.Rest, drawn);
                 above = end;
             }
         }

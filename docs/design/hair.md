@@ -58,18 +58,19 @@ A horse's hair has 7,500, 2,600, 760 and 240 triangles in its four Detail Levels
 
 ## Cost
 
-On the RTX 5090 at 2560 × 1440, standing in the meadow in a wind of 7 m/s, with and without hair by turns, two rounds in one launch [M, 2026-12-31]:
+On the RTX 5090 at 2560 × 1440, standing in the meadow in a wind of 7 m/s, with and without hair by turns [M, 2026-12-31]: the GPU takes 0.03 ms more for one horse at High, 0.05 at Ultra and 0.11 at Low, and 0.05 to 0.06 for ten. These are the passes that hair touches, as the card's clock wandered. On an integrated GPU it isn't measured.
 
-| | GPU: shadows, posing, views, culling | Main thread, p50 |
-| --- | --- | --- |
-| One horse, High / Ultra / Low | +0.03 / +0.05 / +0.11 ms | +0.14 / +0.18 / +0.12 ms |
-| Ten horses, High / Ultra / Low | +0.05 / +0.06 ms / no fair pair | +0.8 / +1.1 / +0.6 ms |
+**The main thread,** walking horses at High in the same wind, each count between two measurements without any [M, 2027-01-01]:
 
-The card's clock wandered between windows, so these are the passes that hair touches, and at Low the ten horses can't be compared at all. On an integrated GPU it isn't measured. **Swinging is what costs,** and it is open: M4 has 0.05 ms of the main thread for horse and rider together ([m4-horse.md](../plans/m4-horse.md#budget)), and hair alone takes three times that.
+| Above no horse | 1 | 4 | 16 | Each one more |
+| --- | --- | --- | --- | --- |
+| Without hair | 0.075 ms | 0.110 ms | 0.253 ms | 0.012 ms, nearly all of it the gait |
+| With hair | 0.123 ms | 0.262 ms | 0.901 ms | 0.052 ms, of which swinging is 0.035 |
 
-- **Where it goes, best guess:** the exact tests of bones against capsules. Hair lies on the body, so nearly every bone is close to several, in both rounds of both steps. The same joints without shapes would take about 0.01 ms [calc, [swinging-chains.md](swinging-chains.md#cost)]. Halving the capsules hardly helped, as it is the near ones that count. Nobody has profiled it yet.
-- **The way out, a step of its own:** let only near bodies swing, and give the chains of several bodies to the workers side by side. A cloak gains by it too.
-- Until then a game lets only the near ones swing: without `Apply`, hair goes with the bones it hangs on.
+- **About 0.06 ms is paid once a Frame,** by whatever moves, and not by each body.
+- **Where the swinging goes,** timed part by part in a tool, 0.037 ms a Frame of 1/60 s: two thirds are the capsules (looking for near ones 0.007, pushing out 0.010, and what follows from it), a quarter wind and weight (0.011).
+- **Only near bodies swing** ([swinging-chains.md](swinging-chains.md#far-off)): with that, sixteen horses at 28 to 37 m take 0.35 ms instead of 0.87.
+- An earlier figure of 0.14 ms for one horse's hair was too high: workers made meshes while it was measured.
 
 ## Known limits
 

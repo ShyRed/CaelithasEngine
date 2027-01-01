@@ -46,6 +46,12 @@ public sealed record ChainPlan
     /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
     public ChainJoint Joint { get; init; } = new();
 
+    /// <summary>
+    /// The share of the screen's height below which the body is too small for its chains to swing: they go back to their pose and stay there, at no cost. 0 by default: they swing however far off.
+    /// The game says how large the body is (<see cref="SwingingChains.ScreenHeight"/>).
+    /// </summary>
+    public float SwitchScreenHeight { get; init; }
+
     /// <summary>What of an animal hangs loose by its plan, such as its tail and its ears: each about its place in the pose. Null if nothing does.</summary>
     /// <param name="animal">The animal.</param>
     public static ChainPlan? Of(Animal animal)

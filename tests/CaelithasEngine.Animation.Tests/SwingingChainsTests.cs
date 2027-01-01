@@ -296,6 +296,48 @@ public sealed class SwingingChainsTests
         Assert.True(lifts[0] > lifts[1] + 0.05f && lifts[3] > lifts[0], $"It is lifted by {string.Join(", ", lifts.Select(static lift => lift.ToString("F2", null)))} m.");
     }
 
+    // A body that goes away from the camera in the wind: its chains go over to their pose without a jump, stay there, don't switch to and fro, and swing again when it is near.
+    [Fact]
+    public void Apply_ToABodyTooSmallToSee_GoesOverToItsPoseAndBack()
+    {
+        const double Frame = 1.0 / 60;
+        var (skeleton, names, chain) = Rope(-Vector3.UnitY);
+        var plan = new ChainPlan { Chains = [chain], SwitchScreenHeight = 0.05f, Joint = new ChainJoint { PullBack = 1.5f, Drag = 2, Weight = 0, Air = 1 } };
+        var (chains, pose) = (new SwingingChains(skeleton, names, plan), new Pose(skeleton));
+        var wind = new double3(9, 0, 0);
+        var fastest = 0f;
+        float Blows(float height, double seconds)
+        {
+            chains.ScreenHeight = height;
+            for (var at = 0.0; at < seconds; at += Frame)
+            {
+                var before = End(pose, chain);
+                chains.Apply(pose, default, wind, Frame);
+                fastest = MathF.Max(fastest, Vector3.Distance(before, End(pose, chain)) / (float)Frame);
+                AssertLengths(skeleton, pose);
+            }
+
+            return End(pose, chain).X;
+        }
+
+        var near = Blows(1, 6);
+        Assert.True(near > 0.1f, $"Near by it leans by {near} m.");
+        var (own, _) = (fastest, fastest = 0);
+        Assert.True(Blows(0.049f, SwingingChains.FadeSeconds / 2) > 0.1f * near, "It jumped to its pose.");
+        Assert.Equal(0, Blows(0.049f, SwingingChains.FadeSeconds), 1e-4f);
+        Assert.True(chains.IsAtRest);
+        Assert.Equal(0, Blows(0.06f, 2), 1e-4f);
+        Assert.Equal(near, Blows(0.07f, 6), 0.15f * near);
+        Assert.True(fastest <= 1.05f * own, $"Its end went at {fastest} m/s, and at {own} when the wind first took it.");
+
+        // One that is far off from the first isn't seen going there.
+        var far = new SwingingChains(skeleton, names, plan) { ScreenHeight = 0.01f };
+        var still = new Pose(skeleton);
+        var rest = still.Bones.ToArray();
+        far.Apply(still, default, wind, Frame);
+        Assert.Equal(rest, still.Bones.ToArray());
+    }
+
     [Fact]
     public void Apply_InWindAndMotion_AllocatesNothing()
     {
