@@ -115,6 +115,12 @@ public enum MaterialTemplate
     /// of about 0.7 on average that the wood's own colour is multiplied by. One repeat is 30 cm.
     /// </summary>
     WornWood,
+
+    /// <summary>
+    /// Long hair as a cut-out, for strips such as a mane's: strands from the root at the tile's top edge down to its middle, thinning out to single tips there. A grey of about 0.8 on average that the hair's own
+    /// colours, such as a <c>HairTuft</c>'s, multiply. Its lower half isn't for use: a tile repeats, so what thins out over all of it would come back to the root. 0.2 m across, 512² to 1024².
+    /// </summary>
+    Hair,
 }
 
 /// <summary>The input of a material Generator: its Seed, a texture graph and the maps' size.</summary>

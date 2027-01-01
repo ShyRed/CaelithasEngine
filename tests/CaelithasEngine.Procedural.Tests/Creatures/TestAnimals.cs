@@ -43,6 +43,16 @@ internal static class TestAnimals
         ],
     };
 
+    /// <summary>The donkey's hair, unlike a horse's: a short dark mane that stands on end and swings by nothing, and a brush at the tail's end alone.</summary>
+    public static HairPlan DonkeyHair { get; } = new()
+    {
+        Tufts =
+        [
+            new("mane") { Width = 0.08f, Length = 0.075f, Strips = 80, StripWidth = 0.02f, Rise = 1, Falls = 0, Wave = 0, Root = new(0.09f, 0.07f, 0.06f), Tip = new(0.04f, 0.035f, 0.03f), Core = 0.6f },
+            new("tail") { From = 2.4f, Width = 1, Length = 0.17f, Strips = 40, Rise = 0.3f, Falls = 0.4f, Root = new(0.09f, 0.07f, 0.06f), Tip = new(0.04f, 0.035f, 0.03f), FromCoat = 0.2f },
+        ],
+    };
+
     /// <summary>A donkey, 1.1 m at the withers: long ears, a mane that stands up, a tail with a brush, small upright hooves, a back of two bones and forelegs of two without a blade that swings.</summary>
     /// <remarks>Made up for the tests, like the barrel: it isn't measured, so it isn't one to show.</remarks>
     public static AnimalPlan Donkey { get; } = new()
