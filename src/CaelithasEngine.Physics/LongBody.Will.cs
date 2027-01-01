@@ -41,7 +41,47 @@ public sealed partial class LongBody
     // The best with all of its gap, for when less doesn't open any either.
     private (double Aside, double Open, double Worth) _wide;
 
-    private void ForgetWay() => (_aside, _open, _look, _squeezes, _best, _wide) = (0, 0, 0, false, default, default);
+    // For how long it may not get round before it steps back, in seconds, and for how long it has to turn freely before it goes on.
+    private const double Blocked = 0.5;
+    private const double Free = 0.25;
+
+    // Turning slower than this, in radians a second, is no turning.
+    private const double Creeps = 0.15;
+
+    // How far it still steps back, in metres, for as long as it can't turn, and for how many steps it couldn't, or could again.
+    private double _back;
+    private int _blocked;
+    private int _free;
+
+    private void ForgetWay() => (_aside, _open, _look, _squeezes, _best, _wide, _back, _blocked, _free) = (0, 0, 0, false, default, default, 0, 0, 0);
+
+    // Between two walls the way out may be behind it, where it never looks: told to go round and held from turning, it steps back, turning as far as it can, until there is room.
+    private void SeeWhetherItTurns(double3 from, double3 faced)
+    {
+        if (_settings.Will <= 0 || _settings.BackSpeed <= 0 || _input.Speed <= 0)
+        {
+            return;
+        }
+
+        var told = Level(_input.Way) ?? _heading;
+        var turned = DetMath.Atan2(double3.Dot(double3.Cross(faced, _heading), _up), double3.Dot(faced, _heading));
+        var isHeld = Math.Abs(Off(told)) > FarOff && Math.Abs(turned) < Creeps * StepSeconds;
+        if (_back > 0)
+        {
+            _free = isHeld ? 0 : _free + 1;
+            var went = -double3.Dot(Place - from, _heading);
+            _blocked = went < 1e-4 ? _blocked + 1 : 0;
+            _back = _free * StepSeconds > Free || _blocked * StepSeconds > Free ? 0 : _back - Math.Max(went, 0);
+            _blocked = _back > 0 ? _blocked : 0;
+            return;
+        }
+
+        _blocked = isHeld && Math.Abs(_speed) < Stands ? _blocked + 1 : 0;
+        if (_blocked * StepSeconds >= Blocked)
+        {
+            (_back, _blocked, _free) = (_settings.Length, 0, 0);
+        }
+    }
 
     // Which way to go, and how fast at most, so that it can stop where that ends.
     private (double3 Way, double Most) Choose()

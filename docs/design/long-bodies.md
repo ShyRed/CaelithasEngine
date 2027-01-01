@@ -47,7 +47,8 @@ With a `Will` it looks ahead: at least 2.5 m, for 1.5 s, and half as far again a
 - **It takes the open way nearest to the one it is told,** up to `Will` times 90 degrees off to either side, rather on the side it went round last. Once the way it is told is open again, it goes there.
 - **Where none is open** it makes do with a fifth of its `Gap`. If that doesn't help, it goes as far as it can and stops softly before the end.
 - **One way a step,** so a step costs the same in a thicket as in a meadow, and a decision takes at most half a second. Meanwhile it goes no faster than it can stop in what it knows is open.
-- **It is no path search:** a dead end holds it, and so does a fence. Backing off it doesn't look.
+- **It is no path search:** a dead end holds it, and so does a fence, until it is told another way.
+- **Told to go round where it can't turn,** it steps back after half a second, turning as it goes, by its own length at most, and goes on as soon as it turns freely. Backing off it doesn't look, it only stops at what it meets. Without a will, or with a `BackSpeed` of 0, it waits to be backed.
 - **A very small will** (0.001) brakes in time and never leaves its way.
 
 `Steering` in Gameplay ([herds.md](herds.md#steering)) does the like for many that walk without a Physics Scene, on a map of how much room there is, with exact arithmetic. It has no length, and turns on the spot.

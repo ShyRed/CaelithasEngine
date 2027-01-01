@@ -334,6 +334,8 @@ public sealed partial class LongBody
             }
         }
 
+        SeeWhetherItTurns(from.Place, from._heading);
+
         // A drop that no foot reached and no slope explains: it was put there, or the ground was taken away.
         LieOn(stand.Rise < -Hangs ? default : stand);
         _falls = 0;
@@ -398,7 +400,11 @@ public sealed partial class LongBody
     private void GainSpeed(double most, double off)
     {
         var asked = Math.Clamp((double)_input.Speed, -_settings.BackSpeed, Math.Min(_settings.TopSpeed, most));
-        if (_settings.SpotTurn > 0 && Math.Abs(_speed) < Stands && Math.Abs(off) > FarOff)
+        if (_back > 0)
+        {
+            asked = -_settings.BackSpeed;
+        }
+        else if (_settings.SpotTurn > 0 && Math.Abs(_speed) < Stands && Math.Abs(off) > FarOff)
         {
             asked = 0;
         }
