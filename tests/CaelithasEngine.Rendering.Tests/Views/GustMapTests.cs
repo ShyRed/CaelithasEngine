@@ -1,4 +1,6 @@
 using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Weather;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
@@ -80,7 +82,46 @@ public sealed class GustMapTests
         var now = new UniverseTime(31 * Second);
         var before = map.Made;
         var none = map.Update(Wind.GustsAt(new double3(1, 0, 0), 5, new WindTime(now, now, 60)), new double3(1, 0, 0), new double3(Radius, 0, 0), FrameTransform.Identity, texels, 256);
-        Assert.Equal((default(GustHeader), before), (none, map.Made));
+        Assert.Equal((default(GustHeader), before), (none with { Mean = default }, map.Made));
+    }
+
+    // A game's steady wind, then its weather with the same gusts, then a front made by overrides that turns it by a quarter within twelve seconds: who stands still
+    // sees no gust jump in the map, neither as the wind turns nor as another source takes over. The turn is known a minute ahead: a pattern that is growing already
+    // is carried by the wind of the minute's end.
+    [Fact]
+    public void Map_WhileTheWindTurnsAndItsSourceChanges_NeverJumps()
+    {
+        var body = BodyRecipe.Temperate with { Seed = new Seed(47), Radius = Radius };
+        var (from, to) = (new double3(0, 9, -4), new double3(0, 5, 11));
+        var everywhere = new WeatherOverride { Radius = double.PositiveInfinity, Gusts = BodyWeather.PlainGusts, RampIn = 0 };
+        var weather = BodyWeather.WithoutMap(body, cells: 16).Over(new Level());
+        var before = weather.With(everywhere with { Wind = from });
+        var turning = weather.With(everywhere with { Wind = from }, everywhere with { Wind = to, Start = new(20 * 61 * Second), RampIn = 20 * 12 });
+        var steady = new SteadyWind(new Plain()) { Mean = from, Seed = BodyWeather.GustSeedOf(body.Seed) };
+        var end = new SteadyWind(new Plain()) { Mean = to, Seed = steady.Seed };
+        var (jumps, usual) = (MostChange(frame => frame < 600 ? steady : frame < 1200 ? before : turning), Math.Max(MostChange(_ => steady), MostChange(_ => end)));
+        Assert.True(jumps < 1.2 * usual, $"From Frame to Frame a gust in the map changes by {jumps:F3} m/s, by {usual:F3} m/s in a steady wind.");
+
+        static double MostChange(Func<int, IGustSource> air)
+        {
+            var (map, texels, camera) = (new GustMap(), new ulong[GustMap.Texels], new double3(1, 0, 0));
+            var places = Enumerable.Range(0, 5).Select(k => new double3(0, 25 * k * Math.Cos(k), 25 * k * Math.Sin(k))).ToArray();
+            var (last, most) = (new double3[places.Length], 0.0);
+            for (var frame = 0; frame < 80 * 60; frame++)
+            {
+                var gusts = new UniverseTime(frame * Second / 60);
+                var header = map.Update(air(frame).GustsAt(camera, 5, new WindTime(new(20 * gusts.Microseconds), gusts, 20)), camera, camera * (Radius + 5), FrameTransform.Identity, texels, GustMaps.Budget);
+                for (var k = 0; k < places.Length; k++)
+                {
+                    // Once the map has filled.
+                    var gust = Read(header, texels, places[k]);
+                    most = frame <= 200 ? 0 : Math.Max(most, Math.Sqrt(double3.Dot(gust - last[k], gust - last[k])));
+                    last[k] = gust;
+                }
+            }
+
+            return most;
+        }
     }
 
     private static WindTime TimeOf(int frame) => WindTime.AtRealPace(new((7 * Second) + (frame * Second / 60)));
@@ -149,6 +190,11 @@ public sealed class GustMapTests
     }
 
     private static double Smooth(double x) => x * x * (3 - (2 * x));
+
+    private sealed class Level : IWindGround
+    {
+        public WindGround GroundAt(double3 direction) => new();
+    }
 
     private sealed class Plain : IAtmosphere
     {

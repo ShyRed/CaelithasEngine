@@ -12,6 +12,7 @@
 #include "shadows.slang"
 #include "hiz-test.slang"
 #include "wind.slang"
+#include "gust-map.slang"
 import shading;
 #include "ambient.slang"
 #include "materials.slang"
@@ -125,10 +126,11 @@ struct Blade
     uint node;           // low 16 bits: the Node's row; bits 16 and 17: its kind
     uint size;           // height, metres, low half; base width, metres, high half
     uint fade;           // its roll's headroom over the share, low half; its sun visibility, high half
-    uint gust;           // the travelling gust at its root this Frame, low half; the last Frame's, high half
+    uint push;           // how far the wind bends it this Frame, along the Node's east, low half, and its north (packPush)
     uint shape;          // facing in bits 0 to 9 (1024ths of a turn), lean 10 to 17, curl 18 to 24, twist 25 to 31
     uint color;          // linear RGB 8 bits each, then its phase in the top 8 bits
-    float rootShade;     // the light its root gets, 0 to 1, by the sward's density around it (bladeFragment)
+    uint shade;          // low half: the light its root gets, 0 to 1, by the sward's density around it (bladeFragment); high
+                         // half: how much less it was pushed in the last Frame, a byte each way
     uint press;          // how far contacts press it down this Frame, 0 to 1, low half; the last Frame's, high half
     uint lay;            // while press is 0, where it stands: its tile, and Folded where the tile's other triangle holds it.
                          // Else the way it is pressed (grassPress), this Frame's in the low half and the last's in the
@@ -149,7 +151,7 @@ struct GrassView
     float4 cards;        // CardDistances: x flower heads per m² at a full flowers byte, y fallen leaves per m² at full
                          // litter on bare ground, z the heads' far distance, w the leaves'
     uint4 atlas;         // x: the flower head atlas's row in the material table, or AtlasNone while it has none; y: 1 while layBefore holds
-                         // the last Frame's field
+                         // the last Frame's field; z: 1 while the game hands in its air, for gusts
     float4 layEast;      // the Interaction Field's x axis in body-fixed axes; w: its texels a metre
     float4 layNorth;     // its y axis
     int4 layShift;       // xy: a texel's place in its buffers less its place on the map; zw: the texels the map's centre
@@ -185,6 +187,10 @@ struct GrassView
     uint stemmedFirst;
     uint quadCapacity;
     uint quadFirst;
+    // The gusts round the camera this Frame and the last (gust-map.slang), zeros while atlas.z is 0. Here and not in GrassView: AMD's
+    // compiler gets an address wrong that a shader takes from a row (#597).
+    GustHeader* gusts;
+    uint2* gustTexels;
 };
 
 // The View's Hi-Z pyramid, which the tile pass tests against (cull.slang's).
@@ -335,10 +341,19 @@ uint packPair(float a, float b, float2 range)
 // The packed fields' ranges: height and width in metres, the roll's headroom, the gusts.
 static const float2 SizeRange = float2(2.0, 0.25);
 static const float2 FadeRange = float2(1.0, 1.0);
-static const float2 GustRange = float2(1.0, 1.0);
 
-// The gust field: periodic value noise over 64 cells, two octaves, from 0 to 1.
-float gustNoise(float2 p)
+// How far the wind bends grass: the way its tips go for each 1 of their height, level. A bend of 1 lies flat.
+static const float PushRange = 4.0;       // of this Frame's, in a snorm half
+static const float PushStep = 0.25;       // of what it changed since the last, in a snorm byte
+static const float PushPerSpeed = 0.054;  // for each m/s at 5 m, where the gust map is read: 7 m/s at 10 m bend it by 0.33
+
+// The small waves that run over a meadow, on top of the map's gusts, whose eddies end at 16 m: as large as the wind at the
+// place lets them. Whole cells in the map's window, so they wrap with it.
+static const float Waves = 0.36;
+static const uint WaveCells = 80u;        // of 6.4 m
+
+// Periodic value noise over so many cells, two octaves, from 0 to 1.
+float gustNoise(float2 p, uint cells)
 {
     float sum = 0.0;
     float weight = 0.0;
@@ -350,9 +365,9 @@ float gustNoise(float2 p)
         float2 i = floor(q);
         float2 f = q - i;
         float2 s = f * f * (3.0 - (2.0 * f));
-        uint period = 64u * uint(scale);
-        uint2 a = uint2(int2(i) & int(period - 1u));
-        uint2 b = (a + 1u) & (period - 1u);
+        int period = int(cells * uint(scale));
+        uint2 a = uint2(((int2(i) % period) + period) % period);
+        uint2 b = (a + 1u) % uint(period);
         float h00 = unitOf(bladeHash(bladeHash(a.x, a.y), octave));
         float h10 = unitOf(bladeHash(bladeHash(b.x, a.y), octave));
         float h01 = unitOf(bladeHash(bladeHash(a.x, b.y), octave));
@@ -372,7 +387,59 @@ float gustAt(float3 r, bool before)
     float2 camera = before ? settings->windCamera.zw : float2(settings->windAxisY.w, settings->windCamera.x);
     float2 offset = before ? settings->wind.zw : settings->wind.xy;
     float2 p = float2(dot(r, settings->windAxes.xyz), dot(r, settings->windAxisY.xyz)) * settings->windAxes.w;
-    return gustNoise(p + camera - offset);
+    return gustNoise(p + camera - offset, 64u);
+}
+
+// The small waves at a camera-relative point, about 0. They lie still in the frames that the two patterns of gusts drift in, so
+// they never jump, however the wind turns.
+float wavesOf(float4 axisX, float4 axisY, float4 place, float3 r)
+{
+    float2 cells = (place.xy + (float2(dot(r, axisX.xyz), dot(r, axisY.xyz)) / GustCell)) * (float(WaveCells) / float(GustSide));
+    return axisX.w * ((2.0 * gustNoise(cells, WaveCells)) - 1.0);
+}
+
+// Of this Frame's header (0) or the last's, which follows it (1).
+float wavesAt(uint which, float3 r)
+{
+    return wavesOf(gusts[which].old.axisX, gusts[which].old.axisY, gusts[which].old.place, r)
+        + wavesOf(gusts[which].next.axisX, gusts[which].next.axisY, gusts[which].next.place, r);
+}
+
+// How far the wind bends grass whose root is at a camera-relative point, in frame axes, this Frame and the last: by the gust map where
+// the game hands in its air, else by the one wind of the Views with a noise that travels along it.
+void pushAt(float3 r, float3 rBefore, out float3 now, out float3 last)
+{
+    if (settings->atlas.z != 0u)
+    {
+        // The map's own gusts change too slowly to matter to a Frame's motion.
+        float3 push = PushPerSpeed * (gusts->mean.xyz + gustAt(gusts, gustTexels, r));
+        now = push * (1.0 + (Waves * wavesAt(0u, r)));
+        last = push * (1.0 + (Waves * wavesAt(1u, rBefore)));
+    }
+    else
+    {
+        now = view->wind.xyz * (0.25 + (0.45 * gustAt(r, false)));
+        last = view->previousWind.xyz * (0.25 + (0.45 * gustAt(rBefore, true)));
+    }
+}
+
+// Both as a Blade keeps them, push and shade, along the Node's east and north in frame axes, with the light at the root.
+uint2 packPush(float3 east, float3 north, float3 now, float3 last, float light)
+{
+    float2 push = float2(dot(now, east), dot(now, north));
+    float2 less = push - float2(dot(last, east), dot(last, north));
+    int2 p = int2(round(clamp(push / PushRange, -1.0, 1.0) * 32767.0));
+    int2 l = int2(round(clamp(less / PushStep, -1.0, 1.0) * 127.0));
+    return uint2(
+        (uint(p.x) & 0xFFFFu) | (uint(p.y) << 16u),
+        uint((saturate(light) * 65535.0) + 0.5) | ((uint(l.x) & 0xFFu) << 16u) | ((uint(l.y) & 0xFFu) << 24u));
+}
+
+float2 pushOf(uint pushed, uint shade, bool before)
+{
+    float2 push = float2(int2(int(pushed << 16u) >> 16, int(pushed) >> 16)) * (PushRange / 32767.0);
+    float2 less = float2(int2(int(shade << 8u) >> 24, int(shade) >> 24)) * (PushStep / 127.0);
+    return before ? push - less : push;
 }
 
 // The Interaction Field: InteractionLattice.Side, and the texels over which it fades out at its edge.
@@ -622,11 +689,15 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             float3 upView = toView(turn(g, up));
             float sun = sunLight(view, mid, upView);
             blade.fade = packPair(share - roll, sun, FadeRange);
-            blade.gust = packPair(gustAt(r, false), gustAt(relativeOf(before, root), true), GustRange);
+            float3 push;
+            float3 lastPush;
+            pushAt(r, relativeOf(before, root), push, lastPush);
+            uint2 pushed = packPush(turn(g, n->east.xyz), turn(g, cross(up, n->east.xyz)), push, lastPush, rootLight(density, distance, settings->distances));
+            blade.push = pushed.x;
+            blade.shade = pushed.y;
             blade.shape = shape;
             blade.color = uint(saturate(color.r * 4.0) * 255.0) | (uint(saturate(color.g * 4.0) * 255.0) << 8u)
                 | (uint(saturate(color.b * 4.0) * 255.0) << 16u) | ((phase & 0xFFu) << 24u);
-            blade.rootShade = rootLight(density, distance, settings->distances);
             blade.press = 0;
             blade.lay = item.tile | (u >= v ? 0u : Folded);
             blades[(near ? 0u : farFirst) + slot] = blade;
@@ -672,10 +743,10 @@ void grassBlades(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID)
             seed.node = item.node | (cardKind << 16u);
             seed.size = 0;
             seed.fade = 0;
-            seed.gust = 0;
+            seed.push = 0;
             seed.shape = ch;
             seed.color = item.tile;
-            seed.rootShade = 0.0;
+            seed.shade = 0;
             seed.press = 0;
             seed.lay = 0;
             blades[(stemmed ? stemmedFirst : quadFirst) + cardSlot] = seed;
@@ -720,14 +791,18 @@ void grassCards(uint3 id : SV_DispatchThreadID)
         card.node = seed.node;
         card.size = packPair(stem, sizeHere, SizeRange);
         card.fade = packPair(headroom, sun, FadeRange);
-        card.gust = packPair(gustAt(relativeOf(g, at), false), gustAt(relativeOf(before, at), true), GustRange);
+        float3 push;
+        float3 lastPush;
+        pushAt(relativeOf(g, at), relativeOf(before, at), push, lastPush);
+        uint2 pushed = packPush(turn(g, n->east.xyz), turn(g, cross(up, n->east.xyz)), push, lastPush, 1.0);
+        card.push = pushed.x;
+        card.shade = pushed.y;
         card.shape = bladeHash(ch, 5u);
         // Heads vary ±15 %, fallen leaves ±20 %, as fallen leaves do on a floor.
         float spread = cardKind >= 4u ? 0.4 : 0.3;
         float3 tint = CardColors[cardKind] * ((1.0 - (0.5 * spread)) + (spread * unitOf(bladeHash(ch, 6u))));
         card.color = uint(saturate(tint.r) * 255.0) | (uint(saturate(tint.g) * 255.0) << 8u) | (uint(saturate(tint.b) * 255.0) << 16u)
             | ((bladeHash(ch, 7u) >> 24u) << 24u);
-        card.rootShade = 1.0;
         card.press = 0;
         card.lay = tile | (unitOf(ch) >= unitOf(bladeHash(ch, 1u)) ? 0u : Folded);
         blades[at0] = card;
@@ -830,7 +905,7 @@ struct BladeOut
     float3 color : COLOR;
     float2 along : TEXCOORD1;     // x: 0 at the root to 1 at the tip; y: -1 to 1 across
     nointerpolation float sun : TEXCOORD2; // the blade's sun visibility from the blade pass
-    nointerpolation float rootShade : TEXCOORD3; // the light its root gets (Blade.rootShade)
+    nointerpolation float rootShade : TEXCOORD3; // the light its root gets (Blade.shade)
 };
 
 struct BladePrepassOut
@@ -875,10 +950,8 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
 {
     GrassNode* n = &nodes[blade.node & 0xFFFFu];
     GroupView g = before ? view->previousGroups[n->group & IndexMask] : groups[n->group & IndexMask];
-    float4 windNow = before ? view->previousWind : view->wind;
     float time = before ? view->previousWindTime.x : view->windTime.x;
     float2 size = unpackPair(blade.size, SizeRange);
-    float2 gusts = unpackPair(blade.gust, GustRange);
     float headroom = unpackPair(blade.fade, FadeRange).x;
 
     // The blade's frame in the Node's axes: up, the facing it leans along, and the side its width spans.
@@ -903,17 +976,13 @@ Placed placedBlade(Blade blade, uint vertex, bool near, bool before)
     float pixel = 2.0 * distance / (view->projection.y * float(area.y));
     float width = max(size.y * widen, 1.2 * pixel);
 
-    // The wind: the travelling gust bends the tip and the middle points downwind, a sway on the blade's phase rides on
-    // it. The Zone's wind is in frame axes: into the Node's through the group's turn.
-    float3 windFrame = windNow.xyz;
-    float3 windNode = float3(dot(g.row0.xyz, windFrame), dot(g.row1.xyz, windFrame), dot(g.row2.xyz, windFrame));
-    windNode -= up * dot(windNode, up);
-    float strength = length(windNode);
-    float3 downwind = strength > 1e-5 ? windNode / strength : forward;
-    float gust = before ? gusts.y : gusts.x;
+    // The wind: the gust at its root bends the tip and the middle points downwind, a sway on the blade's phase rides on it.
+    float2 blown = pushOf(blade.push, blade.shade, before);
+    float bent = length(blown);
+    float3 downwind = bent > 1e-4 ? ((east * blown.x) + (north * blown.y)) / bent : forward;
     // 48 cycles a wind period, 0.75 Hz: a whole number, so the clock wraps without a jump.
     float sway = sin(6.28318530718 * frac((48.0 * time / WindPeriod) + (float(blade.color >> 24u) / 255.0)));
-    float bend = saturate(strength * (0.25 + (0.45 * gust)) + (0.05 * strength * sway));
+    float bend = saturate(bent * (1.0 + (0.1 * sway)));
 
     // Pressed grass lies under the wind, and its width spans across the way it lies.
     float press = pressOf(blade, before);
@@ -1003,7 +1072,7 @@ BladeOut bladeVertex(uint vertex : SV_VertexID, uint instance : SV_VulkanInstanc
     o.normal = p.normal;
     o.color = float3(float(blade.color & 0xFFu), float((blade.color >> 8u) & 0xFFu), float((blade.color >> 16u) & 0xFFu)) * (1.0 / (255.0 * 4.0));
     o.sun = unpackPair(blade.fade, FadeRange).y;
-    o.rootShade = blade.rootShade;
+    o.rootShade = float(blade.shade & 0xFFFFu) * (1.0 / 65535.0);
     o.along = float2(vertex == last ? 1.0 : alongOf(vertex, near), vertex == last ? 0.0 : ((vertex & 1u) == 0u ? -1.0 : 1.0));
     return o;
 }
@@ -1116,11 +1185,9 @@ PlacedCard placedCard(Blade card, uint vertex, bool before)
 {
     GrassNode* n = &nodes[card.node & 0xFFFFu];
     GroupView g = before ? view->previousGroups[n->group & IndexMask] : groups[n->group & IndexMask];
-    float4 windNow = before ? view->previousWind : view->wind;
     uint kind = (card.node >> 16u) & 0xFu;
     bool leaf = kind >= 4u;
     float2 size = unpackPair(card.size, SizeRange);
-    float2 gusts = unpackPair(card.gust, GustRange);
     float headroom = unpackPair(card.fade, FadeRange).x;
     float3 up = n->up.xyz;
     float3 east = n->east.xyz;
@@ -1141,15 +1208,12 @@ PlacedCard placedCard(Blade card, uint vertex, bool before)
     float opened = lerp(1.0, StateSizes[state], own) * (state == 0u || own < 0.5 ? 1.0 : ClosedCells);
     float across = max(size.y * opened * min(keep, 12.0), 1.5 * pixel) * grow;
 
-    // The wind in the Node's axes, as the blades take it.
-    float3 windFrame = windNow.xyz;
-    float3 windNode = float3(dot(g.row0.xyz, windFrame), dot(g.row1.xyz, windFrame), dot(g.row2.xyz, windFrame));
-    windNode -= up * dot(windNode, up);
-    float strength = length(windNode);
-    float3 downwind = strength > 1e-5 ? windNode / strength : east;
-    float gust = before ? gusts.y : gusts.x;
+    // The wind as the blades take it, two thirds of it.
+    float2 blown = pushOf(card.push, card.shade, before);
+    float bent = length(blown);
+    float3 downwind = bent > 1e-4 ? ((east * blown.x) + (north * blown.y)) / bent : east;
     float stem = size.x * grow;
-    float3 head = card.root + (up * stem) + (downwind * (stem * saturate(strength * (0.15 + (0.35 * gust)))));
+    float3 head = card.root + (up * stem) + (downwind * (stem * saturate(0.68 * bent)));
     float press = pressOf(card, before);
     if (press > 0.0 && stem > 0.0)
     {

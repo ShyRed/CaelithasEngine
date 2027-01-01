@@ -6,7 +6,7 @@ Weather is what happens on top of a body's [Climate](climate-and-weather.md) at 
 
 ## Weather Systems and Weather Kinds
 
-Built in `CaelithasEngine.Procedural.Weather` (B10a); formulas and constants are in the types' docs. Nothing in the sample reads it yet.
+Built in `CaelithasEngine.Procedural.Weather` (B10a); formulas and constants are in the types' docs. The sample takes its wind from it ([sample-game.md](sample-game.md)).
 
 | Part | What it does |
 | --- | --- |
