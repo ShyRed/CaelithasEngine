@@ -294,13 +294,13 @@ internal sealed class Volcanoes
 
         context.For(grid.Count / Run, 64, (from, to) =>
         {
-            var (near, far) = (new List<Volcano>(), new List<Volcano>());
+            var (near, far, nearCell, farCell) = (new List<Volcano>(), new List<Volcano>(), new List<Volcano>(), new List<Volcano>());
             for (var run = from; run < to; run++)
             {
                 Near(grid, run * Run, near, far);
                 for (var cell = run * Run; cell < (run + 1) * Run && near.Count + far.Count > 0; cell++)
                 {
-                    var (rise, swell, fresh) = isSharp ? Sharp(near, far, grid, cell, bends.Span) : parts == 1 ? At(near, far, grid.Direction(cell)) : MeanOver(near, far, grid, cell, parts);
+                    var (rise, swell, fresh) = isSharp ? Sharp(near, far, grid, cell, bends.Span) : parts == 1 ? At(near, far, grid.Direction(cell)) : MeanOver(near, far, nearCell, farCell, grid, cell, parts);
                     height[cell] += (float)(rise + swell);
                     uplift[cell] += (float)rise;
                     young[cell] = (byte)Math.Round(255 * fresh);
@@ -479,11 +479,17 @@ internal sealed class Volcanoes
     // Those whose ground reaches a run of cells of one row, and those that only lift the floor there.
     private void Near(BodyGrid grid, int first, List<Volcano> near, List<Volcano> far)
     {
-        near.Clear();
-        far.Clear();
         var middle = grid.Direction(first + (Run / 2));
         var half = Math.Sqrt(Math.Max(Square(grid.Direction(first) - middle), Square(grid.Direction(first + Run - 1) - middle))) + (2.0 / grid.Size);
-        foreach (ref readonly var volcano in CollectionsMarshal.AsSpan(_all))
+        near.Clear();
+        far.Clear();
+        Pick(_all, middle, half, near, far);
+    }
+
+    // The same of some volcanoes, for all places no farther than half, a chord, from a middle. Any other raises nothing there.
+    private static void Pick(List<Volcano> from, double3 middle, double half, List<Volcano> near, List<Volcano> far)
+    {
+        foreach (ref readonly var volcano in CollectionsMarshal.AsSpan(from))
         {
             var away = Square(volcano.Place - middle);
             var (ground, floor) = (half + volcano.GroundReach, half + SwellReach);
@@ -565,14 +571,27 @@ internal sealed class Volcanoes
         return (Math.Max(0, rise - swell), swell, young);
     }
 
-    private (double Rise, double Swell, double Young) MeanOver(List<Volcano> near, List<Volcano> far, BodyGrid grid, int cell, int parts)
+    private (double Rise, double Swell, double Young) MeanOver(List<Volcano> near, List<Volcano> far, List<Volcano> nearCell, List<Volcano> farCell, BodyGrid grid, int cell, int parts)
     {
         var (face, x, y) = grid.Place(cell);
+
+        // On few, wide cells a run of them goes round a quarter of the body, with hundreds of volcanoes, and each part would ask all.
+        var (middle, half) = (grid.Direction(cell), 0.0);
+        for (var corner = 0; corner < 4; corner++)
+        {
+            half = Math.Max(half, Square(Universe.Surfaces.CubeSphere.Direction(face, (x + (corner & 1)) / (double)grid.Size, (y + (corner >> 1)) / (double)grid.Size) - middle));
+        }
+
+        half = Math.Sqrt(half) + 1e-9;
+        nearCell.Clear();
+        farCell.Clear();
+        Pick(near, middle, half, nearCell, farCell);
+        Pick(far, middle, half, nearCell, farCell);
         var step = 1.0 / (grid.Size * parts);
         var (rise, swell, young) = (0.0, 0.0, 0.0);
         for (var k = 0; k < parts * parts; k++)
         {
-            var part = At(near, far, Universe.Surfaces.CubeSphere.Direction(face, ((x * parts) + (k % parts) + 0.5) * step, ((y * parts) + (k / parts) + 0.5) * step));
+            var part = At(nearCell, farCell, Universe.Surfaces.CubeSphere.Direction(face, ((x * parts) + (k % parts) + 0.5) * step, ((y * parts) + (k / parts) + 0.5) * step));
             (rise, swell, young) = (rise + part.Rise, swell + part.Swell, young + part.Young);
         }
 
