@@ -1,6 +1,6 @@
 # Swinging chains
 
-Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners, an animal's loose parts (`ChainPlan.Of`) and shapes to bump against built; the cloak and long hair have pages of their own ([cloaks.md](cloaks.md), [hair.md](hair.md)) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
+Status: chains and the air at a place built (M4 slice B12, first part); linked chains, banners, an animal's loose parts (`ChainPlan.Of`) and shapes to bump against built; the cloak, long hair and chains held at both ends have pages of their own ([cloaks.md](cloaks.md), [hair.md](hair.md), [held-chains.md](held-chains.md)) · Packages: `CaelithasEngine.Animation` (`SwingingChains`, `ChainPlan`), `CaelithasEngine.Procedural` (`Banners/`), `CaelithasEngine.Rendering` (`Renderer.WindAt`)
 
 What hangs swings: a rope, a lantern on a belt, a tail, a mane, a banner. A **Chain** is bones that hang one on another. Each lags behind what it hangs on, falls, takes the wind, and is pulled back to its place in the pose if the game wants it.
 
