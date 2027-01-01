@@ -45,9 +45,12 @@ public sealed class TickClock
     public long TicksDropped { get; private set; }
 
     /// <summary>Returns how many Ticks to run now, from 0 to <see cref="MaxCatchUp"/>, and counts them as run.</summary>
-    public int TakeDueTicks()
+    public int TakeDueTicks() => TakeTicksDueAt(_time.GetTimestamp());
+
+    // The same at a time that the caller has just read from the provider.
+    internal int TakeTicksDueAt(long now)
     {
-        Accumulate();
+        Accumulate(now);
         var due = _accumulated / _frequency;
         if (due > MaxCatchUp)
         {
@@ -74,7 +77,7 @@ public sealed class TickClock
     /// <summary>How long until the next Tick is due, rounded up; zero when one is due now.</summary>
     public TimeSpan UntilNextTick()
     {
-        Accumulate();
+        Accumulate(_time.GetTimestamp());
         if (_accumulated >= _frequency)
         {
             return TimeSpan.Zero;
@@ -84,9 +87,8 @@ public sealed class TickClock
         return TimeSpan.FromTicks(CeilingDivide(timestamps * TimeSpan.TicksPerSecond, _frequency));
     }
 
-    private void Accumulate()
+    private void Accumulate(long now)
     {
-        var now = _time.GetTimestamp();
         var elapsed = Math.Clamp(now - _lastTimestamp, 0, _maxElapsed);
         _lastTimestamp = now;
         _accumulated += elapsed * TicksPerSecond;

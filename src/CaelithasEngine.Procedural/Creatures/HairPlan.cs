@@ -157,7 +157,7 @@ public sealed record HairTuft(string Part)
             throw new ArgumentException($"The hair on \"{Part}\" has a number out of range: {this}.", nameof(plan));
         }
 
-        if (Swing is { } swing && !(swing.Chains is >= 1 and <= 16 && swing.Bones is >= 1 and <= 6 && swing.PullBack is >= 0 and <= 15 && swing.Drag is >= 0 and <= 60 && swing.Air is >= 0 and <= 10))
+        if (Swing is { } swing && !(swing.Chains is >= 1 and <= 16 && swing.Bones is >= 1 and <= 6 && swing.PullBack is >= 0 and <= 15 && swing.Hangs is >= 0 and <= 1 && swing.Drag is >= 0 and <= 60 && swing.Air is >= 0 and <= 10))
         {
             throw new ArgumentException($"The hair on \"{Part}\" swings by 1 to 16 chains of 1 to 6 bones, with a pull back of 0 to 15, a drag of 0 to 60 and air of 0 to 10, not {swing}.", nameof(plan));
         }
@@ -176,7 +176,7 @@ public sealed record HairTuft(string Part)
             writer.Write(number);
         }
 
-        foreach (var number in (ReadOnlySpan<float>)[Swing?.PullBack ?? 0, Swing?.Drag ?? 0, Swing?.Air ?? 0])
+        foreach (var number in (ReadOnlySpan<float>)[Swing?.PullBack ?? 0, Swing?.Drag ?? 0, Swing?.Air ?? 0, Swing?.Hangs ?? 0])
         {
             writer.Write(number);
         }
@@ -189,8 +189,9 @@ public sealed record HairTuft(string Part)
 /// <param name="PullBack">The swings a second it would make about the way it lies: 1 to 2 for long hair, 5 for a short one.</param>
 /// <param name="Drag">How fast a swing dies out, a second.</param>
 /// <param name="Air">How strongly the air takes it along, a metre.</param>
+/// <param name="Hangs">How much it goes on hanging downwards when what it grows on tilts, as the neck of a horse that grazes: 0 for hair that goes along with it, 1 for hair that always hangs.</param>
 [VisualOutput]
-public sealed record HairSwing(int Chains, int Bones, float PullBack = 1.5f, float Drag = 3, float Air = 0.6f);
+public sealed record HairSwing(int Chains, int Bones, float PullBack = 1.5f, float Drag = 3, float Air = 0.6f, float Hangs = 0.6f);
 
 /// <summary>The input of the <see cref="HairGenerator"/>: an animal, its hair and its coat, which hair may begin in.</summary>
 /// <param name="Animal">The animal, as the <see cref="AnimalGenerator"/> takes it.</param>

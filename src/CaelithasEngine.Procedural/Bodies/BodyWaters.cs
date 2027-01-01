@@ -39,7 +39,7 @@ internal sealed class BodyWaters
         (Held, _grid, _shape, _noise) = (held, grid, shape, shape.Noise(0, RegionHeightStage.Held));
         Shape = new RiverShape(recipe.Seed, recipe.Radius, _grid.Size, HeightLimits.Of(new BodyInput(recipe)).Scale, shape.Strength, recipe.Rivers.Unevenness);
         Foot = new HillsFoot(shape, _grid, share);
-        (LandAt, Rivers, Ends) = (null!, null!, null!);
+        (LandAt, Rivers, Ends, LargeWater) = (null!, null!, null!, []);
     }
 
     /// <summary>Makes it in steps of up to some 50 ms, each when the next is asked for: null until the last, which gives it. The same as in one go.</summary>
@@ -63,7 +63,8 @@ internal sealed class BodyWaters
     private IEnumerable<bool> Steps(BodyRecipe recipe, double share, FineGround ground, LakeField? lakes)
     {
         var (valley, water) = recipe.Narrowest;
-        Rivers = LargeRivers.Of(Held, ground, _grid, Shape, Foot, valley);
+        LargeWater = LargeRivers.WaterOf(Held);
+        Rivers = LargeRivers.Of(Held, LargeWater, ground, _grid, Shape, Foot, valley);
         yield return false;
 
         LandAt = LandOf(recipe, _grid, _shape, share, lakes);
@@ -166,6 +167,9 @@ internal sealed class BodyWaters
 
     /// <summary>How all the body's rivers look.</summary>
     public RiverShape Shape { get; }
+
+    /// <summary>What leaves each cell a large river holds (<see cref="LargeRivers.WaterOf"/>), also those narrower than any the Recipe asks for.</summary>
+    public long[] LargeWater { get; private set; }
 
     /// <summary>The large rivers, those of them that are as wide as the Recipe's smallest, and those of which it leaves a dry valley.</summary>
     public RiverNetwork Rivers { get; private set; }
