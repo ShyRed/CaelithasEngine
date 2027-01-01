@@ -183,7 +183,9 @@ public sealed class NoticeTests
 
     /// <summary>
     /// The nightly aot-publish job points this at a published Game (CAELITHAS_APP_DIR, CAELITHAS_APP_LOCKFILE,
-    /// CAELITHAS_APP_EXE); by default it checks this test's own output, which the same build targets fill.
+    /// CAELITHAS_APP_EXE); by default it checks this test's own output, which the same build targets fill. NativeAOT leaves out the
+    /// Assets of a package whose code an app never calls: CAELITHAS_APP_UNUSED_ASSETS names them, separated by spaces, and they must
+    /// really be absent, so that the list can't hide one the app needs.
     /// </summary>
     [Fact]
     public void AppOutput_Holds_EveryNoticeAndEngineAsset()
@@ -193,6 +195,7 @@ public sealed class NoticeTests
         var lockFile = FromRoot("CAELITHAS_APP_LOCKFILE")
             ?? Path.Combine(Repository.Root, "tests", "CaelithasEngine.Architecture.Tests", "packages.lock.json");
         var executable = FromRoot("CAELITHAS_APP_EXE");
+        var unused = (Environment.GetEnvironmentVariable("CAELITHAS_APP_UNUSED_ASSETS") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var (enginePackages, packages) = Repository.ReadLockFile(lockFile);
         var notices = Path.Combine(app, "notices");
         var problems = new List<string>();
@@ -230,9 +233,10 @@ public sealed class NoticeTests
             var bytes = File.Exists(image) ? File.ReadAllBytes(image) : [];
             foreach (var asset in Repository.ReadProvenance(enginePackage).Where(p => p.Kind != "licence"))
             {
-                if (bytes.AsSpan().IndexOf(File.ReadAllBytes(Path.Combine(assets, asset.Path))) < 0)
+                var isThere = bytes.AsSpan().IndexOf(File.ReadAllBytes(Path.Combine(assets, asset.Path))) >= 0;
+                if (isThere == unused.Contains(asset.Path))
                 {
-                    problems.Add($"{Path.GetFileName(image)} lacks the bytes of {enginePackage} Asset {asset.Path}");
+                    problems.Add($"{Path.GetFileName(image)} {(isThere ? "holds, though it is listed as unused," : "lacks")} the bytes of {enginePackage} Asset {asset.Path}");
                 }
             }
         }

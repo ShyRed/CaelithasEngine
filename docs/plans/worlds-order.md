@@ -120,8 +120,8 @@ Nothing was moved or edited. "Before" means the slice should not start measuring
 | [#199](https://github.com/ShyRed/CaelithasEngine/issues/199) Preview's blind spots | W3a, the missing pictures only | Maps are how the Bake is judged |
 | [#204](https://github.com/ShyRed/CaelithasEngine/issues/204) terrain's pixel error under the Render Scale | W2h | It decides Node counts together with rivers |
 | [#162](https://github.com/ShyRed/CaelithasEngine/issues/162) freeze goldens' material maps | Before W7b | Ground materials change there |
-| [#315](https://github.com/ShyRed/CaelithasEngine/issues/315) slabs lie along the slope | W7d | Shares its Version bump |
-| [#545](https://github.com/ShyRed/CaelithasEngine/issues/545) Scatter as dense everywhere on a body | W7d | Shares its Version bump; the home keeps its density |
+| [#315](https://github.com/ShyRed/CaelithasEngine/issues/315) slabs lie along the slope | Done before W7d, with #545 | One Version bump for both |
+| [#545](https://github.com/ShyRed/CaelithasEngine/issues/545) Scatter as dense everywhere on a body | Done before W7d, with #315 | The home keeps its density |
 | [#274](https://github.com/ShyRed/CaelithasEngine/issues/274) forest edge mantle | W7d, if time allows | Density by place |
 | [#304](https://github.com/ShyRed/CaelithasEngine/issues/304) trees past 1 km | N11 first; what is left, W7d | Forests grow with Biomes |
 | [#244](https://github.com/ShyRed/CaelithasEngine/issues/244) two launches differ | Before W8b, better before W1b | Every sheet compares launches |

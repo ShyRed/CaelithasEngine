@@ -49,7 +49,7 @@ public static class ScatterCanopy
 {
     /// <summary>
     /// Writes a crown for each instance of a layer whose shape has a radius above 0, layer by layer in the chunk's
-    /// order: its point raised along <see cref="ScatterChunk.Up"/> by the shape's height, and the shape's radius,
+    /// order: its point raised along its axis (<see cref="ScatterChunk.AxisOf"/>) by the shape's height, and the shape's radius,
     /// each times the instance's scale, with the shape's transmittance and a depth of <see cref="CanopyShape.CrownRatio"/>
     /// of the raised height.
     /// </summary>
@@ -62,10 +62,6 @@ public static class ScatterCanopy
     public static int Crowns(ScatterChunk chunk, ReadOnlySpan<CanopyShape> shapes, Span<CanopyCrown> crowns)
     {
         ArgumentNullException.ThrowIfNull(chunk);
-        var up = chunk.Up;
-        var upX = (float)up.X;
-        var upY = (float)up.Y;
-        var upZ = (float)up.Z;
         var count = 0;
         var layers = Math.Min(shapes.Length, chunk.Scatter.CpuLayers);
         for (var layer = 0; layer < layers; layer++)
@@ -86,14 +82,24 @@ public static class ScatterCanopy
                 throw new ArgumentException($"Layer {layer}'s canopy shape needs a transmittance above 0 and at most 1, such as {CanopyShape.ClosedStand}; it is {shape}.", nameof(shapes));
             }
 
+            var up = chunk.Up;
+            var (upX, upY, upZ) = ((float)up.X, (float)up.Y, (float)up.Z);
             var instances = chunk.Layer(layer);
             if (crowns.Length - count < instances.Length)
             {
                 throw new ArgumentException($"The crowns need room for {count + instances.Length} or more; there is room for {crowns.Length}.", nameof(crowns));
             }
 
-            foreach (ref readonly var instance in instances)
+            var leans = chunk.Leans(layer);
+            for (var i = 0; i < instances.Length; i++)
             {
+                ref readonly var instance = ref instances[i];
+                if (leans)
+                {
+                    var axis = chunk.AxisOf(layer, i);
+                    (upX, upY, upZ) = ((float)axis.X, (float)axis.Y, (float)axis.Z);
+                }
+
                 var scale = instance.Scale;
                 var rise = shape.Height * scale;
                 var p = instance.Position;

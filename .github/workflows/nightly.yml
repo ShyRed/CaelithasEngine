@@ -30,23 +30,26 @@ env:
   RESULTS: --results-directory artifacts/TestResults --report-trx --hangdump --hangdump-timeout 15m --crashdump
 
 jobs:
-  # Full suite on both OSes, including Slow tests, in three parts with a runner each: "bodies" is the class whose tests bake many
-  # whole bodies one after another, "procedural" the other tests of its project, and "rest" every other test project, so
-  # a new class or project lands in one of them by itself. Quarantined tests run separately below.
+  # Full suite on both OSes, including Slow tests, in four parts with a runner each: "bakes" is the class whose tests bake many
+  # whole bodies one after another, "bodies" the other tests of whole bodies, "procedural" the rest of their project, and "rest"
+  # every other test project, so a new class or project lands in one of them by itself. Quarantined tests run separately below.
   full-tests:
     name: full-tests (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        part: [bodies, procedural, rest]
+        part: [bakes, bodies, procedural, rest]
         include:
-          - part: bodies
+          - part: bakes
             modules: 'artifacts/bin/CaelithasEngine.Procedural.Tests/release/*.Tests.dll'
             classes: '--filter-class "*.BodyBakesTests"'
+          - part: bodies
+            modules: 'artifacts/bin/CaelithasEngine.Procedural.Tests/release/*.Tests.dll'
+            classes: '--filter-namespace CaelithasEngine.Procedural.Tests.Bodies --filter-not-class "*.BodyBakesTests"'
           - part: procedural
             modules: 'artifacts/bin/CaelithasEngine.Procedural.Tests/release/*.Tests.dll'
-            classes: '--filter-not-class "*.BodyBakesTests"'
+            classes: '--filter-not-namespace CaelithasEngine.Procedural.Tests.Bodies'
           - part: rest
             modules: 'artifacts/bin/*.Tests/release/*.Tests.dll;!**/CaelithasEngine.Procedural.Tests.dll'
     runs-on: ${{ matrix.os }}
@@ -138,13 +141,17 @@ jobs:
           [ -f "$exe.exe" ] && exe="$exe.exe"
           "$exe"
       # Every notice and licence text the game must ship sits beside it, and NativeAOT kept the embedded engine Assets,
-      # which code names only by computed strings (ADR 0019, ADR 0022).
+      # which code names only by computed strings (ADR 0019, ADR 0022). The server makes no people, so NativeAOT leaves their
+      # base body out; the check fails once that changes, and the line here goes.
       - name: Check the published samples hold every notice and engine Asset
         shell: bash
         run: |
           for app in CaelithasKingdoms.Game CaelithasKingdoms.DedicatedServer; do
             exe="artifacts/aot/$app/$app"
             [ -f "$exe.exe" ] && exe="$exe.exe"
+            unused=""
+            [ "$app" = CaelithasKingdoms.DedicatedServer ] && unused="engine/humans/body.bin"
+            CAELITHAS_APP_UNUSED_ASSETS="$unused" \
             CAELITHAS_APP_DIR="artifacts/aot/$app" \
             CAELITHAS_APP_LOCKFILE="samples/CaelithasKingdoms/$app/packages.lock.json" \
             CAELITHAS_APP_EXE="$exe" \
