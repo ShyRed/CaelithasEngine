@@ -2,6 +2,7 @@ using System.Numerics;
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Structures;
+using CaelithasEngine.Procedural.Tests.Structures;
 using CaelithasEngine.Procedural.Vessels;
 using CaelithasEngine.Procedural.Wood;
 
@@ -12,9 +13,9 @@ public sealed class HomeTowerTests
     // The tower's pinned place keeps the rules it was chosen by: gentle ground, and no tree, shrub or rock at its walls or
     // its mound. What stands there is what was approved: 11 m at the highest corner, and from the start one sees the
     // campfire's place through the door. The jug and the bench by the fire stand free, touched by no wall and
-    // no fallen stone, and the bench's plank lies on both its logs.
+    // no fallen stone, and the bench's plank lies on both its logs. One walks in and out through the door.
     [Fact]
-    public void Sample_StandsClearOfTheForest_ElevenMetresHigh_WithItsFireInSight()
+    public void Sample_StandsClearOfTheForest_ElevenMetresHigh_WithItsFireInSightAndItsDoorOpen()
     {
         var world = DawnWorld.Generate(DawnRecipe.Sample);
         var start = world.Point * (1 / world.Point.Length());
@@ -31,6 +32,7 @@ public sealed class HomeTowerTests
 
         var building = new StoneBuildingGenerator().Generate(place.Recipe, new GenContext(new GenScratch(16 << 20)));
         Assert.InRange(building.Stones.Where(s => s.Kind == BuildingStoneKind.Corner && s.Side == 1).Max(s => s.Top), 10.6f, 11.4f);
+        Assert.Null(DoorwayWalk.Blocked(place.Recipe, building, place.Recipe.Openings[0]));
 
         var eye = Local(start * (world.Ground.Radius + world.Ground.Sample(start).Height + 1.7));
         var fire = Local(place.Fire) + new Vector3(0, 0.6f, 0);
