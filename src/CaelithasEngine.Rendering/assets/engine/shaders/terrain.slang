@@ -52,25 +52,28 @@ float3 lightNormal(uint packed)
     return float3(bits) * (1.0 / 511.0);
 }
 
+#ifdef FINE_LIGHT
+// The terrain's Light Tiles (LightPool), bound: no address is read out of a buffer for them (gpu-workarounds.md, #597).
+[[vk::binding(0, 2)]] StructuredBuffer<uint> lightTiles;
+
 // The normal the ground is lit by: that of its points, and as much of its Light Tile's as place.z says. place.xy: where in the tile, in its samples.
-// tiles: where the terrain's start, never null. A Node without a tile has 0 of slot 0: lavapipe reads for pixels that skip the branch too, and crashes on
-// null, and where a function is left early (gpu-workarounds.md, #250).
-float3 litNormal(float3 own, float3 place, uint2 tiles, uint slot)
+// A Node without a tile has 0 of slot 0.
+float3 litNormal(float3 own, float3 place, uint slot)
 {
     float3 normal = own;
     if (place.z > 0.0)
     {
-        uint* normals = (uint*)(uint64_t(tiles.x) | (uint64_t(tiles.y) << 32));
         uint2 at = min(uint2(place.xy), uint2(LightQuads - 1u, LightQuads - 1u));
         float2 between = saturate(place.xy - float2(at));
         uint index = (slot * LightTexels) + (at.y * (LightQuads + 1u)) + at.x;
-        float3 low = lerp(lightNormal(normals[index]), lightNormal(normals[index + 1u]), between.x);
-        float3 high = lerp(lightNormal(normals[index + LightQuads + 1u]), lightNormal(normals[index + LightQuads + 2u]), between.x);
+        float3 low = lerp(lightNormal(lightTiles[index]), lightNormal(lightTiles[index + 1u]), between.x);
+        float3 high = lerp(lightNormal(lightTiles[index + LightQuads + 1u]), lightNormal(lightTiles[index + LightQuads + 2u]), between.x);
         normal = lerp(normalize(own), normalize(lerp(low, high, between.y)), place.z);
     }
 
     return normal;
 }
+#endif
 
 // One terrain's far field in one View (TerrainLook), all 0 for none, and its shadows in a step: past the Ground Cover map the sward
 // varies in patches by gradient noise in the body's axes, and past the drawn trees their crowns' colour lies on the
@@ -86,12 +89,7 @@ struct TerrainLook
     uint4 lightKey;
     uint4 forestKey;
     float4 shadowsToCome; // how much of a step's change was still to come when each cascade drew its casters
-#ifdef FINE_LIGHT
-    float2 textures;     // as below
-    uint2 lightTiles;    // the address its Light Tiles start at, low half first
-#else
     float4 textures;     // x: 1 where a step swaps the ground's textures out of focus rather than dissolve them (heldTexture); y: the ground patterns' material
-#endif
     uint4 classColours[16]; // what each Surface Class looks like from far, by its number, packed (ClassGrounds)
     float4 patterns;     // xyz: the eye in tiles of the ground patterns, less whole periods; w: tiles per metre, 0 without them
     uint4 classLooks[64]; // how each class is wooded, weathered and overgrown, by its number, packed (ClassGrounds.Liven)
@@ -258,6 +256,15 @@ TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceI
     return placedTerrain(vertex, instance);
 }
 
+// How much is left of a tile towards the edges it ends at, as the Node beside them has none (TerrainLight.Ends): NodeEdges' four bits. A tile's light goes
+// over into the points' within an eighth of the Node.
+float tileLeft(NodeVertex place, uint ends)
+{
+    float4 away = float4(float(place.i), float(LightQuads / 2u) - float(place.i), float(place.j), float(LightQuads / 2u) - float(place.j));
+    float4 left = select(bool4((ends & 1u) != 0u, (ends & 2u) != 0u, (ends & 4u) != 0u, (ends & 8u) != 0u), saturate(away * (1.0 / 8.0)), float4(1.0, 1.0, 1.0, 1.0));
+    return min(min(left.x, left.y), min(left.z, left.w));
+}
+
 // A vertex's normal where the parent's tile shows, as placedTerrainOf works it out where none does. Such a parent shows this Node's own normals: they are
 // what its tile holds. So the light ends its morph there, not at the parent's.
 float3 litVertexNormal(NodeRecord node, NodeVertex place)
@@ -266,11 +273,12 @@ float3 litVertexNormal(NodeRecord node, NodeVertex place)
     float3 a;
     float3 b;
     normalsOf(node, place, own, a, b);
-    float towards = place.k * (1.0 - (float(node.change.w >> 22) * (1.0 / 1023.0)));
+    float towards = place.k * (1.0 - (float((node.change.w >> 17) & 63u) * (1.0 / 63.0) * tileLeft(place, node.change.w >> 27)));
     return normalFromHigh(normalize(own + ((normalize(a + b) - own) * towards)), upOf(place.own));
 }
 
-// change.w of a Node's record, as TerrainDraw.LightCode packs it: its Light Tile's slot in 11 bits, how much of that shows in 11, how much of its parent's in 10.
+// change.w of a Node's record, as TerrainDraw.LightCode packs it: its Light Tile's slot in 11 bits, how much of that shows in 6,
+// how much of its parent's in 6, and the edges where each of them ends in 4.
 [shader("vertex")]
 TerrainOut litTerrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
@@ -281,7 +289,7 @@ TerrainOut litTerrainVertex(uint vertex : SV_VertexID, uint instance : SV_Instan
 
     // From high up the light leans to level (normalFromHigh), and a tile's would not.
     float low = 1.0 - smoothstep(FlatterFrom * 0.5, FlatterFrom, length(eyeHigh.xyz) - model0.w);
-    float shows = float((node.change.w >> 11) & 2047u) * (1.0 / 2047.0) * (1.0 - place.k) * low;
+    float shows = float((node.change.w >> 11) & 63u) * (1.0 / 63.0) * tileLeft(place, node.change.w >> 23) * (1.0 - place.k) * low;
     o.viewPosition = float3(float(place.i) * 2.0, float(place.j) * 2.0, shows);
     o.terrain |= (node.change.w & 2047u) << 16;
     return o;
@@ -1652,16 +1660,15 @@ float4 texturedFragment(TerrainOut input) : SV_Target
     return lit(input.viewPosition, viewNormal, groundSurface(input.viewPosition, viewNormal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }
 
-// The same, lit by the Light Tiles (litTerrainVertex). The row is read before anything else and outside every branch (gpu-workarounds.md, #533).
+// The same, lit by the Light Tiles (litTerrainVertex).
 #ifdef FINE_LIGHT
 [shader("fragment")]
 float4 litTexturedFragment(TerrainOut input) : SV_Target
 {
     TerrainOut ground = input;
     ground.terrain = input.terrain & 0xFFFFu;
-    uint2 tiles = lookOf(ground.terrain)->lightTiles;
     ground.viewPosition = toView(turned(input.relative) + view->origin.xyz);
-    ground.bodyNormal = litNormal(input.bodyNormal, input.viewPosition, tiles, input.terrain >> 16);
+    ground.bodyNormal = litNormal(input.bodyNormal, input.viewPosition, input.terrain >> 16);
     return texturedFragment(ground);
 }
 #endif

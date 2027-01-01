@@ -193,6 +193,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         VkPipelineLayout layout;
         GpuDevice.Check(vk.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
+        (_lightSetLayout, _litLayout) = CreateLitLayout(materials.SetLayout);
         _sceneFormat = sceneFormat;
         _depthFormat = depthFormat;
         _pipelineCache = cache;
@@ -453,6 +454,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             // Lit by its tiles, unless a View took on a preset whose pipeline is still to come.
             var isLit = !prepass && batch.Textured && batch.Terrain is { Light: not null } && !_litPipelines[pipeline].IsNull();
             table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, isLit ? _litPipelines[pipeline] : _pipelines[pipeline]);
+
+            if (isLit)
+            {
+                var tiles = batch.Terrain!.Light!.Value.Pool.Set;
+                table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _litLayout, 2, 1, &tiles, 0, null);
+            }
 
             table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
             DrawPhase(commands, batch, b, late ? 1 : 0, viewConstants, work, visible);
@@ -828,6 +835,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
+        table.vkDestroyPipelineLayout.Invoke(_device.Handle, _litLayout, null);
+        table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _lightSetLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _shadowSetLayout, null);
     }
 
@@ -947,8 +956,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _looks[batch] = textured ? TerrainLook.Of(terrain.Material?.FarField, eye.Position) with
         {
             // Without its patterns, or until they are there, each class is its plain self.
-            Textures = new float2(_step > 1 ? 1 : 0, classes?.PatternRow ?? 0),
-            LightTiles = LightAddress(terrain),
+            Textures = new float4(_step > 1 ? 1 : 0, classes?.PatternRow ?? 0, 0, 0),
             Patterns = classes is { HasPatterns: true } ? TerrainLook.PatternsOf(eye.Position, classes.Grounds.Patterns.Metres) : default,
             ClassColours = classes?.FromFar ?? default,
             ClassLooks = classes?.Looks ?? default,
@@ -1086,16 +1094,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         };
     }
 
-    // Where slot 0 of a terrain's Light Tiles is. The Tile Pool where it has none: every Node names a slot, and lavapipe reads there whatever shows of it.
-    private static uint2 LightAddress(TerrainInstance terrain)
-    {
-        var address = terrain.Light?.Pool.Address ?? terrain.Pool.Address;
-        return new uint2((uint)address, (uint)(address >> 32));
-    }
-
-    // As terrain.slang's litTerrainVertex reads it: the slot, 0 without a tile, then how much of it shows and how much of the parent's.
+    // As terrain.slang's litTerrainVertex reads it: the slot, 0 without a tile, how much of it shows and how much of the parent's, and the edges where each ends.
     private static uint LightCode(in NodeLight light) =>
-        (uint)Math.Max(light.Slot, 0) | ((uint)Math.Round(light.Own * 2047) << 11) | ((uint)Math.Round(light.Coarser * 1023) << 22);
+        (uint)Math.Max(light.Slot, 0) | ((uint)Math.Round(light.Own * 63) << 11) | ((uint)Math.Round(light.Coarser * 63) << 17) | ((uint)light.OwnEnds << 23) | ((uint)light.CoarserEnds << 27);
 
     // Above the rules.
     private const int StepShift = 24;
@@ -1520,7 +1521,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the
     // ground bit; the shading draws' into the Scene Target, testing depth EQUAL and writing neither; or the wireframe's
     // lines over it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false, bool thirds = false)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false, bool thirds = false, bool isLit = false)
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
@@ -1613,7 +1614,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 DepthStencilState = &depthState,
                 ColorBlendState = &blend,
                 DynamicState = &dynamic,
-                Layout = _layout,
+                Layout = isLit ? _litLayout : _layout,
             };
             return module.CreateGraphics(cache, info);
         }

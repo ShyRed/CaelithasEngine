@@ -17,8 +17,9 @@ internal interface ILightUploads
     void Write(int slot, ReadOnlySpan<uint> normals);
 }
 
-// Which Light Tile a Node is lit by, and how much: Own of its own tile, 0 without one, and Coarser of its parent's.
-internal readonly record struct NodeLight(int Slot, double Own, double Coarser);
+// Which Light Tile a Node is lit by, and how much: Own of its own tile, 0 without one, and Coarser of its parent's. OwnEnds and CoarserEnds: the edges
+// where that tile fades out, as the Node beside it has none.
+internal readonly record struct NodeLight(int Slot, double Own, double Coarser, NodeEdges OwnEnds = NodeEdges.None, NodeEdges CoarserEnds = NodeEdges.None);
 
 // The Light Tiles of one terrain (TerrainOptions.LightTiles): the normals of a drawn Node at half the spacing of its points, for the light alone.
 //
@@ -28,7 +29,7 @@ internal readonly record struct NodeLight(int Slot, double Own, double Coarser);
 // behind everything that stands on it; and a tile whose light hardly differs is thrown away and not made again while the Node is in use.
 //
 // No seam where Nodes of two levels meet: at the end of its morph a Node whose parent has a tile is lit by its own points' normals, not its parent's, and
-// those are what the parent's tile holds.
+// those are what the parent's tile holds. Where a Node with a tile meets one of its level without, the tile fades out along that edge.
 //
 // Owned by the main thread, but for the builds. Allocates nothing once its table has grown to what is in view.
 internal sealed partial class TerrainLight : IDisposable
@@ -136,11 +137,49 @@ internal sealed partial class TerrainLight : IDisposable
         var own = Share(node.Node, distance, node.IsStep, out var slot);
         if (node.Coarser is not { } coarser)
         {
-            return new NodeLight(slot, own, 0);
+            return new NodeLight(slot, own, 0, own > 0 ? Ends(node.Node) : NodeEdges.None);
         }
 
         // The parent isn't drawn here, but beside: there its tile has to be, or this Node would end its morph in light the other doesn't have.
-        return new NodeLight(slot, own, Share(node.Node.Parent, 2 * distance, coarser.IsStep, out _));
+        var parent = node.Node.Parent;
+        var theirs = Share(parent, 2 * distance, coarser.IsStep, out _);
+        return new NodeLight(slot, own, theirs, own > 0 ? Ends(node.Node) : NodeEdges.None, theirs > 0 ? Ends(parent) & Outer(node.Node) : NodeEdges.None);
+    }
+
+    // A Node's edges that lie on its parent's.
+    private static NodeEdges Outer(NodeId node) => ((node.X & 1) == 0 ? NodeEdges.MinX : NodeEdges.MaxX) | ((node.Y & 1) == 0 ? NodeEdges.MinY : NodeEdges.MaxY);
+
+    // The edges across which a Node in use, or the parent of one, has no tile.
+    private NodeEdges Ends(NodeId node)
+    {
+        var ends = NodeEdges.None;
+        for (var k = 0; k < 4; k++)
+        {
+            var edge = (NodeEdges)(1 << k);
+            if (_nodes.TryGetValue(node.Neighbour(edge), out var beside) && beside.State != State.Shown)
+            {
+                ends |= edge;
+            }
+        }
+
+        return ends;
+    }
+
+    // Whether any Node of a Surface may be rough enough for a tile, by its level's error or by its own. No Node is rougher than the one above it.
+    public static bool MayGain(ISurface surface)
+    {
+        for (var face = 0; face < 6; face++)
+        {
+            for (var level = 0; level < NodeId.MaxLevel; level++)
+            {
+                if (surface.NodeError(new NodeId(face, 0, 0, 0), level) > LeastRough * DetailView.Spacing(surface.Radius, level))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // After a Frame's last Of: asks for the nearest of what was missing, and takes in what is done.

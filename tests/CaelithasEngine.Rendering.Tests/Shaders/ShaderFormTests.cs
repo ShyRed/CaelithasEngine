@@ -43,6 +43,8 @@ public sealed class ShaderFormTests : IDisposable
         mist mistFragment 2 0 0
         mist mistLight 2 0 0
         sky-objects starVertex 2 0 0
+        terrain litTerrainVertex 4 0 1
+        terrain litTexturedFragment 9 0 6
         terrain prepassVertex 11 0 2
         terrain standInPrepassVertex 11 0 2
         terrain standInVertex 4 0 1

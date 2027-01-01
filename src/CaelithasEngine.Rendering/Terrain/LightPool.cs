@@ -16,6 +16,7 @@ internal sealed unsafe class LightPool : ILightUploads, IDisposable
     private readonly GpuDevice _gpu;
     private readonly VkBuffer _pool;
     private readonly VmaAllocation _memory;
+    private readonly VkDescriptorPool _sets;
     private readonly long _bytes;
     private readonly Staging[] _staging = new Staging[Swapchain.FramesInFlight];
     private readonly uint[] _pending;
@@ -23,20 +24,20 @@ internal sealed unsafe class LightPool : ILightUploads, IDisposable
     private bool _disposed;
 
     // most: tiles written between two Records.
-    public LightPool(GpuDevice gpu, int slots, int most)
+    public LightPool(GpuDevice gpu, int slots, int most, VkDescriptorSetLayout layout)
     {
         (_gpu, _bytes) = (gpu, (long)slots * SlotBytes);
         (_pending, _pendingSlots) = (new uint[most * TerrainLight.Texels], new int[most]);
         var info = new VkBufferCreateInfo
         {
             Size = (Brutal.ByteSize64)_bytes,
-            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit | VkBufferUsageFlags.ShaderDeviceAddressBit,
+            Usage = VkBufferUsageFlags.StorageBufferBit | VkBufferUsageFlags.TransferDstBit,
             SharingMode = VkSharingMode.Exclusive,
         };
         GpuDevice.Check(gpu.Allocator.CreateBuffer(info, new VmaAllocationCreateInfo { Usage = VmaMemoryUsage.Auto }, out _pool, out _memory, out _), "vmaCreateBuffer");
-        Address = System.Runtime.CompilerServices.Unsafe.BitCast<VkDeviceAddress, ulong>(gpu.Device.GetBufferDeviceAddress(new VkBufferDeviceAddressInfo { Buffer = _pool }));
         try
         {
+            (_sets, Set) = CreateSet(layout);
             for (var i = 0; i < _staging.Length; i++)
             {
                 _staging[i] = CreateStaging(most * SlotBytes);
@@ -52,8 +53,8 @@ internal sealed unsafe class LightPool : ILightUploads, IDisposable
     // Tiles written and not yet recorded.
     public int PendingCount { get; private set; }
 
-    // Where slot 0 starts; each next one lies SlotBytes on.
-    public ulong Address { get; }
+    // The whole buffer, as terrain.slang's lightTiles; each slot lies SlotBytes on.
+    public VkDescriptorSet Set { get; }
 
     [HotPath]
     public void Write(int slot, ReadOnlySpan<uint> normals)
@@ -127,7 +128,25 @@ internal sealed unsafe class LightPool : ILightUploads, IDisposable
             }
         }
 
+        _gpu.Device.PInvoke.vkDestroyDescriptorPool.Invoke(_gpu.Device.Handle, _sets, null);
         _gpu.Allocator.DestroyBuffer(_pool, _memory);
+    }
+
+    private (VkDescriptorPool Pool, VkDescriptorSet Set) CreateSet(VkDescriptorSetLayout layout)
+    {
+        ref var table = ref _gpu.Device.PInvoke;
+        var handle = _gpu.Device.Handle;
+        var size = new VkDescriptorPoolSize { Type = VkDescriptorType.StorageBuffer, DescriptorCount = 1 };
+        var poolInfo = new VkDescriptorPoolCreateInfo { MaxSets = 1, PoolSizeCount = 1, PoolSizes = &size };
+        VkDescriptorPool pool;
+        GpuDevice.Check(table.vkCreateDescriptorPool.Invoke(handle, &poolInfo, null, &pool), "vkCreateDescriptorPool");
+        var allocate = new VkDescriptorSetAllocateInfo { DescriptorPool = pool, DescriptorSetCount = 1, SetLayouts = &layout };
+        VkDescriptorSet set;
+        GpuDevice.Check(table.vkAllocateDescriptorSets.Invoke(handle, &allocate, &set), "vkAllocateDescriptorSets");
+        var info = new VkDescriptorBufferInfo { Buffer = _pool, Range = (Brutal.ByteSize64)_bytes };
+        var write = new VkWriteDescriptorSet { DstSet = set, DescriptorCount = 1, DescriptorType = VkDescriptorType.StorageBuffer, BufferInfo = &info };
+        table.vkUpdateDescriptorSets.Invoke(handle, 1, &write, 0, null);
+        return (pool, set);
     }
 
     private void Barrier(VkCommandBuffer commands, in VkBufferMemoryBarrier2 barrier)

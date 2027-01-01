@@ -1,5 +1,6 @@
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Rendering.Devices;
 using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Terrain;
@@ -16,6 +17,10 @@ internal sealed unsafe partial class TerrainDraw
     private readonly VkPipeline[] _litPipelines = new VkPipeline[2 * ShadingPreset.All.Length * PresetPipelines];
     private LitWork? _litWork;
 
+    // As _layout, with the tiles' buffer as a third set: a binding of its own, so no shader takes its address out of a buffer (gpu-workarounds.md).
+    private readonly VkDescriptorSetLayout _lightSetLayout;
+    private readonly VkPipelineLayout _litLayout;
+
     // One couldn't be made. Ground is drawn well without, so no more are tried and no terrain gets tiles from then on.
     private bool _litFails;
 
@@ -31,7 +36,7 @@ internal sealed unsafe partial class TerrainDraw
 
         foreach (var terrain in _content.Terrains)
         {
-            var wants = fineLight && !_litFails && terrain.Options.LightTiles > 0 && terrain.Material is not null && terrain.Streamer.MayBeRough;
+            var wants = fineLight && !_litFails && terrain.Options.LightTiles > 0 && terrain.Material is not null && terrain.Streamer.MayGainLight;
 
             // Asked for each Frame, as a View may take on another Shading Preset, or the ground another kind of material.
             var hasAll = wants && HasLit(cache, terrain);
@@ -94,7 +99,7 @@ internal sealed unsafe partial class TerrainDraw
 
     private void AddLight(TerrainInstance terrain)
     {
-        var pool = new LightPool(_gpu, terrain.Options.LightTiles, LightTilesAFrame);
+        var pool = new LightPool(_gpu, terrain.Options.LightTiles, LightTilesAFrame, _lightSetLayout);
         try
         {
             terrain.Light = (new TerrainLight(terrain.Surface, terrain.Options.LightTiles, LightTilesAFrame, pool, _generation, _logger), pool);
@@ -116,10 +121,26 @@ internal sealed unsafe partial class TerrainDraw
         var kind = k - (classes ? FirstClassPipeline : FirstHexPipeline);
         return CreatePipeline(
             cache, _modules[ShadingPreset.All.Length + preset], preset, "litTerrainVertex\0"u8, "litTexturedFragment\0"u8, TerrainPipeline.Shading,
-            farField: k == 4 || (kind >= 0 && kind % 2 == 1), step: place >= half, hexTiled: classes ? kind >= 2 : kind >= 0, classes: classes);
+            farField: k == 4 || (kind >= 0 && kind % 2 == 1), step: place >= half, hexTiled: classes ? kind >= 2 : kind >= 0, classes: classes, isLit: true);
     }
 
-    // Every form, for ShaderCodeTests: AMD's compiler gets the read of the tiles' address wrong in all of them.
+    private (VkDescriptorSetLayout Set, VkPipelineLayout Layout) CreateLitLayout(VkDescriptorSetLayout materials)
+    {
+        ref var table = ref _device.PInvoke;
+        var binding = new VkDescriptorSetLayoutBinding { DescriptorType = VkDescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit };
+        var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 1, Bindings = &binding };
+        VkDescriptorSetLayout set;
+        GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(_device.Handle, &setInfo, null, &set), "vkCreateDescriptorSetLayout");
+        var sets = stackalloc VkDescriptorSetLayout[3];
+        (sets[0], sets[1], sets[2]) = (materials, _shadowSetLayout, set);
+        var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawConstants) };
+        var info = new VkPipelineLayoutCreateInfo { SetLayoutCount = 3, SetLayouts = sets, PushConstantRangeCount = 1, PushConstantRanges = &range };
+        VkPipelineLayout layout;
+        GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(_device.Handle, &info, null, &layout), "vkCreatePipelineLayout");
+        return (set, layout);
+    }
+
+    // Every form, for ShaderCodeTests.
     private void MakeAllLitPipelines(VkPipelineCache cache)
     {
         StopLit();

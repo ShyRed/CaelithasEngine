@@ -67,6 +67,14 @@ public sealed class TerrainLightTests
         Assert.Equal((0, 1), (light.Of(below, 1_000).Own, light.Of(below, 1_000).Coarser));
         light.EndFrame(integrate: true, 1);
 
+        // Beside a Node of its level without a tile, here one that nobody has made yet, it ends, and so does what its children end in, or a line would show between them.
+        var beside = Rough.Neighbour(NodeEdges.MaxX);
+        light.BeginFrame(ground, null, 0, clock: 4);
+        light.Of(Node(Rough), 1_000);
+        light.Of(Node(beside), 1_000);
+        Assert.Equal((0, NodeEdges.MaxX), (light.Of(Node(beside), 1_000).Own, light.Of(Node(Rough), 1_000).OwnEnds));
+        Assert.Equal((NodeEdges.None, NodeEdges.MaxX), (light.Of(below, 1_000).CoarserEnds, light.Of(Node(Rough.Child(1)) with { Coarser = new CoarserTile(1, false, false, 0) }, 1_000).CoarserEnds));
+
         // Nothing more is built for what is known, whether it has a tile or not.
         var built = ground.Built;
         for (var frame = 0; frame < 20; frame++)
