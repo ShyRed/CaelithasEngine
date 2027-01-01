@@ -28,6 +28,9 @@ internal sealed class HairLay
 
     // A strip falls in so many steps for each of its rows, and its rows stand closer at its root, where it bends over.
     private const int Fine = 4;
+
+    // The same for each bone of a chain, which is as long as some rows: it must hang as its strips do.
+    private const int Finest = 12;
     private const float Close = 1.5f;
 
     // What the texture of hair darkens a colour to on average: a strip that begins in the coat is that much lighter there.
@@ -92,8 +95,13 @@ internal sealed class HairLay
 
                 // As long as the longest that may hang on it: what reaches past a chain's end goes through what the chain keeps off.
                 var length = LengthAt(patch.Tuft with { Thins = 0 }, way) * (1 + (0.8f * patch.Tuft.Uneven));
-                var path = new Vector3[swing.Bones + 1];
-                Fall(patch, way, patch.Tuft.Around, length, new Fallen(Thick, patch.Tuft.Side, default), path, new Vector3[path.Length]);
+                var (path, falls) = (new Vector3[swing.Bones + 1], new Vector3[(swing.Bones * Finest) + 1]);
+                Fall(patch, way, patch.Tuft.Around, length, new Fallen(Thick, patch.Tuft.Side, default), falls, new Vector3[falls.Length]);
+                for (var b = 0; b < path.Length; b++)
+                {
+                    path[b] = falls[b * Finest];
+                }
+
                 patch.Links[c] = length / swing.Bones;
                 _reach.Add((path[0], length));
                 var (own, on) = (ImmutableArray.CreateBuilder<string>(), Holder(patch, path[0]));

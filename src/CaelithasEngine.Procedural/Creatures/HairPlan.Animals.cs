@@ -12,18 +12,18 @@ public sealed partial record HairPlan
         [
             new("mane")
             {
-                From = 0.15f, To = 5.9f, Width = 0.2f, Length = 0.1f, MiddleLength = 0.41f, EndLength = 0.25f, Thins = 0.25f, Strips = 154, Layers = 3, Rise = 0.24f, Falls = 0.36f, Side = -1, Astray = 0.07f,
+                From = 0.15f, To = 5.9f, Width = 0.2f, Length = 0.1f, MiddleLength = 0.41f, EndLength = 0.25f, Thins = 0.25f, Strips = 154, Layers = 3, Rise = 0.1f, Falls = 0.75f, Side = -1, Astray = 0.07f,
                 Locks = 16, Uneven = 0.28f, Wave = 0.035f, Root = Flaxen, Tip = Pale, Core = 0.55f, Swing = new(Chains: 7, Bones: 4, PullBack: 4.4f, Air: 0.3f),
             },
             // The forelock grows on the head, which nods without the neck.
             new("head")
             {
-                To = 0.8f, Width = 0.42f, Length = 0.21f, Strips = 46, StripWidth = 0.022f, Layers = 3, Rise = 0.18f, Falls = 0.3f, Ahead = 1, Locks = 5, Uneven = 0.2f, Wave = 0.045f, Root = Flaxen, Tip = Pale,
+                To = 0.8f, Width = 0.42f, Length = 0.21f, Strips = 46, StripWidth = 0.022f, Layers = 3, Rise = 0.08f, Falls = 0.6f, Ahead = 1, Locks = 5, Uneven = 0.2f, Wave = 0.045f, Root = Flaxen, Tip = Pale,
                 Swing = new(Chains: 3, Bones: 4, PullBack: 5, Air: 0.18f),
             },
             new("tail")
             {
-                From = 0.15f, To = 5.4f, Around = 1, Width = 0.85f, Length = 0.48f, EndLength = 0.26f, Strips = 128, StripWidth = 0.036f, Layers = 3, Rise = 0.45f, Falls = 0.38f, Uneven = 0.25f, Wave = 0.025f, Root = Flaxen, Tip = Pale,
+                From = 0.15f, To = 5.4f, Around = 1, Width = 0.85f, Length = 0.48f, EndLength = 0.26f, Strips = 128, StripWidth = 0.036f, Layers = 3, Rise = 0.3f, Falls = 0.7f, Uneven = 0.25f, Wave = 0.025f, Root = Flaxen, Tip = Pale,
                 Core = 0.85f,
             },
             .. Fetlocks("hind leg", 8.4f, 10.4f, 11), .. Fetlocks("foreleg", 8.3f, 10.2f, 11),
