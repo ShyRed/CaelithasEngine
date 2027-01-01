@@ -114,6 +114,15 @@ Shapes = [new ChainShape("leftUpperLeg", From: Vector3.Zero, To: new Vector3(0, 
 
 `ChainPlan.Things` says how many capsules on no bone the chains may meet, and `SwingingChains.SetThing` where each is: the plank somebody in a cloak sits on. None by default, at no cost. A plank is a few rods side by side, so near that no chain slips between; the ground a ball of 25 m right under it, flat to within a centimetre.
 
+## Far off
+
+A body too small on the screen to see it doesn't need to swing. `ChainPlan.SwitchScreenHeight` says from which size on, as a share of the screen's height like a Detail Level's, and the game says how large the body is (`SwingingChains.ScreenHeight`), as it alone knows its cameras. 0, the default: chains swing however far off.
+
+- **Not frozen in the middle of a swing:** within 0.8 s they go over to their pose, slowly at both ends of the way, while they swing on beneath. Then a Frame costs nothing. Back near, they begin at their pose, and the swing comes in by the same way.
+- **Not to and fro:** they start again at 1.25 times the size they stop at.
+- **First seen far off,** or after a `Reset`, a body is as it should be, without a way there.
+- **How large:** on a horse in the usual wind of 7 m/s the change is hard to see at 5% of the screen's height, 25 m at a field of view of 65°. In a storm of 14 m/s the tail hangs half a metre aside, and one sees it sink at 10%. A lower Graphics Quality can stop sooner.
+
 ## Banners
 
 `BannerGenerator` makes cloth fixed along its top, on a beam, or along its side, on a pole: a banner, a flag, a pennant. A `BannerRecipe` sets size, taper, points, folds, colour, bands with straight or waved edges, and how many strips of bones it has. The result has a mesh, a `Skeleton` and the strips' names, which a `ChainPlan` takes as they are:
