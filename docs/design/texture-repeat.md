@@ -24,7 +24,7 @@ Without hexagons it is mostly the colour's broad places that draw the grid: seen
 So Cook makes an even copy of a texture that asks for one ([asset-cook.md](asset-cook.md#texture-and-ogg-import-slice-9)), and a game loads it where its ground has no hexagons: what is broader than a width comes to the mean, and what is finer stays. Nothing more is read while drawing. The sample does so at Low for its three photographs.
 
 - **The width is each texture's own:** the widest at which its line is about as weak as High's. Wider keeps more of the texture near by, and more of its grid. That keeps more than a narrow width at less than full strength does: grassland at 0.15 keeps 12.4 % of its 16.9 % of variation near by with a line of 5.0 %, and at 0.06 and seven tenths 11.4 % with one of 5.7 % [calc].
-- **In the sample** 0.15 for grass, 0.12 for mud, and 0.06 for rock, whose walls are seen whole. There the relief has an even copy too.
+- **In the sample** 0.15 for grass, 0.12 for mud, and 0.06 for rock, whose walls are seen whole. In a low sun the relief of grass and rock draws rows of its own, so these have even copies too, at 0.1 and 0.06; that of mud doesn't.
 - **Not for ground with hexagons:** it takes contrast near by, which there hides nothing. So High keeps the full textures.
 
 ## Decisions

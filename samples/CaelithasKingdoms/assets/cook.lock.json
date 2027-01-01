@@ -281,14 +281,14 @@
       "sha256": "1aa3e23bff453f152e089b9f83aa36b4901651e019f7e2ca01d5331a9bbbda78",
       "importer": "texture",
       "importerVersion": 2,
-      "settings": "normal bc5 renormalised-box-mips even-mips-0.06",
-      "key": "fcc6422b5b1988e26cad507893cd5074",
+      "settings": "normal bc5 renormalised-box-mips even-copy-0.1",
+      "key": "6727b0f8bb8d71e4d32498bb96615a95",
       "outputs": [
         {
           "name": "terrain/aerial-grass-rock/aerial_grass_rock_nor_gl_1k.jpg.even.ktx2",
           "compression": "stored",
-          "length": 1381753,
-          "hash": "b4205328ccd30271f7292f7b6d0df9c1",
+          "length": 1382299,
+          "hash": "6375d26fe04badc06cbe1e3d916673a3",
           "info": "Bc5Unorm, 1024 x 1024, 11 levels"
         },
         {
@@ -329,16 +329,9 @@
       "sha256": "ac517ca39eb507ae0f27e2b3db431c60888f9b5c3c52bec49d2c0775da0920cb",
       "importer": "texture",
       "importerVersion": 2,
-      "settings": "normal bc5 renormalised-box-mips even-mips-0.06",
-      "key": "9a690b29dd6c15031b3dcd2d2ccabac2",
+      "settings": "normal bc5 renormalised-box-mips",
+      "key": "f327f9ad59d52b62d10156efde04137a",
       "outputs": [
-        {
-          "name": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg.even.ktx2",
-          "compression": "stored",
-          "length": 1391872,
-          "hash": "67be69f552d38bff6103327dad32aeaa",
-          "info": "Bc5Unorm, 1024 x 1024, 11 levels"
-        },
         {
           "name": "terrain/brown-mud/brown_mud_nor_gl_1k.jpg.ktx2",
           "compression": "stored",
