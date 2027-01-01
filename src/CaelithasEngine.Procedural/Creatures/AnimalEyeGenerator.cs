@@ -130,8 +130,10 @@ internal sealed class AnimalEye
             var normal = (_out * MathF.Cos(far)) + (_along * a) + (_up * b);
             var pupil = MathF.Sqrt((a * a / (_eyes.PupilLong * _eyes.PupilLong)) + (b * b / (_eyes.PupilHigh * _eyes.PupilHigh)));
             var iris = MathF.Sqrt((a * a) + (b * b));
-            var colour = Vector3.Lerp(new Vector3(0.002f), _eyes.Iris * (0.7f + (0.6f * iris)), Smooth((pupil - 0.85f) / 0.3f));
-            return (_centre + (_radius * normal), normal, Vector3.Lerp(colour, new Vector3(0.012f, 0.008f, 0.007f), Smooth((iris - 0.8f) / 0.1f)));
+
+            // A pupil without a sharp edge: in a dark eye it is barely set off.
+            var colour = Vector3.Lerp(new Vector3(0.004f), _eyes.Iris * (0.7f + (0.6f * iris)), Smooth((pupil - 0.5f) / 1.2f));
+            return (_centre + (_radius * normal), normal, Vector3.Lerp(colour, _eyes.White, Smooth((Math.Abs(a) - 0.84f) / 0.08f)));
         });
     }
 
@@ -156,7 +158,7 @@ internal sealed class AnimalEye
             var height = row < 0.5f ? ball - (0.02f * _radius) : float.Lerp(Math.Max(lid, skin + (0.03f * _radius)), skin - (0.02f * _radius), spread);
             var at = _centre + (_along * a) + (_up * b) + (_out * height);
             var coat = _paint is null ? Vector3.One : Coat(at);
-            return (at, default, Vector3.Lerp(_eyes.Edge, coat, Smooth((out1 - 0.02f) / 0.2f)));
+            return (at, default, Vector3.Lerp(_eyes.Edge, coat, Smooth(above > 0 ? (out1 - 0.16f) / 0.22f : (out1 - 0.04f) / 0.2f)));
         });
     }
 

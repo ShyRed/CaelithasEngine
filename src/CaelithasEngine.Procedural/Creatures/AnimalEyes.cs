@@ -16,13 +16,13 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     public string Part { get; init; } = "eye";
 
     /// <summary>How long the opening between the lids is, as a share of the ball's width.</summary>
-    public float Opening { get; init; } = 0.9f;
+    public float Opening { get; init; } = 0.95f;
 
     /// <summary>How far the upper lid is open, as a share of the ball's radius.</summary>
-    public float Above { get; init; } = 0.5f;
+    public float Above { get; init; } = 0.7f;
 
     /// <summary>How far the lower lid is open.</summary>
-    public float Below { get; init; } = 0.42f;
+    public float Below { get; init; } = 0.45f;
 
     /// <summary>How far the eye's front corner lies below its back one, in radians.</summary>
     public float Tilt { get; init; }
@@ -31,7 +31,7 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     public float Forward { get; init; } = 0.3f;
 
     /// <summary>The iris, as a linear albedo.</summary>
-    public Vector3 Iris { get; init; } = new(0.03f, 0.013f, 0.006f);
+    public Vector3 Iris { get; init; } = new(0.017f, 0.0085f, 0.0045f);
 
     /// <summary>How wide the pupil is along the eye, as a share of the ball's radius.</summary>
     public float PupilLong { get; init; } = 0.42f;
@@ -39,14 +39,17 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     /// <summary>How high it is: less than its width for grazers, more for a cat.</summary>
     public float PupilHigh { get; init; } = 0.2f;
 
-    /// <summary>The bare skin at the lids' edges.</summary>
-    public Vector3 Edge { get; init; } = new(0.02f, 0.014f, 0.012f);
+    /// <summary>The white that shows in the eye's corners, a thin line in a calm animal.</summary>
+    public Vector3 White { get; init; } = new(0.1f, 0.075f, 0.065f);
+
+    /// <summary>The bare skin at the lids' edges. The upper one's is broad, as its lashes darken it.</summary>
+    public Vector3 Edge { get; init; } = new(0.008f, 0.006f, 0.005f);
 
     /// <summary>A horse's: large, dark brown, with a pupil that lies, for <see cref="AnimalPlan.BlackForestHorse"/>.</summary>
-    public static AnimalEyes Horse { get; } = new(Ahead: 0.783f, Up: 0.984f, Radius: 0.0155f) { Tilt = 0.5f };
+    public static AnimalEyes Horse { get; } = new(Ahead: 0.783f, Up: 0.984f, Radius: 0.0155f) { Tilt = 0.4f };
 
     /// <summary>A red deer's: as dark, and farther to the side, for <see cref="AnimalPlan.RedDeerHind"/>.</summary>
-    public static AnimalEyes RedDeer { get; } = new(Ahead: 0.856f, Up: 1.116f, Radius: 0.0175f) { Tilt = 0.45f, Forward = 0.2f, Above = 0.55f };
+    public static AnimalEyes RedDeer { get; } = new(Ahead: 0.856f, Up: 1.116f, Radius: 0.0175f) { Tilt = 0.45f, Forward = 0.2f };
 
     internal void Validate()
     {
@@ -60,7 +63,7 @@ public sealed record AnimalEyes(float Ahead, float Up, float Radius)
     internal void Write(ref RecipeWriter writer)
     {
         writer.Write(Part);
-        foreach (var number in (ReadOnlySpan<float>)[Ahead, Up, Radius, Opening, Above, Below, Tilt, Forward, Iris.X, Iris.Y, Iris.Z, PupilLong, PupilHigh, Edge.X, Edge.Y, Edge.Z])
+        foreach (var number in (ReadOnlySpan<float>)[Ahead, Up, Radius, Opening, Above, Below, Tilt, Forward, Iris.X, Iris.Y, Iris.Z, PupilLong, PupilHigh, White.X, White.Y, White.Z, Edge.X, Edge.Y, Edge.Z])
         {
             writer.Write(number);
         }
