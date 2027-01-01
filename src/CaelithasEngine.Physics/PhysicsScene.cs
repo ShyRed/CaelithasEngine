@@ -553,6 +553,21 @@ public sealed partial class PhysicsScene : IDisposable
     internal void Refresh(CharacterVirtual character, DefaultObjectLayerFilter filter) =>
         character.RefreshContacts(_anyTree, filter, _anyBody, _anyShape, _temp);
 
+    // Whether a character is deeper in something fixed than so much, in metres, as of its last contacts.
+    [HotPath]
+    internal bool IsInsideFixed(CharacterVirtual character, float depth)
+    {
+        foreach (ref readonly var contact in character.GetActiveContacts())
+        {
+            if (contact.Distance < -depth && _bodies.GetMotionType(contact.BodyB) == MotionType.Static)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // How deep a character's shape would be in something at a place of the scene's own and turned so, in metres, and which way that has to give: below 0 it is that far off, and
     // it is 2 cm where nothing is that near.
     [HotPath]

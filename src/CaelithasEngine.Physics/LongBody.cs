@@ -78,6 +78,7 @@ public sealed partial class LongBody
     private bool _isPlaced;
     private bool _isStranded;
     private Stand _stand;
+    private WayOut _wayOut;
     private (double3 Place, double3 Heading, double Pitch, double Roll) _before;
 
     internal LongBody(PhysicsScene scene, double3 place, double3 heading, LongBodySettings settings)
@@ -237,6 +238,7 @@ public sealed partial class LongBody
         _before = (Place, _heading, 0, 0);
         GroundNormal = _up;
         _isPlaced = false;
+        _wayOut = default;
         ForgetWay();
         _body.SetUp(Axes.ToFloat(_up));
         Put();
@@ -270,6 +272,14 @@ public sealed partial class LongBody
         _heading = Level(_heading) ?? _heading;
         _body.SetUp(Axes.ToFloat(_up));
         Put();
+        if (_wayOut.Next(Place) is { } next)
+        {
+            (Place, _speed, _turnRate, _falls, _stand, Footing) = (next, 0, 0, 0, default, Footing.Air);
+            _isPlaced = false;
+            Put();
+            return;
+        }
+
         if (_stand.Feet == 0)
         {
             Fall(pull.Length());
@@ -278,6 +288,8 @@ public sealed partial class LongBody
         {
             Go();
         }
+
+        _wayOut.Look(_scene, _body, _shape, _filter, Place, _up, _settings.Height);
     }
 
     // Turns, goes and lies down on the ground there. What it may not stand on it doesn't get to: then it only turns. That it may anywhere, or it could never leave a place where every turn puts a foot

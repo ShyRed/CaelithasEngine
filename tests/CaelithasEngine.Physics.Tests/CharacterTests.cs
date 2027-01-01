@@ -339,6 +339,51 @@ public sealed class CharacterTests : IDisposable
         Assert.True(double3.Distance(walker.Position.Offset, post.Place) > 2.5);
     }
 
+    // A collider is added where somebody stands or has just landed: one box, or hulls that overlap, each of which would push them into the next. They come out on top, or beside it where a roof is too low
+    // for that or it is taller than they are, in small steps, and can go.
+    [Theory]
+    [InlineData("box", 0, false, false)]
+    [InlineData("box", 0.3, true, false)]
+    [InlineData("tents", 0.3, false, false)]
+    [InlineData("tents", 0.3, true, false)]
+    [InlineData("blocks", 0.75, false, false)]
+    [InlineData("blocks", 0.75, true, false)]
+    [InlineData("blocks", 0.75, true, true)]
+    [InlineData("towers", 0.75, false, true)]
+    public void ThingAddedRoundSomebody_LetsThemOut(string what, double along, bool lands, bool isBeside)
+    {
+        using var scene = Hall();
+        var isLow = isBeside && what == "blocks";
+        if (isLow)
+        {
+            scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(new Vector3(0, 3.1f, 0), Quaternion.Identity, new Vector3(20, 1, 20))]), At(default));
+        }
+
+        var walker = scene.AddCharacter(At(new double3(along, lands ? 2 : 0, 0.1)));
+        Eventually.Until(() => Landed(scene, walker), "the floor below the Character");
+        scene.AddStatic(Heap.Of(what), At(default));
+        var (before, longest) = (walker.Position.Offset, 0.0);
+        for (var i = 0; i < 180; i++)
+        {
+            scene.Step();
+            longest = Math.Max(longest, double3.Distance(walker.Position.Offset, before));
+            before = walker.Position.Offset;
+        }
+
+        Assert.True(scene.HasRoom(walker.Position) && (isBeside ? before.Y < 0.05 : before.Y > 0.3), $"At {before}, {walker.Footing}.");
+        Assert.Equal((Footing.Ground, 0.0), (walker.Footing, Math.Round(walker.Velocity.Length(), 1)));
+        Assert.InRange(longest, 0.01, 0.25);
+        walker.Input = new CharacterInput { Move = new double3(before.X < 0 ? -1 : 1, 0, 0) };
+        Run(scene, 2);
+        Assert.True(Math.Abs(walker.Position.Offset.X - before.X) > 2, $"From {before} to {walker.Position.Offset}.");
+
+        static bool Landed(PhysicsScene scene, Character walker)
+        {
+            scene.Step();
+            return walker.Footing == Footing.Ground;
+        }
+    }
+
     // Too many bodies: what doesn't fit is said once and given up, so the scene doesn't try for ever.
     [Fact]
     public void GroundThatDoesNotFit_CountsAsFailed()

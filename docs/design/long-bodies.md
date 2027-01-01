@@ -80,6 +80,7 @@ Most of a will's part is the balls it sends ahead, about ten pairs in each step.
 `LongBodyTests`, headless, for a horse, a hand cart that turns about its axle and is pushed and pulled, and a hull that must go to turn:
 
 - **Two minutes among trunks, ramps, ledges and walls** by random words: nothing is ever inside them, they go only the way they face, and every ten seconds some word gets them away from wherever they are.
+- **Out of a heap** of overlapping hulls that is added round it ([characters.md](characters.md#what-stands-on-the-ground)).
 - **By its will** round a trunk at each of a horse's paces, softly up to it, or into it. In a corner; at a table's edge; pushed by a gate.
 - **Slopes** up, down and across; over a crest and through a hollow of 28 degrees; over hills and the seams of Surface Chunks on a small body; into water.
 - **The same ride at 30 and 240 Frames a second** ends within a centimetre, among trunks too: steps are the same sixtieths of a second at either rate.
