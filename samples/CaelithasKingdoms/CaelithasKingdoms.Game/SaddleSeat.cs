@@ -212,7 +212,8 @@ internal sealed class SaddleSeat(SaddledHorse horse, PlayerBody player, ISurface
     [HotPath]
     public override void Lay(SwingingChains hangs)
     {
-        if (!horse.IsMade || _at is not { } at)
+        // Only from the iron on: who walks along her would have it caught between her and them, and scraped over their shoulders.
+        if (!horse.IsMade || _at is not { } at || Share <= 0)
         {
             Clear(hangs);
             return;

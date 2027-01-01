@@ -320,9 +320,9 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
             "--ride", "tower,49.04:65.46:1.5,36.08:61.45:3.3,30.04:40.57:4.5,60.68:37.84:4.5,65.51:55.53:3.3,54.07:67.27:1.5", "--use", "saddle",
             "--hold", "Key/W", "--wait", "8", "--press", "Key/ShiftLeft", "--wait", "8", "--press", "Key/S", "--wait", "4", "--release", "Key/W", "--wait", "8",
             "--ride", "go", "--wait", "40", "--screenshot", ride, "--ride", "over", "--use", "feet",
-            // In by the fallen corner: over the door lies rubble.
-            "--walk", "58.00:69.76", "--walk", "56.16:73.33", "--walk", "53.74:75.58", "--walk", "53.57:76.26", "--use", "bench", "--wait", "4", "--screenshot", bench,
-            "--use", "feet", "--walk", "53.74:75.58", "--walk", "56.16:73.33", "--walk", "58.00:69.76", "--walk", "horse", "--use", "saddle", "--hold", "Key/W", "--wait", "8",
+            // In by the fallen corner: in the door lies rubble.
+            "--walk", "57.08:71.22", "--walk", "56.16:73.33", "--walk", "53.74:75.58", "--walk", "53.57:76.26", "--use", "bench", "--wait", "4", "--screenshot", bench,
+            "--use", "feet", "--walk", "53.74:75.58", "--walk", "56.16:73.33", "--walk", "57.08:71.22", "--walk", "horse", "--use", "saddle", "--hold", "Key/W", "--wait", "8",
             "--quit",
             "--validation", "--timeout", "400",
         ];
@@ -338,8 +338,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
                 PacksDirectory = Path.GetDirectoryName(pack)!,
                 CacheDirectory = cache.Directory,
             });
-            // At home and without a planet to make: what isn't there after a minute never comes, and its window shouldn't stand there white.
-            builder.Use(new FixedStep(time, mostWaitingMinutes: 1));
+            // At home and without a planet to make: what isn't there by then never comes, and its window shouldn't stand there white for longer.
+            builder.Use(new FixedStep(time, mostWaitingMinutes: 2.5));
         });
 
         var exitCode = (ExitCode)KingdomsGame.Run(app);
