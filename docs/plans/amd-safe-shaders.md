@@ -135,7 +135,7 @@ Only once steps 1 to 6 are in main, and with the maintainer's yes for that day. 
 - **The null device compiles as the chip does:** of 473 stages 471 were the same text. `reduceSamples` differed in the driver's own number, as foreseen. The noise probe was another shader: this GPU keeps denormals, which CI's software renderer doesn't offer, so the recording had only the other form. It has both since, and the chip's text was read before anything drew.
 - **The grass with the gusts draws** in modules of their own. Together with the proof that makes the shared module the likeliest cause of the hang of 2026-12-31. It isn't shown by a counter-test, as nobody draws the old form again.
 
-**What it didn't:** Medium and above on this chip, RDNA 1, other drivers, fires and people near by, and long play. What Low costs there is measured next.
+**What it didn't:** Medium and above on this chip, RDNA 1, other drivers, and long play. Fires, a torch, people and a horse near by drew there the same day, first small and with careful submits, and Low was measured: every place under 33.3 ms p95 ([numbers](nature-results-igpu-final.md#a-week-later-2027-01-01)).
 
 ## Decided by the maintainer, 2026-12-31
 
