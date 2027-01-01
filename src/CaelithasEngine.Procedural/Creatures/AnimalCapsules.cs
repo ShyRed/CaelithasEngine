@@ -13,8 +13,9 @@ internal static class AnimalCapsules
     // Over how many sections of a part a capsule goes at the most.
     private const float Piece = 1.5f;
 
-    // Capsules in the flat sections of all that isn't loose and that isNear says something can reach. How thick those are is measured on the body: where a neck runs into the chest it is wider than by itself.
-    public static ImmutableArray<BodyCapsule> Of(AnimalPlan plan, AnimalLayout layout, IShapeField skin, float height, ImmutableArray<Bone>.Builder bones, ImmutableArray<string> names, Func<Vector3, Vector3, float, bool> isNear)
+    // Capsules in the flat sections of all that isn't loose and that isNear says something can reach. apart: how far one is over the next, as a share of how thick they are; between two the skin lies deeper than they do, by 0.29
+    // of that thickness at 1.4, which long hair covers, and by 0.05 at 0.6, for a strap. How thick those are is measured on the body: where a neck runs into the chest it is wider than by itself.
+    public static ImmutableArray<BodyCapsule> Of(AnimalPlan plan, AnimalLayout layout, IShapeField skin, float height, ImmutableArray<Bone>.Builder bones, ImmutableArray<string> names, Func<Vector3, Vector3, float, bool> isNear, float apart = 1.4f)
     {
         var body = ImmutableArray.CreateBuilder<BodyCapsule>();
         foreach (var limb in layout.Limbs)
@@ -36,7 +37,7 @@ internal static class AnimalCapsules
                     var (middle, top) = (Within(limb, part, (start + end) / 2, 0), Within(limb, part, (start + end) / 2, 1));
                     var (tall, thick) = (Vector3.Distance(middle, top), Math.Max(Wide(middle), 0.01f));
                     var highest = Math.Max(1 - (thick / tall), 0);
-                    var rows = 1 + (int)MathF.Ceiling(2 * highest * tall / (1.4f * thick));
+                    var rows = 1 + (int)MathF.Ceiling(2 * highest * tall / (apart * thick));
                     for (var row = 0; row < rows; row++)
                     {
                         var up = rows == 1 ? 0 : highest * ((2f * row / (rows - 1)) - 1);

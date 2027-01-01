@@ -7,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/CaelithasEngine.Animation/CaelithasEngine.Animation.csproj" />
     <Compile Include="../CaelithasEngine.Procedural.Tests/Creatures/TestAnimals.cs" Link="TestAnimals.cs" />
+    <Compile Include="../CaelithasEngine.Procedural.Tests/Creatures/TestTack.cs" Link="TestTack.cs" />
   </ItemGroup>
   <!-- A person's recorded walk and run, cooked (Assets/strides/README.md), in plain git. -->
   <ItemGroup>

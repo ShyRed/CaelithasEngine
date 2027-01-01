@@ -108,6 +108,23 @@ public sealed record ChainPlan
 
     private static ImmutableArray<ChainShape> Capsules(ImmutableArray<BodyCapsule> body) => [.. body.Select(static part => new ChainShape(part.Bone, part.From, part.To, part.FromRadius, part.ToRadius))];
 
+    /// <summary>What hangs of some tack: reins that are laid down before the saddle, stirrup leathers with their irons, a lead rope. In the order of <see cref="TackBundle.Lines"/>, and kept off the body beneath.</summary>
+    /// <param name="tack">The tack, on whose skeleton the chains are.</param>
+    /// <returns>The plan, for the tack's skeleton; null if nothing hangs.</returns>
+    public static ChainPlan? Of(TackBundle tack)
+    {
+        ArgumentNullException.ThrowIfNull(tack);
+        return tack.Lines.IsEmpty ? null : new ChainPlan
+        {
+            Chains = [.. tack.Lines.Select(static line => new Chain(line.Bones, line.Tip, [.. line.Radii.Select((radius, at) => new ChainJoint
+            {
+                // Leather rubs in itself, so it soon hangs still. Iron weighs some thirty times as much for its length, and the air hardly moves it.
+                Drag = 1.5f, Radius = radius, Mass = line.IsStirrup && at == line.Radii.Length - 1 ? 30 : 1, Air = line.IsStirrup ? 0.02f : 0.15f,
+            })]) { Hold = line.HeldOn is { } bone ? new ChainHold(bone, line.HeldAt) : null })],
+            Shapes = Capsules(tack.Body),
+        };
+    }
+
     /// <summary>A cloak of wool: its strips linked, held to their place at the shoulders and free below, off the body and the clothes beneath.</summary>
     /// <param name="cloak">The cloak.</param>
     public static ChainPlan Of(CloakBundle cloak)

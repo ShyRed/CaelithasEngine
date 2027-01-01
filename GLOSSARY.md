@@ -880,6 +880,14 @@ _Avoid_: ridge (a landform), comb
 Where long hair grows on an animal, how it lies and how it swings, tuft by tuft: a mane, a forelock, a tail, a fringe over a hoof. Look only and optional; the short hair all over is the Coat's. `HairPlan` holds it.
 _Avoid_: fur (that is the Coat), groom, hair card, wig
 
+**Tack**:
+What a body wears to be ridden, led or loaded: saddles, straps such as a girth or a bridle's, and lines such as reins. Look only and optional; where a rider sits comes out of it as a Seat.
+_Avoid_: gear, equipment, harness (that is for drawing something), armour
+
+**Tack Plan**:
+Which Tack there is and where it lies, as places on a body's parts and sizes in metres. Data that a game sets: one plan with other numbers fits a horse, a goat and a dragon. `TackPlan` holds it.
+_Avoid_: saddle config, attachment, socket
+
 **Skeleton**:
 A Creature's bones and legs at rest, with parents before their children, and which bone is its head. Gameplay Output of the Creature's Generator. Not a Tree Skeleton, which nothing is posed by.
 _Avoid_: rig, armature

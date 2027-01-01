@@ -98,4 +98,49 @@ internal static class TestAnimals
             },
         ],
     };
+
+    /// <summary>A goat, 0.75 m at the shoulder: the donkey's trunk and legs, short ears, a stub of a tail and horns that sweep back.</summary>
+    /// <remarks>Made up for the tests: it isn't one to show.</remarks>
+    public static AnimalPlan Goat { get; } = Donkey with
+    {
+        Mass = 118,
+        Parts =
+        [
+            .. Donkey.Parts.Where(static part => part.Name is "trunk" or "neck" or "head"),
+            new("ear", [new(0.66f, 1.1f, 0.63f, 1.09f, 0.022f, 0.06f), new(0.64f, 1.11f, 0.61f, 1.09f, 0.03f, 0.11f), new(0.61f, 1.1f, 0.59f, 1.09f, 0.014f, 0.16f)], [new(0.645f, 1.1f, 0.06f, 0.4f)]) { Onto = 2, Blend = 0.015f, Reach = 0.05f, IsPaired = true, Loose = new(PullBack: 5, Drag: 12) },
+            new("horn", [new(0.68f, 1.13f, 0.64f, 1.12f, 0.02f, 0.03f), new(0.63f, 1.25f, 0.59f, 1.22f, 0.018f, 0.05f), new(0.52f, 1.33f, 0.5f, 1.3f, 0.014f, 0.08f)], []) { Onto = 2, Blend = 0.01f, IsPaired = true },
+            new("tail", [new(-0.4f, 0.9f, -0.42f, 0.94f, 0.026f), new(-0.45f, 0.95f, -0.47f, 0.99f, 0.022f)], []) { Onto = 0, Blend = 0.02f, Reach = 0.03f },
+            .. Donkey.Parts.Where(static part => part.Leg is not null),
+        ],
+    };
+
+    /// <summary>A dragon, 3.5 m at the shoulder: a long neck of five bones, spikes on neck and back with a gap between, folded wings that don't walk, a long tail.</summary>
+    /// <remarks>Made up for the tests, as nothing is measured of one.</remarks>
+    public static AnimalPlan Dragon { get; } = Donkey with
+    {
+        Mass = 90,
+        Pace = 0.12f,
+        Parts =
+        [
+            Donkey.Parts[0],
+            new("neck", [
+                new(0.22f, 0.95f, 0.34f, 0.58f, 0.075f), new(0.42f, 1.0f, 0.5f, 0.68f, 0.088f), new(0.62f, 1.04f, 0.7f, 0.76f, 0.078f), new(0.8f, 1.12f, 0.9f, 0.88f, 0.066f), new(0.93f, 1.27f, 1.06f, 1.07f, 0.058f),
+                new(1.03f, 1.44f, 1.17f, 1.3f, 0.052f), new(1.14f, 1.57f, 1.22f, 1.46f, 0.048f),
+            ], [new(0.33f, 0.82f, 0, 0.8f), new(0.6f, 0.9f, 0, 1.9f), new(0.85f, 1, 0, 3), new(1, 1.17f, 0, 4), new(1.1f, 1.37f, 0, 5)]) { Onto = 0, Blend = 0.05f, Reach = 0.15f },
+            new("head", [new(1.17f, 1.6f, 1.16f, 1.46f, 0.05f), new(1.28f, 1.61f, 1.24f, 1.42f, 0.07f), new(1.4f, 1.55f, 1.35f, 1.38f, 0.062f), new(1.52f, 1.47f, 1.48f, 1.34f, 0.05f), new(1.6f, 1.42f, 1.57f, 1.32f, 0.045f)], [new(1.17f, 1.52f, 0, 0.3f)]) { Onto = 1, Blend = 0.04f },
+            new("back spikes", [.. Spikes(new(-0.25f, 0.97f), [(-0.36f, 0.96f), (-0.3f, 0.985f), (-0.24f, 0.99f), (-0.18f, 0.985f), (-0.12f, 0.98f), (-0.06f, 0.975f), (0, 0.97f)])], []) { Onto = 0, Blend = 0.006f, Reach = 0.02f, Crest = new(From: 0.5f, To: 2.8f) },
+            new("neck spikes", [.. Spikes(new(-0.75f, 0.66f), [(0.79f, 1.11f), (0.84f, 1.16f), (0.89f, 1.22f), (0.94f, 1.28f), (0.98f, 1.35f), (1.02f, 1.42f), (1.06f, 1.47f)])], []) { Onto = 1, Blend = 0.006f, Reach = 0.02f, Crest = new(From: 3, To: 5.3f) },
+            new("wing", [
+                new(0.18f, 0.93f, 0.06f, 0.86f, 0.03f, 0.13f), new(0.06f, 1.06f, -0.04f, 0.94f, 0.022f, 0.2f), new(-0.14f, 1.14f, -0.2f, 0.9f, 0.018f, 0.235f), new(-0.42f, 1.08f, -0.42f, 0.84f, 0.016f, 0.25f), new(-0.72f, 0.96f, -0.7f, 0.86f, 0.012f, 0.24f),
+            ], [new(0.1f, 0.91f, 0.14f, 0.3f), new(-0.12f, 1.02f, 0.23f, 1.9f)]) { Onto = 0, Blend = 0.02f, Reach = 0.06f, IsPaired = true },
+            new("tail", [new(-0.36f, 0.94f, -0.4f, 0.74f, 0.08f), new(-0.6f, 0.86f, -0.62f, 0.72f, 0.055f), new(-0.95f, 0.66f, -0.97f, 0.56f, 0.04f), new(-1.3f, 0.46f, -1.32f, 0.4f, 0.026f), new(-1.6f, 0.36f, -1.6f, 0.33f, 0.014f)],
+                [new(-0.45f, 0.82f, 0, 0.5f), new(-0.8f, 0.7f, 0, 1.6f), new(-1.15f, 0.52f, 0, 2.6f)]) { Onto = 0, Blend = 0.04f, Reach = 0.05f, Loose = new(PullBack: 1.5f, Drag: 3) },
+            .. Donkey.Parts.Where(static part => part.Leg is not null),
+        ],
+    };
+
+    // A ridge that is high and low by turns: at each place along a back, (ahead, up), a tip or a notch. way: which way the spikes point.
+    private static IEnumerable<AnimalSection> Spikes(System.Numerics.Vector2 way, (float Ahead, float Up)[] places) =>
+        places.Select((place, at) => (place, high: at % 2 == 1 ? 0.07f : 0.012f)).Select(spike =>
+            new AnimalSection(spike.place.Ahead + (spike.high * way.X), spike.place.Up + (spike.high * way.Y), spike.place.Ahead - (0.05f * way.X), spike.place.Up - (0.05f * way.Y), 0.011f));
 }
