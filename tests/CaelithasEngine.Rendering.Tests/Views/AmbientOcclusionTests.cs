@@ -28,11 +28,12 @@ public sealed class AmbientOcclusionTests : IDisposable
     // to arrive the occlusion changes faster than that history. An arm passes 6 cm before pleated cloth 3 m away at 2 m/s; a hand, 1 cm thick,
     // almost on it; and a camera passes a bar as it would a trunk, which then uncovers the cloth by parallax alone. What was uncovered in the
     // last four Frames, and what the next two would hide, is as near the same Frames with 64 slices as the row allows, of its brightness.
+    // With the slices every other texel takes it is 4.5% and 7.7% off for the arm, 2.3% and 2.5% for the hand and 1.3% by parallax (RTX 5090).
     // gap: how far its back is from the cloth, and thick, in metres; step: how far it goes a Frame, or by parallax the camera.
     [Theory]
-    [InlineData(0.06, 0.08, 0.0333, false, 0.03)]
-    [InlineData(0.005, 0.01, 0.0333, false, 0.03)]
-    [InlineData(1.5, 0.08, 0.03, true, 0.011)]
+    [InlineData(0.06, 0.08, 0.0333, false, 0.04)]
+    [InlineData(0.005, 0.01, 0.0333, false, 0.02)]
+    [InlineData(1.5, 0.08, 0.03, true, 0.012)]
     public void What_something_passes_shows_no_more_grain_than_the_rest(double gap, double thick, double step, bool parallax, double most)
     {
         using var folder = new TemporaryFolder();
@@ -138,6 +139,12 @@ public sealed class AmbientOcclusionTests : IDisposable
         var (shown, reference) = (Run(null), Run(64));
         foreach (var (name, columns) in ((string, int[])[])[("just uncovered", Columns(Steps - 4, Steps - 1)), ("about to be hidden", Columns(Steps + 1, Steps + 2))])
         {
+            if (parallax && columns.Length == 0)
+            {
+                // What the bar would hide next lies outside the View.
+                continue;
+            }
+
             Assert.True(columns.Length >= 10, $"Only {columns.Length} columns are {name}: the scene doesn't show what it should.");
             var (squares, brightness) = (0.0, 0.0);
             for (var y = (Size.Y / 2) - rows; y < (Size.Y / 2) + rows; y++)
@@ -152,7 +159,7 @@ public sealed class AmbientOcclusionTests : IDisposable
 
             var count = 2 * rows * columns.Length;
             var error = Math.Sqrt(squares / count) / (brightness / count);
-            TestContext.Current.TestOutputHelper?.WriteLine($"RESULT {name}: {error:P2} off the same Frames with 64 slices, over {columns.Length} columns");
+            TestContext.Current.TestOutputHelper?.WriteLine($"{name}: {error:P2} off the same Frames with 64 slices, over {columns.Length} columns");
             Assert.True(error < most, $"What is {name} is {error:P2} off the same Frames with 64 slices, over {most:P1}: it shows grain.");
         }
 

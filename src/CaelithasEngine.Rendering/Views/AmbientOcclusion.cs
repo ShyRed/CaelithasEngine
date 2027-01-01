@@ -12,9 +12,9 @@ namespace CaelithasEngine.Rendering.Views;
 // and its shading, from the pre-pass's depth and normals; the shading then reads it at its own pixel (ambient.slang's
 // occlusionAt), keeping a texel only where its depth matches. docs/design/sky-ambient.md gives the reasons.
 // Three passes per View: the depth MIPs (half-resolution view depth and three coarser levels), the main pass, and a
-// depth-aware blur into the result the receivers' set names. Under TAA a fourth, beside the first, counts for how many Frames
-// each texel's surface has been seen; what has just been uncovered has no history to average its noise, so it takes more
-// slices until its history has come (FreshSurfaces, issue 645). That count lives in a pair of images, ping-ponged by Frame,
+// depth-aware blur into the result the receivers' set names. Under TAA a fourth, beside the first, says how little of each
+// texel's occlusion the history can hold: what has just been uncovered, and what something moves past. Those take more slices
+// (FreshSurfaces, issue 645); what sways in the wind doesn't. What each texel showed lives in a pair of images, ping-ponged by Frame,
 // each View in its own area, which are there only while TAA is on. A View's shading reads the result before a later View's passes
 // write over it, so one set of images serves every View. They live outside the graph, in GENERAL, sized to half the
 // Scene Target; a new size waits for the GPU to idle, as the multisampled targets do. Owned by the main thread.
@@ -518,8 +518,8 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
     }
 }
 
-// What a surface takes under TAA that something has just uncovered, or that came into the View, while there is no history of its
-// occlusion to average: so many slices for half of so many Frames, fading over the other half to what every other texel takes
+// What a surface takes under TAA that something has just uncovered or moves past, or that came into the View, while the history holds
+// nothing of its occlusion to average: so many slices, where it is new for half of so many Frames, fading over the other half to what every other texel takes
 // (AmbientOcclusion.SlicesAndSteps). Share of the View may take them all at once; where more is new, each takes less, so the
 // pass has a most it can cost. Temporal SSAO starts with four times the samples (docs/research/nature-temporal-dither.md).
 internal readonly record struct FreshSurfaces(uint Frames, uint Slices, float Share)
