@@ -45,9 +45,6 @@ internal sealed class PosedShape
     // Whether its run doesn't hold its pose, or not all the levels that show.
     public bool IsStale { get; private set; }
 
-    // Its instance's MeshInstance.SwitchScale.
-    public float SwitchScale { get; set; } = 1;
-
     // The finest level its run holds; -1 while it has none.
     public int Held { get; private set; } = -1;
 

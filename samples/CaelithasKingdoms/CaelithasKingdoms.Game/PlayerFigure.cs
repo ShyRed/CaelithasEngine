@@ -282,11 +282,13 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         _shown ??= game.Rendering.AddMesh(_mesh, place);
         (_shown.Position, _shown.Rotation) = (place, moves.Pose.Axes);
         _shown.SetPose(moves.Pose.Bones[.._bones]);
+        _shown.DetailBias = _scene is null ? 0 : QualityLevel.Of(_scene.DrawnGraphics).FigureBias;
         if (WearsCloak)
         {
             _cloakShown ??= game.Rendering.AddMesh(_cloakMesh!, place);
             (_cloakShown.Position, _cloakShown.Rotation) = (place, moves.Pose.Axes);
             _cloakShown.SetPose(moves.Pose.Bones);
+            _cloakShown.DetailBias = _shown.DetailBias;
         }
         else
         {

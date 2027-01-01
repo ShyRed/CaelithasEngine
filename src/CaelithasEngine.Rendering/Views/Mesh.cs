@@ -559,6 +559,9 @@ public sealed unsafe class Mesh : IDisposable
     // How many placed instances name this slot's row: a change with none placed shows nobody a fade.
     internal long Placed;
 
+    // The factor on the switch heights of its row: a PosedShape's and a BiasedRows' row's, by MeshInstance.DetailBias.
+    internal float SwitchScale = 1;
+
     // How much a View wants its Impostor this Frame, for the bake order: its largest projected size, then its instances.
     internal long BakeFrame = -1;
     internal float WantedSize;
@@ -814,34 +817,25 @@ public sealed class MeshInstance
 
     /// <summary>How much sooner it switches to coarser Detail Levels than the rest of the picture, on the scale of
     /// <see cref="RenderingSettings.DetailBias"/> and added to it: each step below 0 doubles the distance of all its switches, each
-    /// above 0 halves it. From -4 to 4; 0 by default.</summary>
-    /// <remarks>For what a player looks at closely, such as their own figure, on a Graphics Quality that saves on everything else. The
-    /// fades between its levels and its Impostor's start follow. Its shadow doesn't: a shadow map's Detail Level never goes by the size on
-    /// screen.</remarks>
-    /// <exception cref="ArgumentOutOfRangeException">The value is outside -4 to 4.</exception>
+    /// above 0 halves it. 0 by default.</summary>
+    /// <remarks>
+    /// <para>For what a player looks at closely, such as their own figure, on a Graphics Quality that saves on everything else; or above 0 for what
+    /// only fills the background. The sum of both counts from -4, sixteen times as far, to 3, an eighth.</para>
+    /// <para>All its switches move alike, so they keep their order: the fades between its levels and where its Impostor begins follow. Its shadow
+    /// doesn't, as a shadow map's Detail Level never goes by the size on screen.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value isn't finite.</exception>
     /// <example>
     /// <code>
-    /// hero.DetailBias = -2;   // four times as far
+    /// hero.DetailBias = -2;   // its finest level four times as far
     /// </code>
     /// </example>
     public float DetailBias
     {
         get;
-        set
-        {
-            if (!(Math.Abs(value) <= 4))
-            {
-                throw new ArgumentOutOfRangeException(nameof(value), value, "An instance's detail bias is from -4, sixteen times as far, to 4.");
-            }
-
-            field = value;
-            SwitchScale = MathF.Pow(2, value);
-            Shape?.SwitchScale = SwitchScale;
-        }
+        set => field = float.IsFinite(value) ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "A detail bias is a finite number of steps, such as -1 for twice as far.");
     }
-
-    // DetailBias as the factor on every switch height.
-    internal float SwitchScale { get; private set; } = 1;
 
     /// <summary>Bends its mesh into this pose, from the next Frame on until the next pose. Call it each Frame the pose changes, before the renderer's.</summary>
     /// <remarks>
@@ -879,7 +873,6 @@ public sealed class MeshInstance
             }
 
             Shape = mesh.NewShape();
-            Shape.SwitchScale = SwitchScale;
         }
 
         Shape.SetPose(bones);
