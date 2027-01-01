@@ -42,14 +42,17 @@ public sealed class TackGeneratorTests
         });
     }
 
-    // Tack for another kind of animal is refused, and the message says what this one has.
-    [Fact]
-    public void Tack_on_a_part_that_is_missing_is_refused()
+    // Tack for another kind of animal is refused, and the message says what this one has. So are two of one name, whose bones nobody could tell apart.
+    [Theory]
+    [InlineData("collar", "hind leg")]
+    [InlineData("rein", "name of its own")]
+    [InlineData("stirrup", "the saddle's own")]
+    public void Tack_that_cannot_be_is_refused(string name, string says)
     {
-        var tack = TackPlan.Riding with { Straps = [new TackStrap("collar", [new("hump", 0.5f), new("trunk", 0.5f, 1)])] };
+        var tack = name == "collar" ? TackPlan.Riding with { Straps = [new TackStrap(name, [new("hump", 0.5f), new("trunk", 0.5f, 1)])] } : TackPlan.Riding with { Lines = [.. TackPlan.Riding.Lines, TackPlan.Riding.Lines[0] with { Name = name }] };
         var fault = Assert.Throws<ArgumentException>(() => new TackGenerator().Generate(new TackRecipe(AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(1)), tack), new GenContext(new GenScratch(0))));
-        Assert.Contains("collar", fault.Message, StringComparison.Ordinal);
-        Assert.Contains("hind leg", fault.Message, StringComparison.Ordinal);
+        Assert.Contains(name, fault.Message, StringComparison.Ordinal);
+        Assert.Contains(says, fault.Message, StringComparison.Ordinal);
     }
 
     // A girth where a leg grows can't be laid, and says so, and what to do. Beneath a folded wing one fits.

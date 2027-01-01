@@ -52,7 +52,7 @@ tackMesh.SetPose(pose.Bones);
 
 ## Cost
 
-One mesh in three draws: 4,500 triangles near by on a horse, then 2,100, 600 and 240; on the dragon, with two saddles, 7,900. About two seconds of a worker. The lines swing by 26 bones that bump against neck and trunk; what that costs, and the sum of horse, tack and rider, is for the ride to measure.
+One mesh in three draws: 4,500 triangles near by on a horse, then 2,100, 600 and 240; on the dragon, with two saddles, 7,900. One to two seconds of a worker, most of it asking the body's Shape how far away it is: about 0.6 s for the back under a saddle, 0.4 s for a bridle's straps and a girth, and hardly any for the lines. The lines swing by 26 bones that bump against neck and trunk; what that costs, and the sum of horse, tack and rider, is for the ride to measure.
 
 ## Tests
 

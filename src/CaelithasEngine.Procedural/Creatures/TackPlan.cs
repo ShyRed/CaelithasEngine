@@ -61,6 +61,18 @@ public sealed partial record TackPlan
             Check(saddle.Stirrups is null or { Bones: >= 3 and <= 24, Length: > 0, Height: > 0, Inside: > 0 }, $"The stirrups of \"{saddle.Name}\" hang by three bones at least, the last one the iron's, and have a size.");
         }
 
+        // A line's bones are called by it, and a saddle's stirrups and who holds a line by the saddle.
+        foreach (var twice in Lines.Select(static line => line.Name).GroupBy(static name => name).Concat(Saddles.Select(static saddle => saddle.Name).GroupBy(static name => name)).Where(static same => same.Count() > 1))
+        {
+            Check(false, $"Two are called \"{twice.Key}\": each line and each saddle has a name of its own.");
+        }
+
+        foreach (var saddle in Saddles)
+        {
+            var stirrup = Saddles.Length == 1 ? "stirrup" : $"{saddle.Name} stirrup";
+            Check(saddle.Stirrups is null || Lines.All(line => line.Name != stirrup), $"A line can't be called \"{stirrup}\": the saddle's own are.");
+        }
+
         void Place(TackPlace place, string what) =>
             Check(parts.Contains(place.Part) && place.Along is >= 0 and <= 1 && place.Down is >= 0 and <= 1, $"\"{what}\" lies at {place}: that takes a part the body has, and shares from 0 to 1. It has {string.Join(", ", parts)}.");
 
