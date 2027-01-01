@@ -95,7 +95,9 @@ internal sealed class BodyWaters
 
         if (recipe.Rivers.Arms > 0)
         {
-            Arms = Rivers.Split(new RiverArms(recipe.Rivers.Arms, recipe.Rivers.GrainSize), node => Held.SlopeOf(Held.BlockOf(Rivers.CellOf(node)), recipe.Radius), IsFree);
+            yield return false;
+
+            Arms = Rivers.Split(new RiverArms(recipe.Rivers.Arms, recipe.Rivers.GrainSize), node => Held.SlopeOf(Held.BlockOf(Rivers.CellOf(node)), recipe.Radius), node => IsFree(node, ground));
         }
 
         Ends = new RiverEnds(Rivers, recipe.Radius, least: water > valley ? RiverShape.DischargeOf(water) : 0);
@@ -122,8 +124,9 @@ internal sealed class BodyWaters
     /// <summary>How many side arms large rivers have.</summary>
     public int Arms { get; private set; }
 
-    // Whether no lake, no sea and no large river of another way is in the cells of a reach or beside them: an arm leads aside by less than a cell.
-    private bool IsFree(int node)
+    // Whether no lake, no sea and no large river of another way is in the cells of a reach or beside them: an arm leads aside by less than a cell. The ground
+    // remembers most of these cells from when the rivers were laid.
+    private bool IsFree(int node, FineGround ground)
     {
         foreach (var at in (ReadOnlySpan<int>)[node, Rivers.DownOf(node)])
         {
@@ -135,7 +138,8 @@ internal sealed class BodyWaters
 
             for (var slot = -1; slot < BodyGrid.Slots; slot++)
             {
-                if ((slot < 0 ? cell : _grid.Neighbour(cell, slot)) is >= 0 and var other && (IsSea(other) || (NodeIn(other) is >= 0 and var found && IsStranger(Rivers.RiverOf(found)))))
+                if ((slot < 0 ? cell : _grid.Neighbour(cell, slot)) is >= 0 and var other
+                    && ((NodeIn(other) is >= 0 and var found && IsStranger(Rivers.RiverOf(found))) || Held.At(other, ground.At(other), out _) == Water.Sea))
                 {
                     return false;
                 }

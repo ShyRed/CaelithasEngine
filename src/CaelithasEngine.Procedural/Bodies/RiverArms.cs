@@ -116,19 +116,26 @@ internal readonly record struct RiverArms(double Often, double GrainSize)
         return Math.Max(byPower, Math.Clamp((discharge - Large) / (Largest - Large), 0, 1));
     }
 
+    /// <summary>How often a river splits: 0 where it never does, 1 where arms lie as close as on a braided one. Nearly free, so ask it before all else.</summary>
+    /// <param name="discharge">As for <see cref="SplitOf"/>, in the middle of a reach.</param>
+    /// <param name="slope">As for <see cref="SplitOf"/>.</param>
+    /// <param name="lively">How lively the river is there, 0 to 1 (<see cref="RiverShape.LivelyAt"/>).</param>
+    public double OftenAt(double discharge, double slope, double lively)
+    {
+        var split = SplitOf(discharge, slope);
+        return split <= 0 ? 0 : Often * (Least + ((1 - Least) * split)) * lively / (1.15 - lively);
+    }
+
     /// <summary>Adds the arms of a reach, at most one at a place.</summary>
     /// <param name="reach">The reach, without any yet.</param>
     /// <param name="own">Its cell's own numbers for arms.</param>
     /// <param name="length">Its length in metres.</param>
-    /// <param name="slope">As for <see cref="SplitOf"/>.</param>
-    /// <param name="lively">How lively the river is there, 0 to 1 (<see cref="RiverShape.LivelyAt"/>).</param>
+    /// <param name="often">As <see cref="OftenAt"/> says, above 0.</param>
     /// <param name="arms">Gets them, down the river.</param>
-    public void AddTo(List<RiverArm> arms, in RiverReach reach, Seed own, double length, double slope, double lively)
+    public void AddTo(List<RiverArm> arms, in RiverReach reach, Seed own, double length, double often)
     {
-        var (discharge, width) = (reach.DischargeAt(0.5), RiverShape.WidthOf(reach.DischargeAt(0.5)));
-        var split = SplitOf(discharge, slope);
-        var often = Often * (Least + ((1 - Least) * split)) * lively / (1.15 - lively);
-        if (split <= 0 || often <= 0)
+        var (width, least) = (RiverShape.WidthOf(reach.DischargeAt(0.5)), OverBends * reach.Swings);
+        if (IslandOfArm * Longest * width / FullByWide <= least)
         {
             return;
         }
@@ -157,13 +164,15 @@ internal readonly record struct RiverArms(double Often, double GrainSize)
             // As far aside as the island between asks for, with half of both arms: the main one as wide as it is right there, the other as wide as one often is.
             var full = FullByThin + ((FullByWide - FullByThin) * (wide - Narrowest) / (Widest - Narrowest));
             var island = IslandOfArm * long1 * width / (full * (1 + ((Slimmer - 1) * seed.At(5).ToUnitDouble())));
-            var aside = (island + (width / 2 * ((OftenWide * Math.Sqrt(share)) + (Math.Sqrt(1 - share) * Math.Max(1, reach.SwellAt(middle)))))) / (1 + RiverArm.MainGives);
-            if (aside < MostAside * long1 * width && island > OverBends * reach.Swings)
+            if (island > least && AsideOf(1) < MostAside * long1 * width && AsideOf(Math.Max(1, reach.SwellAt(middle))) is var aside && aside < MostAside * long1 * width)
             {
                 var half = long1 / 2 * width / length;
                 arms.Add(new RiverArm(middle - half, middle + half, share, side * aside, seed.At(6)));
                 at += gap + long1;
             }
+
+            // How wide the main arm is right there takes long to find out, and no even one is narrower.
+            double AsideOf(double swell) => (island + (width / 2 * ((OftenWide * Math.Sqrt(share)) + (Math.Sqrt(1 - share) * swell)))) / (1 + RiverArm.MainGives);
         }
     }
 }

@@ -578,13 +578,26 @@ internal sealed class RiverNetwork
         for (var node = 0; node < Nodes; from[++node] = all.Count)
         {
             // Not where it begins or ends, nor right before that: there an arm would have no river to come back to.
-            if (DownOf(node) is not (>= 0 and var down) || down != node - 1 || DownOf(down) != down - 1 || AboveOf(node) < 0 || _inLakes.ContainsKey(node) || !isFree(node))
+            if (DownOf(node) is not (>= 0 and var down) || down != node - 1 || DownOf(down) != down - 1 || AboveOf(node) < 0 || _inLakes.ContainsKey(node))
+            {
+                continue;
+            }
+
+            var waters = WatersOf(node, down);
+            var often = arms.OftenAt((waters.From * 0.5) + (waters.To * 0.5), slopeOf(node), _shape.LivelyAt(_grid.Direction(_cells[node])));
+            if (often <= 0)
             {
                 continue;
             }
 
             var reach = Reach(node);
-            arms.AddTo(all, reach, seeds.At((ulong)_cells[node]), (reach.WithoutBends(1) - reach.WithoutBends(0)).Length() * _shape.Radius, slopeOf(node), _shape.LivelyAt(_grid.Direction(_cells[node])));
+            arms.AddTo(all, reach, seeds.At((ulong)_cells[node]), (reach.WithoutBends(1) - reach.WithoutBends(0)).Length() * _shape.Radius, often);
+
+            // Few reaches have any, and what is near one takes long to find out.
+            if (all.Count > from[node] && !isFree(node))
+            {
+                all.RemoveRange(from[node], all.Count - from[node]);
+            }
         }
 
         (_arms, _armsFrom, _armReaches) = ([.. all], all.Count > 0 ? from : null, new RiverReach[all.Count]);
