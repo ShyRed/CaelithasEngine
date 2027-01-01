@@ -97,10 +97,18 @@ public sealed class RockGeneratorTests
 
     // Every level of any rock is one closed, oriented, manifold surface: each edge has exactly two triangles, in opposite
     // directions, the triangles around each vertex form one fan, and the enclosed volume is positive and no mere rounding.
-    // The first recipes are low-poly Pebbles whose 4-triangle Level 3 the simplifier turned inside out and pressed flat.
+    // The first recipes are a thin, rough slab and a thin boulder that no grid closed before their noise was calmed, then low-poly Pebbles
+    // whose 4-triangle Level 3 the simplifier turned inside out and pressed flat.
     [Fact]
     public void AnyRecipe_EveryLevelIsClosedAndManifold()
     {
+        var slab = RockRecipe.From(RockShape.Slab, Seed.From(0x0d2d27c13641f7e6));
+        Closed(slab with { Roughness = 1, Strata = 12, StrataSeed = Seed.From(0x9c917e14aad2a86e) });
+        Closed(RockRecipe.From(RockShape.Boulder, Seed.From(0x11829da5564106a3)) with
+        {
+            Size = new Vector3(23.332464f, 13.088732f, 1.8324095f), Roundness = 0.32487217f, Roughness = 1, Fractures = 1,
+            Strata = 29, StrataTilt = 0.78469735f, StrataSeed = Seed.From(0x07b42ff2e3397871),
+        });
         var pebble = RockRecipe.From(RockShape.Pebble, Seed.From(0x1a825ba)) with { Strata = 5, Roughness = 0 };
         Closed(pebble with { Details = pebble.Details with { LowPoly = true } });
         var flat = RockRecipe.From(RockShape.Pebble, Seed.From(0x7825223fe)) with { Strata = 2, Roughness = 0 };
