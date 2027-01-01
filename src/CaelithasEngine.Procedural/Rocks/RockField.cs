@@ -47,7 +47,7 @@ internal sealed class RockField : IShapeField
     /// <summary>The field of a Recipe, calmed for a grid that could not resolve it.</summary>
     /// <param name="recipe">The Recipe.</param>
     /// <param name="calm">0 for the full field; each step drops an octave of noise and halves the strata's relief, and
-    /// from 2 on only one octave is left and the strata are colour only.</param>
+    /// from 2 on only one octave is left and the strata are colour only. Each step past 2 halves the noise.</param>
     public RockField(in RockRecipe recipe, int calm = 0)
     {
         _hx = recipe.Size.X * 0.5;
@@ -61,7 +61,7 @@ internal sealed class RockField : IShapeField
 
         var octaves = Math.Max(1, (recipe.Shape == RockShape.Pebble ? 3 : 4) - (calm >= 2 ? 3 : calm));
         _noise = new Fbm(recipe.Seed.At(2), octaves, frequency: 1.2 / smallest, amplitude: 1);
-        _amplitude = recipe.Roughness * smallest * 0.3;
+        _amplitude = recipe.Roughness * smallest * 0.3 / (1 << Math.Max(0, calm - 2));
 
         _fractures = recipe.Fractures;
         _cuts = new double[MaxFractures * 4];
