@@ -209,7 +209,7 @@ public sealed record ForestRecipe
         [
             new ScatterLayer("trees", 2.0)
             {
-                Density = 0.7 * density,
+                Density = 0.74406 * density,
                 MinAltitude = TreeLine,
                 MaxAltitude = TreeTop,
                 MaxSlope = TreeMaxSlope,
@@ -220,7 +220,7 @@ public sealed record ForestRecipe
             },
             new ScatterLayer("shrubs", 1.5)
             {
-                Density = 0.03 * density,
+                Density = 0.03189 * density,
                 MinAltitude = TreeLine - ShrubFringe,
                 MaxAltitude = TreeTop,
                 MaxSlope = 35,
@@ -233,7 +233,7 @@ public sealed record ForestRecipe
             },
             new ScatterLayer("rocks", 4.0)
             {
-                Density = 0.02 * density,
+                Density = 0.02126 * density,
                 Clearance = 1.5,
                 MaxSlope = 35,
                 Weights = [.. Enumerable.Repeat(2, Individuals), .. Enumerable.Repeat(1, Individuals)],
@@ -260,7 +260,7 @@ public sealed record ForestRecipe
             },
             new ScatterLayer("mantle", 1.4 / Math.Sqrt(density))
             {
-                Density = mantle ? 0.9 * density : 0,
+                Density = mantle ? 0.9566 * density : 0,
                 MinAltitude = TreeLine - MantleFringe,
                 MaxAltitude = TreeLine + MantleDepth,
                 MaxSlope = 35,

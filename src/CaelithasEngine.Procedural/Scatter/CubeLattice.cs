@@ -16,7 +16,7 @@ namespace CaelithasEngine.Procedural.Scatter;
 /// <para>
 /// The stretch is the lattice's metric on the unit sphere per unit of <c>s</c> and <c>t</c>: S2's quadratic projection
 /// composed with the gnomonic map. Its smaller singular value is at least 8/9, reached only at the face corners, and
-/// changes by at most 2.67 per unit of <c>s</c>; its area element is at least 8√2/9 (S2's minimum cell area). These
+/// changes by at most 2.67 per unit of <c>s</c>; its area element runs from 8√2/9 (S2's minimum cell area) to 2.636. These
 /// bounds were measured on a 4001² grid (<c>docs/research/cpu-scatter.md</c>). Only <c>+ − × ÷</c> and square roots are
 /// used, so every machine gets the same bits (ADR 0006).
 /// </para>
@@ -30,8 +30,8 @@ internal static class CubeLattice
     /// <summary>A bound on how fast the smallest stretch changes, per unit of <c>s</c>, rounded up from 2.67.</summary>
     public const double StretchSlope = 3.0;
 
-    /// <summary>The smallest area element anywhere on a face: S2's 8√2/9.</summary>
-    public const double MinArea = 1.2570787221094177;
+    /// <summary>The largest area element anywhere on a face, rounded up from 2.635799: on a face's diagonals, 0.31 from their ends.</summary>
+    public const double MaxArea = 2.6358;
 
     /// <summary>A whole cell in the fixed-point units of a point's offset inside its cell: 2^20.</summary>
     public const int One = 1 << 20;

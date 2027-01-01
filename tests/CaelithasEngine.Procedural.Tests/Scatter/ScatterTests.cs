@@ -294,6 +294,30 @@ public sealed class ScatterTests
         }
     }
 
+    // The same layer has as many instances a square metre wherever on a cube face, placed on the CPU or for the GPU. Sparse enough for
+    // its spacing to thin few: a layer as full as its spacing allows is sparser where the lattice is skewed.
+    [Fact]
+    public void Place_TheSameLayerAnywhereOnAFace_IsAsDense()
+    {
+        var layers = new[] { new ScatterLayer("stones", 0.5) { Density = 0.02 }, new ScatterLayer("grass", 0.5) { Density = 0.02, Gpu = true } };
+        var scatter = new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [.. layers]), new GenContext(new GenScratch(0)));
+        string[] places = ["middle", "edge middle", "corner", "quarter"];
+        var counts = new double[layers.Length, places.Length];
+        for (var i = 0; i < places.Length; i++)
+        {
+            var placed = PlaceAll(scatter, Patch(places[i]), new ScatterGround(), mirror: true);
+            var area = Patch(places[i]).Sum(node =>
+            {
+                var at = CubeSphere.LatticeDirection(node, 0, 0, 1);
+                return Length(Cross(CubeSphere.LatticeDirection(node, 1, 0, 1) - at, CubeSphere.LatticeDirection(node, 0, 1, 1) - at)) * Ground.Radius * Ground.Radius;
+            });
+            (counts[0, i], counts[1, i]) = (placed[0].Count / area, placed[1].Count / area);
+        }
+
+        var all = counts.Cast<double>().ToArray();
+        Assert.True(all.Max() / all.Min() < 1.1, $"Instances a square metre at {string.Join(", ", places)}: {string.Join(", ", all.Select(count => $"{count:F4}"))}.");
+    }
+
     // A Recipe's stones cover as much of the ground as it says, at each size as was measured on real ground
     // (docs/design/procedural-content.md), whether few or many, small or large, and wherever on a cube face; every one shows a rock the Recipe names.
     [Theory]
@@ -396,10 +420,10 @@ public sealed class ScatterTests
         var middle = ground.Chunk(4)!.Points[SurfaceChunk.IndexOf(SurfaceChunk.Quads / 2, SurfaceChunk.Quads / 2)];
         var treeLine = Length(middle) - Ground.Radius;
         var context = new ScatterLightContext(Reach) { Open = [1, 0, 0], Edge = [0, 1, 0], Interior = [0, 0, 1] };
-        var stand = new ScatterLayer("trees", 2) { Density = 0.7, MinAltitude = treeLine, Weights = [1, 1, 1], Context = context };
+        var stand = new ScatterLayer("trees", 2) { Density = 0.36, MinAltitude = treeLine, Weights = [1, 1, 1], Context = context };
 
         var dense = Contexts(stand);
-        var thinned = Contexts(stand with { Density = 0.02 });
+        var thinned = Contexts(stand with { Density = 0.01 });
 
         // Ground below the tree line, on a 1 m grid around the Node: the open side of the edge.
         var chunk = new ScatterChunk(new ScatterGenerator().Generate(new ScatterRecipe(Seed.From(7), Ground.Radius, [stand]), new GenContext(new GenScratch(0))));
@@ -490,7 +514,7 @@ public sealed class ScatterTests
     [Fact]
     public void Generate_FixedRecipe_PlacesPinnedInstances()
     {
-        GoldenTest.Check(new ScatterGenerator(), Forest, version: 3, "8b8fb1d1f7fa7c1d08db3f272162de21", (scatter, golden) =>
+        GoldenTest.Check(new ScatterGenerator(), Forest, version: 4, "a5647f39d531537f78d43c5f6ece0768", (scatter, golden) =>
         {
             var ground = new ScatterGround();
             var chunk = new ScatterChunk(scatter);
@@ -519,6 +543,9 @@ public sealed class ScatterTests
         {
             "interior" => new NodeId(2, 12, 3_000, 1_000),
             "edge" => new NodeId(1, 12, last, 1_500),
+            "middle" => new NodeId(0, 12, last / 2, last / 2),
+            "edge middle" => new NodeId(0, 12, last, last / 2),
+            "quarter" => new NodeId(0, 12, 1_252, 1_252),
             _ => new NodeId(4, 12, 0, last),
         };
     }

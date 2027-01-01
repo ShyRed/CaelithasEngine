@@ -19,10 +19,10 @@ namespace CaelithasEngine.Procedural.Scatter;
 /// </example>
 public sealed record ScatterLayer(string Name, double Spacing)
 {
-    /// <summary>The share of candidates kept before the spacing thins them, from 0 to 1.</summary>
-    /// <remarks>Exact where the lattice's cells are smallest, at the middle of a face's edges; elsewhere each Node keeps fewer,
-    /// so a layer is up to 4.4 times sparser there (#545). <see cref="PerSquareMetre"/> is even everywhere. Spacing caps the
-    /// result: at 1, about 1 / (π · Spacing²) instances per square metre survive.</remarks>
+    /// <summary>How many candidates a square metre are kept before the spacing thins them, as a share of the most there can be
+    /// everywhere on the body, from 0 to 1.</summary>
+    /// <remarks>The same number a square metre anywhere. Spacing caps the result: at 1, at most about 1 / (π · Spacing²) instances
+    /// per square metre survive.</remarks>
     public double Density { get; init; } = 1;
 
     /// <summary>How many instances a square metre there are, in place of <see cref="Density"/>; null, the default, for that. The

@@ -453,9 +453,9 @@ public sealed class SurfaceScatter
             var radius = plan.Spacing / cell;
             slots.RadiusLimit[index] = (long)Math.Ceiling(radius * radius * ((double)One * One));
             var side = Radius * scale / plan.Cells;
-            slots.DensityLimit[index] = plan.CandidatesPerSquareMetre is { } wanted
-                ? (int)Math.Min(Math.Round(wanted * area * side * side * 4096), 4096)
-                : (int)Math.Round(plan.Density * (CubeLattice.MinArea / area) * 4096);
+            // A larger cell keeps its candidate more often, so a square metre holds as many anywhere.
+            var kept = plan.CandidatesPerSquareMetre is { } wanted ? wanted * area * side * side : plan.Density * (area / CubeLattice.MaxArea);
+            slots.DensityLimit[index] = (int)Math.Min(Math.Round(kept * 4096), 4096);
             slots.SlopeS[index] = (float)(1 / (quadS * quadS));
             slots.SlopeT[index] = (float)(1 / (quadT * quadT));
             var context = plan.Context is { } light ? light.Radius / cell : 0;

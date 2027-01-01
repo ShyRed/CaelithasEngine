@@ -53,7 +53,7 @@ public sealed class ScatterGenerator : Generator<ScatterRecipe, SurfaceScatter>
     public override string Id => "scatter";
 
     /// <inheritdoc/>
-    public override int Version => 3;
+    public override int Version => 4;
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentOutOfRangeException">The radius is outside <see cref="TerrainGenerator.MinRadius"/> to
