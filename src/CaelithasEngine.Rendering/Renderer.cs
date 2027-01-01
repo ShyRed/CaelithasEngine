@@ -275,7 +275,7 @@ public sealed unsafe partial class Renderer : IDisposable
             MainSwapchain.VSync = settings.VSync;
             MainSwapchain.Careful = options.CarefulSubmits;
             cleanup.Add(MainSwapchain);
-            _pipelineCache = new PipelineCache(Gpu, assets.Cache, logger);
+            _pipelineCache = new PipelineCache(Gpu, assets.Cache, shaders, logger);
             cleanup.Add(_pipelineCache);
             Timings = CreateTimings(Gpu);
             cleanup.Add(Timings);
@@ -540,7 +540,8 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>The air of the body that the Views look at: each View then keeps a map of its gusts round the camera. Set it anew each Frame, with
     /// the Frame's time; null for none, the default, which costs nothing.</summary>
-    /// <remarks>Nothing drawn reads the maps yet: <see cref="Wind"/> still sways all. A map takes 131 KB for each View and up to some 40 µs a Frame
+    /// <remarks>Grass and <see cref="WindAt"/> take their wind from it, and then none from <see cref="Wind"/>, which still sways trees, clouds and
+    /// Effects: set both to the same wind. A map takes 131 KB for each View and up to some 40 µs a Frame
     /// for all of them together, most of it only just after a camera has jumped.</remarks>
     public AirField? Air
     {
@@ -559,11 +560,13 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>How the air moves at a place now, gusts included, in m/s in the axes of that place's frame: for what hangs or flies there.</summary>
     /// <remarks>
-    /// The gusts are those that travel over the grass, so a banner fills as the grass below it bends. They are the last drawn Frame's, and there are
-    /// none before a View was drawn. For looks only: Gameplay takes no wind from the renderer. Allocates nothing; main thread only.
+    /// The gusts are those that travel over the grass, so a banner fills as the grass below it bends. With <see cref="Air"/> they are its own at that
+    /// very place. Without it they are <see cref="Wind"/>'s as the last Frame drew them, and there are none before a View was drawn. For looks only:
+    /// Gameplay takes no wind from the renderer. Allocates nothing; main thread only.
     /// </remarks>
     /// <param name="position">The place. One in another frame than the cameras' needs <see cref="Frames"/>.</param>
-    public double3 WindAt(UniversePosition position) => _views?.WindAt(position) ?? _content.WindIn(position.Frame, _content.Wind.Strength * (double)FoliageWind.SpeedUnit);
+    /// <param name="altitude">Metres above the ground, which matters to <see cref="Air"/> alone.</param>
+    public double3 WindAt(UniversePosition position, double altitude = 10) => _views?.WindAt(position, altitude) ?? _content.WindIn(position.Frame, _content.Wind.Strength * (double)FoliageWind.SpeedUnit);
 
     /// <summary>What presses on the grass this Frame: a game adds every foot, body and wheel on the ground, each Frame.</summary>
     public GrassContacts GrassContacts => _content.Contacts;

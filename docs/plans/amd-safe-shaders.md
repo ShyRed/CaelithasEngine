@@ -86,17 +86,32 @@ The proof showed that a null device compiles as the chip's driver does, and that
 | --- | --- | --- |
 | **a. A reader that follows the addresses:** built | Walks every path of the machine code, across labels and branches. Each address of a load or store must come from both halves of one 64-bit address on **every** path that reaches it. Else it is a finding: "0 on one path", "half of another", or "can't follow" | Nothing. Its test cases are short pieces in the driver's form |
 | **b. The recording:** built (`PipelineRecording`) | `ShaderCode` stands before Vulkan's functions already. It writes down each pipeline as Vulkan gets it: modules, layouts, constants, formats, samples. The PR tier's `Gpu` tests do it on the software renderer and keep the file with its commit | Nothing. No pipeline depends on the GPU's vendor, only on formats and samples |
-| **c. The replay:** built (`NullDeviceTests`), not run yet | An explicit test makes every recorded pipeline on a null device and hands the machine code to the reader. It refuses a recording of other shaders than the checkout's, any device but the one named, and a stage that gave no machine code | AMD's driver: the maintainer's yes, and a start signal for each run |
+| **c. The replay:** built (`NullDeviceTests`), run on main ([below](#main-on-the-null-device-2026-12-31)) | An explicit test makes every recorded pipeline on a null device and hands the machine code to the reader. It refuses a recording of other shaders than the checkout's, any device but the one named, and a stage that gave no machine code | AMD's driver: the maintainer's yes, and a start signal for each run |
 
 **Rules for a and c:**
 
 - **The reader was tried on the proof first:** A, C and E of P, H and S and H's D had to have findings, and every B, every F, S's D and all of N none. It is so. Then each of the 656 accesses of the clean texts was broken in turn, by a 0 and by another pointer's half, and the 89 where each thread has an address of its own also by a 0 for some threads only: it found every one. Scalar loads are checked too; only the driver's own tables may take their high half from the program counter.
-- **A 0 isn't always a fault:** the compiler may fill a register for threads that never use it. The reader follows a single thread and its masks, and so tells most of these apart. A finding means a person reads that place, and a false one goes on a list with its reason. The list is bound to the machine code's hash, so a changed shader is read again.
+- **A 0 isn't always a fault:** the compiler may fill a register for threads that never use it. The reader follows a single thread and its masks, and so tells most of these apart. A finding means a person reads that place. If it is false, the reader learns the form, with a row right and one wrong in `ShaderCodeTests`.
 - **Every form a Graphics Quality uses is recorded:** the mist's and the clouds' levels, the scatter with and without its probe, each Shading Preset, one and four samples. A constant that only ever has one value fails the test. It found the scatter's probing form, which nothing had checked before.
 - **Two null devices:** `RAPHAEL:gfx1036` for RDNA 2, whose code was that of `NAVI21:gfx1030` in all 20 texts, and `NAVI10:gfx1010` for RDNA 1, not tried yet.
-- **The driver's own cache** goes to a folder of the run (`AMD_VK_PIPELINE_CACHE_PATH`, by the Linux source), so nothing old answers and nothing is left on the system drive. Whether Windows' driver obeys is looked at in the first run.
+- **The driver's own cache** goes to a folder of the run (`AMD_VK_PIPELINE_CACHE_PATH`, by the Linux source), so nothing old answers and nothing is left on the system drive. Windows' driver obeys: the first run's went there, and the user's got nothing new.
 
 **Order:** a, then b, each a pull request that needs no AMD driver. Then one run of c on main, which is the check that the first draw waits for. Findings are mended, or their place is reached another way, before anything draws.
+
+### Main on the null device, 2026-12-31
+
+`RAPHAEL:gfx1036`, driver 26.12.1: 237 pipelines, all 399 stages told, none refused, no submit, 99 s, and nothing went down. **No wrong address is left in main**, as far as the reader sees. What it named at first was read by hand and was false each time, and the reader follows all of it since:
+
+| Shader | Findings | Why they were false |
+| --- | --- | --- |
+| `skyCloudsMain` | 33 | Registers ran out, so addresses wait in single lanes of vector registers (`v_writelane`) |
+| `skyCloudsTraceMain` | 1 | A product stands between the two halves of a sum. It leaves the carry alone, as AMD's manual says |
+| `reduceSamples` | 1 | A multisampled image's second descriptor lies in a window of its own, whose upper half the driver writes into the shader as a number |
+| The noise probe, a test's | 136 | Spilled registers in the thread's own memory, which is no device address |
+
+The reader had a hole too: a comparison between the two halves of a sum destroys the carry, and it didn't see that. Main has no such place.
+
+**Not covered:** RDNA 1, the shaders of ImGui and FSR, a game's own, and indices.
 
 **Later runs:** the same check for the very commit that will be drawn, whenever a new or changed shader first draws on an AMD GPU.
 

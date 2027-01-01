@@ -1,6 +1,6 @@
 # CaelithasEngine.Physics
 
-Jolt physics per Zone: characters, Vehicles, flight model, Mounts and Seats, buoyancy and queries. Built so far: Characters, and the ground, fixed things and moving bodies they meet.
+Jolt physics per Zone: characters, Vehicles, flight model, Mounts and Seats, buoyancy and queries. Built so far: Characters, Long Bodies such as a horse, and the ground, fixed things and moving bodies they meet.
 
 ```csharp
 using var scene = new PhysicsScene(spawn, Gravity.OnSurface(radius: 6_371_000, acceleration: 9.81));

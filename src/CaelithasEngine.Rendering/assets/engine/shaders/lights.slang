@@ -53,6 +53,26 @@ float localShadow(ViewConstants* view, float4 more, float3 away, float3 normal, 
     return sum / float(taps);
 }
 
+// The lights whose reach may take in a camera-relative point p in view axes, a bit each from the View's first light on: its cell's
+// words. scales and info are the View's projection.xy and localLights, read by the caller outside every branch; only for a View that has
+// lights, info.x.
+uint2 lightsAt(float2 scales, float4 info, float3 p)
+{
+    float depth = max(-p.z, 1e-3);
+    float2 at = ((float2(p.x * scales.x, -p.y * scales.y) / depth) * 0.5) + 0.5;
+    uint2 tile = uint2(clamp(int2(at * float2(GridCells.xy)), int2(0), int2(GridCells.xy) - 1));
+    uint slice = min(uint(gridSlice(depth)), GridCells.z - 1);
+    return lightCells[uint(info.y) + tile.x + (GridCells.x * (tile.y + (GridCells.y * slice)))];
+}
+
+// How much of a light's strength is left by its reach and its cone, square metres squared from it; the square's own fall comes on top.
+float lightShare(LocalLight light, float square, float3 toLight)
+{
+    float window = saturate(1.0 - (square * light.place.w * square * light.place.w));
+    float edge = saturate((-dot(toLight, light.cone.xyz) * light.cone.w) + light.more.x);
+    return window * window * edge * edge;
+}
+
 // What model M gives for every local light that reaches a camera-relative point p in view axes, added up as it is: for
 // what isn't a colour to show yet, such as a particle's light worked out once at its middle. It uses no derivative.
 float3 localLightSum<M : IShadingModel>(ViewConstants* view, SurfaceData s, float3 p)
@@ -63,11 +83,7 @@ float3 localLightSum<M : IShadingModel>(ViewConstants* view, SurfaceData s, floa
     float3 sum = float3(0.0);
     if (info.x > 0.0)
     {
-        float depth = max(-p.z, 1e-3);
-        float2 at = ((float2(p.x * scales.x, -p.y * scales.y) / depth) * 0.5) + 0.5;
-        uint2 tile = uint2(clamp(int2(at * float2(GridCells.xy)), int2(0), int2(GridCells.xy) - 1));
-        uint slice = min(uint(gridSlice(depth)), GridCells.z - 1);
-        uint2 mask = lightCells[uint(info.y) + tile.x + (GridCells.x * (tile.y + (GridCells.y * slice)))];
+        uint2 mask = lightsAt(scales, info, p);
         uint first = uint(info.z);
         for (uint word = 0; word < 2; word++)
         {
@@ -78,11 +94,9 @@ float3 localLightSum<M : IShadingModel>(ViewConstants* view, SurfaceData s, floa
                 bits &= bits - 1;
                 float3 away = light.place.xyz - p;
                 float square = dot(away, away);
-                float window = saturate(1.0 - (square * light.place.w * square * light.place.w));
                 LightSample sample;
                 sample.toLight = away * rsqrt(max(square, 1e-8));
-                float edge = saturate((-dot(sample.toLight, light.cone.xyz) * light.cone.w) + light.more.x);
-                sample.color = light.color.rgb * (window * window * edge * edge / max(square, light.color.w));
+                sample.color = light.color.rgb * (lightShare(light, square, sample.toLight) / max(square, light.color.w));
                 sample.visibility = light.more.y > 0.0 ? lerp(1.0, localShadow(view, light.more, away, s.normal, uint(info.w)), light.more.w) : 1.0;
                 sample.strength = 1.0;
                 sum += M.local(s, sample);

@@ -98,6 +98,10 @@ public sealed class SwingingChains
     private readonly Shape[] _shapes;
     private readonly (int Line, int Link, int Shape, float Keep)[] _near;
 
+    // Where in the shapes those begin that are on no bone, and where each of them is; null for one that is nowhere.
+    private readonly int _things;
+    private readonly (double3 From, double3 To)?[] _places;
+
     private double3 _origin;
     private double _left;
     private double _drift;
@@ -168,6 +172,13 @@ public sealed class SwingingChains
         (_ways, _shares, _pulls) = (new Vector3[most], new float[most], new float[most]);
         _noise = NoiseKey.From(seed.Derive("swinging chains"));
         _shapes = plan.Shapes.IsDefault ? [] : [.. plan.Shapes.Where(shape => names.IndexOf(shape.Bone) >= 0).Select(shape => new Shape { Bone = names.IndexOf(shape.Bone), Is = Fitting(shape) })];
+        if (plan.Things is < 0 or > 64)
+        {
+            throw new ArgumentException($"Chains bump against 0 to 64 things beside their body, not {plan.Things}.", nameof(plan));
+        }
+
+        (_things, _places) = (_shapes.Length, new (double3, double3)?[plan.Things]);
+        _shapes = [.. _shapes, .. Enumerable.Repeat(new Shape { Bone = -1 }, plan.Things)];
         _near = new (int, int, int, float)[_shapes.Length * _links.Length];
         _isLinked = plan.IsLinked && _lines.Length > 1;
         if (_isLinked)
@@ -281,12 +292,55 @@ public sealed class SwingingChains
         }
     }
 
+    // Where a thing is that is nowhere, in metres.
+    private const float Nowhere = 1e6f;
+
     /// <summary>Whether all hangs still, so that every Frame gives the same pose.</summary>
     public bool IsAtRest => _still >= RestSteps;
 
     /// <summary>Lets them hang as the next pose has them, without a swing: for a body that begins anew somewhere else.</summary>
     /// <remarks>A jump of more than 2 m, or by more than a quarter turn, from one Frame to the next is seen without it.</remarks>
     public void Reset() => _hasPose = false;
+
+    /// <summary>
+    /// Says where a thing is that isn't on the body: a capsule, or a few side by side for a plank. It stays there until it is set again, each Frame if it moves. One of many metres' radius right under the ground is a floor.
+    /// </summary>
+    /// <param name="thing">Which of the plan's <see cref="ChainPlan.Things"/>, from 0.</param>
+    /// <param name="from">One end of its middle line, from the body's centre in the axes of <see cref="Pose.Origin"/>, in metres.</param>
+    /// <param name="to">The other end; the same for a ball.</param>
+    /// <param name="radius">How thick it is, from its middle line, in metres.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The plan has no such thing, or a number is negative or not finite.</exception>
+    [HotPath]
+    public void SetThing(int thing, double3 from, double3 to, float radius)
+    {
+        CheckThing(thing);
+        if (!(radius >= 0 && float.IsFinite(radius) && double.IsFinite((from + to).Length())))
+        {
+            throw new ArgumentOutOfRangeException(nameof(radius), radius, "A thing is at a finite place, and its radius is 0 metres or more.");
+        }
+
+        ref var shape = ref _shapes[_things + thing];
+        shape.Is = new ChainShape("", default, default, radius, radius);
+        shape.IsNew |= _places[thing] is null;
+        _places[thing] = (from, to);
+    }
+
+    /// <summary>Takes a thing away.</summary>
+    /// <param name="thing">Which one.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The plan has no such thing.</exception>
+    public void RemoveThing(int thing)
+    {
+        CheckThing(thing);
+        _places[thing] = null;
+    }
+
+    private void CheckThing(int thing)
+    {
+        if (thing < 0 || thing >= _places.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(thing), thing, $"The plan has {_places.Length} things beside the body, counted from 0: see {nameof(ChainPlan)}.{nameof(ChainPlan.Things)}.");
+        }
+    }
 
     /// <summary>Moves the chains on, and puts them over a pose.</summary>
     /// <param name="pose">The pose, as this Frame's gait and layers left it. The chains' bones, and what hangs on them, are changed.</param>
@@ -320,7 +374,7 @@ public sealed class SwingingChains
         var axes = Single(pose.Axes);
         var moved = Single(pose.Origin - _origin);
         var isJump = Hang(bones, axes, moved);
-        Place(bones, axes, moved, isNew: isJump || !_hasPose);
+        Place(bones, pose.Origin, axes, moved, isNew: isJump || !_hasPose);
         _origin = pose.Origin;
         if (!_hasPose)
         {
@@ -385,9 +439,21 @@ public sealed class SwingingChains
 
     // Where the shapes are now and where they were a Frame ago, both counted from the body's place now.
     [HotPath]
-    private void Place(ReadOnlySpan<BoneTransform> bones, Quaternion axes, Vector3 moved, bool isNew)
+    private void Place(ReadOnlySpan<BoneTransform> bones, double3 origin, Quaternion axes, Vector3 moved, bool isNew)
     {
-        foreach (ref var shape in _shapes.AsSpan())
+        for (var i = 0; i < _places.Length; i++)
+        {
+            // One that is nowhere is far off, where no box of a chain meets its own.
+            ref var shape = ref _shapes[_things + i];
+            var starts = isNew || shape.IsNew || _places[i] is null;
+            var (from, to) = (shape.To - moved, shape.ToEnd - moved);
+            (shape.To, shape.ToEnd) = _places[i] is { } at ? (Single(at.From - origin), Single(at.To - origin)) : (new Vector3(Nowhere), new Vector3(Nowhere));
+            (shape.From, shape.FromEnd) = starts ? (shape.To, shape.ToEnd) : (from, to);
+            (shape.At, shape.End) = starts ? (shape.To, shape.ToEnd) : (shape.At - moved, shape.End - moved);
+            shape.IsNew = false;
+        }
+
+        foreach (ref var shape in _shapes.AsSpan(0, _things))
         {
             ref readonly var on = ref bones[shape.Bone];
             var (from, to) = (shape.To - moved, shape.ToEnd - moved);
@@ -1020,6 +1086,9 @@ public sealed class SwingingChains
     {
         public int Bone;
         public ChainShape Is;
+
+        // Whether a thing was nowhere until now: it comes without a push.
+        public bool IsNew;
 
         // Both its ends a Frame ago and now, and at this step.
         public Vector3 From;

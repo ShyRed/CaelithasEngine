@@ -172,6 +172,12 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         }
     }
 
+    // A horse in the same scene, so that what is in the player's way is in its way. It goes with the scene: a new one needs a new horse.
+    public LongBody? AddHorse(double3 place, double3 heading, LongBodySettings settings) =>
+        _scene?.AddLongBody(new UniversePosition(_scene.Origin.Frame, place), heading, settings);
+
+    public bool Has(LongBody horse) => _scene is { } scene && scene.LongBodies.Contains(horse);
+
     // None is drawn any more.
     public void TakeWalkers()
     {

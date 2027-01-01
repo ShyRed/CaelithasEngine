@@ -40,6 +40,9 @@ public sealed record ChainPlan
     /// looked for. One on a bone the body doesn't have is left out.</summary>
     public ImmutableArray<ChainShape> Shapes { get; init; } = [];
 
+    /// <summary>How many things beside the body the chains can bump against at once, which <see cref="SwingingChains.SetThing"/> puts somewhere: the plank one sits on, the ground under a long hem. 0 by default.</summary>
+    public int Things { get; init; }
+
     /// <summary>How every joint swings that its <see cref="Chain"/> says nothing else for.</summary>
     public ChainJoint Joint { get; init; } = new();
 

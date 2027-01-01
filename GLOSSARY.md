@@ -949,12 +949,20 @@ One thing the members of a Herd do for a while, such as grazing or walking on: a
 _Avoid_: state, behaviour (alone), activity, animation
 
 **Physics Scene**:
-What holds the bodies of one Zone: collision ground, fixed things, Moving Bodies and Characters, near an origin of its own. A game makes one, or none.
+What holds the bodies of one Zone: collision ground, fixed things, Moving Bodies, Characters and Long Bodies, near an origin of its own. A game makes one, or none.
 _Avoid_: physics world (a World is the ECS's), scene (alone: that is code that fills a World)
 
 **Character**:
 A body that walks in a Physics Scene: an upright capsule that stands, steps, jumps, slides, wades and floats, whoever or whatever steers it. In lower case it is any person or creature of the story.
 _Avoid_: character controller, capsule, pawn
+
+**Long Body**:
+A body with a length and a heading that is steered in a Physics Scene: a Mount, a hand cart, a hull. It is told which way and how fast, goes only the way it faces, and turns only as far as there is room.
+_Avoid_: vehicle controller, long character, horse body
+
+**Will**:
+How much a Long Body looks out for itself, from 0 to 1: how far it leaves the way it is told, to get round something, and whether it brakes in time before what it can't cross. 0 does as it is told.
+_Avoid_: obedience, AI, autopilot
 
 **Moving Body**:
 What goes where the game says in a Physics Scene and pushes Characters out of its way: a Creature's trunk, a gate, a cart. Nothing pushes it back.

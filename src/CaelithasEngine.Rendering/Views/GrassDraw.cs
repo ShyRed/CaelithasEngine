@@ -591,7 +591,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     public void Record(VkCommandBuffer commands, int slot, int view, in GrassInputs inputs, VkDescriptorSet pyramid, VkDescriptorSet shadows)
     {
         var frame = PrepareFrame(slot, view, inputs);
-        var push = PushFor(frame, view, inputs);
+        var push = PushFor(frame, slot, view, inputs);
         ref var table = ref _device.PInvoke;
         if (_barrierFrame != _frame)
         {
@@ -654,7 +654,7 @@ internal sealed unsafe class GrassDraw : IDisposable
     public void Draw(VkCommandBuffer commands, int slot, int view, in GrassInputs inputs, VkDescriptorSet shadows, ShadingPreset preset, bool prepass)
     {
         var frame = _frames[slot];
-        var push = PushFor(frame, view, inputs);
+        var push = PushFor(frame, slot, view, inputs);
         ref var table = ref _device.PInvoke;
         var drawSets = stackalloc VkDescriptorSet[2];
         drawSets[0] = _materials.Set(slot);
@@ -826,7 +826,7 @@ internal sealed unsafe class GrassDraw : IDisposable
         {
             Distances = new float4(d.Rho0, d.Full, d.Knee, d.Far),
             Cards = new float4(c.FlowerRho, c.LeafRho, c.FlowerFar, c.LeafFar),
-            Atlas = new uint4(_atlasRow, hasBefore ? 1u : 0u, 0, 0),
+            Atlas = new uint4(_atlasRow, hasBefore ? 1u : 0u, GustsFor(slot, view).Gusts != _gpu.Zeros ? 1u : 0u, 0),
             LayEast = lay.East,
             LayNorth = lay.North,
             LayShift = inputs.Follows ? lay.Shift : new int4(lay.Shift.X, lay.Shift.Y, 0, 0),
@@ -854,9 +854,15 @@ internal sealed unsafe class GrassDraw : IDisposable
         return w < 0 ? w + GrassWind.Period : w;
     }
 
+    // Where a View's gusts are. While the game hands in no air, which its row tells the shader (GrassView.atlas): zeros for the header, which holds no
+    // address, and for the 128 KB of texels a buffer that is as large.
+    private (ulong Gusts, ulong Texels) GustsFor(int slot, int view) =>
+        _content is { Air: not null, GustMaps: { } maps } && maps.AddressOf(view, slot) is { Header: not 0 } map ? map : (_gpu.Zeros, _content.Interaction!.AnyField);
+
     // The shared lists for this Frame's Quality, the slot's counts, settings and node table.
-    private Push PushFor(Frame frame, int view, in GrassInputs inputs)
+    private Push PushFor(Frame frame, int slot, int view, in GrassInputs inputs)
     {
+        var (gusts, texels) = GustsFor(slot, view);
         var sizes = _lists.Sizes;
         return new Push
         {
@@ -878,6 +884,8 @@ internal sealed unsafe class GrassDraw : IDisposable
             StemmedFirst = (uint)(sizes.Near + sizes.Far),
             QuadCapacity = (uint)sizes.Quads,
             QuadFirst = (uint)(sizes.Near + sizes.Far + sizes.Stemmed),
+            Gusts = gusts,
+            GustTexels = texels,
         };
     }
 
@@ -1243,6 +1251,8 @@ internal sealed unsafe class GrassDraw : IDisposable
         public uint StemmedFirst;
         public uint QuadCapacity;
         public uint QuadFirst;
+        public ulong Gusts;
+        public ulong GustTexels;
 
         public readonly string? WrongAddress(ulong zeros) =>
             GpuDevice.IsNull(View) ? nameof(View) :
@@ -1251,7 +1261,9 @@ internal sealed unsafe class GrassDraw : IDisposable
             GpuDevice.IsNull(Items) || Items == zeros ? nameof(Items) :
             GpuDevice.IsNull(Blades) || Blades == zeros ? nameof(Blades) :
             GpuDevice.IsNull(Counts) || Counts == zeros ? nameof(Counts) :
-            GpuDevice.IsNull(Settings) ? nameof(Settings) : null;
+            GpuDevice.IsNull(Settings) ? nameof(Settings) :
+            GpuDevice.IsNull(Gusts) ? nameof(Gusts) :
+            GpuDevice.IsNull(GustTexels) ? nameof(GustTexels) : null;
     }
 }
 

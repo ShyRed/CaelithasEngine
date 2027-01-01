@@ -1,8 +1,11 @@
 using Brutal.Numerics;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Maths;
+using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Clouds;
 using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Procedural.Weather;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Atmospheres;
 using CaelithasEngine.Universe.Galaxy;
@@ -62,17 +65,13 @@ public sealed record DawnRecipe
     public doubleQuat SystemTilt { get; init; } = new(0.6235, 0.0733, 0.5769, 0.5226);
 
     /// <summary>
-    /// The morning's mean wind speed in m/s: 7, a moderate breeze (Beaufort 4: leaves and small branches in constant
-    /// motion), which sways the crowns visibly from the Close stop to the Edge. <c>--wind</c> replaces it for a run.
+    /// The first morning's mean wind speed in m/s: 7, a moderate breeze (Beaufort 4: leaves and small branches in constant
+    /// motion), which sways the crowns visibly from the Close stop to the Edge. <c>--wind</c> replaces it for a run, and the weather with it.
     /// </summary>
-    /// <remarks>
-    /// A stand-in until weather exists: ADR 0030's <c>Weather.At(position, time)</c> will give the wind, and this and
-    /// <see cref="WindGusts"/> and <see cref="WindAzimuthDegrees"/> go.
-    /// </remarks>
     public double WindSpeed { get; init; } = 7;
 
     /// <summary>The morning's clouds: fair-weather cumulus over about 30% of the sky (between 2 and 3 oktas), bases at 1,200 m.</summary>
-    /// <remarks>A stand-in until weather exists, as <see cref="WindSpeed"/>: the Weather Map will give coverage and type.</remarks>
+    /// <remarks>A stand-in until clouds follow the weather: the Weather Map will give coverage and type.</remarks>
     public CloudRecipe Clouds { get; init; } = CloudRecipe.FairWeather with { Seed = new Seed(53), Coverage = 0.3, Type = 0.3 };
 
     /// <summary>How much the wind gusts, 0 (steady) to 1: 0.35, gusts to about 1.35 times the mean, as a breeze has.</summary>
@@ -80,6 +79,21 @@ public sealed record DawnRecipe
 
     /// <summary>Where the wind blows towards, in degrees clockwise from north: 75, a west-south-westerly, the mid-latitude prevailing wind.</summary>
     public double WindAzimuthDegrees { get; init; } = 75;
+
+    /// <summary>The home's weather, which gives the wind once the first morning is over; null for the first morning's wind for ever.</summary>
+    /// <remarks>Systems of a quarter of Earth's size, so that a front passes about once a day. No breeze, slope wind or thermals: the coasts and slopes that they would
+    /// follow are those of <see cref="WeatherSeed"/>'s small map, not the home's.</remarks>
+    public WeatherRecipe? Weather { get; init; } = new() { Size = 0.25, Breezes = 0, SlopeWinds = 0, Thermals = 0 };
+
+    /// <summary>Picks the small map that the weather is made over (<see cref="BodyWeather.WithoutMap"/>), and the weather with it. Chosen once, by trying 1,400: open
+    /// land where the morning is, and a first day whose breeze dies at noon, comes back as a storm of 13 m/s and calms again before sunset.</summary>
+    public Seed WeatherSeed { get; init; } = new(1178);
+
+    /// <summary>How long after its sunrise the first morning's wind holds, in microseconds: 5 hours. Less than 0 for a morning with the weather's own.</summary>
+    public long FirstMorningHolds { get; init; } = 5 * Hour;
+
+    /// <summary>How long it then takes to go over into the weather, in microseconds: 2 hours, six minutes for who plays at 20 times.</summary>
+    public long FirstMorningFades { get; init; } = 2 * Hour;
 
     internal const long Hour = 3_600_000_000L;
 }
@@ -115,6 +129,9 @@ public sealed class DawnWorld
         var model = up + (StartHeading * (ModelDistance / ground.Radius));
         ModelDirection = model / model.Length();
     }
+
+    // Metres from the start within which the first morning has its own wind, fading over the outer two fifths.
+    private const double FirstMorningReach = 200_000;
 
     // The model stands this many metres ahead of the start, past the few metres the Scripted Run walks.
     private const double ModelDistance = 10;
@@ -152,6 +169,44 @@ public sealed class DawnWorld
     /// <summary>When the morning starts: <see cref="DawnRecipe.StartBeforeMoonrise"/> before moonrise.</summary>
     public UniverseTime Start { get; }
 
+    /// <summary>The first morning's wind at the start, in m/s in the home's body-fixed frame.</summary>
+    public double3 MorningWind
+    {
+        get
+        {
+            var up = Point / Point.Length();
+            var east = new double3(-up.Y, up.X, 0);
+            east /= east.Length();
+            var azimuth = Recipe.WindAzimuthDegrees * (Math.PI / 180);
+            return ((east * DetMath.Sin(azimuth)) + (double3.Cross(up, east) * DetMath.Cos(azimuth))) * Recipe.WindSpeed;
+        }
+    }
+
+    /// <summary>Makes the home's weather: the first morning's wind, and from noon on what its fronts bring. The home's ground has no Body Map, so it blows over a small
+    /// one of a body with the home's size, mass and orbit, and over open grass near by.</summary>
+    /// <remarks>Takes some tenths of a second: for a worker.</remarks>
+    /// <returns>The weather, or null if the Recipe has none.</returns>
+    public BodyWeather? MakeWeather()
+    {
+        if (Recipe.Weather is not { } weather)
+        {
+            return null;
+        }
+
+        var home = System.Home;
+        var body = BodyRecipe.Temperate with { Seed = Recipe.WeatherSeed, Radius = Sky.Radius, Mass = System.Bodies[home].Mass, Orbit = BodyOrbit.Of(System, home) };
+        var made = BodyWeather.WithoutMap(body, weather with { AroundStar = BodyOrbit.AroundStar(System, home), Spin = Sky.Spin }).Over(new Meadow());
+        return Recipe.FirstMorningHolds < 0 ? made : made.With(new WeatherOverride
+        {
+            Direction = Point / Point.Length(),
+            Radius = FirstMorningReach,
+            End = Plan.Sunrise + (Recipe.FirstMorningHolds + Recipe.FirstMorningFades),
+            RampOut = Recipe.FirstMorningFades / (double)UniverseTime.MicrosecondsPerSecond,
+            Wind = MorningWind,
+            Gusts = BodyWeather.PlainGusts,
+        });
+    }
+
     /// <summary>Generates the Star System and the ground, and runs the Rise Search.</summary>
     /// <exception cref="ArgumentException">The Recipe's star is not in its Galaxy.</exception>
     /// <exception cref="InvalidOperationException">The Star System's moon never rises <see cref="DawnRecipe.MoonriseLead"/> before the sun at that latitude within 60 days.</exception>
@@ -174,5 +229,11 @@ public sealed class DawnWorld
 
         var ground = new TerrainGenerator().Generate(recipe.Terrain with { Radius = sky.Radius }, context);
         return new DawnWorld(recipe, star, system, sky, plan, ground);
+    }
+
+    // The home's ground near the start, where a small map's hills would be the wrong ones.
+    private sealed class Meadow : IWindGround
+    {
+        public WindGround GroundAt(double3 direction) => new();
     }
 }

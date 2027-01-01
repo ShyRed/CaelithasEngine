@@ -48,11 +48,17 @@ public sealed class BodyWeather : IGustSource
     /// <summary>The most Kinds a body has.</summary>
     public const int MostKinds = 16;
 
+    /// <summary>How much the wind gusts where no Weather System adds anything, as <see cref="WeatherOverride.Gusts"/> and <see cref="WeatherSample.Gusts"/> have it: as
+    /// strongly as open ground makes it by itself, which a <see cref="SteadyWind"/> does too.</summary>
+    public const double PlainGusts = 0.25;
+
+    // Cells along a face of a map that is made for the weather alone.
+    private const int SmallMap = 32;
+
     // Bar. Mars has 0.006 and dust storms.
     private const double LeastAir = 0.001;
 
-    // How the wind gusts where no system adds anything, and how many times as much where the weather says 1.
-    private const double PlainGusts = 0.25;
+    // How many times as much as that where the weather says 1.
     private const double GustiestTimes = 2.5;
 
     // What the day's swing loses under rain, and millimetres an hour for all of it.
@@ -85,6 +91,38 @@ public sealed class BodyWeather : IGustSource
     }
 
     private BodyWeather(Tables tables, ImmutableArray<WeatherOverride> overrides, IWindGround? over = null) => (_tables, _overrides, _over) = (tables, overrides, over);
+
+    /// <summary>The weather of a body that has no Body Map, such as one whose ground a game makes in another way: over a small map of its own, made for this alone.</summary>
+    /// <remarks>
+    /// <para>
+    /// <b>True of the body:</b> its belts of wind, its seasons and its day, how large and how fast its fronts are, for its size, mass, orbit and air. And the same
+    /// recipes give the same weather on every machine, to the bit, as with any <see cref="BodyWeather"/>.
+    /// </para>
+    /// <para>
+    /// <b>Not true of it:</b> where land and sea, coasts and hills lie. Those are the small map's and not what a player sees, so rain and drag are those of another
+    /// place with the same Climate. Pick a <see cref="BodyRecipe.Seed"/> with land where the game plays (<see cref="GroundAt"/> tells), set
+    /// <see cref="WeatherRecipe.Breezes"/> and <see cref="WeatherRecipe.SlopeWinds"/> to 0, and hand in the ground near by with <see cref="Over"/>.
+    /// </para>
+    /// <para>The map is made on the calling thread: that is work for a worker, never for the thread that draws.</para>
+    /// </remarks>
+    /// <param name="body">What such a body is made from.</param>
+    /// <param name="weather">What the weather is made from; null for Earth's.</param>
+    /// <param name="cells">The small map's cells along a face, a power of two from 16 to 256.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="cells"/> is no such number.</exception>
+    public static BodyWeather WithoutMap(in BodyRecipe body, WeatherRecipe? weather = null, int cells = SmallMap)
+    {
+        if (cells is < 16 or > 256 || !System.Numerics.BitOperations.IsPow2(cells))
+        {
+            throw new ArgumentOutOfRangeException(nameof(cells), cells, "The small map needs a power of two from 16 to 256 cells along a face.");
+        }
+
+        return new(BodyBakes.BakeNow(body, cells, new GenScratch(1 << 20)), body, weather);
+    }
+
+    /// <summary>What picks the gusts of a body's weather. A <see cref="SteadyWind"/> with it that blows until the weather is made has the same gusts, so nobody sees
+    /// one take over from the other.</summary>
+    /// <param name="body">The body's <see cref="BodyRecipe.Seed"/>.</param>
+    public static Seed GustSeedOf(Seed body) => body.Derive("gusts");
 
     /// <summary>Whether the body has air for any weather.</summary>
     public bool HasAir => _tables.Ground is not null;
@@ -567,7 +605,7 @@ public sealed class BodyWeather : IGustSource
             Storminess = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Storminess), weather.Storminess, 0, 5);
             WindFactor = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.WindFactor), weather.WindFactor, 0, 5);
             Gustiness = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Gustiness), weather.Gustiness, 0, 3);
-            GustSeed = body.Seed.Derive("gusts");
+            GustSeed = GustSeedOf(body.Seed);
             LightningSeed = body.Seed.Derive("lightning");
             ThermalSeed = body.Seed.Derive("thermals");
             Lightning = BodyRecipe.Within(nameof(weather), nameof(WeatherRecipe.Lightning), weather.Lightning, 0, 10);
