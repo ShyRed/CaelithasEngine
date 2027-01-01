@@ -20,12 +20,12 @@ internal sealed class HorseTack : IDisposable
     private readonly GenerationScheduler _scheduler;
     private Mesh? _mesh;
 
-    public HorseTack(GameContext game, PersonClothes clothes)
+    public HorseTack(GameContext game, PersonClothes clothes, HorseKind horse)
     {
         (_game, _clothes) = (game, clothes);
         _scheduler = new GenerationScheduler(
             new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Tack"), pool: game.Generation);
-        _scheduler.Add(new TackGenerator(), new Sink(this)).Request(new TackRecipe(WholeHorse.Recipe, TackPlan.Riding) { Hair = HairPlan.BlackForestHorse }, 0, out _);
+        _scheduler.Add(new TackGenerator(), new Sink(this)).Request(new TackRecipe(horse.Recipe, TackPlan.Riding) { Hair = horse.Hair }, 0, out _);
     }
 
     // Where riders sit comes out of it too (Seat.Of). Null until it is made.

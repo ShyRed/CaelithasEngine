@@ -26,7 +26,7 @@ public sealed class SteepGroundTests
         var recipe = plain with { Landforms = new Landforms { Pins = [pin] } };
         var (middle, reach) = (PlaceOf(pin), width / 2 * size / radius);
         using var launch = new BodyRegionsTests.Launch();
-        var (surface, bare) = (Ground(recipe), Ground(plain));
+        var (surface, bare) = (Ground(recipe, 0), Ground(plain, 8));
 
         // It stands on the land as a whole, not on the one hill or hollow at its middle.
         var foot = Enumerable.Range(0, 400).Average(k => bare(NodeAt(8)).Sample(Beside(k * 2.4, reach * Math.Sqrt(k / 400.0))).Height);
@@ -120,7 +120,8 @@ public sealed class SteepGroundTests
             double3 At(double3 at) => Unit(at) * (radius + ground.Sample(Unit(at)).Height);
         }
 
-        Func<NodeId, ISurface> Ground(BodyRecipe body)
+        // least: the largest Node that is asked for, as a small one needs fewer of the regions around.
+        Func<NodeId, ISurface> Ground(BodyRecipe body, int least)
         {
             var map = SharedBodies.Bake(body);
             if (!hasRivers)
@@ -131,7 +132,7 @@ public sealed class SteepGroundTests
 
             var regions = launch.Regions.Of(body, map, 1);
             var home = regions.Cut.NodeOf(regions.Cut.RegionOf(CubeSphere.NodeAt(PlaceOf(pin), 12)));
-            launch.UntilExact(regions, home);
+            launch.UntilExact(regions, least > home.Level ? NodeAt(least) : home);
             return node => regions.TryGround(node.Level < home.Level ? home : node, out var exact) ? exact : throw new InvalidOperationException($"{node} has no ground.");
         }
     }
