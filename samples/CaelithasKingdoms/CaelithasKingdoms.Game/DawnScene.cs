@@ -236,6 +236,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     public GameContext Game => _game;
 
+    // What people's clothes, and a horse's tack, are made of.
+    public PersonClothes Clothes => _clothes;
+
     // Whether the traveller seen from behind wears their cloak (--cloak).
     public bool WearsCloak { get => _figure.WearsCloak; set => _figure.WearsCloak = value; }
 
