@@ -12,6 +12,7 @@ How the ground, water and climate of a planet or moon are made from a Recipe, an
 | [lakes.md](lakes.md) | How full a body's lakes are: the balance of what comes and what the air takes, dry basins and their beds; shores, salt flats and ice (designed) |
 | [river-banks.md](river-banks.md) | How a river swells and narrows, why it is shallow where it is wide, which rivers split around islands, and what a game sets (`Rivers`) |
 | [river-network.md](river-network.md) | Rivers as curves: water, width, depth, level and bends, the smallest river; `RiverField` (designed) |
+| [The water of a body's rivers](river-water.md) | Why no river goes on with less water than came: where small rivers join large ones, inside a region and from one to the next, with what is left and how it is counted |
 | [planet-runtime.md](planet-runtime.md) | Generating any body while the game runs: the principle, what a player waits for, tiers, many bodies, body types, the Seed corpus |
 | [body-recipes.md](body-recipes.md) | Bodies made to order: `BodyRecipe` parameters, starting points, checks, adding, replacing and removing bodies during play, how they are drawn, `BodyScreen` |
 | [body-screen.md](body-screen.md) | `BodyScreen`: picking a planet, changing it by rows, having it made and going there |

@@ -140,11 +140,15 @@ public sealed class DrawnGroundTests
             return those;
         }
 
-        // The large Nodes, the regions around the cube corner, and small Nodes at their corners and edges.
+        // The large Nodes, the regions around the cube corner, and small Nodes where those meet the first one's corners, from all sides.
         static NodeId[] Around(BodyGround ground)
         {
             var regions = ground.Cut.Needs(0).Select(ground.Cut.NodeOf).ToArray();
-            return [.. Enumerable.Range(0, 6).Select(face => new NodeId(face, 0, 0, 0)), .. regions, .. regions.SelectMany(top => Enumerable.Range(0, 4).SelectMany(k => (NodeId[])[Corner(top, k, k % 2 == 0 ? 2 : 6), Corner(top, k, 14)]))];
+            return [.. Enumerable.Range(0, 6).Select(face => new NodeId(face, 0, 0, 0)), .. regions, .. regions.SelectMany(top => Enumerable.Range(0, 4).Where(k => IsAtTheFirst(Place(top, k))).SelectMany(k => (NodeId[])[Corner(top, k, k % 2 == 0 ? 2 : 6), Corner(top, k, 14)]))];
+
+            bool IsAtTheFirst(double3 place) => Enumerable.Range(0, 4).Any(k => double3.Distance(Place(regions[0], k), place) < 1e-9);
+
+            static double3 Place(NodeId top, int k) => CubeSphere.LatticeDirection(top, k & 1, k >> 1, 1);
         }
     }
 

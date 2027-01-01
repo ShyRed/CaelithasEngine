@@ -10,7 +10,11 @@ namespace CaelithasEngine.Procedural.Rocks;
 /// <summary>One kind of stone among others on the ground.</summary>
 /// <param name="Rock">What it looks like. Its size is a stone's of 1 m across; each stone is scaled from that.</param>
 /// <param name="Share">How many of all stones are of this kind, relative to the others' shares, from 1.</param>
-public sealed record StoneKind(RockRecipe Rock, int Share);
+public sealed record StoneKind(RockRecipe Rock, int Share)
+{
+    /// <summary>How much they lean with the ground, from 0, upright, to 1, flat on it as slabs lie (<see cref="ScatterLayer.Lean"/>).</summary>
+    public double Lean { get; init; }
+}
 
 /// <summary>
 /// Stones that lie on the ground: which kinds, how large, how much of the ground they cover and where. It gives the layers of a
@@ -83,7 +87,7 @@ public sealed record StoneRecipe(Seed Seed)
         Kinds =
         [
             new(RockRecipe.From(RockShape.Boulder, default) with { Size = new Vector3(1, 0.85f, 0.85f), Roundness = 0.4f, Roughness = 0.5f, Fractures = 8 }, 3),
-            new(RockRecipe.From(RockShape.Slab, default) with { Size = new Vector3(1.1f, 0.5f, 0.85f), Roughness = 0.15f, Fractures = 8 }, 1),
+            new(RockRecipe.From(RockShape.Slab, default) with { Size = new Vector3(1.1f, 0.5f, 0.85f), Roughness = 0.15f, Fractures = 8 }, 1) { Lean = 1 },
         ],
         Smallest = 0.08,
         Largest = 3.6,
@@ -103,7 +107,7 @@ public sealed record StoneRecipe(Seed Seed)
         Kinds =
         [
             new(RockRecipe.From(RockShape.Boulder, default) with { Size = new Vector3(1, 0.8f, 0.8f), Roundness = 0.12f, Roughness = 0.35f, Fractures = 8 }, 2),
-            new(RockRecipe.From(RockShape.Slab, default) with { Size = new Vector3(1.1f, 0.5f, 0.8f), Roundness = 0.1f, Roughness = 0.15f, Fractures = 8 }, 2),
+            new(RockRecipe.From(RockShape.Slab, default) with { Size = new Vector3(1.1f, 0.5f, 0.8f), Roundness = 0.1f, Roughness = 0.15f, Fractures = 8 }, 2) { Lean = 1 },
         ],
         Smallest = 0.15,
         Largest = 2,
@@ -154,12 +158,14 @@ public sealed record StoneRecipe(Seed Seed)
         var layers = ImmutableArray.CreateBuilder<ScatterLayer>(MaxLayers);
         var weights = ImmutableArray.CreateBuilder<int>(Kinds.Length * ShapesPerKind);
         var footprints = ImmutableArray.CreateBuilder<double>(Kinds.Length * ShapesPerKind);
+        var leans = ImmutableArray.CreateBuilder<double>(Kinds.Length * ShapesPerKind);
         foreach (var kind in Kinds)
         {
             for (var shape = 0; shape < ShapesPerKind; shape++)
             {
                 weights.Add(kind.Share);
                 footprints.Add(0.3);
+                leans.Add(kind.Lean);
             }
         }
 
@@ -189,6 +195,7 @@ public sealed record StoneRecipe(Seed Seed)
                 Below = Below,
                 Weights = weights.ToImmutable(),
                 Footprints = footprints.ToImmutable(),
+                Lean = Kinds.Any(kind => kind.Lean != 0) ? leans.ToImmutable() : [],
             });
             high = low;
         }

@@ -58,20 +58,41 @@ public sealed class ClientTests
 
     // With an Authority on its own thread and a clock that only the Frames move, 50 ms each: every Frame finds the Ticks run
     // that fell due by its time, each of them with the time it fell due and none dropped, however fast the Frames go (#238).
-    [Fact]
-    public void Run_FixedFrameStep_EachFrameFindsEveryTickRunThatIsDue()
+    // So too when the Authority thread looks at the clock between its first step and the Frame's wait: no Tick runs twice.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Run_FixedFrameStep_EachFrameFindsEveryTickRunThatIsDue(bool authorityLooksBeforeTheFrameWaits)
     {
         var ticks = new List<double>();
         var frames = new List<int>();
-        using var host = TestHost.Start(builder => builder.UseClient(OnFoot.Map), ["--frames", "9"]);
+        var early = new EarlyLook(TimeSpan.FromMilliseconds(50));
+        using var host = TestHost.Start(
+            builder =>
+            {
+                builder.UseClient(OnFoot.Map);
+                builder.Time = authorityLooksBeforeTheFrameWaits ? early : builder.Time;
+            },
+            ["--frames", authorityLooksBeforeTheFrameWaits ? "10" : "9"]);
         host.Authority.Add(new TickTimes(ticks));
-        host.Client.FixedFrameStep = TimeSpan.FromMilliseconds(50);
+        if (authorityLooksBeforeTheFrameWaits)
+        {
+            // One Frame more, which sets the step once the Authority thread sleeps.
+            host.Authority.Add(early);
+            host.Client.Add(early);
+        }
+        else
+        {
+            host.Client.FixedFrameStep = TimeSpan.FromMilliseconds(50);
+        }
+
         host.Client.Add(new TicksSeen(ticks, frames));
 
         host.App.Run();
 
         // 30 Ticks a second, so three each two Frames. The clock starts with the Authority, a step before the first Frame.
-        Assert.Equal([1, 3, 4, 6, 7, 9, 10, 12, 13], frames);
+        Assert.Equal([1, 3, 4, 6, 7, 9, 10, 12, 13], frames[^9..]);
+        Assert.Equal(authorityLooksBeforeTheFrameWaits, early.Happened);
         Assert.All(ticks.Select((time, tick) => time - ((tick + 1) * 1000 / 30.0)), late => Assert.InRange(late, -0.001, 0.001));
     }
 
@@ -198,6 +219,71 @@ public sealed class ClientTests
 
             times.Add(tick.Game.Time.GetElapsedTime(0, tick.Timestamp).TotalMilliseconds);
         }
+    }
+
+    // The app's time source, which stands still, and a Frame System that sets a fixed step in Frame 0 once the Authority
+    // thread sleeps. At the next Frame's first question to the time source, which comes after the stepped clock has moved and
+    // before the Frame waits for its Ticks, it wakes that thread and holds the Frame until a Tick has run.
+    private sealed class EarlyLook(TimeSpan step) : TimeProvider, ITimer, IFrameSystem, ITickSystem
+    {
+        private Action? _wake;
+        private bool _asleep;
+        private bool _ticked;
+        private int _heldThread;
+
+        // False if the Tick ran before the Frame was held: then the question came too late to test anything.
+        public bool Happened { get; private set; }
+
+        public override long TimestampFrequency
+        {
+            get
+            {
+                if (_heldThread == Environment.CurrentManagedThreadId)
+                {
+                    _heldThread = 0;
+                    Happened = !Volatile.Read(ref _ticked);
+                    _wake!();
+                    Eventually.Until(() => Volatile.Read(ref _ticked), "the Authority thread runs the Tick that the step made due");
+                }
+
+                return TimeSpan.TicksPerSecond;
+            }
+        }
+
+        public override long GetTimestamp() => 0;
+
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
+
+        // Only the Authority thread's loop has a timer here; it sets it last before it sleeps.
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _wake = () => callback(state);
+            return this;
+        }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            Volatile.Write(ref _asleep, true);
+            return true;
+        }
+
+        public void Frame(in FrameContext frame)
+        {
+            if (frame.Frame == 0)
+            {
+                Eventually.Until(() => Volatile.Read(ref _asleep), "the Authority thread sleeps");
+                frame.Game.Client.FixedFrameStep = step;
+                _heldThread = Environment.CurrentManagedThreadId;
+            }
+        }
+
+        public void Tick(in TickContext tick) => Volatile.Write(ref _ticked, true);
+
+        public void Dispose()
+        {
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private sealed class TicksSeen(List<double> ticks, List<int> seen) : IFrameSystem

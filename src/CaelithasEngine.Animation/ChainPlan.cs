@@ -86,7 +86,7 @@ public sealed record ChainPlan
                 .. hair.Chains.Select(static chain => new Chain(chain.Bones, chain.Tip, [.. chain.Bones.Select((_, at) => new ChainJoint
                 {
                     // Held at its root and free at its end.
-                    PullBack = chain.How.PullBack * (1 + (1.5f * (1 - (at / (float)chain.Bones.Length)))), Drag = chain.How.Drag, Weight = 0, Air = chain.How.Air, Flutter = 0.2f, Radius = chain.Radii[at],
+                    PullBack = chain.How.PullBack * (1 + (1.5f * (1 - (at / (float)chain.Bones.Length)))), Drag = chain.How.Drag, Weight = 0, Air = chain.How.Air, Flutter = 0.2f, Radius = chain.Radii[at], Hangs = chain.How.Hangs,
                 })])),
             ],
             Shapes = Capsules(hair.Body),
@@ -176,6 +176,9 @@ public readonly record struct ChainJoint()
 
     /// <summary>Its share of the pull downwards. 0 for a bone whose pose is modelled as it hangs: it then swings about that.</summary>
     public float Weight { get; init; } = 1;
+
+    /// <summary>How much its place in the pose goes on hanging downwards when what its chain hangs on tilts, from 0, the default, for one that goes along as if it were stiff, to 1: a mane on a neck that goes down to the grass.</summary>
+    public float Hangs { get; init; }
 
     /// <summary>How heavy it is for its length, against the others of its chain: a lantern at a rope's end has 50.</summary>
     public float Mass { get; init; } = 1;

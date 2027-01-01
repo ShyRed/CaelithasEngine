@@ -15,14 +15,14 @@ internal static class LargeRivers
 {
     /// <summary>Lays the curves over a body's held rivers.</summary>
     /// <param name="waters">The body's waters.</param>
+    /// <param name="water">What they carry (<see cref="WaterOf"/>).</param>
     /// <param name="ground">Coarse ground on fine cells.</param>
     /// <param name="grid">The whole body's fine cells.</param>
     /// <param name="shape">How the body's rivers look.</param>
     /// <param name="foot">What they come down to, where the water below lets them.</param>
     /// <param name="least">Narrower rivers are left out, in metres.</param>
-    public static RiverNetwork Of(HeldWaters waters, FineGround ground, BodyGrid grid, RiverShape shape, HillsFoot foot, double least)
+    public static RiverNetwork Of(HeldWaters waters, long[] water, FineGround ground, BodyGrid grid, RiverShape shape, HillsFoot foot, double least)
     {
-        var water = Water(waters);
         var cells = new RiverCell[water.Length];
         for (var k = 0; k < cells.Length; k++)
         {
@@ -55,17 +55,19 @@ internal static class LargeRivers
     // A few rivers find no way but into one that isn't theirs. The coarse map counts their water where it wanted them.
     private static bool Adds(HeldWaters waters, int block, int down) => waters.RiverAt(down).Block is var into && (into == block || into == waters.NextOf(block));
 
-    // What leaves each of the rivers' cells. Where one runs into a river that isn't its own, that one has at least as much from there on.
-    private static long[] Water(HeldWaters waters)
+    /// <summary>What leaves each of the cells large rivers hold, by <see cref="HeldWaters.RiverAt"/> and in the units of <see cref="HeldWaters.WaterOf"/>.
+    /// Where one runs into a river that isn't its own, that one has at least as much from there on.</summary>
+    public static long[] WaterOf(HeldWaters waters)
     {
         var water = new long[waters.RiverCells];
-        var joined = new Dictionary<int, long>();
+        var (joined, comesIn) = (new Dictionary<int, long>(), new HashSet<int>());
         for (var k = 0; k < water.Length; k++)
         {
             var (cell, block, _) = waters.RiverAt(k);
             if (waters.IndexOf(waters.DownOf(cell)) is >= 0 and var down && waters.RiverAt(down).Block is var into && into != block && Adds(waters, block, down))
             {
                 joined[into] = joined.GetValueOrDefault(into) + waters.WaterOf(block);
+                _ = comesIn.Add(down);
             }
         }
 
@@ -77,14 +79,10 @@ internal static class LargeRivers
             {
             }
 
-            // A lake lets out all of its water at once. Where a river begins, the streams above have come together already.
-            var hasRivers = joined.TryGetValue(block, out var brought);
-            var rest = waters.WaterOf(block) - brought;
-            var start = float.IsNaN(waters.LakeIn(block)) ? 0 : rest;
-            for (var slot = 0; slot < BodyGrid.Slots && !hasRivers && start < rest; slot++)
-            {
-                start += waters.DonorOver(block, slot) is >= 0 and var donor ? waters.WaterOf(donor) : 0;
-            }
+            // Where a river begins it has all the water at once that no large one brings: a lake lets it out so, and the streams above have come
+            // together already, on a stretch beside which a large one comes in farther down too.
+            var rest = waters.WaterOf(block) - joined.GetValueOrDefault(block);
+            var start = comesIn.Contains(end - 1) ? 0 : rest;
 
             var (each, left) = Math.DivRem(rest - start, end - first);
             for (var k = first; k < end; k++)

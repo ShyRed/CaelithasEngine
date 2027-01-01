@@ -35,9 +35,9 @@ public sealed class BodyRegionsTests : IDisposable
     // Three regions around a cube corner and those beside them, in several orders, on one thread and on four. Their solves
     // differ, as erosion's will, or a wrong mixture would go unseen. With even river banks it has the bits it had when there was no choice.
     [Theory]
-    [InlineData(0, 0, "80599a71664f9f828bfe1012cb3e4cdb")]
-    [InlineData(1, 0, "bad6fc80763eb6aec7b2e04d8f90620b")]
-    [InlineData(1, 1, "d82f013cc4e27ec5fdd89dfea416e8a6")]
+    [InlineData(0, 0, "324ecfbbbe21e583166eb3edc7d22a08")]
+    [InlineData(1, 0, "fda6d27c3c05e3c0066dc999df5a4be4", Traits = ["Category", "Slow"])]
+    [InlineData(1, 1, "874c32aa02f2ccb0d006eb9e92a6bddd")]
     public void Ground_InAnyOrderOfVisits_OnAnyThreads_HasThePinnedBits(double unevenness, double arms, string pinned)
     {
         var (map, recipe) = (Map(Earth), Earth with { Rivers = new Rivers { Unevenness = unevenness, Arms = arms } });
@@ -124,15 +124,15 @@ public sealed class BodyRegionsTests : IDisposable
     [Theory]
     [InlineData(6_371_000, Stages.None, 0.0)]
     [InlineData(6_371_000, Stages.AtTheirLimit, 0.0)]
-    [InlineData(200_000, Stages.AtTheirLimit, 0.0)]
+    [InlineData(200_000, Stages.AtTheirLimit, 0.0, Traits = ["Category", "Slow"])]
     [InlineData(BodyRecipe.MinRadius, Stages.None, 0.0)]
     [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.0)]
     [InlineData(6_371_000, Stages.AtTheirLimit, 1.0)]
-    [InlineData(200_000, Stages.AtTheirLimit, 1.0)]
+    [InlineData(200_000, Stages.AtTheirLimit, 1.0, Traits = ["Category", "Slow"])]
     [InlineData(BodyRecipe.MinRadius, Stages.AtTheirLimit, 0.5)]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0)]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 2, 1.0)]
-    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 2, 0.3)]
+    [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 2, 0.3, Traits = ["Category", "Slow"])]
     [InlineData(6_371_000, Stages.AtTheirLimit, 0.0, Coarse, 2, 2.0)]
     [InlineData(1_737_400, Stages.AtTheirLimit, 0.0, Coarse, 2, 1.0, 3_500.0)]
     [InlineData(6_371_000, Stages.OfTheEngine, 1.0, Coarse, 0, 0.0, 0.0, 2.0)]
@@ -328,6 +328,65 @@ public sealed class BodyRegionsTests : IDisposable
             surface.Build(node, chunk);
             return chunk.Heights.ToArray();
         }
+    }
+
+    // Where a river comes into the next region with more water than that one's solve knows of (RegionRivers.Carried), both sides have the same ground and
+    // water, whichever is made first, and read from the cache too.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void Rivers_WhoseWaterTwoSolvesDisagreeAbout_AreTheSameOnBothSides_InAnyOrder_AndFromTheCache()
+    {
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.1, RainFactor = 2, SmallestRiver = 5, SmallestValley = 5 };
+        var map = SharedBodies.Bake(recipe);
+        var (cut, fine) = (new BakeRegions(64), BodyGrid.Whole(64 * BakeRegions.Fineness));
+
+        // Each such cell with those around it that lie in another region, as Nodes of a cell each.
+        var crossings = RiverSums.Of(recipe, map, threads: 4).Crossings.Order()
+            .Select(cell => (Cell: cell, Others: Enumerable.Range(0, BodyGrid.Slots).Select(slot => fine.Neighbour(cell, slot)).Where(other => other >= 0 && cut.RegionOf(other) != cut.RegionOf(cell)).ToArray()))
+            .Where(crossing => crossing.Others.Length > 0).Take(12).ToArray();
+        Assert.True(crossings.Length == 12, $"Only {crossings.Length} places where two solves disagree.");
+        var nodes = crossings.SelectMany(crossing => crossing.Others.Prepend(crossing.Cell)).Distinct().Select(cell => CubeSphere.NodeAt(fine.Direction(cell), 8)).ToArray();
+
+        var seen = new List<(float[] Heights, LiquidSample[] Waters)[]>();
+        for (var run = 0; run < 3; run++)
+        {
+            // One region after the other, then the other way round, then read back.
+            using var launch = new Launch(Path.Combine(_folder.Path, run == 1 ? "other" : "one"));
+            var ground = launch.Regions.Of(recipe, map, 1);
+            var sides = nodes.GroupBy(cut.RegionOf).OrderBy(side => run == 1 ? -side.Key : side.Key);
+            foreach (var side in sides)
+            {
+                launch.UntilExact(ground, [.. side]);
+            }
+
+            seen.Add(Array.ConvertAll(nodes, node =>
+            {
+                Assert.True(ground.TryGround(node, out var surface));
+                var (chunk, waters) = (new SurfaceChunk(), new LiquidSample[SurfaceChunk.TileLength]);
+                surface.Build(node, chunk);
+                surface.BuildLiquid(node, waters);
+                return (chunk.Heights.ToArray(), waters);
+            }));
+        }
+
+        var (shared, wet) = (new Dictionary<double3, (float Height, LiquidSample Water)>(), 0);
+        for (var n = 0; n < nodes.Length; n++)
+        {
+            Assert.All(seen, run => Assert.True(run[n].Heights.AsSpan().SequenceEqual(seen[0][n].Heights) && run[n].Waters.AsSpan().SequenceEqual(seen[0][n].Waters), $"{nodes[n]} differs by the order."));
+            for (var k = 0; k < 4 * SurfaceChunk.Quads; k++)
+            {
+                var (i, j) = OnEdge(k);
+                var here = (seen[0][n].Heights[SurfaceChunk.IndexOf(i, j)], seen[0][n].Waters[SurfaceChunk.IndexOf(i, j)]);
+                var direction = CubeSphere.LatticeDirection(nodes[n], i, j, SurfaceChunk.Quads);
+                if (!shared.TryAdd(direction, here))
+                {
+                    Assert.Equal(shared[direction], here);
+                    wet += here.Item2.RiverWidth > 0 ? 1 : 0;
+                }
+            }
+        }
+
+        Assert.True(wet > 0, "No river on any of the edges.");
     }
 
     // A stage that fails for one region, or moves heights farther than it said, leaves the plain ground there, the same on
