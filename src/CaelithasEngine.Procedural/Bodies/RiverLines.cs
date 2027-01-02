@@ -60,6 +60,9 @@ internal sealed class RiverLines
 
     private const int Kinds = 2;
 
+    // Where the numbers of small rivers and of side arms begin: a body has far fewer large rivers, and a region fewer small ones.
+    private const int SmallFrom = 1 << 28, ArmsFrom = 1 << 29;
+
     [ThreadStatic]
     private static Desk? _desk;
 
@@ -160,6 +163,7 @@ internal sealed class RiverLines
             {
                 desk.EndRiver();
                 last = rivers.RiverOf(from);
+                desk.River = NumberOf(cells, last);
             }
 
             var reach = ends.Reach(from);
@@ -182,10 +186,21 @@ internal sealed class RiverLines
         {
             for (var arm = rivers.ArmsOf(from) - 1; arm >= 0; arm--)
             {
+                desk.River = ArmsFrom + rivers.NumberOf(from, arm);
                 LayArm(desk, ends, from, arm);
                 desk.EndRiver();
             }
         }
+    }
+
+    // What tells a river from the others near it. One that goes on as a large river is that one: where the one ends and the other begins, no samples are to be
+    // dropped between them.
+    private int NumberOf(RiverCells cells, int river)
+    {
+        var rivers = cells.Ends.Rivers;
+        var last = rivers.LastOf(river);
+        return rivers.GoesOn(last) && rivers.TryGetJoint(rivers.DownOf(last), out var joint) ? _large.Ends.Rivers.RiverOf(joint.Node)
+            : ReferenceEquals(cells, _large) ? river : SmallFrom + river;
     }
 
     // How many metres past the place where its river turns into a side river a node's reach begins, below 0 for before it; nowhere near for one that doesn't. By
@@ -403,7 +418,6 @@ internal sealed class RiverLines
         private double _least;
         private double _closest;
         private bool _hasSea;
-        private int _river;
         private (double3 Place, double Width, double Along, bool IsSpring) _last;
         private bool _hasLast;
         private (double3 From, double3 To, double Width, double WidthTo, double Along, double AlongTo, bool IsSpring) _piece;
@@ -424,6 +438,9 @@ internal sealed class RiverLines
         /// <summary>The place gone to last.</summary>
         internal double3 Last => _last.Place;
 
+        /// <summary>The number of the river laid from now on.</summary>
+        internal int River { get; set; }
+
         internal ReadOnlySpan<double3> Laid => _laid;
 
         /// <summary>At each place of <see cref="Laid"/> how many times as wide as its water asks for the river is by its banks: as far as its bends show.</summary>
@@ -435,7 +452,7 @@ internal sealed class RiverLines
             _lines.AsSpan().Clear();
             _narrow.AsSpan().Clear();
             _count.AsSpan().Clear();
-            (_hasLast, _hasPiece, _river) = (false, false, 0);
+            (_hasLast, _hasPiece) = (false, false);
 
             // The cube's face as a plane, as CubeSphere has it.
             _out = CubeSphere.Direction(node.Face, 0.5, 0.5);
@@ -627,7 +644,7 @@ internal sealed class RiverLines
 
                 var share = IsShown ? ShareOf(full, Grid, _least) : 0;
                 var width = share > 0 ? (full * share) - (2 * near.Past) : -4;
-                var pick = new Pick((float)(near.IsRight ? -near.Away : near.Away), (float)(width == 0 ? -4 : width), (float)full, _river);
+                var pick = new Pick((float)(near.IsRight ? -near.Away : near.Away), (float)(width == 0 ? -4 : width), (float)full, River);
                 if (near.Along <= both)
                 {
                     Add(index, pick, share > 0, most);
@@ -640,7 +657,6 @@ internal sealed class RiverLines
             }
 
             _touched.Clear();
-            _river++;
         }
 
         /// <summary>Lets samples go by no river where they would show a line between two and their own river's line doesn't reach them.</summary>
