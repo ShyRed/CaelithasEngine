@@ -15,13 +15,15 @@ One piece of work, one small pull request. You hold the task, the plan and the j
 | **Medium** | Several files or an area you don't know, and what exists stays as it is to the bit: an optional part of a Generator, a new preset, a new screen | All steps but the critic |
 | **Risky,** whatever its length | It changes what others stand on: Gameplay Output that exists, threads and state, a native seam, a shader or temporal rule, public API that games will build on, or a system no design doc owns yet | All steps |
 
-Say the size in your first message. If it grows on the way, go back to the step you skipped.
+Say the size in your first message. Size it again once you know the cause of a fault, or when the mend turns out to add public API, state or a thread, and go back to the step you skipped.
 
 ## 2. Scout
 
 Unknown area: one `scout` for each separate question, side by side, such as "what lays rivers today and who reads them". Known area: read it yourself. Done when you can name the files you will change, what is there already, and who else reads it.
 
 Research with cited sources where no design doc owns the thing yet, and the Reference Set before a look (`docs/research/README.md`).
+
+**A fault with an unknown cause** is diagnosed here, before any plan: make it happen again on today's main, measure where the time, memory or wrong value comes from, and change nothing until each cause has proof. Look at the NativeAOT build too, as players have no JIT. Done when every cause is named with its share, and which of them are worth mending; whoever started you hears that first.
 
 ## 3. Plan
 
