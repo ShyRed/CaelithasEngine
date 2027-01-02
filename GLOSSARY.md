@@ -952,6 +952,10 @@ _Avoid_: blend tree, blend space, locomotion set
 What a whole body does until a rule of the game's says otherwise: go by its gait, fall, land, sit; a door's is open or shut. One at a time, and no change jumps. `BodyStates` holds a body's.
 _Avoid_: animation state, state machine node
 
+**Stance**:
+How a body holds itself by what its physics says, worked out each Frame and not recorded: a `SlideStance` braces it while its feet slide. A plan, such as a `SlidePlan`, says how far. It is the Pose of a Body State.
+_Avoid_: procedural animation, slide animation, footing (that is what carries a body)
+
 **Reach**:
 A few bones of a body that bend so that their end gets to a place, over what gait and Pose Layers make of them: a muzzle in the grass, a palm on a door, a crane's hook at its load. A `ReachPlan` says which bones and with what.
 _Avoid_: IK target, look-at, effector

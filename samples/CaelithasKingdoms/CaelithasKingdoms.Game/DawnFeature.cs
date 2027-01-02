@@ -500,7 +500,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     }
 
     // --behind 3.5: looks from that many metres behind the player, whom it gives a body, and waits until their figure is made; --behind off
-    // goes back to their eyes. The camera is there half a second later: it doesn't wait for that, as a run's clock may stand still meanwhile.
+    // goes back to their eyes, and 3.5:60 stands 60 degrees round to their right, which shows how they move. The camera is there half a second later: it doesn't wait for that, as a run's clock may stand still meanwhile.
     private sealed class BehindStep : IScriptedStep
     {
         private readonly DawnScene _scene;
@@ -514,7 +514,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
             _metres = value == "off" ? null
                 : double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && metres is >= 1.5 and <= 6
                     && (parts.Length == 1 || (parts.Length == 2 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out degrees) && degrees is >= -90 and <= 90)) ? metres
-                : throw new ArgumentException($"--behind needs metres from 1.5 to 6, such as --behind 3.5, and if wanted how many degrees round it stands behind a horse, such as 3.5:12, or off, not '{value}'.", nameof(value));
+                : throw new ArgumentException($"--behind needs metres from 1.5 to 6, such as --behind 3.5, and if wanted how many degrees round to the right of straight behind, such as 3.5:12, or off, not '{value}'.", nameof(value));
             _round = parts.Length == 2 ? degrees : null;
         }
 

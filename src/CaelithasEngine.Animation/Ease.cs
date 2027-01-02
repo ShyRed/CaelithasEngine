@@ -97,3 +97,22 @@ internal readonly struct WayEase
 
     public Vector3 At(double t) => _along * (float)_length.At(t);
 }
+
+// A number on its way to another one, which may move meanwhile: it never jumps, nor does its speed, and it doesn't swing past.
+internal struct Glide(double value)
+{
+    private double _speed;
+
+    public double Value { get; private set; } = value;
+
+    public void Push(double speed) => _speed += speed;
+
+    // pull: how quickly, a second; most of the way takes 4 over it. Worked out exactly, so that it is the same at any Frame rate.
+    public void Advance(double target, double pull, double seconds)
+    {
+        var left = Value - target;
+        var push = _speed + (left * pull);
+        var fade = Math.Exp(-pull * seconds);
+        (Value, _speed) = (target + ((left + (push * seconds)) * fade), (_speed - (push * pull * seconds)) * fade);
+    }
+}

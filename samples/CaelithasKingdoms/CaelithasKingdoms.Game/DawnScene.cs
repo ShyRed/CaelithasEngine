@@ -254,7 +254,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // How far behind the player a Scripted Run looks from, in metres (--behind): it has the player's eyes unless it asks, whatever the settings say.
     public double? RunBehind { get; set; }
 
-    // And how far round to the right behind a horse, in degrees, in place of what one has who plays.
+    // And how far round to the right behind them or their horse, in degrees, in place of what one has who plays.
     public double? RunRound { get; set; }
 
     // A horse that goes by itself, in a run that asked for one (--ride); else null.
@@ -1713,7 +1713,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var carries = saddle is { Share: > 0 } ? saddle.Carries(_player.Feet.Position) : walker.Direction * (-SitsLower * (Bench?.Share ?? 0));
         _player.Frame(
             walker, move, input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
-            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds, goes, carries);
+            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds, goes, carries, (RunRound ?? 0) * Degree);
         (_velocity, _turn, _ground) = (_player.Velocity, default, walker.StandHeight);
         if (_player.Stepped > 0)
         {
@@ -1815,7 +1815,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var isSeen = behind is { HidesBody: false } || (Ride?.Watch is not null && behind is not null);
         if (isSeen || seat is not null)
         {
-            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds, seat, isSeen, _player.IsGliding);
+            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds, seat, isSeen, _player.IsGliding, _player.Slides);
         }
         else
         {

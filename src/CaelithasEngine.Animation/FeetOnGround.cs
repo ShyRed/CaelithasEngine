@@ -33,7 +33,7 @@ namespace CaelithasEngine.Animation;
 public sealed class FeetOnGround
 {
     // How straight a leg gets.
-    private const float MostStretch = 0.998f;
+    internal const float MostStretch = 0.998f;
 
     // A foot higher over the floor than this share of its leg stands no more: it isn't tilted, and asks for nothing.
     private const float Lifted = 0.15f;
@@ -113,7 +113,7 @@ public sealed class FeetOnGround
             var (height, normal) = Under(pose, ground, sole);
             var length = _legs.Length(i);
             var stands = 1 - Smooth(Math.Clamp(sole.Y / (Lifted * length), 0, 1));
-            var tilt = Quaternion.Slerp(Quaternion.Identity, Quaternion.Normalize(new Quaternion(normal.Z, 0, -normal.X, 1 + normal.Y)), stands);
+            var tilt = Quaternion.Slerp(Quaternion.Identity, Onto(normal), stands);
             var under = new Vector3(sole.X, 0, sole.Z);
             var place = under + new Vector3(0, height, 0) + Vector3.Transform(foot.Position - under, tilt);
             var turn = Quaternion.Normalize(tilt * foot.Rotation);
@@ -154,11 +154,41 @@ public sealed class FeetOnGround
         }
     }
 
+    /// <summary>Puts one foot somewhere else than on the ground, as on a hold of a wall, a rung or a pedal; its leg bends after it, as far as it reaches.</summary>
+    /// <remarks>It needs no <see cref="Apply"/>. The knee goes on pointing where the thigh has it, toes stay as bent as they were, and the body and the other feet stay where they are.</remarks>
+    /// <param name="pose">A pose of this skeleton.</param>
+    /// <param name="leg">Which of <see cref="Skeleton.Legs"/>.</param>
+    /// <param name="sole">Where the middle of its sole is to be, in the creature's axes.</param>
+    /// <param name="turn">How the foot is turned from rest, in the same axes.</param>
+    /// <exception cref="ArgumentException">The pose is another skeleton's.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">There is no such leg.</exception>
+    [HotPath]
+    public void Put(Pose pose, int leg, Vector3 sole, Quaternion turn)
+    {
+        ArgumentNullException.ThrowIfNull(pose);
+        if (!ReferenceEquals(pose.Skeleton, _skeleton))
+        {
+            throw new ArgumentException("The pose is another skeleton's.", nameof(pose));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(leg);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(leg, _feet.Length);
+        var bones = pose.Writable;
+        var limb = _skeleton.Legs[leg];
+        var (knee, was) = (Vector3.Transform(limb.Pole, bones[limb.Upper].Rotation), bones[limb.Foot].Rotation);
+        _legs.BendOn(leg, bones, new BoneTransform(sole + Vector3.Transform(_skeleton.Bones[limb.Foot].Position - limb.Sole, turn), turn), knee);
+        _legs.CarryToes(bones, leg, turn * Quaternion.Conjugate(was));
+        if (limb.Hoof >= 0)
+        {
+            bones[limb.Hoof] = bones[limb.Hoof] with { Rotation = turn };
+        }
+    }
+
     // How far a foot's heel comes up at most: hooves and stones have none.
     private float MostHeel(int leg) => _skeleton.Legs[leg] is { Toe: > 0, Cannon: < 0 } && _shapes[leg].Toes >= 0 ? Lowering.MostHeel * _legs.Length(leg) : 0;
 
     // How high the ground is over the pose's floor under a point, and which way it faces, both in the body's axes.
-    private static (float Height, Vector3 Normal) Under(Pose pose, ISurface ground, Vector3 at)
+    internal static (float Height, Vector3 Normal) Under(Pose pose, ISurface ground, Vector3 at)
     {
         var axes = pose.Axes;
         var place = pose.Origin + Turned(axes, new double3(at.X, 0, at.Z));
@@ -170,7 +200,10 @@ public sealed class FeetOnGround
         return ((float)off.Y, new Vector3((float)normal.X, (float)normal.Y, (float)normal.Z));
     }
 
-    private static double3 Turned(doubleQuat q, double3 v)
+    // The turn of a foot on level ground onto ground that faces another way.
+    internal static Quaternion Onto(Vector3 normal) => Quaternion.Normalize(new Quaternion(normal.Z, 0, -normal.X, 1 + normal.Y));
+
+    internal static double3 Turned(doubleQuat q, double3 v)
     {
         var axis = new double3(q.X, q.Y, q.Z);
         var twice = double3.Cross(axis, v) * 2;
