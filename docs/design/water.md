@@ -1,6 +1,6 @@
 # Water
 
-Status: the liquid seam and the terrain's sea level (Worlds slice W1a) and the sea's drawing (W1b) and rivers the grid is too coarse for built; waves, lakes, flowing water and underwater designed, not built (M4's boat may need it first; rivers and lakes come with the Worlds phase, [roadmap.md](roadmap.md)) · Moved from [rendering.md](rendering.md) · Packages: `CaelithasEngine.Universe` (`ISurface.SampleLiquid`, `BuildLiquid`, `LiquidSample`, `LiquidKind`), `CaelithasEngine.Rendering` (drawing), `CaelithasEngine.Procedural` (sea level, `RiverField`, wave sum)
+Status: the liquid seam and the terrain's sea level (Worlds slice W1a) and the sea's drawing (W1b), rivers the grid is too coarse for and lakes ([lakes.md](lakes.md)) built; waves, flowing water and underwater designed, not built (M4's boat may need it first) · Moved from [rendering.md](rendering.md) · Packages: `CaelithasEngine.Universe` (`ISurface.SampleLiquid`, `BuildLiquid`, `LiquidSample`, `LiquidKind`), `CaelithasEngine.Rendering` (drawing), `CaelithasEngine.Procedural` (sea level, `RiverField`, wave sum)
 
 Water comes from the body's `ISurface` liquid layer (sea level and water bodies, [universe.md](universe.md)), so rendering, buoyancy and audio read one source.
 

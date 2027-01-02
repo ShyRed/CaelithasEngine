@@ -7,7 +7,7 @@ The Vulkan renderer: the device and the Frame, what is drawn, light and sky, and
 | [gpu-workarounds.md](gpu-workarounds.md) | Every GPU driver, vendor and software-renderer quirk known: cause, workaround, the test that guards it, when to remove it |
 | [rendering.md](rendering.md) | Vulkan baseline, render graph, Views, GPU-driven culling, streaming, shaders, HDR, VR |
 | [rendering-scene.md](rendering-scene.md) | Detail Levels and Impostors, Scatter, materials, Shading Presets, lighting, Surfaces, water, Atmosphere and Sky Objects |
-| [water.md](water.md) | The liquid layer and the drawn sea (built); waves, lakes, rivers and underwater (not built) |
+| [water.md](water.md) | The liquid layer, the drawn sea, rivers too fine for the grid and lakes (built); waves, flowing water and underwater (not built) |
 | [effects.md](effects.md) | Effects such as fire, sparks and dust: the Effect Recipe and its parts, particles as a formula of their age, the memory of path and wind, shares, what a look never does; being built |
 | [particles.md](particles.md) | GPU particles: closed-form rain and snow, the stateful pool, the Gameplay boundary, fixed modules, lighting and order, rain occlusion, budgets, the slice order; not built |
 | [depth-prepass.md](depth-prepass.md) | The depth pre-pass: the thin G-buffer, `EQUAL` shading, cut-outs and MSAA, position invariance, its known limits |
@@ -40,5 +40,5 @@ The Vulkan renderer: the device and the Frame, what is drawn, light and sky, and
 | [views-and-depth.md](views-and-depth.md) | Camera and View, camera-relative hi/lo transforms, reversed-Z depth, the sky's depth test, the minimal mesh path, what Views share |
 | [atmosphere-and-sky.md](atmosphere-and-sky.md) | `AtmosphereDesc` and the Atmosphere Generator, the Hillaire tables per body and per View, the CPU reference, units |
 | [sky-objects.md](sky-objects.md) | The sun's disc, the moon, stars and the galaxy's glow drawn as light from outside the Atmosphere |
-| [clouds-and-weather-look.md](clouds-and-weather-look.md) | Cloud layers per body, clouds from orbit, the Weather Map, the clouds' own history, wet and snowy surfaces, weather budgets per preset; not built |
+| [clouds-and-weather-look.md](clouds-and-weather-look.md) | Cloud layers per body, clouds from orbit, the Weather Map, the clouds' own history, wet and snowy surfaces, weather budgets per preset; the low cloud layer, its shadows and the flat layer built, the Weather Map and the rest not |
 | [mist.md](mist.md) | Mist with light shafts: a grid of Froxels per View lit through the shadow maps, its history and closed form, the layer's settings, the sample's use at Ultra, cost |

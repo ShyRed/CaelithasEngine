@@ -4,6 +4,7 @@
 
 ## Start here
 - [Glossary](GLOSSARY.md): the vocabulary used in all code and docs
+- [Tour of the code](docs/start-here.md): for newcomers: what is built, the packages, a Frame and a Tick, where to look
 - [Overview](docs/design/overview.md): goals, principles, packages, what a game looks like
 - [Architecture](docs/design/architecture.md): layers, worlds, memory, testing
 - [App host](docs/design/app-host.md): the builder, Features, contexts, the Authority and Tick Systems, TestHost, process roles

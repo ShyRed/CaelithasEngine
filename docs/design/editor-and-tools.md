@@ -1,6 +1,6 @@
 # Editor and tools
 
-Status: designed; `Bench`, Scripted Runs (M1 slice 12) and `Preview` (M3 slice 6) built, the rest not · Packages: `CaelithasEngine.Editor` (depends on UI, Audio, Gameplay and AI), `CaelithasEngine.Testing`, `tools/CaelithasEngine.Bench`, `tools/CaelithasEngine.Preview`
+Status: designed; `Bench`, Scripted Runs (M1 slice 12), `Preview` (M3 slice 6) and the test host, waits and allocation checks of `Testing` built; the Editor and the rest not · Packages: `CaelithasEngine.Editor` (depends on UI, Audio, Gameplay and AI), `CaelithasEngine.Testing`, `tools/CaelithasEngine.Bench`, `tools/CaelithasEngine.Preview`
 
 The engine is code first. The **Editor** is a layer on top of the running game that inspects and tunes it, and a game can turn it on or off. Around it sit the tools a human or an AI agent uses to check work: scripted runs, a test host, a benchmark tool and a headless preview tool.
 
@@ -13,7 +13,7 @@ The engine is code first. The **Editor** is a layer on top of the running game t
 | Edits | Data, not code: Recipes and settings JSON, plus "Copy as C#" | Keeps the game code first |
 | Inspection | Source-generated component metadata, no reflection | AOT/trim safe ([ADR 0009](../adr/0009-aot-and-trimming-first.md)) |
 | Gizmos | Our own | BRUTAL has no ImGuizmo |
-| Hot reload | `dotnet watch`, one `MetadataUpdateHandler` | Dev only; not under AOT |
+| Hot reload | `dotnet watch`, one `MetadataUpdateHandler` | Dev only; not under AOT. The handler is not built yet |
 | Verification | Scripted runs with exit codes, screenshots, timing JSON; steps live in the host | Same tool for human QA and AI agents, and a Dedicated Server gets `--quit` and `--timeout` |
 | Perf | `Bench` with fixed seeds, `--compare`, noise floors | Measure, never guess |
 
@@ -74,7 +74,7 @@ The Editor changes Recipes and settings and writes JSON files that code names. "
 
 ### Hot reload
 
-`dotnet watch` applies code edits in JIT builds. One engine `MetadataUpdateHandler` clears generated component tables and UI layouts. Rude edits (layout changes) need a restart, and hot reload does not exist under AOT. Generated registries can go stale; the handler rebuilds them.
+`dotnet watch` applies code edits in JIT builds. One engine `MetadataUpdateHandler` is to clear generated component tables and UI layouts; it is not built yet. Rude edits (layout changes) need a restart, and hot reload does not exist under AOT. Generated registries can go stale; the handler is to rebuild them.
 
 ### Scripted runs
 

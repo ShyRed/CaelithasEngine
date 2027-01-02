@@ -30,7 +30,7 @@ dotnet test -c Release --filter-trait Category=Gpu --filter-trait Category=Local
 - **The rest stays with CI:** its nightly runs every headless test on both systems, so none of them runs here again.
 - **It waits its turn** behind the sessions' own runs, and never beside a measured one.
 - **A failure is fixed or reverted the same day,** before more is merged into the same area. Lavapipe may not show it, so look for the change by rerunning the failing class on that GPU.
-- **On which machine:** the laptop, or the desktop while the laptop is away.
+- **On which machine:** whichever has a real GPU free (`CLAUDE.local.md`).
 
 ## Keeping it fast
 

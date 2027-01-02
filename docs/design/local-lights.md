@@ -1,6 +1,6 @@
 # Local lights
 
-Status: being built (L1), brought forward from M7 · Torches, campfires and lamps: lights at a place, beside the sun and the moon. Research: [local-lights.md](../research/local-lights.md). Steps: [local-lights.md](../plans/local-lights.md).
+Status: being built: the light grid, the lights' shadows and their glow in mist are built; brought forward from M7 · Torches, campfires and lamps: lights at a place, beside the sun and the moon. Research: [local-lights.md](../research/local-lights.md). Steps: [local-lights.md](../plans/local-lights.md).
 
 ## Decisions
 

@@ -1,6 +1,6 @@
 # Contributing to CaelithasEngine
 
-Thanks for helping. The engine is in its design phase, so the most useful contributions right now are reviews of the design docs and spikes that answer their open questions.
+Thanks for helping. Large parts of the engine are built and change fast, and others are only designed ([roadmap](docs/design/roadmap.md)). Reviews of the design docs and spikes that answer their open questions are welcome too.
 
 ## Prerequisites
 
@@ -11,7 +11,7 @@ Thanks for helping. The engine is in its design phase, so the most useful contri
 
 ## Workflow
 
-1. Read [GLOSSARY.md](GLOSSARY.md) and the design doc for your area ([docs/README.md](docs/README.md)).
+1. New here? Read [docs/start-here.md](docs/start-here.md) first. Then read the design doc for your area ([docs/README.md](docs/README.md)), and look terms up in [GLOSSARY.md](GLOSSARY.md); no need to read it whole.
 2. Open an issue or comment on the doc before large changes. A change to a decision updates its design doc or ADR in the same pull request.
 3. `dotnet build` must pass, and so must the tests your change can affect ([what to run locally](docs/design/running-tests.md#what-to-run-locally)); CI covers the rest. Warnings are errors, and `.editorconfig` style is enforced in the build.
 4. Commits follow [Conventional Commits](https://www.conventionalcommits.org/): `feat(rendering): add Hi-Z occlusion pass`.

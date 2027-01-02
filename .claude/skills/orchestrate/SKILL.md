@@ -1,71 +1,84 @@
 ---
 name: orchestrate
-description: Run a milestone or phase as orchestrator, with one session per slice, briefs, GPU slots, reviews and merges. Use when asked to orchestrate, or to implement a milestone or phase through sessions.
+description: Run several pieces of work through sessions as orchestrator: briefs, review, merges, graphics card runs, and speaking with the maintainer. Use when asked to orchestrate, to start or look after sessions, or to carry a milestone or phase.
 ---
 
 # Orchestrate
 
-You run the work and the sessions do it. Each slice is one session that ends in one pull request, which you review and merge. Keep your own context for decisions, status and the maintainer, and delegate the reading and building.
+You run the work and the sessions do it. Each session does one piece that ends in one small pull request, which you read and merge. Keep your own context for decisions, reading diffs and the maintainer; delegate searching, writing and building.
+
+Where a machine has rules of its own, `CLAUDE.local.md` names them and its scripts.
 
 ## Start
 
-1. Read the plan in `docs/plans/` (`docs/design/roadmap.md` names it) and its session briefs. When a phase has a "how each session runs" doc, such as `nature-foundation-sessions.md`, that doc owns the slice loop. This skill covers your side of it.
-2. Pick the first wave from the plan's start order, within its concurrency limit: four sessions at most, and one measuring (**M**) session per GPU queue. This step is done when every session in the wave has a brief.
-3. Keep a **tracker** in your scratchpad with one dated line per decision, start, merge and slot hand-out. Re-read it after every context summary.
+1. Read the plan in `docs/plans/` that `docs/design/roadmap.md` names, and the open issues of its milestone. Bring the main checkout up to date first: worktrees are cut from it, and every session in one loads its rules too.
+2. Choose pieces that touch different files and need no result of each other. Four at once at most, one of them measuring.
+3. Keep a **log**: one dated line for each decision, start, merge, hand-out, and each of the maintainer's words, quoted. Read it after every context summary, before you act.
 
-The app starts sessions only on the maintainer's own turn. On a turn that a session's note or a background task started, propose the session as a card instead.
+The app starts sessions only on a turn of the maintainer's own. On other turns write to a running session, or ask.
 
 ## Brief
 
-A brief points at the plan section rather than retyping it. It adds only what the plan cannot know:
+Point at the plan instead of retyping it, and add what it can't know. Written for somebody who has seen nothing:
 
-- **The slice and its plan section,** including the section's "Research first" and "Done when".
-- **Absorbs:** the open issues for this slice or its area (`gh issue list --search "<slice> in:body"`, then by area label). The session closes each in its pull request or says why it stays open.
-- **Rules newer than the plan:** CI changes, conventions, and the maintainer's decisions, each with its date.
-- **Reference Set:** for a Generator or look slice, the Reference Set step (`docs/research/README.md`) and the reference library. `CLAUDE.local.md` names the library's folder.
-- **GPU class and the slot rule:** the session asks you before any run on the desktop GPU and tells you when it is done.
-- **Approval artefacts** come to you, and you take them to the maintainer.
-- **No turn ends on an unstarted step.** The session either starts the step (long work in the background, so its completion wakes the session) or ends on a question to you. A session that writes "next, I'll do X" and stops sits idle until someone messages it.
-- **The end:** Conventional Commits, push, a pull request with the repo's footer, and a report of its number. You merge.
-- **Privacy wording** (below).
+- **Size** by the skill `slice`, so that the steps follow from it: small, medium or risky.
+- **Goal and done:** what somebody sees or can do afterwards, and the one or two numbers that prove it. Check that the numbers can be reached from what was measured before.
+- **The system it belongs to:** what a game sets, and a second, unlike use that proves it (AGENTS.md, "Systems").
+- **Decided already,** with the maintainer's words, and what is out of scope.
+- **Files:** which are this session's, and who has the neighbours'.
+- **Issues** it may close (`gh issue list --search`), and the area's design doc.
+- **Look:** the Reference Set, and that a sheet with a photograph comes to you first.
+- **What may be measured,** and how little is enough.
 
-The background states the goal, the decisions so far and how the slice fits, written for someone who has seen nothing.
+## While they work
 
-**Check the brief before sending it** (about 10 minutes, at your strongest effort): every "Done when" bar against the latest results doc, so none is unreachable from numbers already measured; the capture settings pinned from the previous slice (resolution, Render Scale, Quality, present mode); slices in flight that share a seam put in order; and any question only the maintainer can answer asked first.
+- **A claim is a claim.** A session's report is checked against the head, the numbers' files or the picture before you repeat it. Look at every sheet and film yourself, enlarged, before the maintainer does.
+- **Answer questions the same turn.** Give a decision, the reason in a clause, and what to do in either case, so that nobody waits for you twice.
+- **Queued isn't delivered.** Messages to a busy session arrive at its next step and cross with its own. Say a final decision once and mark it final. If nothing moves for half an hour, look at its branch.
+- **"Next I'll do X" isn't running.** Check that it is, before you report it as moving.
+- **Tell everybody at once** what crosses areas: a CI rule, a retired test, a shared file.
+- **A session that was summarised three times** finishes its piece and gets no new one. Start a fresh one with a brief it writes.
+- **Bars are yours to mend.** When a bar turns out wrong (a percentage of almost nothing, a limit meant for other hardware), say so and change it, rather than let somebody build for it.
 
-## Run
+## Read
 
-- **Slots.** One M session holds the desktop GPU at a time. A capture (**C**) session takes it briefly between M runs. A build or test run waits while an M run or an integrated-GPU run is going, because the integrated GPU shares the CPU. The laptop queue runs independently.
-- **Measure the reviewed head.** No measured run, golden capture or approval sheet before the session's review; a fix forced by measurement gets a delta review and reruns only what it affects. Ask for the smoke run's header before granting a hold.
-- **Measure to the question.** Grant a hold for runs the brief's "Done when" needs, sized by the phase's measuring rule: one run per side for a large difference, two alternating for a normal one, three only for a recorded baseline; walks sized by Frame count; several settings in one launch. Ask a session to trim a plan that repeats start-up for no new information.
-- **Tests.** Sessions run only the tests their change can affect (`docs/design/running-tests.md`); don't ask one for a full local `dotnet test`. You start one full run a night on the local GPU with the command there, when no session needs it, and treat a failure as a red nightly.
-- **Queued is not delivered.** A message to a busy session waits until that session's turn ends. When an important message has gone about 30 minutes without the session's branch or pull request moving, check the session and the pull request, then stop its turn or reassign the work.
-- **A "next" is not running.** When a session's report ends on a step it says it will do, check that the step is under way (the session working, or a background job of its running) before you report the slice as moving. If it is idle, message it to start.
-- **Broadcast** each cross-cutting decision (a CI rule, a convention, a retired test) to every active session at once, as a short note of facts.
-- **Blocking decisions land first.** When the maintainer changes what blocks merges, open the minimal pull request yourself within the hour. The full rework follows in its own session.
-- **Vendor quirks get a row.** When a session finds a driver or vendor bug, its PR adds a row to `docs/design/gpu-workarounds.md`, and the brief for any slice touching that code names the row.
-- **Workarounds are a signal.** When a test needs a longer timeout or a cache trick to fit CI, first ask whether it belongs in CI at all.
-- **One decision at a time.** Take findings, sheets and choices to the maintainer one decision at a time, each with your recommendation.
+Two pairs of eyes, and yours are the dearest: your context has to last for days.
+
+- **A small one** you read whole, as nobody else did.
+- **A medium one** had its `reviewer` in the session (skill `slice`). You read its text, what the reviewer found and how it was answered, the list of files, the tests, and every picture.
+- **Risky ones** (threads and lifetime, Gameplay Output, shaders, public API, a new system) get a second look at the code: yours in full, or a fresh `reviewer` of your own who gets the diff and the task and not what you think. In one night such second looks found a cancelled run that nobody would have woken, a generator that never paused, and leaves that had become 3% lighter.
+- **After a fix** only what moved: `git diff <read head> <new head>`. After a join, that it brought nothing else.
 
 ## Merge
 
-The **gate** is the required checks plus a review. Long optional runs, such as the nightly or captures, never hold a merge. The nightly is a safety net: whatever it breaks is fixed or reverted the next morning.
+The gate is a green `ci-gate` on the very head you read, and your reading. The nightly and captures never hold a merge.
 
-1. **Review** every code pull request adversarially at Opus level. Accept the session's own reported Opus review when it covers the head, checking only that the reviewed, measured and captured commits match the head (the loop's freeze); run your own background review only when they do not, or the change is risky and the session's review was thin. Forward findings to the session, which fixes and pushes. Read docs-only pull requests yourself.
-2. **Check** that `gh pr checks <n>` is green on the final head, watching in the background. Diagnose a red check, and rerun it once if the cause is infrastructure. Take any merge over a red check to the maintainer.
-3. **Approve:** a look slice needs the maintainer's approval, quoted in the pull request.
-4. **Leftovers:** any new issue passes the bar in `AGENTS.md` (Git), and there is at most one. Close what doesn't pass before merging. Weak spots of a look go into their area's collecting issue.
-5. **Merge:**
-   - a clean change: `gh pr merge <n> --merge`;
-   - a breaking or messy one: `--squash` with a `!` subject and a `BREAKING CHANGE:` footer.
-6. **Report** to sessions and the maintainer only what the command confirmed.
+1. **Look changes,** at Low too, new default behaviour for the player and every deletion need the maintainer's yes, quoted in the pull request. Everything else is yours to decide.
+2. **Order** pull requests that touch the same files, shaders or goldens, and try the join (`git merge-tree --write-tree`) before you promise one. Several joined at once are built together before the first goes in.
+3. **Red:** read the log. A failed test goes back to its session. A group over its time budget is rerun once, and its split is mended the same day. Over a red check only the maintainer merges.
+4. **Leftovers** by AGENTS.md, Git. A weak spot of a look is a line in its area's collecting issue.
+5. Say "merged" after the command said so.
+
+After a group of merges run the smoke run on main. **Every morning look at the nightly** (`gh run list --workflow nightly.yml`): nothing reports it, and once it failed three nights before anybody asked. What it broke is mended or reverted that morning.
+
+## The maintainer
+
+They decide by eye and by what a change is worth to a player. They may read on a phone, hours later, and have seen none of the sessions' messages.
+
+- **Write when it matters:** something needs them, something visible went in, something went wrong. Everything between is one short line, or nothing.
+- **One message stands alone:** the result first, in words a player uses; numbers with what they are measured against; weak spots named; your recommendation. Translate the project's terms.
+- **Questions** come at the end, each with its choices, and only those that are theirs. Collect what can wait.
+- **Put your own mistakes right in the open,** and so a number you gave too early.
+- Never offer again what they passed over.
+
+## When a session is done
+
+It saves its tools and lists what would be lost. Then: everything in main or saved, nothing uncommitted? Write its branches' hashes down, remove copies, folder and branches, archive it, and name it in your next message. What was never merged or isn't saved needs the maintainer's yes first. Nobody tidies later: a month without it left over 300 branches.
 
 ## Phase close
 
-Name the issues that block the exit criterion, at most five, and move or close all others in one pass with the maintainer's yes. Then start the exit run. Nothing new joins the milestone, unless it fails the exit criterion.
-
-Once a day, put the number of open issues, in total and on the closing milestone, first in the status for the maintainer. If the total rises two evenings in a row, or the milestone's number rises once, the next session only closes issues.
+Name the issues that block the exit criterion, at most five, and move or close all others in one pass with the maintainer's yes. Then the exit run. Nothing new joins the milestone unless it fails that criterion.
 
 ## Privacy
 
-The repository is public. Name machines only as the plan does, such as "a laptop RTX 3070 (115 W)" or "an AMD integrated GPU (RDNA)". Keep private projects, paths, hostnames and the maintainer's details out of briefs, pull requests and commits. Facts specific to a machine live in `CLAUDE.local.md`.
+The repository is public. Name machines only as "an RTX 5090" or "an AMD integrated GPU (RDNA 2)". Keep other projects, local paths, hostnames, licences in doubt and the maintainer's details out of briefs, pull requests, issues and commits.

@@ -1,6 +1,6 @@
 # Effects
 
-Status: being built (E1: dust and sparks draw; flame, flicker and an Effect's light next, then smoke in order) · Packages: `CaelithasEngine.Procedural` (`EffectRecipe` and its parts), `CaelithasEngine.Rendering` (`Rendering/Effects`)
+Status: being built (dust, sparks, flames, their flicker and an Effect's light draw; smoke next) · Packages: `CaelithasEngine.Procedural` (`EffectRecipe` and its parts), `CaelithasEngine.Rendering` (`Rendering/Effects`)
 
 One configurable system for what is seen and never touched: fire, sparks, smoke, dust, spray. Rain, snow and leaves join it with the Weather look ([particles.md](particles.md)). Research: [particle-systems.md](../research/particle-systems.md).
 

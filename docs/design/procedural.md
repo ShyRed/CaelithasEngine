@@ -1,6 +1,6 @@
 # Procedural content
 
-Status: Generator core built (M2), the Generation Scheduler (M3 slice 3) and the Preview tool (slice 6) built, the rest designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
+Status: Generator core (M2), the Generation Scheduler (M3 slice 3), the Preview tool (slice 6) and many built-in Generators built, among them terrain and planets, plants, rocks, creatures, humans, structures and weather; sounds, music and vehicles designed · Packages: `CaelithasEngine.Procedural` (headless; depends on Universe and Core; built-in Generators, noise, Scatter, Surface implementations), consumed by `Rendering`, `Audio`, `Gameplay`; tool `tools/CaelithasEngine.Preview`
 
 The engine ships **Generators** for scenery and entities: terrain, trees, rocks, textures, materials, sounds, music, creatures, vehicles and buildings. Each is a pure function of a **Recipe**. Each mesh Generator also produces every **Detail Level**, down to an **Impostor** request. Output is batching-friendly and cached by Recipe hash.
 

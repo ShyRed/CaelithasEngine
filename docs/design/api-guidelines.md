@@ -1,6 +1,6 @@
 # API guidelines
 
-Status: designed, nothing built yet · Applies to every public type in every `CaelithasEngine.*` package.
+Status: in force; some of what it describes is not built yet · Applies to every public type in every `CaelithasEngine.*` package.
 
 The engine's API must be learnable from code, completions and short examples, without reading walls of text. That goes for people and for AI agents equally. These rules are how we get there. A reviewer can reject a public API for breaking one.
 

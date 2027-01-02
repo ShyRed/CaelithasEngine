@@ -1,6 +1,6 @@
 # Device and swapchain
 
-Status: built (M1 slice 5); a Frame clears the main window until the render graph (slice 7) draws it · Package: `CaelithasEngine.Rendering` (`CaelithasEngine.Rendering.Devices`, `CaelithasEngine.Rendering.Swapchains`)
+Status: built (M1 slice 5) · Package: `CaelithasEngine.Rendering` (`CaelithasEngine.Rendering.Devices`, `CaelithasEngine.Rendering.Swapchains`)
 
 How the renderer picks a GPU, opens the main window and presents into its swapchain without stalls, allocations or validation errors. Split out of [rendering.md](rendering.md#vulkan-baseline-and-device). HDR format choice: [hdr-output.md](hdr-output.md). Cited sources: [render graph research](../research/render-graph.md) section 6 and [HDR research](../research/hdr-output.md) section 8.
 

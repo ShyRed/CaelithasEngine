@@ -1,6 +1,6 @@
 # Terrain and noise
 
-Status: noise, the terrain Surface and Surface Chunk generation built in M2 slice 14; the noise's Slang copy and float twin built in M3 slice 2; plates, drainage, rivers, Climate and Biomes designed, not built (the Worlds phase, [planet-bake.md](planet-bake.md)) · Packages: `CaelithasEngine.Procedural` (noise, `TerrainSurface`), `CaelithasEngine.Universe` (`SurfaceChunkScheduler`, the selector's bounds cache)
+Status: noise, the terrain Surface and Surface Chunk generation built in M2 slice 14; the noise's Slang copy and float twin built in M3 slice 2; plates, drainage, rivers, Climate and Surface Classes built since (the Worlds phase, [planet-bake.md](planet-bake.md)) · Packages: `CaelithasEngine.Procedural` (noise, `TerrainSurface`), `CaelithasEngine.Universe` (`SurfaceChunkScheduler`, the selector's bounds cache)
 
 Split out of [procedural.md](procedural.md); the Generator contract is in [generator-contract.md](generator-contract.md). This doc holds the height function of rocky bodies and how its Surface Chunks are made. The cube-sphere, Nodes and selection are in [universe-surfaces.md](universe-surfaces.md). Types: `GradientNoise`, `NoiseKey`, `Fbm`, `FloatNoise`, `NoiseProbe` (`CaelithasEngine.Procedural.Noise`); `TerrainRecipe`, `TerrainGenerator`, `TerrainSurface`, `CoarseSurface` (`…Procedural.Terrain`); `SurfaceChunkScheduler`, `SurfaceChunkOptions`, `ISurfaceChunkSink` (`…Universe.Surfaces`).
 

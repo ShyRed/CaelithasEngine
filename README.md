@@ -2,9 +2,11 @@
 
 A code-first 3D game engine in C# on [BRUTAL](https://github.com/ahwootech/BRUTAL), for games set in a universe at true scale. Walk through a dense forest, fly to the moon that hangs in the sky, and travel to any star you can see, because every star is a real, generated Star System.
 
-> **Status: design phase.** The design is written; the code is a buildable skeleton. Follow progress in [docs/design/roadmap.md](docs/design/roadmap.md).
+> **Status: early, and growing fast.** In the sample game you can walk through a meadow and a forest, ride a horse, and visit generated planets of the home Star System. There is no multiplayer, sound, in-game Editor, AI help or VR yet, and no travel to other stars. Follow progress in [docs/design/roadmap.md](docs/design/roadmap.md).
 
 ## Highlights
+
+These are what the engine is designed to be. Not all of it is built yet: besides what the status above names, there are no gas or voxel Surfaces, no Vehicles, and no Dialogue, Stats, saves or pathfinding.
 
 - **Universe scale:** hierarchical coordinates from galaxy to grass blade; Orbital Bodies on Rails; every star is visitable.
 - **A Surface per body:** realistic terrain, voxels or gas, as plug-in generators. Each body also has an Atmosphere.
@@ -21,7 +23,8 @@ A code-first 3D game engine in C# on [BRUTAL](https://github.com/ahwootech/BRUTA
 
 | Path | What |
 | --- | --- |
-| [GLOSSARY.md](GLOSSARY.md) | The shared vocabulary. Start here |
+| [docs/start-here.md](docs/start-here.md) | A tour of the code. Newcomers start here |
+| [GLOSSARY.md](GLOSSARY.md) | The shared vocabulary. Look a term up; no need to read it whole |
 | [docs/](docs/README.md) | Design docs, decisions (ADRs) and research |
 | `src/` | Engine packages (`CaelithasEngine.*`) |
 | `samples/CaelithasKingdoms/` | The showcase game ([design](docs/design/sample-game.md)) |
