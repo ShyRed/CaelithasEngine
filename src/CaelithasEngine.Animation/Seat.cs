@@ -203,11 +203,36 @@ public sealed record SeatMoves
     /// <summary>The same on the way up, before the hips leave the seat.</summary>
     public float LeanUp { get; init; } = 0.75f;
 
-    /// <summary>How long getting on with a leg over the back takes (<see cref="SeatExit.Over"/>), in seconds.</summary>
-    public float Over { get; init; } = 3.2f;
+    /// <summary>How one gets on with a leg over the back (<see cref="SeatExit.Over"/>).</summary>
+    public SeatClimb Over { get; init; } = new();
 
-    /// <summary>The same for getting off.</summary>
+    /// <summary>How long getting off by that way takes, in seconds.</summary>
     public float Back { get; init; } = 2.8f;
+}
+
+/// <summary>How somebody gets onto a back with a leg over it: how long each part takes, in seconds, and how far the leg bends. The numbers are read off a film of riders (docs/research/riding.md); a heavy or an old one takes longer, and over a wide back the knee bends less.</summary>
+public sealed record SeatClimb
+{
+    /// <summary>How long the near foot takes into its iron, the hands to their holds.</summary>
+    public float Step { get; init; } = 0.75f;
+
+    /// <summary>How long they spring up until they stand in the iron.</summary>
+    public float Spring { get; init; } = 0.65f;
+
+    /// <summary>How long the other leg takes over the back: the knee first, then the shank, the foot last.</summary>
+    public float Swing { get; init; } = 0.5f;
+
+    /// <summary>How long it comes down the far side, until they sit.</summary>
+    public float Fall { get; init; } = 0.35f;
+
+    /// <summary>How long its foot feels for its iron, as the hands take the reins.</summary>
+    public float Find { get; init; } = 0.8f;
+
+    /// <summary>How far the knee is bent as it comes over, in radians from straight; it is the most of the whole way.</summary>
+    public float Bend { get; init; } = 1.7f;
+
+    /// <summary>How long all of it takes.</summary>
+    public float Seconds => Step + Spring + Swing + Fall + Find;
 }
 
 /// <summary>Whether there is room for somebody to stand, as of <c>PhysicsScene.HasRoom</c>.</summary>
