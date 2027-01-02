@@ -49,7 +49,7 @@ internal static class WorldGrounds
             .With("shallows", new ClassGround(soil, Mud))
             .With("lake", new ClassGround(soil, new float3(0.10f, 0.11f, 0.10f)) { IsTinted = true })
 
-            // Beside photographs (docs/research/walking-on-ice.md): a lake's old, clear ice is blue, and young ice on the sea greyer and no brighter.
+            // Beside photographs (docs/research/walking-on-ice.md): a lake's bare ice is blue, and young ice on the sea greyer and no brighter.
             .With("water ice", new ClassGround(soil, new float3(0.15f, 0.34f, 0.46f)) { IsTinted = true, Relief = 0.2f, Weathering = Pan })
             .With(Planets.SeaIce, new ClassGround(soil, new float3(0.27f, 0.325f, 0.385f)) { IsTinted = true, Relief = 0.5f, Weathering = Pan })
             .With("river bed", new ClassGround(rock, new float3(0.13f, 0.115f, 0.095f)) { IsTinted = true })
