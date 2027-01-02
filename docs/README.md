@@ -12,6 +12,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 
 | Doc | Covers |
 | --- | --- |
+| [start-here.md](start-here.md) | **The tour of the code for newcomers:** what is built, the packages, a Frame, a Tick and a planet followed through the files, where to look for what |
 | [design/overview.md](design/overview.md) | Goals, non-goals, principles, packages, a game in 20 lines |
 | [design/architecture.md](design/architecture.md) | Package layers, worlds, memory, time and logging, testing, repo layout, with summaries of the two below |
 | [design/app-host.md](design/app-host.md) | The builder, Features, service wiring, `GameContext`, `TickContext` and `FrameContext`, the Authority and Tick Systems, the client and Frame Systems, `TestHost`, process roles, the core split |
