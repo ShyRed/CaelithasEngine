@@ -59,7 +59,7 @@ public sealed record GenerationPoolOptions
     /// <summary>The threads' priority: below normal in a game, so they never starve the tick; normal in tests.</summary>
     public ThreadPriority Priority { get; init; } = ThreadPriority.BelowNormal;
 
-    /// <summary>Measures <see cref="GenerationPool.BusyTime"/>; it decides nothing.</summary>
+    /// <summary>Measures <see cref="GenerationPool.BusyTime"/> and times when unused memory goes; it decides nothing about the runs.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 }
 
@@ -114,6 +114,7 @@ public sealed class GenerationPool : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(boosted, options.Threads, nameof(options.BoostedThreads));
         ArgumentOutOfRangeException.ThrowIfNegative(options.GroundThreads, nameof(options.GroundThreads));
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(options.GroundThreads, options.Threads, nameof(options.GroundThreads));
+        Blocks = new GenBlockPool(options.Time);
         _threads = options.Threads;
         Priority = options.Priority;
         _boostedThreads = boosted;
@@ -142,6 +143,9 @@ public sealed class GenerationPool : IDisposable
             return share;
         }
     }
+
+    /// <summary>The working memory and scratch of every run on the pool.</summary>
+    internal GenBlockPool Blocks { get; }
 
     /// <summary>Threads that run requests in play.</summary>
     public int Threads => _threads;
@@ -219,6 +223,7 @@ public sealed class GenerationPool : IDisposable
 
         _disposed = true;
         _scheduler.Dispose();
+        Blocks.Dispose();
     }
 }
 
