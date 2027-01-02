@@ -2,6 +2,8 @@
 
 Status: **accepted**, runs before M4 · The working rules for every session of the [nature foundation](nature-foundation.md) phase. The session briefs: [rendering core](nature-foundation-sessions-core.md) (N1, N2, N4), [determinism and leaves](nature-foundation-sessions-content.md) (N3, N5), [grass](nature-foundation-sessions-grass.md) (N6), and [trees, terrain, light, sky and exit](nature-foundation-sessions-world.md) (N7 to N11). Risks: [nature-foundation-risks.md](nature-foundation-risks.md).
 
+**How a piece of work goes is now the skill `slice`** (`.claude/skills/slice/SKILL.md`), for every phase. This page keeps the phase's own conventions.
+
 ## The loop
 
 As in M3, each session is one slice and one pull request. The order matters: review comes before every GPU run, capture and sheet, so its fixes never void them (maintainer, 2026-12-19, from a retrospective of 12 slice PRs that found 47 rework events, 15 of them review findings that voided measured or captured work).
