@@ -127,7 +127,7 @@ internal sealed unsafe class SceneBehind : IDisposable
         return layout;
     }
 
-    // Before a Frame records: images for this Scene Target, or of 1 x 1. A new size waits for the Frames in flight.
+    // In the cull pass, before the Views pass binds them: images for this Scene Target, or of 1 x 1. A new size waits for the Frames in flight.
     public void Match(int2 size)
     {
         if (size == Size || size.X <= 0 || size.Y <= 0)

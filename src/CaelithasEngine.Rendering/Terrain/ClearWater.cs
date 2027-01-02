@@ -1,3 +1,4 @@
+using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Rendering;
@@ -11,6 +12,7 @@ public enum ClearWater
     Off,
 
     /// <summary>The liquid is blended over what lies behind it, which shows straight: no copy of the picture. For a GPU with little memory bandwidth.</summary>
+    /// <remarks>It needs <see cref="DeviceFeatures.DualSourceBlend"/>, which <c>game.Rendering.Gpu.Info.Features</c> has where the GPU offers it, as nearly all do. Without it the liquid is opaque, as with <see cref="Off"/>.</remarks>
     Blended,
 
     /// <summary>What lies behind shows bent by the ripples, read from a copy of the View's colour and depth.</summary>

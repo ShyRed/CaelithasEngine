@@ -116,7 +116,7 @@ public sealed record RenderingSettings
 
     /// <summary>
     /// Whether one sees the bed of a terrain's liquid and what stands in it. Defaults to <see cref="ClearWater.Off"/>, which draws liquid opaque. Changing it
-    /// makes the liquid's pipelines for it, once the GPU is idle.
+    /// makes the liquid's pipelines for it, once the GPU is idle; the first time it is not <see cref="ClearWater.Off"/> its shaders compile too, unless the run began so.
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter<ClearWater>))]
     public ClearWater ClearWater { get; init; }

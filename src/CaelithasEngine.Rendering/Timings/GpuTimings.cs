@@ -456,7 +456,7 @@ public enum ViewPart
     /// <summary>The terrains' liquid that one sees into, after all else: the copy of what lies behind, its depth pre-pass and its shading. Opaque liquid is <see cref="WaterShading"/> and the two before it.</summary>
     ClearWater,
 
-    /// <summary>The sky fill without an Atmosphere, then the Shading Preset's outlines.</summary>
+    /// <summary>The sky fill without an Atmosphere, then the Shading Preset's outlines; in a View with <see cref="ClearWater"/> the outlines alone, as the sky is filled before it and counts there.</summary>
     Finish,
 }
 

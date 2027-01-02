@@ -16,12 +16,17 @@
 [numthreads(8, 8, 1)]
 void copyBehind(uint3 id : SV_DispatchThreadID)
 {
-    if (any(int2(id.xy) >= area.zw))
+    // Never outside an image, whatever the area says: what is written there could land anywhere.
+    int2 pixel = area.xy + int2(id.xy);
+    uint2 from;
+    uint2 to;
+    scene.GetDimensions(from.x, from.y);
+    colour.GetDimensions(to.x, to.y);
+    if (any(int2(id.xy) >= area.zw) || any(pixel < 0) || any(pixel >= int2(min(from, to))))
     {
         return;
     }
 
-    int2 pixel = area.xy + int2(id.xy);
     colour[pixel] = scene.Load(int3(pixel, 0));
     depth[pixel] = depthTarget.Load(int3(pixel, 0));
 }

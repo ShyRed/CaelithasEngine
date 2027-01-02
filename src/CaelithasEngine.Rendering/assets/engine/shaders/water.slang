@@ -566,13 +566,15 @@ static const float AboveLevel = 0.02;
 
 // How far away what the copy holds at a place between its pixels' middles is, in metres along the view, without end where nothing was drawn. Depth is even across
 // a plane's picture, so between four pixels of one surface it is exact; at an edge the nearest pixel's counts.
-float farAt(float2 place)
+float farAt(float2 place, int2 size)
 {
-    float2 at = place - 0.5;
+    // Never outside the copy.
+    float2 at = clamp(place - 0.5, float2(0.0, 0.0), float2(size) - 1.0);
     int2 first = int2(floor(at));
+    int2 last = min(first + 1, size - 1);
     float2 share = at - float2(first);
     float4 four = float4(
-        behindDepth.Load(int3(first, 0)), behindDepth.Load(int3(first + int2(1, 0), 0)), behindDepth.Load(int3(first + int2(0, 1), 0)), behindDepth.Load(int3(first + int2(1, 1), 0)));
+        behindDepth.Load(int3(first, 0)), behindDepth.Load(int3(last.x, first.y, 0)), behindDepth.Load(int3(first.x, last.y, 0)), behindDepth.Load(int3(last, 0)));
     float least = min(min(four.x, four.y), min(four.z, four.w));
     float most = max(max(four.x, four.y), max(four.z, four.w));
     uint nearest = (share.x >= 0.5 ? 1u : 0u) + (share.y >= 0.5 ? 2u : 0u);
@@ -584,6 +586,8 @@ float farAt(float2 place)
 // far again. p, normal and up in view axes; depth: of the bed under p; pixel: p's own.
 Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, float2 pixel)
 {
+    uint2 size;
+    behindDepth.GetDimensions(size.x, size.y);
     float4 projection = view->projection;
     float2 ndc = float2(p.x * projection.x, -p.y * projection.y) / -p.z;
     float2 half = float2(projection.y / projection.x, 1.0) / projection.w;
@@ -598,7 +602,7 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
     ray = normalize(lerp(straight, ray, saturate(min(room.x, room.y) / 3.0)));
     float whole = 1.5 * depth / max(-dot(ray, up), 0.1);
     float2 spot = pixel;
-    float beforeGap = -p.z - farAt(pixel);
+    float beforeGap = -p.z - farAt(pixel, int2(size));
     float beforeWay = 0.0;
     float thick = BehindThickness + (2.0 * whole * abs(ray.z) / float(BendSteps));
     for (uint n = 1; n <= BendSteps; n++)
@@ -612,7 +616,7 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
 
         float2 at = clamp(float2(q.x * projection.x, -q.y * projection.y) / -q.z, -inside, inside);
         float2 there = pixel + ((at - ndc) * half);
-        float far = farAt(there);
+        float far = farAt(there, int2(size));
         float gap = -q.z - far;
         if (gap >= 0.0)
         {
@@ -643,7 +647,7 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
     for (uint k = 0; k < 2; k++)
     {
         float2 at = ndc + ((spot - pixel) / half);
-        float far = farAt(spot);
+        float far = farAt(spot, int2(size));
         o.isThere = far < 1e9 ? 1.0 : 0.0;
         o.depth = dot(p - (float3(at.x / projection.x, -at.y / projection.y, -1.0) * far), up);
         if (o.depth >= -AboveLevel && far >= -p.z)
@@ -655,8 +659,6 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
     }
 
     o.depth = max(o.depth, 0.0);
-    uint2 size;
-    behindColour.GetDimensions(size.x, size.y);
     o.light = behindColour.SampleLevel(spot / float2(size), 0.0).rgb;
     return o;
 }

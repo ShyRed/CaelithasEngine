@@ -308,7 +308,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
     private bool _disposed;
 
     public ViewPass(
-        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, CompiledShader contactShader, CompiledShader lightGridShader, CompiledShader stillShader, CompiledShader clearWaterShader, CompiledShader behindShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
+        GpuDevice gpu, ReadOnlySpan<CompiledShader> shaders, CompiledShader cullShader, CompiledShader compactShader, CompiledShader hizShader, CompiledShader edgeShader, CompiledShader occlusionShader, CompiledShader contactShader, CompiledShader lightGridShader, CompiledShader stillShader, VkPipelineCache cache, GraphResource scene, VkFormat sceneFormat,
         GraphResource depth, ThinGBuffer gbuffer, ViewContent content, GpuStreaming streaming, Mesh fallback, MeshBuffer meshes, InstancePool pool,
         MaterialTable materials, ImpostorParts impostors)
     {
@@ -335,7 +335,6 @@ internal sealed unsafe partial class ViewPass : IDisposable
             throw new NotSupportedException($"{gpu.Info.Name} can't draw into and sample a {DepthFormat} depth target, which the Views pass needs.");
         }
 
-        (_clearWaterShader, _behindShader) = (clearWaterShader, behindShader);
         _gpu = gpu;
         _device = gpu.Device;
         _content = content;
@@ -507,7 +506,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         PrepareMultisampling();
-        PrepareClearWater(target);
+        PrepareClearWater();
         _content.Terrain?.Prepare(target, _frame, _windSeconds, Follows, LastCameras);
         PrepareShadows(target, groupCount);
         PrepareOcclusion();
@@ -1199,25 +1198,23 @@ internal sealed unsafe partial class ViewPass : IDisposable
     }
 
     // Before the terrains prepare: what the setting needs to see into their liquid, made with the first that is on.
-    private void PrepareClearWater(int2 target)
+    private void PrepareClearWater()
     {
-        if (_content.Terrain is not { } terrain)
+        if (_content.Terrain is not { } terrain || ClearWaterShaders is not { } shaders)
         {
             return;
         }
 
-        terrain.UseClearWater(_cache, _clearWaterShader, _content.ClearWater);
-        var water = terrain.ClearWaterInUse;
-        if (water != ClearWater.Off)
+        terrain.UseClearWater(_cache, shaders.Water, _content.ClearWater);
+        if (terrain.ClearWaterInUse != ClearWater.Off)
         {
-            _behind ??= new SceneBehind(_gpu, _behindShader, _cache);
+            _behind ??= new SceneBehind(_gpu, shaders.Behind, _cache);
         }
-
-        _behind?.Match(water == ClearWater.Bent ? target : new int2(1, 1));
     }
 
-    private readonly CompiledShader _clearWaterShader;
-    private readonly CompiledShader _behindShader;
+    // What clear water draws with, and the copy of what lies behind it; null until a setting asked for it (Renderer.NeedClearWater). Set before Prepare.
+    internal (CompiledShader Water, CompiledShader Behind)? ClearWaterShaders { get; set; }
+
     private SceneBehind? _behind;
 
     // The copies for water one sees into, for tests; null before any was asked for.

@@ -1055,25 +1055,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var span = TerrainDraw.DrownedStep * spacing;
         var sag = span * span / (8 * _surface.Radius);
         var coarse = chunk.Drowned && sag <= _surface.LevelError(chunk.Node.Level);
-        LiquidBoxesOf(chunk, quarters, out var wetAfter);
-        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, default, default, sag, wetAfter, ShallowestOf(chunk), SightOf(kind));
-    }
-
-    private static double ShallowestOf(SurfaceChunk chunk)
-    {
-        var depths = chunk.LiquidDepths;
-        var higher = chunk.Higher;
-        var least = double.PositiveInfinity;
-        for (var j = 0; j < SurfaceChunk.Samples; j++)
-        {
-            for (var i = 0; i < SurfaceChunk.Samples; i++)
-            {
-                var sample = SurfaceChunk.IndexOf(i, j);
-                least = Math.Min(least, depths[sample] + (higher.IsEmpty ? 0 : Math.Min(higher[sample], 0)));
-            }
-        }
-
-        return least;
+        LiquidBoxesOf(chunk, quarters, out var wetAfter, out var shallowest);
+        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, default, default, sag, wetAfter, shallowest, SightOf(kind));
     }
 
     // Of the kind asked for last, as nearly all Nodes of a body have the same.
@@ -1097,7 +1080,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // one. Kept by blocks of 8 x 8 quads, one bit each. At every second row and column (TerrainGrid) a triangle and all the
     // samples it takes lie in one cell of 4 x 4 quads, which a block holds whole, with any wet sample of it.
     // Of a Node built for a step, around what shows before it or after; wetAfter: whether any does after.
-    internal static void LiquidBoxesOf(SurfaceChunk chunk, Span<NodeBox> quarters, out bool wetAfter)
+    internal static void LiquidBoxesOf(SurfaceChunk chunk, Span<NodeBox> quarters, out bool wetAfter, out double shallowest)
     {
         const int Block = 8;
         const int Blocks = SurfaceChunk.Quads / Block;
@@ -1107,6 +1090,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var higher = chunk.Higher;
         var shown = 0UL;
         wetAfter = false;
+        var least = float.PositiveInfinity;
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
             for (var i = 0; i < SurfaceChunk.Samples; i++)
@@ -1114,6 +1098,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                 var sample = SurfaceChunk.IndexOf(i, j);
                 var isLine = chunk.IsBesideLine(sample);
                 wetAfter |= depths[sample] >= 0 || isLine;
+                least = Math.Min(least, depths[sample] + (higher.IsEmpty ? 0 : Math.Min(higher[sample], 0)));
                 if (depths[sample] + (higher.IsEmpty ? 0 : Math.Max(higher[sample], 0)) >= 0 || isLine)
                 {
                     for (var y = Math.Max((j - Near - 1) >> 3, 0); y <= Math.Min((j + Near) >> 3, Blocks - 1); y++)
@@ -1127,6 +1112,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             }
         }
 
+        shallowest = least;
         quarters.Fill(NodeBox.Empty);
         for (; shown != 0; shown &= shown - 1)
         {

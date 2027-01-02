@@ -1,9 +1,11 @@
 using Brutal.Numerics;
+using Brutal.SdlApi;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Tests.Screenshots;
+using CaelithasEngine.Rendering.Tests.Swapchains;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Timings;
 using CaelithasEngine.Rendering.Views;
@@ -29,6 +31,9 @@ public sealed class ClearWaterTests : IDisposable
     {
         Density = 1_830, Viscosity = 0.026, RefractiveIndex = 1.42, Absorption = new double3(7, 0.12, 9), Backscatter = new double3(0.002, 0.02, 0.002), BackscatterShare = 0.2, FreezingPoint = 283,
     };
+
+    // White, and nothing is seen a centimetre under it.
+    private static readonly LiquidKind Milk = LiquidKind.Water with { Backscatter = new double3(5, 5, 5), BackscatterShare = 0.02 };
 
     // Where the plates on each step lie, in metres to the east: the last so far on that the eye looks at it through water as deep.
     private static readonly double[] Columns = [-6, -2, 2, 10];
@@ -139,7 +144,8 @@ public sealed class ClearWaterTests : IDisposable
     public void A_View_without_anything_to_see_into_is_as_before_and_one_over_another_sees_only_its_own()
     {
         using var folder = new TemporaryFolder();
-        using var host = Start(nameof(ClearWaterTests) + " views", folder);
+        const string Title = nameof(ClearWaterTests) + " views";
+        using var host = Start(Title, folder);
         var renderer = host.Game.Rendering;
         var root = new ReferenceFrames().Root;
         var options = new TerrainOptions { PixelError = 2, PoolSlots = 2048 };
@@ -150,8 +156,8 @@ public sealed class ClearWaterTests : IDisposable
         var view = renderer.AddView(high.Camera);
         renderer.ViewPass!.WindSeconds = 3;
         var terrain = renderer.AddTerrain(sea, high.Centre, options);
-        var off = Shoot(host, terrain, folder, "deep off", ClearWater.Off);
-        Assert.Equal(off.Samples, Shoot(host, terrain, folder, "deep", ClearWater.Bent).Samples);
+        var deep = Shoot(host, terrain, folder, "deep off", ClearWater.Off);
+        Assert.Equal(deep.Samples, Shoot(host, terrain, folder, "deep", ClearWater.Bent).Samples);
         Assert.Equal(0, renderer.ViewPass.Behind!.Copies);
 
         var shoal = new GroundCamera(sea, high.Centre, Unit((Up * Radius) + (East * 4_020)), North) { EyeHeight = 6, Pitch = -0.9 };
@@ -206,8 +212,52 @@ public sealed class ClearWaterTests : IDisposable
             host.Client.RunFrame();
         }
 
+        // The window grows and shrinks again with it on: in the Frame of a new size the copy and its images have that size too.
         renderer.Settings = settings;
+        foreach (var size in (int2[])[new int2(400, 300), new int2(200, 120), new int2(256, 144)])
+        {
+            Assert.True(Sdl.Video.SetWindowSize(PresentTests.FindWindow(Title), size.X, size.Y));
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return renderer.MainSwapchain.Extent == size;
+                },
+                "the swapchain follows the window's new size");
+            Assert.Equal(size, renderer.ViewPass.Behind.Size);
+        }
+
         Assert.Equal(before.Samples, Shoot(host, terrain, folder, "after", ClearWater.Bent).Samples);
+
+        // Milk over a bed with plates just above it, whose contact shadows and occlusion the View has: a centimetre down nothing of them shows, and the milk takes none for its own.
+        terrain.Visible = false;
+        renderer.RemoveView(view);
+        var pool = new BedSurface(Radius, Up, East, static (_, north) => north < -7 ? 0.5 : -1.5, new HeightRange(-1.5, 0.5), Milk);
+        var above = new GroundCamera(pool, high.Centre, Up, North) { EyeHeight = 14, Pitch = -1.5707 };
+        renderer.AddView(above.Camera);
+        terrain = renderer.AddTerrain(pool, high.Centre, options);
+        foreach (var (east, north) in ((double, double)[])[(-4, 0), (0, 2), (4, 0), (0, -2)])
+        {
+            Plate(renderer, root, east, north, -1.25, isWhite: true);
+        }
+
+        renderer.Light = new DirectionalLight(default, (Up * 0.5) + (East * 0.85), new float3(0.9f), 0.15f);
+        renderer.Settings = renderer.Settings with { Shadows = ShadowQuality.Minimal };
+        var without = Shoot(host, terrain, folder, "milk", ClearWater.Bent);
+        renderer.Settings = renderer.Settings with { AmbientOcclusion = OcclusionQuality.High, ContactShadows = true };
+        var copies = renderer.ViewPass.Behind.Copies;
+        var with = Shoot(host, terrain, folder, "milk with both", ClearWater.Bent);
+        Assert.True(renderer.ViewPass.Behind.Copies > copies, "No milk was drawn as liquid one sees into.");
+        var off = 0;
+        for (var y = 0; y < with.Height * 2 / 3; y++)
+        {
+            for (var x = 0; x < with.Width; x++)
+            {
+                off = Math.Max(off, Math.Abs(with.Sample(x, y, 1) - without.Sample(x, y, 1)));
+            }
+        }
+
+        Assert.True(off <= 1, $"Milk takes the occlusion or the contact shadows of its bed for its own: {off} of 255.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
