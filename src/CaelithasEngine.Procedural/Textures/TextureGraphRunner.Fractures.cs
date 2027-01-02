@@ -16,17 +16,26 @@ internal sealed partial class TextureGraphRunner
     private const double LongestPiece = 0.016;
     private const int MostCracks = 20_000;
 
+    // After so many pieces drawn more urgent work may come first.
+    private const int PiecesAtOnce = 64;
+
     // Cracks one after another until they lie as close as asked for.
-    private void Fractures(in GraphNode node, Span<float> output)
+    private void Fractures(in GraphNode node, Span<float> output, in GenContext context)
     {
         output.Clear();
-        foreach (var piece in Crack(node, _seed.At((ulong)node.P0)))
+        var pieces = Crack(node, _seed.At((ulong)node.P0), context);
+        for (var k = 0; k < pieces.Count; k++)
         {
-            Draw(piece, output);
+            if (k % PiecesAtOnce == 0)
+            {
+                context.PausePoint();
+            }
+
+            Draw(pieces[k], output);
         }
     }
 
-    private static List<CrackPiece> Crack(in GraphNode node, Seed seed)
+    private static List<CrackPiece> Crack(in GraphNode node, Seed seed, in GenContext context)
     {
         var (spacing, length, width, wander, branches, crossing, faint) = (node.P1, node.P2, node.P3, node.P4, node.P5, node.I0 / 255.0, node.I1 / 255.0);
 
@@ -44,6 +53,7 @@ internal sealed partial class TextureGraphRunner
                 draw.At(1).ToUnitDouble(), draw.At(2).ToUnitDouble(), 2 * Math.PI * draw.At(3).ToUnitDouble(), length * (0.5 + draw.At(4).ToUnitDouble()), width * (0.4 + (0.6 * strength)), strength, 2, -1, draw.At(5)));
             while (starts.Count > 0 && cracks < MostCracks)
             {
+                context.PausePoint();
                 laid += Grow(starts.Pop(), cracks++);
             }
         }

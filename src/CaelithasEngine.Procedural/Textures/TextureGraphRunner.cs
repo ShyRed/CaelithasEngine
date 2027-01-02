@@ -142,7 +142,7 @@ internal sealed partial class TextureGraphRunner : IDisposable
                     Pack(node, output);
                     break;
                 case TextureOp.Fractures:
-                    Fractures(node, output);
+                    Fractures(node, output, context);
                     break;
                 case TextureOp.Gradient:
                     Gradient(node, output);
