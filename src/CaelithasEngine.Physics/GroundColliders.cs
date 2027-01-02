@@ -23,6 +23,11 @@ public sealed record GroundColliderOptions
     /// <summary>What stands on the ground: each chunk brings it along, as one body for each set of layers. Nothing at
     /// first.</summary>
     public IReadOnlyList<IGroundColliderSource> Sources { get; init; } = [];
+
+    /// <summary>How slippery its Surface Classes are: <see cref="GroundFriction.Default"/> at first, <see cref="GroundFriction.Firm"/> for ground that
+    /// holds everywhere.</summary>
+    /// <remarks>Where the ground has a class that is, a chunk takes a worker about a millisecond more.</remarks>
+    public GroundFriction Friction { get; init; } = GroundFriction.Default;
 }
 
 /// <summary>The ground of an Orbital Body in a Physics Scene: a collision mesh for each Surface Chunk around its
@@ -78,13 +83,14 @@ public sealed partial class GroundColliders
             throw new ArgumentOutOfRangeException(nameof(options), options.Reach, $"The reach is above 0 and at most five Surface Chunks, which is {5 * side:F0} m on this body.");
         }
 
+        ArgumentNullException.ThrowIfNull(options.Friction);
         (_scene, _ground, _reach, _logger) = (scene, ground, options.Reach, logger);
         _sources = [.. options.Sources];
         _hasSaid = new bool[_sources.Length];
         _lane = pool.AddLane(GenerationBand.Ground);
         for (var i = 0; i < _works.Length; i++)
         {
-            _works[i] = new Work(_sources);
+            _works[i] = new Work(_sources, options.Friction);
         }
     }
 
@@ -106,7 +112,23 @@ public sealed partial class GroundColliders
             : GroundState.Missing;
     }
 
+    /// <summary>How much hold the ground gives below a position, as a coefficient of friction: positive infinity where it holds whatever is asked
+    /// (<see cref="GroundFriction"/>), and where there is no ground to collide with yet.</summary>
+    /// <remarks>It allocates nothing. For a game's own things on the ground, such as a sledge or a ball.</remarks>
+    /// <exception cref="ArgumentException">The position is in another frame than the scene.</exception>
+    public double FrictionAt(in UniversePosition position) => 1 / SlipAt(_scene.PlaceOf(position));
+
     internal double Radius => _ground.Radius;
+
+    // One over the friction below a place: 0 where the ground holds.
+    [HotPath]
+    internal double SlipAt(double3 place)
+    {
+        var face = CubeSphere.FaceOf(place, out var s, out var t);
+        var size = 1L << _level;
+        var (x, y) = ((long)Math.Min(s * size, size - 1), (long)Math.Min(t * size, size - 1));
+        return _chunks.TryGetValue(new NodeId(face, _level, (int)x, (int)y), out var chunk) && chunk.Slip is { } slip ? slip.At((s * size) - x, (t * size) - y) : 0;
+    }
 
     [HotPath]
     internal bool Carries(double3 place) => _chunks.ContainsKey(NodeAt(place));
@@ -378,7 +400,7 @@ public sealed partial class GroundColliders
                 count++;
             }
 
-            _chunks.Add(work.Node, new Chunk(bodies, count, work.Centre, work.Surface!, work.HasLiquid));
+            _chunks.Add(work.Node, new Chunk(bodies, count, work.Centre, work.Surface!, work.HasLiquid, work.Slip));
             return null;
         }
         catch (InvalidOperationException exception)
@@ -400,7 +422,7 @@ public sealed partial class GroundColliders
     private static partial void LogSourceFailed(ILogger logger, Exception exception, string source, NodeId node);
 
     // The first body is the ground, the others what stands on it.
-    private readonly record struct Chunk(ChunkBodies Bodies, int Count, double3 Centre, ISurface Surface, bool HasLiquid);
+    private readonly record struct Chunk(ChunkBodies Bodies, int Count, double3 Centre, ISurface Surface, bool HasLiquid, ChunkSlip? Slip);
 
     [InlineArray(1 + ChunkColliders.MostLayerSets)]
     private struct ChunkBodies
@@ -409,7 +431,7 @@ public sealed partial class GroundColliders
     }
 
     /// <summary>One Surface Chunk, its mesh and what stands on it being made, with their buffers.</summary>
-    private sealed class Work(IGroundColliderSource[] sources) : IStreamingWork
+    private sealed class Work(IGroundColliderSource[] sources, GroundFriction friction) : IStreamingWork
     {
         private readonly GroundMesh _mesh = new();
         private readonly ChunkColliders _colliders = new();
@@ -439,6 +461,8 @@ public sealed partial class GroundColliders
 
         public bool HasLiquid { get; private set; }
 
+        public ChunkSlip? Slip { get; private set; }
+
         public Exception? Failure { get; private set; }
 
         public void Start(NodeId node, IExactGround ground) => (IsBusy, Node, _ground) = (true, node, ground);
@@ -452,7 +476,7 @@ public sealed partial class GroundColliders
                 shape.Dispose();
             }
 
-            (Shape, Surface, Failure, SourceFailure, _ground, _thingCount) = (null, null, null, null, null, 0);
+            (Shape, Surface, Slip, Failure, SourceFailure, _ground, _thingCount) = (null, null, null, null, null, null, 0);
         }
 
         public void Dispose()
@@ -489,6 +513,7 @@ public sealed partial class GroundColliders
                 _chunk ??= new SurfaceChunk();
                 surface.Build(Node, _chunk);
                 HasLiquid = surface.LiquidBounds(Node).Max > surface.Bounds(Node).Min;
+                Slip = ChunkSlip.Of(surface, _chunk, friction);
 
                 // Whatever throws from here on, Clear lets go of what is made.
                 Shape = _mesh.Build(_chunk, out var centre);

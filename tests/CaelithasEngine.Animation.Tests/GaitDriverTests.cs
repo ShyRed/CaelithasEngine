@@ -157,6 +157,25 @@ public sealed class GaitDriverTests
             var leg = skeleton.Legs[i];
             Assert.True(Vector3.Distance(driver.Pose.Bones[leg.Foot].Position, skeleton.Bones[leg.Foot].Position) < 0.12f * gait.Stride, $"leg {i} stands far from its place");
         }
+
+        // On ice it glides on as it stands: no foot steps, and all go along.
+        var (slides, stood) = (stopped.Heading * 3.0, driver.Feet.ToArray());
+        for (var frame = 0; frame < 120; frame++)
+        {
+            var direction = (stopped.Direction * ground.Radius) + (slides * ((frame + 1) * Frame));
+            driver.Advance(ground, stopped with { Direction = direction * (1 / direction.Length()), Slides = slides }, Frame);
+            Assert.All(driver.Feet.ToArray(), foot => Assert.True(foot.IsDown));
+        }
+
+        for (var i = 0; i < legs; i++)
+        {
+            Assert.Equal(120 * 3.0 * Frame, (driver.Feet[i].Position - stood[i].Position).Length(), 1e-3);
+        }
+
+        for (var i = 0; i < before.Length; i++)
+        {
+            Assert.True(Vector3.Distance(before[i].Position, driver.Pose.Bones[i].Position) < 0.01f * gait.Stride, $"bone {i} stays behind by {Vector3.Distance(before[i].Position, driver.Pose.Bones[i].Position):F4} m");
+        }
     }
 
     // From standing to its fastest and back, and for some seconds at speeds that waver around where one gait takes over from the other, as a player can hold a stick there: a trot of a hind, a

@@ -614,6 +614,10 @@ public sealed partial class PhysicsScene : IDisposable
     internal void Refresh(CharacterVirtual character, DefaultObjectLayerFilter filter) =>
         character.RefreshContacts(_anyTree, filter, _anyBody, _anyShape, _temp);
 
+    // Whether a body is the ground's and nothing that stands on it.
+    [HotPath]
+    internal bool IsGround(uint body) => _layers.On(_bodies.GetObjectLayer(body)) == Layers.Ground;
+
     // Whether a character is deeper in something fixed than so much, in metres, as of its last contacts.
     [HotPath]
     internal bool IsInsideFixed(CharacterVirtual character, float depth)
