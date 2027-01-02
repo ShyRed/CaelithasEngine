@@ -23,6 +23,10 @@ static const uint PresetAnime = 1;
 // took up to 0.8 ms for asking at every wet one.
 [[vk::constant_id(5)]] const uint HasThirds = 0;
 
+// Whether these Nodes, or their parents, have a river at all. A sea's have none, and theirs are the most pixels: without one no line is read, and the
+// pre-pass leaves no pixel out, so the depth test comes before it.
+[[vk::constant_id(6)]] const uint HasRivers = 1;
+
 static const uint WaveCount = 16;            // TerrainWater.Waves
 static const uint NoRow = 0xFFFFFFFFu;
 
@@ -102,6 +106,17 @@ float2 unpackedRiver(uint packed)
 // one takes over. lines, thirds: the row's own, which the caller has read before any branch.
 RiverSide besideRiver(uint* lines, uint* thirds, uint at, float depth, float spacing, float above)
 {
+    if (HasRivers == 0u)
+    {
+        RiverSide none;
+        none.across = float3(0.0, 0.0, 0.0);
+        none.half = float3(-2048.0, -2048.0, -2048.0);
+        none.share = 0.0;
+        none.depth = depth;
+        none.lift = depth;
+        return none;
+    }
+
     uint line = lines[at];
     float2 one = unpackedRiver(line);
     float2 other = unpackedRiver(line >> 15);
@@ -325,12 +340,15 @@ WaterPrepassOut waterPrepassVertex(uint vertex : SV_VertexID, uint instance : SV
 [shader("fragment")]
 PrepassOut waterPrepass(WaterPrepassOut input)
 {
-    // Asked first and for every pixel: it compares pixels side by side, and those a branch has left have no numbers to compare.
-    bool3 isBetween = isBetweenRivers(input.across, input.now, normalize(input.normal));
-    float3 pixel = fwidth(input.across.xyz);
-    if (isBesideWater(input.across, input.halves, pixel, isBetween))
+    if (HasRivers != 0u)
     {
-        discard;
+        // Asked first and for every pixel: it compares pixels side by side, and those a branch has left have no numbers to compare.
+        bool3 isBetween = isBetweenRivers(input.across, input.now, normalize(input.normal));
+        float3 pixel = fwidth(input.across.xyz);
+        if (isBesideWater(input.across, input.halves, pixel, isBetween))
+        {
+            discard;
+        }
     }
 
     return prepassOf(normalize(input.normal), 0.36, Preset | (SurfaceWater << 2), motionOf(input.now, input.before));
@@ -490,19 +508,28 @@ float4 waterFragment(WaterOut input) : SV_Target
 {
     // Only where the pre-pass left water: the depth test is EQUAL.
     TerrainWater* w = (TerrainWater*)view->terrainWater + input.terrain;
-    // A river's bed is a parabola as deep as RiverShape.DepthOf says for its width.
-    // Of several the one the pixel lies deepest in.
-    float3 changes = fwidth(input.across.xyz);
-    float3 insides = insideOf(input.across, drawnHalves(input.halves.xyz, changes));
-    uint deepest = insides.y > insides.x ? 1u : 0u;
-    deepest = insides.z > insides[deepest] ? 2u : deepest;
-    float halfWidth = input.halves[deepest];
-    // Of a river thinner than a pixel each pixel shows the middle. One beside it comes here too where the water laid on the ground is just as deep as
-    // that: it takes the floor's colour.
-    float inside = insides[deepest] <= 0.0 ? 0.0
-        : lerp(halfWidth, max(halfWidth - abs(input.across[deepest]), 0.0), saturate((2.0 * halfWidth / max(changes[deepest], 1e-3)) - 1.0));
-    float off = 1.0 - (inside / max(halfWidth, 1e-3));
-    float bed = halfWidth > 0.0 ? 0.405 * pow(halfWidth / 3.6, 0.8) * (1.0 - (off * off)) : 0.0;
+    float inside = 0.0;
+    float bed = 0.0;
+    // How far the nearest river's own way changes from pixel to pixel.
+    float change = 0.0;
+    if (HasRivers != 0u)
+    {
+        // A river's bed is a parabola as deep as RiverShape.DepthOf says for its width.
+        // Of several the one the pixel lies deepest in.
+        float3 changes = fwidth(input.across.xyz);
+        float3 insides = insideOf(input.across, drawnHalves(input.halves.xyz, changes));
+        uint deepest = insides.y > insides.x ? 1u : 0u;
+        deepest = insides.z > insides[deepest] ? 2u : deepest;
+        float halfWidth = input.halves[deepest];
+        change = changes[deepest];
+        // Of a river thinner than a pixel each pixel shows the middle. One beside it comes here too where the water laid on the ground is just as deep as
+        // that: it takes the floor's colour.
+        inside = insides[deepest] <= 0.0 ? 0.0
+            : lerp(halfWidth, max(halfWidth - abs(input.across[deepest]), 0.0), saturate((2.0 * halfWidth / max(change, 1e-3)) - 1.0));
+        float off = 1.0 - (inside / max(halfWidth, 1e-3));
+        bed = halfWidth > 0.0 ? 0.405 * pow(halfWidth / 3.6, 0.8) * (1.0 - (off * off)) : 0.0;
+    }
+
     float depth = max(input.halves.w, bed);
     float steepness = max(input.slope, 0.02);
     float distance = max(length(input.relative), 1e-3);
@@ -510,7 +537,7 @@ float4 waterFragment(WaterOut input) : SV_Target
     float3 up = normalize(input.up);
     float facing = max(dot(up, toEye), 1e-3);
     float beach = max(max(input.halves.w, 0.0) / steepness, inside);
-    float span = max(lerp(fwidth(input.halves.w) / steepness, changes[deepest], input.across.w), 1e-4);
+    float span = max(lerp(fwidth(input.halves.w) / steepness, change, input.across.w), 1e-4);
     float shore = smoothstep(0.0, ShoreFade, depth);
 
     // A pixel on the level: this wide across the view, and this long along it. From the distance and the view's lean, not
