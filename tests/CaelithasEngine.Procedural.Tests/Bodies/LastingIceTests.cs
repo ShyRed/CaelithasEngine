@@ -125,7 +125,8 @@ public sealed class LastingIceTests
     }
 
     // A whole Node by a shore says the same as its places do, and lies within what it says of itself. Of a sea and of a lake, with rivers in the ground and without. And a table may tell the
-    // sea's ice from a lake's: then the land by a shore goes over into the one that is there.
+    // sea's ice from a lake's: then the land by a shore goes over into the one that is there. The line between ice and land runs between the points where the shore is, also where they lie so far
+    // apart that the next one on the ice is over deep water: of two it is the nearer to it that is of both.
     [Theory]
     [InlineData("sea", null)]
     [InlineData("sea", 0.0)]
@@ -161,6 +162,34 @@ public sealed class LastingIceTests
 
         Assert.Null(chunk.Liquid);
         Assert.True(ice > 10 && land > 10, $"{ice} places of ice and {land} of land.");
+
+        var (shores, right) = (0, 0);
+        for (var k = 0; k < 64 * 64; k++)
+        {
+            var (i, j, x) = (k % 64, k / 64, k % 2);
+            var (one, next) = (CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads), CubeSphere.LatticeDirection(node, i + x, j + 1 - x, SurfaceChunk.Quads));
+            if (IsIce(one) == IsIce(next))
+            {
+                continue;
+            }
+
+            var (near, far) = (0.0, 1.0);
+            for (var step = 0; step < 12; step++)
+            {
+                var middle = (near + far) / 2;
+                (near, far) = IsIce(double3.Normalize(one + ((next - one) * middle))) == IsIce(one) ? (middle, far) : (near, middle);
+            }
+
+            if (Math.Abs(near - 0.5) > 0.15)
+            {
+                shores++;
+                right += SurfaceChunk.UnpackClasses(chunk.Classes[near < 0.5 ? SurfaceChunk.IndexOf(i, j) : SurfaceChunk.IndexOf(i + x, j + 1 - x)]).Share > 0 ? 1 : 0;
+            }
+        }
+
+        Assert.True(shores > 20 && right > 0.85 * shores, $"At {right} of {shores} places the shore lies between the points where it is.");
+
+        bool IsIce(double3 direction) => surface.SampleLiquid(direction).Ice > 0;
     }
 
     // From space a river is a line that its Node is told of, whatever its samples find. Where its water is ice none is drawn: all of a frozen world's, and some of a cool one's, the same as a place by such a river finds from close by.
@@ -214,28 +243,44 @@ public sealed class LastingIceTests
     }
 
     // On the same place of the same body, with ice and without: ice carries a person and a horse, and lets them slide some metres before they stop, where a game's firm ground
-    // doesn't. Open water carries neither.
+    // doesn't. Open water carries neither. Where snow lies on the ice in patches it holds: who lets go 1.5 m before one stops on it.
     [Theory]
     [InlineData("person", true, false, 4.2)]
     [InlineData("person", true, true, 0.5)]
+    [InlineData("person onto snow", true, false, 2.2)]
     [InlineData("horse", true, false, 6.9)]
     [InlineData("horse", true, true, 4.05)]
     [InlineData("person", false, false, 0)]
     [InlineData("horse", false, false, 0)]
     public void Sea_CarriesAPersonAndAHorse_OnlyWhereItIsIce(string who, bool hasIce, bool isFirm, double metres)
     {
+        var isOntoSnow = who == "person onto snow";
         var recipe = BodyRecipe.Frozen with { Seed = 1, Ice = hasIce ? LastingIce.Natural : new() };
+        recipe = isOntoSnow ? recipe with { SurfaceClasses = SurfaceClasses.Default.Before("water ice", new SurfaceClass("drift") { Liquid = SurfaceLiquid.Ice, Patches = new SurfacePatches(0.2, 6) { Drawn = 3 } }) } : recipe;
         using var launch = new BodyRegionsTests.Launch();
         var ground = launch.Regions.Of(recipe, SharedBodies.Bake(recipe), 1);
         var place = OnTheSea(recipe);
         launch.UntilExact(ground, CubeSphere.NodeAt(place, ground.CoarsestLevel));
         var (top, east) = (place * recipe.Radius, double3.Normalize(double3.Cross(new double3(0, 0, 1), place)));
 
-        using var scene = new PhysicsScene(At(top), Gravity.OnSurface(recipe.Radius, 9.81));
+        // Some 30 m before the first patch to the east with bare ice in front of it.
+        var start = top;
+        for (var ahead = 30.0; isOntoSnow && !IsBefore(top + (east * ahead)); ahead += 0.1)
+        {
+            start = top + (east * (ahead - 29));
+        }
+
+        using var scene = new PhysicsScene(At(start), Gravity.OnSurface(recipe.Radius, 9.81));
         var colliders = scene.AddGround(ground, launch.Pool, new GroundColliderOptions { Friction = isFirm ? GroundFriction.Firm : GroundFriction.Default });
-        var person = who == "person" ? scene.AddCharacter(At(top + (place * 0.3))) : null;
-        var horse = person is null ? scene.AddLongBody(At(top + (place * 0.3)), east) : null;
+        var person = who != "horse" ? scene.AddCharacter(At(start + (place * 0.3))) : null;
+        var horse = person is null ? scene.AddLongBody(At(start + (place * 0.3)), east) : null;
         Go(person is null ? 4.5 : 3.5, 8);
+        for (var tries = 0; isOntoSnow && !IsBefore(Where()); tries++)
+        {
+            Assert.True(tries < 300, "No patch came.");
+            Go(3.5, 1.0 / PhysicsScene.StepsPerSecond);
+        }
+
         var (from, over) = (Where(), Where().Length() - recipe.Radius);
         if (!hasIce)
         {
@@ -252,6 +297,10 @@ public sealed class LastingIceTests
         Assert.Equal(metres, (Where() - from).Length(), 0.05 * metres + 0.03);
 
         double3 Where() => (person?.Position ?? horse!.Position).Offset;
+
+        bool IsBefore(double3 at) => IsBare(at, -2) && IsBare(at, 0) && IsBare(at, 1.4) && !IsBare(at, 1.6) && !IsBare(at, 4);
+
+        bool IsBare(double3 at, double ahead) => ground.TryGround(CubeSphere.NodeAt(place, ground.CoarsestLevel), out var ice) && ice.SampleClass(double3.Normalize(at + (east * ahead)))!.Name == "water ice";
 
         void Go(double speed, double seconds)
         {

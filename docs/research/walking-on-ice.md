@@ -61,18 +61,18 @@ Sea ice has to be 1.6 to 1.8 times as thick by one table [22][S]. No number foun
 
 Clear ice shows the dark water below; ice with air or snow in it is milky [26][S]. Cold opens white cracks, warmth pushes up ridges. Wind clears the snow off in places. How often lakes and seas are bare was not found.
 
-**Reference Set** (`worlds/ice`), two photographs, measured in linear light:
+**Reference Set** (`worlds/ice`), three photographs of NASA's, measured in linear light:
 
-| | Lake Fryxell, Antarctica, from standing height [27] | Arctic sea ice, straight down from 457 m [28] |
-| --- | --- | --- |
-| Bare ice, snow beside it being 1 | 0.2 close by, 0.35 at 5 to 8 m | 0.34 to 0.40, young ice |
-| Blue over red, bare ice | 3.7 at 5 to 8 m | 1.7 |
-| Blue over red, snow | 1.1 to 1.2 | 1.2 |
-| Open water or the thinnest ice, snow being 1 | | 0.02 to 0.07 |
-| Long cracks | nearly straight for 10 m and more, 1 to 3 m apart, 2 to 8 cm wide; distances to about 20%, by an eye height of 1.6 m [A] | |
-| Snow on it, near the camera | a fifth, in patches with sharp edges | |
+| | A lake in Greenland, slantwise from an aircraft [27] | Arctic sea ice, straight down from 457 m [28] | A glacier's bare ice in Antarctica, low sun [29] |
+| --- | --- | --- | --- |
+| Bare ice, snow beside it being 1 | 0.28 to 0.34 pale ice by the shore and on a lake beside it; 0.08 to 0.25 clear ice farther out | 0.34 to 0.40, young ice | 0.47 to 0.57 |
+| Blue over red, bare ice | 4.3 to 8.3 pale, 3.4 to 10.6 clear | 1.7 | 2.3 to 2.4 |
+| Blue over red, snow | 1.1 to 1.2 | 1.2 | 1.3 |
+| Open water or the thinnest ice, snow being 1 | | 0.02 to 0.07 | |
+| Snow on it | 6% of the lake, 3% on one side and 11% on the other, in small pieces all drawn out the same way | floes under snow, young ice without any | in patches, more than half of it |
+| Cracks | a fine, uneven net of white lines, with single long ones that branch | | |
 
-So old, clear ice of a lake is blue, and young ice of the sea grey. A camera and a renderer treat bright light differently, and the first photograph was edited in 2003: these numbers give a direction. With snow at a reflectance of 0.85 [A] they come to about (0.15, 0.34, 0.46) for the lake and (0.27, 0.325, 0.385) for the sea [calc].
+So a lake's ice is blue, pale where it holds air and dark where it is clear and the water deep, and young ice of the sea is grey. A camera and a renderer treat bright light differently, and two of the pictures were worked on: these numbers give a direction. With snow at a reflectance of 0.85 [A] pale lake ice comes to (0.07 to 0.11, 0.26 to 0.33, 0.40 to 0.48) and young sea ice to (0.26 to 0.31, 0.29 to 0.35, 0.36 to 0.41) [calc]. The sample has 0.15, 0.34, 0.46 and 0.27, 0.325, 0.385: a lake's hue a little less blue than the photograph's. No lengths come from the first and the third, as their height isn't known.
 
 ## Sources
 
@@ -102,5 +102,6 @@ So old, clear ice of a lake is blue, and young ice of the sea grey. A camera and
 24. [NSIDC, multiyear ice](https://nsidc.org/learn/cryosphere-glossary/multiyear-ice)
 25. [McMurdo Dry Valleys, Lake Bonney](https://mcm.lternet.edu/content/lake-bonney)
 26. [Nordic Skaters, black ice](https://www.nordicskaters.org/black-ice)
-27. [Lake Fryxell](https://commons.wikimedia.org/wiki/File:Fryxellsee.jpg), photograph, public domain by its page on Commons (National Science Foundation), which names Joe Mastroianni, the file Kristan Hutchison. In doubt: the photo library it comes from seems to list it under CC BY-NC-ND 4.0, so only numbers measured on it are used here
+27. [Frozen Greenland meltpond](https://commons.wikimedia.org/wiki/File:Frozen_Greenland_Meltpond_(7166014680).jpg), NASA/Jim Yungel, Operation IceBridge 2012
 28. [Flying over Arctic Sea Ice](https://science.nasa.gov/earth/earth-observatory/flying-over-arctic-sea-ice-49932), first photograph, NASA, Digital Mapping System, Operation IceBridge 2011
+29. [Blue ice](https://commons.wikimedia.org/wiki/File:Blue_ice_(30724543322).jpg), NASA/John Sonntag, Operation IceBridge 2016

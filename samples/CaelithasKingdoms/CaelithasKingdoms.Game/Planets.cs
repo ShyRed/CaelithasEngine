@@ -23,7 +23,10 @@ internal static class Planets
     public const string SeaIce = "sea ice";
 
     // The sea's ice apart from that of lakes, which is bluer. It stands out of the water by 0.33 m at most.
-    private static SurfaceClasses TwoIces { get; } = SurfaceClasses.Default.Before("water ice", new SurfaceClass(SeaIce) { Liquid = SurfaceLiquid.Ice, OverSea = (null, 3) });
+    // Snow lies on both in patches, which the wind drew out: on a fifth of it, more than on the one lake that was measured and less than on a glacier (docs/research/walking-on-ice.md). It holds whoever walks or glides onto it.
+    private static SurfaceClasses TwoIces { get; } = SurfaceClasses.Default
+        .Before("water ice", new SurfaceClass("drift") { Liquid = SurfaceLiquid.Ice, Patches = new SurfacePatches(0.2, 6) { Drawn = 3 } })
+        .Before("water ice", new SurfaceClass(SeaIce) { Liquid = SurfaceLiquid.Ice, OverSea = (null, 3) });
 
     // Half of Ice World's land gets next to no snow, and by its Climate would be bare. Here even the little there is stays, as none ever melts.
     private static SurfaceClasses WhiteAllOver { get; } = TwoIces.Before("polar desert", new SurfaceClass("frost") { Warmest = (null, 263) });

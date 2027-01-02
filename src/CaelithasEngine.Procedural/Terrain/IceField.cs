@@ -82,7 +82,10 @@ internal sealed class IceField
     /// <summary>The most that any of it stands out of the water, in metres.</summary>
     public double Highest => Math.Max(LeastOut, StandsOut * _ice.Thickest);
 
-    /// <summary>How deep the water is under ice by a shore, in metres, told by how far its top stands over that water. Right up to some 20 cm, and less than the truth where it is deeper.</summary>
+    /// <summary>How far ice so thick stands out of deep water, in metres, but for its edge.</summary>
+    public static double StandsOver(double thickness) => Math.Max(LeastOut, StandsOut * thickness);
+
+    /// <summary>How deep the water is under ice by a shore, in metres, told by how far its top stands over that water. Right as long as that is less than <see cref="StandsOver"/>, and less than the truth where it isn't.</summary>
     public static double DepthBelow(double over) => Math.Max(0, (over - ByTheShore) / ByDepth);
 
     /// <summary>The height of ground with a river's water near: the ice's top where there is any.</summary>

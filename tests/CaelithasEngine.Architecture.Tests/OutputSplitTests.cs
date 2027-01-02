@@ -80,6 +80,7 @@ public sealed class OutputSplitTests
         "CaelithasEngine.Universe.Galaxy.GalaxySector",
         "CaelithasEngine.Universe.Surfaces.SurfaceClass",
         "CaelithasEngine.Universe.Surfaces.SurfaceHollow",
+        "CaelithasEngine.Universe.Surfaces.SurfacePatches",
         "CaelithasEngine.Universe.Systems.StarSystem",
     ];
 

@@ -33,7 +33,7 @@ var studded = scene.AddLongBody(meadow, north, new LongBodySettings { Grip = 4 }
 | `water ice`, a [frozen](walkable-ice.md) sea or lake | 0.15, between boots on wet and on dry ice | A run ends after 4.2 m. A horse at 4.5 m/s needs 6.9 m instead of 4.05, and 14 m for the radius of a bend instead of 7 |
 | Every kind of `scree` | 0.9, assumed | Steep ground: a run downhill ends after 2.2 m at 30 degrees, 4.3 at 36 and 11.8 at 40, and not after 0.5; 20 m up at a walk take 14.6 to 15.8 s instead of 14.3. It closes no way: it lies at up to 40 degrees, and 0.9 holds up to 42. With 0.7, the slope at which loose stones come to rest, nobody got up what is steeper than 35, and whoever stepped onto it slid to its foot |
 
-Snow and glaciers are trodden snow here and hold. A planet's own classes, such as Giant Mountains' `mountain scree`, hold until a game names them.
+Snow and glaciers are trodden snow here and hold, [patches of snow on ice](ground-patches.md) too. A planet's own classes, such as Giant Mountains' `mountain scree`, hold until a game names them.
 
 ## A slide looks like one
 
