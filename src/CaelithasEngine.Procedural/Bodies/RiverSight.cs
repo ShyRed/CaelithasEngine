@@ -36,11 +36,12 @@ internal sealed class RiverSight
 
     private readonly ISurface _ground;
     private readonly RiverField _field;
+    private readonly RiverLines _lines;
     private readonly List<(RiverEnds Ends, int Node, double3 Place, bool IsSmall)> _reaches = [];
 
     /// <param name="ground">What is drawn.</param>
-    /// <param name="field">Its rivers' ground.</param>
-    public RiverSight(ISurface ground, RiverField field) => (_ground, _field) = (ground, field);
+    /// <param name="coarse">What lies beneath it, with its rivers.</param>
+    public RiverSight(ISurface ground, MapGround coarse) => (_ground, _field, _lines) = (ground, coarse.Rivers!, coarse.Lines!);
 
     /// <summary>Makes the ground around some places as the game draws it once all is there, and no more of the body: some seconds.</summary>
     /// <param name="recipe">What the body is made from.</param>
@@ -75,7 +76,7 @@ internal sealed class RiverSight
         var small = new SmallRivers(cut, shape, waters, recipe);
         var sea = hasSea ? new LiquidSample(LiquidKind.Water, 0) : LiquidSample.None;
         var ground = new DrawnGround(cut, coarse, errors, sea, recipe.Radius).To(solves, small).After;
-        var (sight, grid) = (new RiverSight(ground, field), BodyGrid.Whole(cut.FineSize));
+        var (sight, grid) = (new RiverSight(ground, coarse), BodyGrid.Whole(cut.FineSize));
         sight.Add(waters.Ends, grid, isSmall: false);
         foreach (var region in near)
         {
@@ -98,7 +99,7 @@ internal sealed class RiverSight
     public ISurface Ground => _ground;
 
     /// <summary>What its far Nodes are told of their rivers.</summary>
-    public RiverLines FarLines => _field.Lines!;
+    public RiverLines FarLines => _lines;
 
     /// <summary>Why a stretch isn't drawn.</summary>
     public enum Cause
@@ -258,7 +259,7 @@ internal sealed class RiverSight
                 view.Allow(isBeside, course[k], (Beside * view.Pixel) + (width / 2));
             }
 
-            if (!view.Sees(here) || FarLines.Drawn(width, view.SpacingAt(here)) < FullLineFrom * view.Pixel)
+            if (!view.Sees(here) || view.WidthAt(here, width, FarLines) < FullLineFrom * view.Pixel)
             {
                 isGap = false;
                 continue;
@@ -268,7 +269,7 @@ internal sealed class RiverSight
             var length = way.Length() * _ground.Radius;
             count.Length += length;
             count.Levels[view.LevelAt(here)] += length;
-            if (view.Shows(here, way, Math.Max(Beside * view.Pixel, width / 2) + ((course[k] - here).Length() * _ground.Radius)))
+            if (view.Shows(here, way, Math.Max(Beside * view.Pixel, width / 2) + ((course[k] - here).Length() * _ground.Radius)) || view.ShowsBetween(here, course[k], Beside * view.Pixel))
             {
                 isGap = false;
                 continue;
@@ -401,7 +402,20 @@ internal sealed class RiverSight
 
         public int LevelAt(double3 place) => NodeAt(place).Level;
 
-        public double SpacingAt(double3 place) => DetailView.Spacing(_ground.Radius, LevelAt(place));
+        // How wide a river is meant to be drawn there, on the way from its Node's grid to the coarser one's.
+        public double WidthAt(double3 place, double width, RiverLines lines)
+        {
+            var node = NodeAt(place);
+            var spacing = DetailView.Spacing(_ground.Radius, node.Level);
+            return double.Lerp(lines.Drawn(width, spacing), lines.Drawn(width, 2 * spacing), MorphAt(_nodes[node], place * _ground.Radius));
+        }
+
+        private double MorphAt(in SelectedNode selected, double3 point)
+        {
+            // TerrainMorph.Range ends a hundredth early.
+            var (start, end) = (selected.MorphStart, selected.MorphEnd - ((selected.MorphEnd - selected.MorphStart) * 0.01));
+            return double.IsInfinity(selected.MorphEnd) ? 0 : Math.Clamp(((point - _camera).Length() - start) / (end - start), 0, 1);
+        }
 
         // Whether a pixel across the river is drawn.
         public bool Shows(double3 place, double3 way, double reach)
@@ -423,6 +437,28 @@ internal sealed class RiverSight
                 var there = place + (aside * off);
                 return IsWater(there * (1 / there.Length()), isExact: false);
             }
+        }
+
+        // Whether one is drawn on the way from a bend to where its river's course is, or so far past that.
+        public bool ShowsBetween(double3 bend, double3 course, double past)
+        {
+            var way = course - bend;
+            var length = way.Length() * _ground.Radius;
+            if (length < Pixel)
+            {
+                return false;
+            }
+
+            for (var on = 0.0; on <= length + past; on += Pixel / 3)
+            {
+                var there = bend + (way * (on / length));
+                if (IsWater(there * (1 / there.Length()), isExact: false))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public Cause WhyNot(double3 place, double3[] river, double width)
@@ -542,8 +578,7 @@ internal sealed class RiverSight
         {
             var (chunk, exact) = Built(node);
             var (index, selected) = (SurfaceChunk.IndexOf(at.I, at.J), _nodes[node]);
-            var (start, end) = (selected.MorphStart, selected.MorphEnd - ((selected.MorphEnd - selected.MorphStart) * 0.01));
-            var k = double.IsInfinity(selected.MorphEnd) ? 0 : Math.Clamp(((chunk.Points[index] - _camera).Length() - start) / (end - start), 0, 1);
+            var k = MorphAt(selected, chunk.Points[index]);
             var edge = (at.I == 0 ? NodeEdges.MinX : at.I == SurfaceChunk.Quads ? NodeEdges.MaxX : NodeEdges.None) | (at.J == 0 ? NodeEdges.MinY : at.J == SurfaceChunk.Quads ? NodeEdges.MaxY : NodeEdges.None);
             k = (selected.CoarserEdges & edge) != 0 ? 1 : (selected.FinerEdges & edge) != 0 ? 0 : k;
             var spacing = DetailView.Spacing(_ground.Radius, node.Level);

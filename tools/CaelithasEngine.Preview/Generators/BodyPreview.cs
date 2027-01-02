@@ -70,7 +70,7 @@ internal sealed record BodyFile(
 /// <c>class</c> is the Surface Class, each of the default table in a colour like its ground's. <c>rivers</c> makes every Bake Region,
 /// a minute of work, and shows all rivers as they are in the game, with each place where one loses water in red, larger the more.
 /// <c>farRivers</c> looks straight down from 90 and from 1,200 km at <c>Places</c> places on rivers, the first at <c>Latitude</c> and <c>Longitude</c> if given, and
-/// counts how much of the rivers wide enough to show isn't drawn. Its picture is the first place's, with what is missing in red.
+/// counts how much of the rivers wide enough to show isn't drawn. Its picture is that place's, or else from each height the one's where most is missing, with that in red.
 /// </summary>
 internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 {
@@ -320,7 +320,14 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
             var pixels = Array.ConvertAll(Heights, _ => new byte[RiverSight.Lines * RiverSight.Lines]);
             var counts = new RiverSight.Count[Heights.Length * places.Count];
             Parallel.For(0, counts.Length, new ParallelOptions { MaxDegreeOfParallelism = RegionsAtOnce }, k =>
-                counts[k] = sight.Look(places[k / Heights.Length], Heights[k % Heights.Length] * 1_000.0, k < Heights.Length ? pixels[k] : null));
+                counts[k] = sight.Look(places[k / Heights.Length], Heights[k % Heights.Length] * 1_000.0));
+
+            // The place asked for, or from each height the one where most is missing.
+            Parallel.For(0, Heights.Length, k =>
+            {
+                var place = file.Latitude is null ? Enumerable.Range(0, places.Count).MaxBy(at => counts[(at * Heights.Length) + k].Lost) : 0;
+                counts[(place * Heights.Length) + k] = sight.Look(places[place], Heights[k] * 1_000.0, pixels[k]);
+            });
             var metrics = new List<Metric>();
             for (var k = 0; k < Heights.Length; k++)
             {

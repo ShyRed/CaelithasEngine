@@ -27,7 +27,7 @@ internal sealed class RiverLines
     /// <summary>What is usual for how narrow a river may be to be drawn, as a share of the distance between a Node's points.</summary>
     /// <remarks>Rivers from twice as wide on are drawn as wide as they are, and from half as wide on they are known, so that they fade in on the next finer
     /// grid.</remarks>
-    public const double UsualLeast = 1.0 / 40;
+    public const double UsualLeast = 1.0 / 24;
 
     // In steps of the grid: how far from its edge a river is told of, over which way around its turning point it is of both kinds, how far it goes on along the
     // one it joins, and how long its straight pieces are, along its bends and along its course.
@@ -47,13 +47,16 @@ internal sealed class RiverLines
     // A side arm shows from half a step of its river's width on.
     private const double Arms = 0.5;
 
-    // How many times as close together as usual samples lie at most, in the middle of a face's edge and a little beyond it: from the cube's faces onto the ball
-    // 0.75 times the root of 2, over 2 / pi, is 1.67. And how far a place may lie to the side of a face to be on its grid.
-    private const double Closest = 1.8;
+    // By how much closer together than at its corners and in its middle a Node's samples may lie, and those just past its edge. And how far a place may lie to the
+    // side of a face to be on its grid.
+    private const double Closer = 1.1;
     private const double Aside = 0.15;
 
     // So many metres from where a river turns into a side river: farther than any grid reaches.
     private const double Nowhere = 1e12;
+
+    // Metres by which a level lies under the ground that no water is to show on, and where it is there only to be drawn by lines.
+    private const double UnderGround = 0.2, FarUnder = 1_000;
 
     private const int Kinds = 2;
 
@@ -66,15 +69,15 @@ internal sealed class RiverLines
     private readonly double _from;
     private readonly double _widest;
     private readonly double _least;
+    private readonly bool _hasSea;
 
-    /// <param name="large">The body's large rivers.</param>
-    /// <param name="radius">The body's radius, in metres.</param>
-    /// <param name="size">How large its cells are against Earth's (<see cref="RiverField.Size"/>).</param>
-    /// <param name="fineSize">Its fine cells along a face.</param>
+    /// <param name="field">The body's rivers in its ground.</param>
+    /// <param name="large">Its large ones (<see cref="RiverField.Large"/>).</param>
+    /// <param name="radius">Its radius, in metres.</param>
     /// <param name="least">How narrow a river may be to be drawn (<see cref="BodyList.LeastFarRiver"/>).</param>
-    public RiverLines(RiverCells large, double radius, double size, int fineSize, double least = UsualLeast)
+    public RiverLines(RiverField field, RiverCells large, double radius, double least)
     {
-        (_large, _grid, _radius, _from, _least) = (large, BodyGrid.Whole(fineSize), radius, From * size, least);
+        (_large, _grid, _radius, _from, _least, _hasSea) = (large, BodyGrid.Whole(field.FineSize), radius, From * field.Size, least, field.HasSea);
         var rivers = large.Ends.Rivers;
         for (var node = 0; node < rivers.Nodes; node++)
         {
@@ -105,7 +108,7 @@ internal sealed class RiverLines
     {
         var desk = _desk ?? Open();
         var spacing = DetailView.Spacing(_radius, node.Level);
-        desk.Begin(node, _radius, spacing, step * spacing, _least);
+        desk.Begin(node, _radius, spacing, step * spacing, _least, _hasSea);
         if (_widest >= 0.5 * _least * desk.Grid)
         {
             Take(desk, _large, isShown: true);
@@ -252,8 +255,54 @@ internal sealed class RiverLines
             return;
         }
 
-        var t = others.Rivers.PlaceOfJoint(node, from, rivers.GoesOn(last) ? double.PositiveInfinity : water);
-        Follow(desk, others, node, t, RiverShape.WidthOf(reach.DischargeAt(reach.End)), rivers.Joins(last) ? Nowhere : along);
+        var width = RiverShape.WidthOf(reach.DischargeAt(reach.End));
+        var on = rivers.Joins(last) ? Nowhere : along;
+        if (desk.ArmsOf(others.Reach(node)) > 0 && GoOnAlongArm(desk, others, node, width, on))
+        {
+            return;
+        }
+
+        Follow(desk, others, node, others.Rivers.PlaceOfJoint(node, from, rivers.GoesOn(last) ? double.PositiveInfinity : water), width, on);
+    }
+
+    // The same where it ends at a side arm of that river, which is drawn by itself: to the other one it would cross the island.
+    private static bool GoOnAlongArm(Desk desk, RiverEnds ends, int node, double width, double along)
+    {
+        var (main, place) = (ends.Reach(node), desk.Last);
+        var (least, which, at) = (Nearest(desk, main, place, out _), -1, 0);
+        for (var arm = ends.Rivers.ArmsOf(node) - 1; arm >= 0; arm--)
+        {
+            if (Nearest(desk, ends.Rivers.Arm(node, arm), place, out var step) is var away && away < least)
+            {
+                (least, which, at) = (away, arm, step);
+            }
+        }
+
+        if (which < 0)
+        {
+            return false;
+        }
+
+        var steps = desk.Places(ends.Rivers.Arm(node, which), out _);
+        for (var k = at; k <= steps; k++)
+        {
+            desk.Go(desk.Laid[k], width, along, isFirst: false, isSpring: false);
+        }
+
+        Follow(desk, ends, node, main.Arms.Span[which].To, width, along);
+        return true;
+    }
+
+    private static double Nearest(Desk desk, in RiverReach reach, double3 place, out int at)
+    {
+        var (steps, least) = (desk.Places(reach, out _), double.MaxValue);
+        at = 0;
+        for (var k = 0; k <= steps; k++)
+        {
+            (least, at) = (desk.Laid[k] - place).Length() is var away && away < least ? (away, k) : (least, at);
+        }
+
+        return least;
     }
 
     private static void Follow(Desk desk, RiverEnds ends, int node, double t, double width, double along)
@@ -276,11 +325,12 @@ internal sealed class RiverLines
     {
         var (main, arm) = (ends.Reach(node), ends.Rivers.Arm(node, number));
         var of = main.Arms.Span[number];
-        var steps = desk.Places(main, out var share);
-        if (share <= 0 || !desk.IsNear(main))
+        if (desk.ArmsOf(main) <= 0 || !desk.IsNear(main))
         {
             return;
         }
+
+        var steps = desk.Places(main, out var share);
 
         // From before it leaves the other, as after it comes back.
         var (width, left) = (RiverShape.WidthOf(arm.Most * share), GoesOn * desk.Grid);
@@ -333,6 +383,8 @@ internal sealed class RiverLines
         private double _half;
         private double _spacing;
         private double _least;
+        private double _closest;
+        private bool _hasSea;
         private int _river;
         private (double3 Place, double Width, double Along, bool IsSpring) _last;
         private bool _hasLast;
@@ -351,14 +403,17 @@ internal sealed class RiverLines
         /// <summary>Whether the rivers laid from now on are drawn, or only known.</summary>
         internal bool IsShown { get; set; }
 
+        /// <summary>The place gone to last.</summary>
+        internal double3 Last => _last.Place;
+
         internal ReadOnlySpan<double3> Laid => _laid;
 
         /// <summary>At each place of <see cref="Laid"/> how many times as wide as its water asks for the river is by its banks: as far as its bends show.</summary>
         internal ReadOnlySpan<double> Swells => _swells;
 
-        internal void Begin(NodeId node, double radius, double spacing, double grid, double least)
+        internal void Begin(NodeId node, double radius, double spacing, double grid, double least, bool hasSea)
         {
-            (Node, Radius, _spacing, Grid, _least) = (node, radius, spacing, grid, least);
+            (Node, Radius, _spacing, Grid, _least, _hasSea) = (node, radius, spacing, grid, least, hasSea);
             _lines.AsSpan().Clear();
             _narrow.AsSpan().Clear();
             _count.AsSpan().Clear();
@@ -370,7 +425,15 @@ internal sealed class RiverLines
             _up = (CubeSphere.Direction(node.Face, 0.5, 1) * Math.Sqrt(2)) - _out;
             _hasDirection.AsSpan().Clear();
             _middle = CubeSphere.LatticeDirection(node, 1, 1, 2);
-            _half = 0;
+            (_half, _closest) = (0, double.MaxValue);
+            for (var k = 0; k < 9; k++)
+            {
+                // From the cube's faces onto the ball the way from sample to sample differs by up to 1.67 times, and by hardly anything within a small Node.
+                var (i, j) = (Math.Min(k % 3 * (SurfaceChunk.Quads / 2), SurfaceChunk.Quads - 1), Math.Min(k / 3 * (SurfaceChunk.Quads / 2), SurfaceChunk.Quads - 1));
+                var place = RockyGround.Direction(node, i, j);
+                _closest = Math.Min(_closest, Math.Min((RockyGround.Direction(node, i + 1, j) - place).Length(), (RockyGround.Direction(node, i, j + 1) - place).Length()) * radius / Closer);
+            }
+
             for (var corner = 0; corner < 4; corner++)
             {
                 _half = Math.Max(_half, (CubeSphere.LatticeDirection(node, corner & 1, corner >> 1, 1) - _middle).Length() * radius);
@@ -383,13 +446,16 @@ internal sealed class RiverLines
             return (middle - _middle).Length() * Radius <= radius + _half + ((Reach + GoesOn) * Grid) + RiverShape.WidthOf(reach.Most);
         }
 
+        /// <summary>How far a reach's side arms are drawn by themselves, 0 to 1.</summary>
+        internal double ArmsOf(in RiverReach reach) => Math.Clamp((RiverShape.WidthOf(reach.Most) / (Arms * Grid)) - 1, 0, 1);
+
         /// <summary>Lays a reach into <see cref="Laid"/> for this grid: with its bends as far as that shows them. The same for every Node of a level.</summary>
         /// <param name="reach">The reach.</param>
         /// <param name="arms">How far its side arms are drawn by themselves, 0 to 1.</param>
         /// <returns>How many pieces; one place more.</returns>
         internal int Places(in RiverReach reach, out double arms)
         {
-            arms = Math.Clamp((RiverShape.WidthOf(reach.Most) / (Arms * Grid)) - 1, 0, 1);
+            arms = ArmsOf(reach);
             var length = (reach.WithoutBends(1) - reach.WithoutBends(0)).Length() * Radius;
 
             // A bend of four steps shows, one of two doesn't.
@@ -480,7 +546,7 @@ internal sealed class RiverLines
             }
 
             var most = (0.5 * Math.Max(width, widthTo)) + (Reach * Grid);
-            var around = most / _spacing * Closest;
+            var around = most / _closest;
             var (left, right) = ((int)Math.Max(-1, Math.Ceiling(Math.Min(i, i2) - around)), (int)Math.Min(SurfaceChunk.Samples, Math.Floor(Math.Max(i, i2) + around)));
             var (low, high) = ((int)Math.Max(-1, Math.Ceiling(Math.Min(j, j2) - around)), (int)Math.Min(SurfaceChunk.Samples, Math.Floor(Math.Max(j, j2) + around)));
             var way = to - from;
@@ -634,10 +700,12 @@ internal sealed class RiverLines
             }
         }
 
-        /// <summary>How a sample lies to the rivers, in place of what it knows itself. Nothing else of its water changes.</summary>
+        /// <summary>How a sample lies to the rivers, in place of what it knows itself.</summary>
         /// <param name="index">The sample's (<see cref="SurfaceChunk.IndexOf"/>).</param>
+        /// <param name="height">The ground there, in metres.</param>
         /// <param name="water">What it knows.</param>
-        public void Tell(int index, ref RiverWater water)
+        [HotPath]
+        public void Tell(int index, double height, ref RiverWater water)
         {
             ref readonly var through = ref _lines[index];
             ref readonly var joining = ref _lines[SurfaceChunk.TileLength + index];
@@ -647,8 +715,13 @@ internal sealed class RiverLines
                 return;
             }
 
+            // A sample that happens to lie in a river's bed would show it as a pond, where the river itself is a line or too narrow for one. And where no sea says
+            // how high water stands, a line needs a level to be drawn at all: one that no ground comes near.
+            var level = water.Width > 0 && water.Width < 2 * Grid && water.Level > height ? height - UnderGround
+                : water.Level == RiverField.Dry && !_hasSea && (through.Width > 0 || joining.Width > 0) ? height - FarUnder : water.Level;
             water = water with
             {
+                Level = level,
                 Across = through.Across,
                 Width = through.Width,
                 IsJoining = false,

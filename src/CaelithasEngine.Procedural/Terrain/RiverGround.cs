@@ -11,6 +11,9 @@ internal interface IRiverGround
     /// <summary>What rivers make of it; null where noise makes the hills. Then nothing else here may be asked.</summary>
     RiverField? Rivers { get; }
 
+    /// <summary>What lies beneath all regions' changes.</summary>
+    MapGround Coarse { get; }
+
     /// <summary>The height at a unit direction and the river's water (<see cref="RiverField.Height"/>), in metres.</summary>
     /// <param name="direction">A unit direction.</param>
     /// <param name="isSparse">As for <see cref="RiverField.Look"/>.</param>
@@ -129,7 +132,7 @@ internal static class RiverGround
 
                 var direction = RockyGround.Direction(node, i, j);
                 var height = ground.Height(direction, isSparse, hasSmall, grid, out var water);
-                Tell(ground, lines, i, j, height, ref water);
+                Tell(lines, i, j, height, ref water);
                 room.Put(chunk, i, j, direction, radius, height, water);
             }
         }
@@ -159,7 +162,7 @@ internal static class RiverGround
 
                 var direction = RockyGround.Direction(node, i, j);
                 var (height, was) = coarse.Heights(direction, now.Change(direction), before.Change(direction), hasSmall ? now.Small(direction) : null, hasSmall ? before.Small(direction) : null, now.Small(direction)?.Lakes, before.Small(direction)?.Lakes, isSparse, grid, out var water);
-                Tell(now, lines, i, j, height, ref water);
+                Tell(lines, i, j, height, ref water);
                 room.Before[Index(i, j)] = direction * (radius + was);
                 if (room.Put(chunk, i, j, direction, radius, height, water) is >= 0 and var index)
                 {
@@ -229,7 +232,7 @@ internal static class RiverGround
                 else
                 {
                     var height = ground.Height(RockyGround.Direction(node, i, j), isSparse, ground.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, 1), out water);
-                    Tell(ground, lines, i, j, height, ref water);
+                    Tell(lines, i, j, height, ref water);
                 }
 
                 samples[index] = Higher(sea, water);
@@ -258,16 +261,16 @@ internal static class RiverGround
 
     // What a Node is told of its rivers where its samples lie too far apart to find them (RiverLines); null where they find them.
     private static RiverLines.Desk? LinesOf(IRiverGround ground, NodeId node, int step) =>
-        ground.Rivers?.Lines is { } lines && lines.AreFor(RockyGround.GridOf(node.Level, step))
-            ? lines.Lay(node, step, ground.Rivers.HoldsSmall(node.Level + 1) ? ground.Small(CubeSphere.LatticeDirection(node, 1, 1, 2)) : null, ground.Rivers.HoldsSmall(node.Level))
+        ground.Coarse.Lines is { } lines && lines.AreFor(RockyGround.GridOf(node.Level, step))
+            ? lines.Lay(node, step, ground.Rivers!.HoldsSmall(node.Level + 1) ? ground.Small(CubeSphere.LatticeDirection(node, 1, 1, 2)) : null, ground.Rivers.HoldsSmall(node.Level))
             : null;
 
-    private static void Tell(IRiverGround ground, RiverLines.Desk? lines, int i, int j, double height, ref RiverWater water)
+    private static void Tell(RiverLines.Desk? lines, int i, int j, double height, ref RiverWater water)
     {
         const int Least = -SurfaceChunk.Border, End = SurfaceChunk.Samples + SurfaceChunk.Border;
         if (lines is not null && i >= Least && j >= Least && i < End && j < End)
         {
-            ground.Rivers!.Tell(lines, SurfaceChunk.IndexOf(i, j), height, ref water);
+            lines.Tell(SurfaceChunk.IndexOf(i, j), height, ref water);
         }
     }
 
