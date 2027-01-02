@@ -40,7 +40,7 @@ internal sealed class ForestAssets : IDisposable
     // takes no such floor.
     private const float NearPriority = -0.1f, FarPriority = -4f;
 
-    // The grass's head atlas: in the Placement band behind the tree meshes, which Placed and Visible wait for, and ahead
+    // The grass's head atlas: behind the tree meshes, which Placed and Visible wait for, and ahead
     // of the far materials (critique of N6c-2, item 5); the cards draw flat colours until its coarse rung arrives.
     private const float CardPriority = -1f;
 

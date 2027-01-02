@@ -71,7 +71,7 @@ internal sealed class PersonClothes : IDisposable
         foreach (var cloth in (ReadOnlySpan<Cloth>)[_wool, _leather])
         {
             // A Ladder of one rung goes in the scheduler's higher band, and takes along whoever asked for the same before.
-            if (!cloth.IsPlayers)
+            if (!cloth.IsPlayers && cloth.Maps is null && cloth.Material is null)
             {
                 (cloth.IsPlayers, cloth.Key) = (true, _maps.Generator.Key(cloth.Recipe));
                 _maps.RequestLadder([cloth.Recipe], NearContent.FigurePriority, out _);

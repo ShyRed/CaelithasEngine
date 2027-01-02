@@ -20,7 +20,7 @@ public enum GenerationBand
     Assets = 100,
 
     /// <summary>A whole body's Bake: behind the ground and all that is placed on it, ahead of what is only drawn. A game that
-    /// asks for fine materials in <see cref="Placement"/>, as the sample's forest does, puts those ahead of a Bake
+    /// asks for fine materials in <see cref="Placement"/> puts those ahead of a Bake
     /// too. All of that holds for the further threads of a Bake; its first one goes ahead of all but the ground, so that it
     /// always goes on.</summary>
     Bodies = 175,
