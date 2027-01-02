@@ -229,18 +229,19 @@ public sealed class ClearWaterTests : IDisposable
 
         Assert.Equal(before.Samples, Shoot(host, terrain, folder, "after", ClearWater.Bent).Samples);
 
-        // Milk over a floor 20 cm down with plates close above it, whose contact shadows and occlusion the View has: a centimetre down nothing of them shows, and the milk takes none for
-        // its own. So near, as the occlusion counts only for what is nearly as far away as the pixel it was made for; and a Mesh, as the milk's own bed is too deep to be drawn.
+        // Milk over a floor 5 cm down, and boards 30 cm above it that stand for a pier: their contact shadows and occlusion fall on the floor, of which nothing shows, and the milk
+        // takes none for its own. So near under it, as the occlusion counts only for what is nearly as far away as the pixel it was made for; and a Mesh, as the milk's own bed isn't
+        // drawn where it is deeper than one sees.
         terrain.Visible = false;
         renderer.RemoveView(view);
-        var pool = new BedSurface(Radius, Up, East, static (_, north) => north < -7 ? 0.5 : -0.5, new HeightRange(-0.5, 0.5), Milk);
-        var above = new GroundCamera(pool, high.Centre, Up, North) { EyeHeight = 14, Pitch = -1.5707 };
+        var pool = new BedSurface(Radius, Up, East, static (_, north) => north < -3 ? 0.5 : -0.5, new HeightRange(-0.5, 0.5), Milk);
+        var above = new GroundCamera(pool, high.Centre, Up, North) { EyeHeight = 6, Pitch = -1.5707 };
         renderer.AddView(above.Camera);
         terrain = renderer.AddTerrain(pool, high.Centre, options);
-        Plate(renderer, root, 0, 1, -0.2, isWhite: true, half: 6);
-        foreach (var (east, north) in ((double, double)[])[(-4, 0), (0, 2), (4, 0), (0, -2)])
+        Plate(renderer, root, 0, 4, -0.05, isWhite: true, half: 6);
+        foreach (var (east, north) in ((double, double)[])[(-3, 1.5), (0, 2), (3, 1)])
         {
-            Plate(renderer, root, east, north, -0.05, isWhite: true);
+            Plate(renderer, root, east, north, 0.3, isWhite: true, half: 0.5f);
         }
 
         renderer.Light = new DirectionalLight(default, (Up * 0.5) + (East * 0.85), new float3(0.9f), 0.15f);
@@ -251,7 +252,7 @@ public sealed class ClearWaterTests : IDisposable
         var with = Shoot(host, terrain, folder, "milk with both", ClearWater.Bent);
         Assert.True(renderer.ViewPass.Behind.Copies > copies, "No milk was drawn as liquid one sees into.");
         var off = 0;
-        for (var y = 0; y < with.Height * 2 / 3; y++)
+        for (var y = 0; y < with.Height / 2; y++)
         {
             for (var x = 0; x < with.Width; x++)
             {
