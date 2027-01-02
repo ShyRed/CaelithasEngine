@@ -94,7 +94,7 @@ public sealed class ClearWaterTests : IDisposable
 
                 // Less what the ripples mirror, which is the same in both.
                 var now = Contrast(seen, column, depth, view.Camera) - Contrast(opaque, column, depth, view.Camera);
-                var left = Left(kind, depth);
+                var left = Left(kind, depth, depth);
                 for (var channel = 0; channel < 3; channel++)
                 {
                     // Deeper than one sees, the Node beside it may still be one that one sees into: no more than the formula leaves.
@@ -106,7 +106,7 @@ public sealed class ClearWaterTests : IDisposable
             }
 
             var high = (Contrast(seen, 2, depths[0], view.Camera, High) - Contrast(opaque, 2, depths[0], view.Camera, High)).Y / Contrast(dry, 2, depths[0], view.Camera, High).Y;
-            var itsOwn = Left(kind, water == ClearWater.Bent ? depths[0] : depths[2]).Y;
+            var itsOwn = Left(kind, water == ClearWater.Bent ? depths[0] : depths[2], depths[2]).Y;
             Assert.True(Math.Abs(high - itsOwn) < 0.012 + (0.06 * itsOwn), $"{name}, {water}: {depths[0]} m deep over a bed at {depths[2]} m keeps {high:F3} of the plates' contrast, not {itsOwn:F3}.");
         }
 
@@ -138,7 +138,7 @@ public sealed class ClearWaterTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
-    // Over a sea too deep to see into the setting changes no bit and copies nothing, and neither does it in Anime. And a View laid over another one shows through its
+    // High over a sea too deep to see into the setting changes no bit and copies nothing, and neither does it in Anime. Close to that sea what swims in it shows by its own depth. And a View laid over another one shows through its
     // water what it has drawn itself, as when it is alone.
     [Fact]
     public void A_View_without_anything_to_see_into_is_as_before_and_one_over_another_sees_only_its_own()
@@ -152,7 +152,7 @@ public sealed class ClearWaterTests : IDisposable
 
         // Deep to the west, and a shoal to the east, past the picture's edge.
         var sea = new BedSurface(Radius, Up, East, static (east, _) => east < 4_000 ? -40 : -1, new HeightRange(-40, -1), LiquidKind.Water);
-        var high = new GroundCamera(sea, new UniversePosition(root, default), Up, North) { EyeHeight = 12, Pitch = -0.9 };
+        var high = new GroundCamera(sea, new UniversePosition(root, default), Up, North) { EyeHeight = 400, Pitch = -0.9 };
         var view = renderer.AddView(high.Camera);
         renderer.ViewPass!.WindSeconds = 3;
         var terrain = renderer.AddTerrain(sea, high.Centre, options);
@@ -160,13 +160,60 @@ public sealed class ClearWaterTests : IDisposable
         Assert.Equal(deep.Samples, Shoot(host, terrain, folder, "deep", ClearWater.Bent).Samples);
         Assert.Equal(0, renderer.ViewPass.Behind!.Copies);
 
+        // A plate half a metre down over 40 m of water and no bed, where the middle of the picture shows it: from above, at a slant, and so flat that the image already goes over into the
+        // reflection. White and black differ by what its own depth leaves of them, and the light without an image is the deep water's, not that of a floor there.
+        foreach (var (height, sine, half, isFlat) in ((double, double, float, bool)[])[(14, 1, 1.2f, false), (4, 0.56, 1.2f, false), (3, 0.088, 10, true)])
+        {
+            var low = new GroundCamera(sea, high.Centre, Up, North) { EyeHeight = height, Pitch = -Math.Min(Math.Asin(sine), 1.5707) };
+            view.Camera.Position = low.Camera.Position;
+            view.Camera.Orientation = low.Camera.Orientation;
+            var across = Math.Sqrt(1 - (sine * sine));
+            var below = across / LiquidKind.Water.RefractiveIndex;
+            var swimmer = Plate(renderer, root, 0, (height * across / sine) + (0.5 * below / Math.Sqrt(1 - (below * below))), -0.5, isWhite: true, half);
+            var (bare, seen) = (new double[2], new double[2]);
+            var hidden = 0.0;
+            foreach (var (i, grey) in ((float[])[0.05f, 0.8f]).Index())
+            {
+                swimmer.Albedo = new float3(grey, grey, grey);
+                terrain.LiquidVisible = false;
+                bare[i] = Middle(Shoot(host, terrain, folder, $"swimmer {sine} {grey} dry", ClearWater.Off));
+                terrain.LiquidVisible = true;
+                hidden = Middle(Shoot(host, terrain, folder, $"swimmer {sine} {grey} hidden", ClearWater.Off));
+                seen[i] = Middle(Shoot(host, terrain, folder, $"swimmer {sine} {grey}", ClearWater.Bent));
+            }
+
+            renderer.RemoveMesh(swimmer);
+            var shown = (seen[1] - seen[0]) / (bare[1] - bare[0]);
+            var reckoned = Left(LiquidKind.Water, 0.5, 40, sine).Y;
+            TestContext.Current.TestOutputHelper?.WriteLine($"swimmer at a sine of {sine}: {shown:F3} drawn, {reckoned:F3} reckoned; black {seen[0]:F4}, opaque {hidden:F4}");
+
+            // Seen flat, ripples that lean to the eye mirror less than level water does: between that and nothing mirrored.
+            var (least, greatest) = isFlat ? (0.9 * reckoned, reckoned / (1 - Mirrored(LiquidKind.Water, sine))) : ((0.92 * reckoned) - 0.012, (1.08 * reckoned) + 0.012);
+            Assert.True(shown > least && shown < greatest, $"Half a metre down over deep water, at a sine of {sine}, {shown:F3} of the contrast is left, not {least:F3} to {greatest:F3}.");
+
+            // The black plate is about as dark as deep water.
+            Assert.True(Math.Abs(seen[0] - hidden) < 0.015, $"At a sine of {sine} a black plate half a metre down sends {seen[0]:F3} of green light and the deep water around it {hidden:F3}.");
+        }
+
+        // From high up, where only the shoal counts, its picture is a late one whether the eye looks to it or turns away.
+        foreach (var heading in (double3[])[East, -East])
+        {
+            var turned = new GroundCamera(sea, high.Centre, Unit((Up * Radius) + (East * 3_500)), heading) { EyeHeight = 400, Pitch = -0.9 };
+            view.Camera.Position = turned.Camera.Position;
+            view.Camera.Orientation = turned.Camera.Orientation;
+            var ago = renderer.ViewPass.Behind.Copies;
+            Shoot(host, terrain, folder, "turned", ClearWater.Bent);
+            Assert.True(renderer.ViewPass.Behind.Copies > ago, "Whether a View sees into its water depends on which way the eye looks.");
+        }
+
+        var copied = renderer.ViewPass.Behind.Copies;
         var shoal = new GroundCamera(sea, high.Centre, Unit((Up * Radius) + (East * 4_020)), North) { EyeHeight = 6, Pitch = -0.9 };
         view.Camera.Position = shoal.Camera.Position;
         view.Camera.Orientation = shoal.Camera.Orientation;
         view.ShadingPreset = ShadingPreset.Anime;
         var anime = Shoot(host, terrain, folder, "anime", ClearWater.Bent);
         Assert.Equal(anime.Samples, Shoot(host, terrain, folder, "anime off", ClearWater.Off).Samples);
-        Assert.Equal(0, renderer.ViewPass.Behind.Copies);
+        Assert.Equal(copied, renderer.ViewPass.Behind.Copies);
         view.ShadingPreset = ShadingPreset.Photoreal;
 
         foreach (var water in (ClearWater[])[ClearWater.Bent, ClearWater.Blended])
@@ -196,7 +243,7 @@ public sealed class ClearWaterTests : IDisposable
             view = renderer.AddView(shoal.Camera);
         }
 
-        Assert.True(renderer.ViewPass.Behind.Copies > 0);
+        Assert.True(renderer.ViewPass.Behind.Copies > copied);
 
         // A steady Frame of it allocates nothing and its time can be read, as can every other part's. Whatever else changes meanwhile, it comes back as it was.
         var before = Shoot(host, terrain, folder, "before", ClearWater.Bent);
@@ -266,21 +313,32 @@ public sealed class ClearWaterTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
-    // What the liquid leaves of a difference in light under it, seen from straight above: water.slang's clearWater. hit: how deep what is seen lies.
-    private static double3 Left(LiquidKind kind, double hit)
+    // What the liquid leaves of a difference in light under it: water.slang's CLEAR. hit: how deep what is seen lies; bed: the bed there; sine: of the eye's angle to the level, 1 from
+    // straight above.
+    private static double3 Left(LiquidKind kind, double hit, double bed, double sine = 1)
     {
-        var mirrored = Math.Pow((kind.RefractiveIndex - 1) / (kind.RefractiveIndex + 1), 2);
+        var rules = ClearWaterRules.Of(ClearWater.Bent);
+        var mirrored = Mirrored(kind, sine);
+        var visible = Smooth(Math.Clamp((sine - rules.Flattest) / (rules.Steepest - rules.Flattest), 0, 1));
+        var up = 1 / Math.Sqrt(1 - ((1 - (sine * sine)) / (kind.RefractiveIndex * kind.RefractiveIndex)));
         double3 left = default;
         for (var channel = 0; channel < 3; channel++)
         {
             var (a, b) = (kind.Absorption[channel], kind.Backscatter[channel]);
-            var floor = double.Lerp(Seabed[channel], Sand[channel], Smooth((30 - hit) / 30));
+            var floor = double.Lerp(Seabed[channel], Sand[channel], Smooth(Math.Clamp((30 - bed) / 30, 0, 1)));
             var deep = 0.33 * b / (a + b);
-            var whole = deep + ((floor - deep) * Math.Exp(-(a + b) * 2.18 * hit));
-            left[channel] = 0.51 / (1 - (0.48 * whole)) * (1 - mirrored) * Math.Exp(-(((a + b) * 1.18) + a + (b / kind.BackscatterShare)) * hit);
+            var whole = deep + ((floor - deep) * Math.Exp(-(a + b) * (1.18 + up) * bed));
+            left[channel] = visible * 0.51 / (1 - (0.48 * whole)) * (1 - mirrored) * Math.Exp(-(((a + b) * 1.18) + ((a + (b / kind.BackscatterShare)) * up)) * hit);
         }
 
         return left;
+    }
+
+    // How much of the light level liquid mirrors, by Schlick.
+    private static double Mirrored(LiquidKind kind, double sine)
+    {
+        var least = Math.Pow((kind.RefractiveIndex - 1) / (kind.RefractiveIndex + 1), 2);
+        return least + ((1 - least) * Math.Pow(1 - sine, 5));
     }
 
     // terrain-nodes.slang's groundAlbedo of level ground under the sea.
@@ -309,6 +367,18 @@ public sealed class ClearWaterTests : IDisposable
                     }
                 }
             }
+        }
+
+        return sum;
+    }
+
+    // The green light around the picture's middle, a few pixels wide and one high, as a flat look makes things low.
+    private static double Middle(PngImage image)
+    {
+        var sum = 0.0;
+        for (var x = -6; x < 6; x++)
+        {
+            sum += (Linear(image.Sample((image.Width / 2) + x, (image.Height / 2) - 1, 1) / 255.0) + Linear(image.Sample((image.Width / 2) + x, image.Height / 2, 1) / 255.0)) / 24;
         }
 
         return sum;

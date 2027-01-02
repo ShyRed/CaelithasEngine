@@ -583,7 +583,8 @@ float farAt(float2 place, int2 size)
 }
 
 // The ray that the surface bends at p goes on under it until it meets something the View has drawn: in steps, as far as the bed under p and half as
-// far again. p, normal and up in view axes; depth: of the bed under p; pixel: p's own.
+// far again. p, normal and up in view axes; depth: of the bed under p, or where nothing would be left of an image if that is less, as steps of metres
+// would pass what swims; pixel: p's own.
 Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, float2 pixel)
 {
     uint2 size;
@@ -600,14 +601,21 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
     float2 moved = (float2(bed.x * projection.x, -bed.y * projection.y) / max(-bed.z, projection.z)) - ndc;
     float2 room = (inside - (ndc * sign(moved))) / max(abs(moved), 1e-6);
     ray = normalize(lerp(straight, ray, saturate(min(room.x, room.y) / 3.0)));
-    float whole = 1.5 * depth / max(-dot(ray, up), 0.1);
+    float down = max(-dot(ray, up), 0.1);
+    float whole = 1.5 * depth / down;
     float2 spot = pixel;
     float beforeGap = -p.z - farAt(pixel, int2(size));
     float beforeWay = 0.0;
-    float thick = BehindThickness + (2.0 * whole * abs(ray.z) / float(BendSteps));
+    // A step goes past a surface by its own length at most, and seen flat what lies that much higher is many times as far before it.
+    float past = abs(ray.z) + (down / max(-dot(straight, up), 0.02));
+    float last = 0.0;
     for (uint n = 1; n <= BendSteps; n++)
     {
-        float way = whole * (float(n) / float(BendSteps));
+        // Short steps first: an arm just under the surface is thin, and seen best.
+        float share = float(n) / float(BendSteps);
+        float way = whole * share * share;
+        float thick = BehindThickness + ((way - last) * past);
+        last = way;
         float3 q = p + (ray * way);
         if (-q.z <= projection.z)
         {
@@ -625,13 +633,15 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
                 continue;
             }
 
-            if (dot(p - (q * (far / -q.z)), up) < -AboveLevel)
+            float deep = dot(p - (q * (far / -q.z)), up);
+            if (deep < -AboveLevel)
             {
                 break;
             }
 
-            // Between this step and the one before, by how far each was from it.
-            q = p + (ray * lerp(beforeWay, way, saturate(beforeGap / min(beforeGap - gap, -1e-6))));
+            // Between this step and the one before, by how far each was from it. If that one saw something else far behind, where the ray is as deep as what is seen.
+            float between = saturate(beforeGap / min(beforeGap - gap, -1e-6));
+            q = p + (ray * (beforeGap < -2.0 * thick ? clamp(deep / down, beforeWay, way) : lerp(beforeWay, way, between)));
             at = clamp(float2(q.x * projection.x, -q.y * projection.y) / -q.z, -inside, inside);
             spot = pixel + ((at - ndc) * half);
             break;
@@ -809,29 +819,31 @@ float4 waterFragment(WaterOut input) : SV_Target
     float3 behind = float3(0.0, 0.0, 0.0);
     if (visible > 0.0)
     {
+        float3 lost = input.absorption.rgb + input.backscatter.rgb;
+        float3 beam = input.absorption.rgb + (input.backscatter.rgb / backscatterShare);
         float hit = depth;
         if (Bends != 0u)
         {
-            Behind found = bentBehind(input.viewPosition, normal, viewUp, depth, index, input.position.xy);
+            // Four times as deep as it takes the channel that lasts longest to fall to 1/e.
+            float3 fades = (1.18 * lost) + beam;
+            float sight = 4.0 / max(min(fades.r, min(fades.g, fades.b)), 1e-3);
+            Behind found = bentBehind(input.viewPosition, normal, viewUp, min(depth, sight), index, input.position.xy);
             visible *= found.isThere;
             behind = found.light;
-            hit = lerp(depth, found.depth, visible);
+            hit = found.isThere > 0.0 ? found.depth : depth;
         }
 
         // The light goes down to what is seen and comes up again. Its brightness is lost to absorption and what is scattered back; its image also to
-        // what is scattered aside, which then is light without an image (docs/design/clear-water.md).
-        float down = 1.18 * hit;
-        float back = hit * rsqrt(1.0 - (sinBelow * sinBelow));
-        float3 lost = input.absorption.rgb + input.backscatter.rgb;
-        float3 beam = input.absorption.rgb + (input.backscatter.rgb / backscatterShare);
-        float3 left = exp(-lost * (down + back));
-        float3 sharp = visible * exp(-((lost * down) + (beam * back)));
-        float3 bottom = colourAt(reckoned, input.backscatter.w - hit, steepness);
+        // what is scattered aside, which then is light without an image: that of the water and the bed around, as opaque liquid has it, whatever floats in it
+        // (docs/design/clear-water.md).
+        float up = rsqrt(1.0 - (sinBelow * sinBelow));
         float3 deep = 0.33 * input.backscatter.rgb / max(lost, float3(1e-6, 1e-6, 1e-6));
-        float3 whole = deep + ((bottom - deep) * left);
+        float3 whole = deep + ((ground - deep) * exp(-lost * path));
+        float3 left = exp(-lost * (hit * (1.18 + up)));
+        float3 straight = visible * exp(-(beam - lost) * (hit * up));
         float3 leaves = 0.51 / (1.0 - (0.48 * whole));
-        body = leaves * (whole - (bottom * sharp));
-        image = leaves * sharp;
+        body = leaves * (whole - (max(whole - (deep * (1.0 - left)), 0.0) * straight));
+        image = leaves * left * straight;
     }
 
 #endif

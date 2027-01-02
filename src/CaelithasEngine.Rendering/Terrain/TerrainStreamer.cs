@@ -46,8 +46,10 @@ internal readonly record struct TerrainNode(SelectedNode Selection, int Slot, No
     // What covers most of it (NodeClasses).
     public ulong Classes { get; init; }
 
-    // Whether one may see into its liquid in this View (ClearWaterRules): it is near and shallow enough somewhere, and its ground is drawn.
+    // Whether one may see into its liquid in this View (ClearWaterRules): it is near enough. HasBed: and somewhere shallow enough for its bed, which is drawn for that.
     public bool SeesInto { get; init; }
+
+    public bool HasBed { get; init; }
 }
 
 // Classes: what covers most of it (NodeClasses), as a Node far off is drawn by its parent's points.
@@ -683,7 +685,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // (TerrainDraw.PrepareShadows). Valid until the next Select.
     public ReadOnlySpan<TerrainNode> Selected => _casters.AsSpan(0, _casterCount);
 
-    // Whether one may see into the liquid of any Node of the last Select.
+    // Whether the last Select's View sees into its liquid, and has some in the picture.
     public bool SeesIntoAny { get; private set; }
 
     // Selects one View's Nodes and returns those to draw: resident and in view. clear: how one sees into liquid there, default for not at all. Valid until the next call.
@@ -714,13 +716,15 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             ? _surface.SampleLiquid(eye.Position * (1 / (altitude + _surface.Radius))).Level
             : double.NegativeInfinity;
         _casterCount = 0;
+        // By what is near, whichever way the eye looks: turning changes nothing of how the liquid is drawn.
+        var isClear = false;
         if (clear.IsOn && altitude >= level)
         {
             foreach (var node in selected)
             {
-                if (_resident.TryGetValue(node.Node, out var slot) && SeesInto(slot, eye, clear))
+                if (_resident.TryGetValue(node.Node, out var slot) && LetsSeeInto(slot, eye, clear))
                 {
-                    SeesIntoAny = true;
+                    isClear = true;
                     break;
                 }
             }
@@ -737,7 +741,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             Touch(slot);
             var bounds = BoundsOf(slot);
-            var (ground, liquid, casts, seesInto) = (true, false, true, false);
+            var (ground, liquid, casts, seesInto, hasBed) = (true, false, true, false, false);
             if (LiquidVisible && _slotLiquid.Length > 0 && _slotLiquid[slot].Kind is not null)
             {
                 // Liquid is opaque from above, so the ground wholly under it neither shows nor casts, once the eye is clear of
@@ -746,13 +750,15 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                 ref readonly var water = ref _slotLiquid[slot];
                 ground = !(water.Drowned && altitude > level + ClearOfLevel);
                 liquid = altitude >= level && Shows(water, eye);
-                if (SeesIntoAny)
+                if (isClear)
                 {
                     // Nothing hides the floor then, so it is left out wherever it can't be seen. What is drawn of it for that alone casts no shadow.
                     ground = !(water.Drowned && altitude > level + clear.Cut);
                     casts = ground;
-                    seesInto = liquid && SeesInto(slot, eye, clear);
-                    ground |= seesInto || bounds.DistanceTo(eye.Position) < clear.AllBedsWithin;
+                    seesInto = liquid && water.Bounds.DistanceTo(eye.Position) < clear.Reach;
+                    hasBed = seesInto && water.Shallowest < water.Sight;
+                    ground |= hasBed || bounds.DistanceTo(eye.Position) < clear.AllBedsWithin;
+                    SeesIntoAny |= liquid;
                 }
             }
 
@@ -768,7 +774,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             if (ground || liquid)
             {
-                _drawn[count++] = Drawn(node, slot, bounds) with { Ground = ground, Liquid = liquid, SeesInto = seesInto };
+                _drawn[count++] = Drawn(node, slot, bounds) with { Ground = ground, Liquid = liquid, SeesInto = seesInto, HasBed = hasBed };
             }
             else
             {
@@ -788,8 +794,8 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     private bool Shows(in SlotLiquid water, in TerrainEye eye) =>
         InSight(eye, water.Bounds) && !eye.PastHorizon(water.Bounds.Centre, water.Bounds.Radius, _opaque - water.Sag, _surface.Radius + water.Highest);
 
-    // Whether one may see into it from above its level: it is in view, near, and somewhere no deeper than its kind lets one see.
-    private bool SeesInto(int slot, in TerrainEye eye, in ClearWaterRules clear)
+    // Whether a slot has liquid that lets a View see into it, in the picture or not: with a bed one sees within the reach, or any at all close by.
+    private bool LetsSeeInto(int slot, in TerrainEye eye, in ClearWaterRules clear)
     {
         if (!LiquidVisible || _slotLiquid.Length == 0 || _slotLiquid[slot].Kind is null)
         {
@@ -797,7 +803,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         ref readonly var water = ref _slotLiquid[slot];
-        return water.Shallowest < water.Sight && water.Bounds.DistanceTo(eye.Position) < clear.Reach && Shows(water, eye);
+        return water.Bounds.DistanceTo(eye.Position) < (water.Shallowest < water.Sight ? clear.Reach : clear.AnyWithin);
     }
 
     private TerrainNode Drawn(in SelectedNode node, int slot, in NodeBounds bounds) => new(node, slot, bounds)

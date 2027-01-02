@@ -65,13 +65,13 @@ The sample follows the engine's own rules: no allocations in hot paths, everythi
 
 The Settings Screen picks the Shading Preset (Photoreal or Anime) and the Graphics Quality:
 
-| Graphics Quality | Render Scale | Sharpness (the scale's rule) | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach | Terrain Grid | Edge mantle |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Lavapipe (CI) | 100% (TAA off) | – | Minimal | Low, 40 m | Low | Off | 0 | 1 | 35% | 400 m | Full | – |
-| Low | 50% | 0.5 | Low, 3 cascades | Low, 40 m | Off | Off | 8 | 1 | 60% | 1 km | Half | – |
-| Medium | 67% | 0.5 | Medium, 4 cascades | Medium, 60 m | Medium | Off | 16 | 0.5 | 80% | 1.5 km | Full | Yes |
-| High | 67% | 0.5 | High, 4 cascades | High, 100 m | High | Off | 32 | 0 | 100% | 2 km | Full | Yes |
-| Ultra | 100% | 0.25 | High, 4 cascades | Ultra, 130 m | High | 4× | 32 | −0.5 | 100% | 3 km | Full | Yes |
+| Graphics Quality | Render Scale | Sharpness (the scale's rule) | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach | Terrain Grid | Edge mantle | [Clear water](clear-water.md) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lavapipe (CI) | 100% (TAA off) | – | Minimal | Low, 40 m | Low | Off | 0 | 1 | 35% | 400 m | Full | – | – |
+| Low | 50% | 0.5 | Low, 3 cascades | Low, 40 m | Off | Off | 8 | 1 | 60% | 1 km | Half | – | Blended |
+| Medium | 67% | 0.5 | Medium, 4 cascades | Medium, 60 m | Medium | Off | 16 | 0.5 | 80% | 1.5 km | Full | Yes | Bent |
+| High | 67% | 0.5 | High, 4 cascades | High, 100 m | High | Off | 32 | 0 | 100% | 2 km | Full | Yes | Bent |
+| Ultra | 100% | 0.25 | High, 4 cascades | Ultra, 130 m | High | 4× | 32 | −0.5 | 100% | 3 km | Full | Yes | Bent |
 
 **The first start** (#400): while the player has chosen no Quality, `AutomaticQuality` picks one from the GPU the renderer runs on. The setting is then null and is never saved, so the rule runs again at every start and follows a new GPU or `RenderingSettings.Device`. A Quality the player picks in Settings is saved and wins for good; "Automatic" there, which names the Quality it picked, goes back.
 
@@ -90,7 +90,7 @@ At Low alone, near trees cast still shadows ([sun-shadows.md](sun-shadows.md#cas
 
 N4a took the budget's Quality table ([visual-foundation-budget.md](../research/visual-foundation-budget.md#proposed-visual-target-and-budget-per-preset)): every Quality but Lavapipe draws under TAA at its Render Scale, which TAA upscales to the output, sharpened as the Render Scale's own rule asks. The upscaler is the player's choice (`RenderingSettings.Upscaler`, FSR 3.1 by `"fsr"`), not the Quality's. `KingdomsGraphics.RenderScale` and `Sharpness` override the Quality's, and changing them leaves the forest placed. One column differs from the budget's, with reasons in [nature-results-baseline.md](../plans/nature-results-baseline.md): cascades stay the Shadow Quality's, since fewer at Medium would move more casters into the cascade drawn every Frame. Clouds are volumetric at High and Ultra, the flat layer at Low and Medium ([#266](https://github.com/ShyRed/CaelithasEngine/issues/266), [clouds-and-weather-look.md](clouds-and-weather-look.md#clouds)), and off on lavapipe.
 
-MSAA is off while TAA is on, so Ultra's 4× is the budget's optional MSAA, waiting for MSAA under TAA. Before TAA, on the forest walk MSAA cost about 1.1 ms of a 4.4 ms Frame on the local GPU and did nothing for cut-out leaves' shimmer in motion. The grass is blades and Grass Cards from each Node's Grass Field ([grass-blades.md](grass-blades.md)); M3's Clumps are gone (N6c-2).
+MSAA is off while TAA is on, so Ultra's 4× is the budget's optional MSAA, waiting for MSAA under TAA. Before TAA, on the forest walk MSAA cost about 1.1 ms of a 4.4 ms Frame on the local GPU and did nothing for cut-out leaves' shimmer in motion. The grass is blades and Grass Cards from each Node's Grass Field ([grass-blades.md](grass-blades.md)).
 
 **Wind:** the home's weather over a small map of its own ([wind.md](wind.md#a-body-without-a-body-map)), after a first morning of 7 m/s towards azimuth 75° (`DawnRecipe.Weather`, `FirstMorningHolds`). A `--body` run has its body's own, other worlds none yet. Still under reduced motion. `--wind <m/s>` replaces it all for a run, `0` for still air.
 

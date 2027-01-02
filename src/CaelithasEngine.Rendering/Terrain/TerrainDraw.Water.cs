@@ -308,7 +308,7 @@ internal sealed unsafe partial class TerrainDraw
 
                 ref readonly var liquid = ref streamer.LiquidOf(node.Slot);
                 // Over a floor one sees, as fine as that is.
-                if (kind != KindOf(terrain.Pool, node, liquid.Coarse && !node.SeesInto))
+                if (kind != KindOf(terrain.Pool, node, liquid.Coarse && !node.HasBed))
                 {
                     continue;
                 }

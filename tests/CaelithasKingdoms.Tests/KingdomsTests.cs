@@ -100,6 +100,9 @@ public sealed class KingdomsTests
         Assert.Equal(!low && graphics.Quality != CaelithasKingdoms.Game.GraphicsQuality.Lavapipe, settings.HexTiling);
         Assert.Equal(graphics.Quality is null or CaelithasKingdoms.Game.GraphicsQuality.High or CaelithasKingdoms.Game.GraphicsQuality.Ultra ? 4 : 1, settings.OrbitReach);
 
+        // One sees into the water everywhere but on lavapipe, at Low without a copy of the picture.
+        Assert.Equal(low ? ClearWater.Blended : graphics.Quality == CaelithasKingdoms.Game.GraphicsQuality.Lavapipe ? ClearWater.Off : ClearWater.Bent, settings.ClearWater);
+
         // The mist, and with it the glow of fires in it, at Ultra alone: no other Quality makes its passes or grids.
         Assert.Equal(graphics.Quality == CaelithasKingdoms.Game.GraphicsQuality.Ultra ? MistQuality.High : MistQuality.Off, settings.Mist);
         Assert.Equal(
