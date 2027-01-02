@@ -317,17 +317,14 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 
             var sight = RiverSight.Of(recipe, map, places, 2 * Heights[^1] * 1_000.0 * 0.75, RegionsAtOnce);
             var image = new RgbaImage(Heights.Length * RiverSight.Lines, RiverSight.Lines);
-            var pixels = Array.ConvertAll(Heights, _ => new byte[RiverSight.Lines * RiverSight.Lines]);
             var counts = new RiverSight.Count[Heights.Length * places.Count];
+            var views = new byte[counts.Length][];
             Parallel.For(0, counts.Length, new ParallelOptions { MaxDegreeOfParallelism = RegionsAtOnce }, k =>
-                counts[k] = sight.Look(places[k / Heights.Length], Heights[k % Heights.Length] * 1_000.0));
+                counts[k] = sight.Look(places[k / Heights.Length], Heights[k % Heights.Length] * 1_000.0, views[k] = new byte[RiverSight.Lines * RiverSight.Lines]));
 
             // The place asked for, or from each height the one where most is missing.
-            Parallel.For(0, Heights.Length, k =>
-            {
-                var place = file.Latitude is null ? Enumerable.Range(0, places.Count).MaxBy(at => counts[(at * Heights.Length) + k].Lost) : 0;
-                counts[(place * Heights.Length) + k] = sight.Look(places[place], Heights[k] * 1_000.0, pixels[k]);
-            });
+            var pixels = Enumerable.Range(0, Heights.Length).Select(k =>
+                views[(Heights.Length * (file.Latitude is null ? Enumerable.Range(0, places.Count).MaxBy(at => counts[(at * Heights.Length) + k].Lost) : 0)) + k]).ToArray();
             var metrics = new List<Metric>();
             for (var k = 0; k < Heights.Length; k++)
             {
