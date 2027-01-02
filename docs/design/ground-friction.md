@@ -30,7 +30,7 @@ var studded = scene.AddLongBody(meadow, north, new LongBodySettings { Grip = 4 }
 | Class | Friction | What one feels |
 | --- | --- | --- |
 | `mud flat`, a dry lake's floor | 0.35, assumed | Level ground: a run ends after 1.8 m and not 0.5. A horse brakes by 2.5 m/s² anyway, so it stops as ever; its bends at a trot would need less than 2.9, which the mud still gives |
-| Every kind of `scree` | 0.7, the slope it lies at, 35 degrees | Steep ground: one gets up it slowly, and above 35 degrees it gives way, 10 degrees before other ground |
+| Every kind of `scree` | 0.9, assumed | Steep ground: one gets going slowly uphill, and a run downhill takes metres to stop. It closes no way: it lies at up to 40 degrees, and 0.9 holds up to 42. With 0.7, the slope at which loose stones come to rest, nobody got up what is steeper than 35, and whoever stepped onto it slid to its foot |
 
 Snow and glaciers are trodden snow here and hold. A planet's own classes, such as Giant Mountains' `mountain scree`, hold until a game names them.
 

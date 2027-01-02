@@ -32,10 +32,10 @@ public sealed class GroundFriction
     /// <summary>All ground holds whatever is asked of it.</summary>
     public static GroundFriction Firm { get; } = new(ImmutableDictionary<string, double>.Empty);
 
-    /// <summary>The loose and slippery ones of the default Surface Classes: "mud flat" 0.35, which is assumed, and every kind of scree 0.7, which lies at the slope where that just holds
-    /// it, some 35 degrees (docs/research/walking-on-ice.md).</summary>
+    /// <summary>The loose and slippery ones of the default Surface Classes: "mud flat" 0.35 and every kind of scree 0.9. Both are assumed
+    /// (docs/research/walking-on-ice.md). Scree lies at up to 40 degrees, and 0.9 holds up to 42: so it is heavy going, up and down, and closes no way.</summary>
     public static GroundFriction Default { get; } = Firm.With("mud flat", 0.35)
-        .With("scree", 0.7).With("wet scree", 0.7).With("ochre scree", 0.7).With("dry scree", 0.7).With("cold scree", 0.7).With("volcano scree", 0.7).With("lava scree", 0.7);
+        .With("scree", 0.9).With("wet scree", 0.9).With("ochre scree", 0.9).With("dry scree", 0.9).With("cold scree", 0.9).With("volcano scree", 0.9).With("lava scree", 0.9);
 
     /// <summary>A class's friction; positive infinity for one without a number of its own.</summary>
     /// <param name="name">Its <see cref="SurfaceClass.Name"/>.</param>
