@@ -404,6 +404,69 @@ public sealed class TerrainRenderingTests : IDisposable
         static double Mean(PngImage image) => image.Samples.Average(value => (double)value);
     }
 
+    // Light Tiles: ribs with four points from one to the next, whose slopes a Node's own normals show a third too flat. By the same Nodes, lit by them, the
+    // ribs stand out as they should: half as much again. Small, and one terrain for both pictures, as a software renderer takes a second for each large Frame.
+    [Fact]
+    public void Far_ribs_stand_out_once_they_are_lit_by_Light_Tiles()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(TerrainRenderingTests) + " light tiles", folder, new int2(192, 108), null, []);
+        var renderer = host.Game.Rendering;
+        renderer.Hdr = HdrMode.Sdr;
+        renderer.Light = Sun;
+        renderer.Settings = renderer.Settings with { FineLight = false, Shadows = ShadowQuality.Off, AmbientOcclusion = OcclusionQuality.Off, ContactShadows = false };
+        const double Radius = 6_371_000;
+        const int Level = 13;
+        var place = Place / Place.Length();
+        var surface = new RibbedSurface(Radius, place, 3_000, 4 * DetailView.Spacing(Radius, Level), 0.5);
+        var terrain = renderer.AddTerrain(surface, new UniversePosition(new ReferenceFrames().Root, default), new TerrainOptions { MaxLevel = Level, ContactLevel = Level, PixelError = 100, MaxIntegrations = 64, Chunks = 256 });
+        var layer = new TerrainLayer(renderer.CreateMaterial(new MaterialTextureGenerator().Generate(MaterialRecipe.From(MaterialTemplate.Rock, Seed.From(16), 64), new GenContext(new GenScratch(0)))));
+        terrain.Material = new TerrainMaterial { Shore = layer, Flat = layer, Steep = layer };
+
+        // Straight down on them, some fifteen across the picture.
+        var walker = new GroundCamera(surface, terrain.Centre, place, North) { EyeHeight = 900, Pitch = -1.5 };
+        renderer.AddView(walker.Camera);
+        Settle(host, terrain);
+        var plain = Contrast(Shoot("plain"));
+        Assert.Equal(0, terrain.Stats.LightTiles);
+
+        renderer.Settings = renderer.Settings with { FineLight = true };
+        host.Client.RunFrame();
+        Eventually.Until(
+            () =>
+            {
+                host.Client.RunFrame();
+                return terrain.Stats is { LightTiles: > 0, LightTilesRequested: 0 };
+            },
+            "the Light Tiles to be there in full");
+        Allocations.AssertNone(host.Client.RunFrame, runs: 5);
+        var lit = Contrast(Shoot("lit"));
+        TestContext.Current.TestOutputHelper?.WriteLine($"{terrain.Stats.LightTiles} Light Tiles; the ribs vary the picture by {plain:P1} without them and {lit:P1} with them");
+        Assert.True(terrain.Stats.LightTiles > 0 && lit > 1.25 * plain, $"With {terrain.Stats.LightTiles} Light Tiles the ribs vary the picture by {lit:P1}, and by {plain:P1} without.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
+
+        PngImage Shoot(string name)
+        {
+            var file = folder.Combine("out", name + ".png");
+            var shot = renderer.TakeScreenshot(file);
+            Eventually.Until(
+                () =>
+                {
+                    host.Client.RunFrame();
+                    return shot.IsFinished;
+                },
+                "a screenshot");
+            Assert.True(shot.IsWritten, shot.Failure);
+            return PngImage.Read(file);
+        }
+
+        static double Contrast(PngImage image)
+        {
+            var mean = image.Samples.Average(value => (double)value);
+            return Math.Sqrt(image.Samples.Average(value => (value - mean) * (value - mean))) / mean;
+        }
+    }
+
     // The far field (N8a): hills to the skyline from 60 m up, their meadow in patches past 128 m and forest on them past
     // 900 m, on the heights and slopes it grows on; a steady Frame with it allocates nothing; and it leaves ground the
     // Ground Cover map knows alone, however far the eye.

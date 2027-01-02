@@ -430,6 +430,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // the ground at rest and the forest, if any, settled. --settle and a measurement's settle wait for a few such Frames in a row.
     public bool IsStreamedIn => Terrain is { } terrain && terrain.Stats is { Requested: 0, Integrated: 0 } && !terrain.IsChanging && (IsAtHome || _game.BodyDrawing.IsSettled) && IsResident() && Forest is null or { Readiness: Readiness.Settled } && (!IsAtHome || (_structures is null or { IsWhole: true } && _guard is null or { IsWhole: true })) && _wood is null or { IsWhole: true } && (IsAtHome || _game.BodyDrawing.IsScatterSettled);
 
+    // Whether rough ground has all its Light Tiles: for pictures and measurements, which wait for it as well. A player never does.
+    public bool IsLit => Terrain is not { Stats.LightTilesRequested: > 0 };
+
     // A generated body's comes a Frame after Play, when the renderer first draws the body.
     public TerrainInstance? Terrain =>
         IsAtHome ? _terrain

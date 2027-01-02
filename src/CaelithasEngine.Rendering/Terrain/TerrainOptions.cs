@@ -57,6 +57,12 @@ public sealed record TerrainOptions
     /// body's does while its exact ground is made. A third more memory for each slot. False by default.</summary>
     public bool CanChange { get; init; }
 
+    /// <summary>Light Tiles on the GPU at once: Nodes of steep, rough ground lit by normals twice as fine as their points
+    /// (<see cref="RenderingSettings.FineLight"/>), 66,564 bytes each, at most 2,048. The default 512 takes 33 MiB; 0 turns them off.</summary>
+    /// <remarks>A view of high mountains has some 110 to 190 such Nodes, and turning round asks for as many again. A terrain whose
+    /// Surface says that no part of it is rough (<see cref="ISurface.NodeError"/>) takes no memory for them.</remarks>
+    public int LightTiles { get; init; } = 512;
+
     /// <summary>How long changing ground takes from where it was to where it is, once all of it in use has been built again;
     /// 0 for at once. 2 s by default.</summary>
     public double ChangeSeconds { get; init; } = 2;
@@ -87,6 +93,8 @@ public sealed record TerrainOptions
         // The Tile Pool records one copy region per integrated Surface Chunk on the stack.
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MaxIntegrations, 64, nameof(MaxIntegrations));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(Chunks, nameof(Chunks));
+        ArgumentOutOfRangeException.ThrowIfNegative(LightTiles, nameof(LightTiles));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(LightTiles, 2048, nameof(LightTiles));
         if (!(ChangeSeconds >= 0 && double.IsFinite(ChangeSeconds)))
         {
             throw new ArgumentOutOfRangeException(nameof(ChangeSeconds), ChangeSeconds, "A change takes 0 seconds or more, such as 2.");
@@ -107,5 +115,7 @@ public sealed record TerrainOptions
 /// <param name="PixelError">The pixel error the drawn ground was held to: <see cref="TerrainOptions.PixelError"/>, or coarser while
 /// the Tile Pool was too small for it.</param>
 /// <param name="Occluded">Nodes in view that the GPU's Hi-Z cull left out, read back two Frames late.</param>
+/// <param name="LightTiles">Nodes that have a Light Tile (<see cref="TerrainOptions.LightTiles"/>), in view or not.</param>
+/// <param name="LightTilesRequested">Light Tiles being made or still coming in. The ground is there without them, only plainer, so nothing that a player waits for should wait for them.</param>
 public readonly record struct TerrainStats(
-    int Selected, int Drawn, int Resident, int Requested, int Integrated, long Evicted, long Dropped, double PixelError, int Occluded);
+    int Selected, int Drawn, int Resident, int Requested, int Integrated, long Evicted, long Dropped, double PixelError, int Occluded, int LightTiles = 0, int LightTilesRequested = 0);

@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using Brutal.VulkanApi;
 using Brutal.VulkanApi.Vma;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
 using System.Collections.Immutable;
 using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Graph;
@@ -12,6 +13,7 @@ using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
+using Microsoft.Extensions.Logging;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
@@ -29,21 +31,25 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // One request per Shading Preset, by its Index: terrain.slang linked with the preset's module, as ViewPass.Shaders.
     // Precise: every float operation carries NoContraction, so no driver reassociates or fuses relativeOf's exact
     // differences into sums at the body's scale (TerrainPosition).
-    public static readonly ImmutableArray<ShaderRequest> Shaders = [.. ShadingPreset.All.Select(static preset =>
-        new ShaderRequest(
-            "engine/shaders/terrain.slang", "terrainVertex", "texturedFragment", "standInVertex", "terrainFragment", "prepassVertex", "texturedPrepass",
-            "standInPrepassVertex", "standInPrepass", "wireVertex", "wireFragment")
-        {
-            Links = [preset.Module],
-            Floats = ShaderFloats.Precise,
-        })];
+    // Then once more for each, the entry points lit by Light Tiles (UseFineLight), in modules of their own: the others stay the code they are without them.
+    public static readonly ImmutableArray<ShaderRequest> Shaders =
+    [
+        .. ShadingPreset.All.Select(static preset => RequestOf(
+            preset, [], "terrainVertex", "texturedFragment", "standInVertex", "terrainFragment", "prepassVertex", "texturedPrepass", "standInPrepassVertex", "standInPrepass", "wireVertex", "wireFragment")),
+        .. ShadingPreset.All.Select(static preset => RequestOf(preset, [new("FINE_LIGHT", "1")], "litTerrainVertex", "litTexturedFragment")),
+    ];
+
+    private static ShaderRequest RequestOf(ShadingPreset preset, ImmutableArray<ShaderDefine> defines, params string[] entries) =>
+        new("engine/shaders/terrain.slang", entries) { Links = [preset.Module], Floats = ShaderFloats.Precise, Defines = defines };
 
     private const VkShaderStageFlags Stages = VkShaderStageFlags.VertexBit | VkShaderStageFlags.FragmentBit;
 
     private readonly GpuDevice _gpu;
     private readonly Device _device;
     private readonly ViewContent _content;
-    private readonly PipelineShader[] _modules = new PipelineShader[ShadingPreset.All.Length];
+
+    // As Shaders: each preset's, then each preset's lit by Light Tiles.
+    private readonly PipelineShader[] _modules = new PipelineShader[2 * ShadingPreset.All.Length];
     private readonly VkPipelineLayout _layout;
     private readonly VkPipeline _caster;
 
@@ -73,6 +79,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private bool _hexTiling;
     private bool _hasHexTiles;
     private bool _hasClasses;
+
+    // What makes Light Tiles (UseFineLight).
+    private readonly GenerationPool _generation;
+    private readonly ILogger _logger;
     private readonly MaterialTable _materialTable;
     private readonly VkBuffer _indices;
     private readonly VmaAllocation _indexMemory;
@@ -143,8 +153,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     private bool _disposed;
 
     public TerrainDraw(
-        GpuDevice gpu, IReadOnlyList<CompiledShader> shaders, CompiledShader cullShader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, MaterialTable materials)
+        GpuDevice gpu, IReadOnlyList<CompiledShader> shaders, CompiledShader cullShader, VkPipelineCache cache, VkFormat sceneFormat, VkFormat depthFormat, ViewContent content, MaterialTable materials, GenerationPool generation, ILogger logger)
     {
+        (_generation, _logger) = (generation, logger);
         foreach (var shader in shaders)
         {
             if (!shader.Succeeded)
@@ -182,6 +193,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         VkPipelineLayout layout;
         GpuDevice.Check(vk.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
+        (_lightSetLayout, _litLayout) = CreateLitLayout(materials.SetLayout);
         _sceneFormat = sceneFormat;
         _depthFormat = depthFormat;
         _pipelineCache = cache;
@@ -316,6 +328,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 streamer.OrbitReach = _content.OrbitReach;
                 streamer.Clock = _content.Time.GetElapsedTime(_started).TotalSeconds;
                 streamer.BeginFrame();
+                terrain.Light?.Tiles.BeginFrame(streamer.Surface, streamer.Changing, streamer.ToCome, streamer.Clock);
             }
 
             var layers = default(uint4);
@@ -342,6 +355,10 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             {
                 // A Frame that recorded nothing left its uploads pending: integrate more only once they are on the GPU.
                 streamer.EndFrame(integrate: terrain.Pool.PendingCount == 0);
+                if (terrain.Light is { } light)
+                {
+                    light.Tiles.EndFrame(integrate: light.Pool.PendingCount == 0, _step);
+                }
             }
             else
             {
@@ -361,6 +378,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         for (var t = 0; t < terrains.Count; t++)
         {
             terrains[t].Pool.Record(commands, slot);
+            terrains[t].Light?.Pool.Record(commands, slot);
         }
 
         if (_recordCount == 0 && _shadowCount == 0)
@@ -435,7 +453,15 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 FinishSteps();
             }
 
-            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _pipelines[pipeline]);
+            // Lit by its tiles, unless a View took on a preset whose pipeline is still to come.
+            var isLit = !prepass && batch.Textured && batch.Terrain is { Light.Pool.IsMade: true } && !_litPipelines[pipeline].IsNull();
+            table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, isLit ? _litPipelines[pipeline] : _pipelines[pipeline]);
+
+            if (isLit)
+            {
+                var tiles = batch.Terrain!.Light!.Value.Pool.Set;
+                table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _litLayout, 2, 1, &tiles, 0, null);
+            }
 
             table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
             DrawPhase(commands, batch, b, late ? 1 : 0, viewConstants, work, visible);
@@ -811,6 +837,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
+        table.vkDestroyPipelineLayout.Invoke(_device.Handle, _litLayout, null);
+        table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _lightSetLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _shadowSetLayout, null);
     }
 
@@ -884,7 +912,13 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                     Bit = firstBit + (uint)node.Slot,
                     Run = (uint)run,
                 };
-                _records[_recordCount++] = RecordOf(node, terrain, classes, layers, sward, batch % _terrains, _step);
+                ref var record = ref _records[_recordCount++];
+                record = RecordOf(node, terrain, classes, layers, sward, batch % _terrains, _step);
+                if (terrain.Light is { } light)
+                {
+                    var lit = light.Tiles.Of(node, node.Bounds.DistanceTo(eye.Position));
+                    record.Change = record.Change with { Y = record.Change.Y | LightEdges(lit), W = LightCode(lit) };
+                }
             }
         }
 
@@ -1062,6 +1096,22 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         };
     }
 
+    // As terrain.slang's litTerrainVertex reads it: the slot, 0 without a tile, how much of it shows and how much of the parent's, and how much of the parent's
+    // is gone at the one edge along x that the Node shares with it and at the one along y.
+    private static uint LightCode(in NodeLight light)
+    {
+        var lost = light.CoarserLost;
+        return (uint)Math.Max(light.Slot, 0) | ((uint)Math.Round(light.Own * 63) << 11) | ((uint)Math.Round(light.Coarser * 31) << 17) | (Edge(lost.X, lost.Y) << 22) | (Edge(lost.Z, lost.W) << 27);
+
+        static uint Edge(float min, float max) => (max > 0 ? 1u : 0) | (Lost(Math.Max(min, max)) << 1);
+    }
+
+    // And how much of the tile itself is gone at each edge, above the edges' codes.
+    private static uint LightEdges(in NodeLight light) =>
+        (Lost(light.OwnLost.X) << 16) | (Lost(light.OwnLost.Y) << 20) | (Lost(light.OwnLost.Z) << 24) | (Lost(light.OwnLost.W) << 28);
+
+    private static uint Lost(float share) => (uint)MathF.Round(share * 15);
+
     // Above the rules.
     private const int StepShift = 24;
 
@@ -1232,8 +1282,14 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         StopSteps();
-        DestroyDrawPipelines();
+        StopLit();
         _samples = samples;
+        RecreateDrawPipelines(cache);
+    }
+
+    private void RecreateDrawPipelines(VkPipelineCache cache)
+    {
+        DestroyDrawPipelines();
         _wire = CreateDrawPipelines(cache, _pipelines);
         if (_hasSteps)
         {
@@ -1334,7 +1390,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         _hasClasses = true;
     }
 
-    // Those for hexagons, for classes and for steps, whatever the ground asks for.
+    // Those for hexagons, for classes, for steps and for Light Tiles, whatever the ground asks for.
     internal void MakeAllPipelines(VkPipelineCache cache)
     {
         StopSteps();
@@ -1351,6 +1407,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         AddSteps(cache);
+        MakeAllLitPipelines(cache);
     }
 
     private static bool AnyWithClasses(List<TerrainInstance> terrains)
@@ -1471,13 +1528,14 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             _pipelines[i] = default;
         }
 
+        DestroyLitPipelines();
         DestroyWaterPipelines();
     }
 
     // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the
     // ground bit; the shading draws' into the Scene Target, testing depth EQUAL and writing neither; or the wireframe's
     // lines over it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false, int rivers = NoRivers)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false, int rivers = NoRivers, bool isLit = false)
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
@@ -1572,7 +1630,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 DepthStencilState = &depthState,
                 ColorBlendState = &blend,
                 DynamicState = &dynamic,
-                Layout = _layout,
+                Layout = isLit ? _litLayout : _layout,
             };
             return module.CreateGraphics(cache, info);
         }

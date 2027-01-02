@@ -260,6 +260,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         // Liquid is opaque from above too, so where it has a lowest level, nothing shows through under that.
         (_ground, _opaque) = LowestOf(surface);
         MayBeRough = DetailView.IsRoughAnywhere(surface);
+        MayGainLight = TerrainLight.MayGain(surface);
 
         _scheduler = new SurfaceChunkScheduler(
             surface,
@@ -320,6 +321,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         }
 
         MayBeRough |= DetailView.IsRoughAnywhere(step.After, step.Before);
+        MayGainLight |= TerrainLight.MayGain(step.After);
         var (ground, opaque) = LowestOf(step.After);
         (_ground, _opaque) = (Math.Min(_ground, ground), Math.Min(_opaque, opaque));
     }
@@ -343,6 +345,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         _scheduler.Follow(_surface);
         (_ground, _opaque) = LowestOf(_surface);
         MayBeRough = DetailView.IsRoughAnywhere(_surface);
+        MayGainLight = TerrainLight.MayGain(_surface);
         for (var slot = 0; slot < _slotStep.Length; slot++)
         {
             var was = _slotStep[slot];
@@ -541,8 +544,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
     public bool IsChanging => _step is not null;
 
+    // The step it goes through; null for none.
+    public IGroundStep? Changing => _step;
+
     // Whether any Node may split for ground rougher than its level's, so that edges may be mixed (SelectedNode.MixedEdges).
     public bool MayBeRough { get; private set; }
+
+    // Whether any may be lit better by a Light Tile (TerrainLight).
+    public bool MayGainLight { get; private set; }
 
     // Whether the step's ground is on its way, or just there with its shadows still following.
     public bool IsFading => _fading is not null;

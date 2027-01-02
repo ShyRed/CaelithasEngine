@@ -226,7 +226,7 @@ internal sealed class SegmentedMeasure : IScriptedStep
     private StepStatus Settle()
     {
         _settleFrames++;
-        _quiet = _scene.IsStreamedIn ? _quiet + 1 : 0;
+        _quiet = _scene.IsStreamedIn && _scene.IsLit ? _quiet + 1 : 0;
         var now = _game.Time.GetTimestamp();
         if (_quiet < QuietFrames)
         {

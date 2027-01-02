@@ -728,6 +728,10 @@ _Avoid_: loaded (an Asset is loaded once its data is in memory, before it is res
 A texture's levels at most 64 texels across. They load with the texture and stay Resident, so it never samples black.
 _Avoid_: mip tail (Vulkan's sparse-residency term for something else), packed mips
 
+**Light Tile**:
+The normals of one drawn Node at half the spacing of its points, for its light alone, so that ribs and gullies too narrow for its own points show on far walls. Only rough ground has them, from Medium Graphics Quality up.
+_Avoid_: normal map, detail normal, light map
+
 **Tile Pool**:
 The GPU buffer a drawn terrain keeps its resident Surface Chunks in: one slot per Node, holding that Surface Chunk's ground points, each encoded on its own, and its normals. A full pool reuses the slot of the Node that no View uses and that the Views least want split, the least recently used among equals.
 _Avoid_: tile cache, heightmap atlas, texture pool

@@ -35,6 +35,46 @@ extern struct ShadingModel : IShadingModel;
 // its point's colour in place of the weights (isLarge). They are read through the functions below alone.
 [[vk::constant_id(4)]] const uint HasClasses = 0;
 
+// Lighting rough ground by its Light Tiles (RenderingSettings.FineLight) has entry points of its own for the shading of textured ground, with "lit" in their
+// names, and nothing the others read is changed for it: they are the same code as without it. They are compiled with FINE_LIGHT defined, where the function
+// they call is no entry point itself: Slang 2026.7 never comes to an end, or crashes, on an entry point that calls another.
+//
+// They hand over what the others do, in the same places: one more output of the terrain's vertex shader has lost the device on an AMD GPU, even where no pixel
+// read it (gpu-workarounds.md, #402). viewPosition is relative, turned, so the pixel works it out and its place takes where the pixel lies in its Node's tile;
+// the tile's slot goes above the terrain's index.
+static const uint LightQuads = 128;  // TerrainLight.Quads
+static const uint LightTexels = (LightQuads + 1u) * (LightQuads + 1u);
+
+// A Light Tile's normal: ten bits an axis, signed, x lowest (TerrainLight). Not of length 1.
+float3 lightNormal(uint packed)
+{
+    int3 bits = int3(int(packed << 22) >> 22, int(packed << 12) >> 22, int(packed << 2) >> 22);
+    return float3(bits) * (1.0 / 511.0);
+}
+
+#ifdef FINE_LIGHT
+// The terrain's Light Tiles (LightPool), bound: no address is read out of a buffer for them (gpu-workarounds.md, #597).
+[[vk::binding(0, 2)]] StructuredBuffer<uint> lightTiles;
+
+// The normal the ground is lit by: that of its points, and as much of its Light Tile's as place.z says. place.xy: where in the tile, in its samples.
+// A Node without a tile has 0 of slot 0. up: from high up the light leans to level (normalFromHigh), a tile's as the points', which own has done.
+float3 litNormal(float3 own, float3 place, uint slot, float3 up)
+{
+    float3 normal = own;
+    if (place.z > 0.0)
+    {
+        uint2 at = min(uint2(place.xy), uint2(LightQuads - 1u, LightQuads - 1u));
+        float2 between = saturate(place.xy - float2(at));
+        uint index = (slot * LightTexels) + (at.y * (LightQuads + 1u)) + at.x;
+        float3 low = lerp(lightNormal(lightTiles[index]), lightNormal(lightTiles[index + 1u]), between.x);
+        float3 high = lerp(lightNormal(lightTiles[index + LightQuads + 1u]), lightNormal(lightTiles[index + LightQuads + 2u]), between.x);
+        normal = lerp(normalize(own), normalFromHigh(normalize(lerp(low, high, between.y)), up), place.z);
+    }
+
+    return normal;
+}
+#endif
+
 // One terrain's far field in one View (TerrainLook), all 0 for none, and its shadows in a step: past the Ground Cover map the sward
 // varies in patches by gradient noise in the body's axes, and past the drawn trees their crowns' colour lies on the
 // ground they grow on. TerrainLook's static members are the CPU mirror.
@@ -214,6 +254,59 @@ TerrainOut placedTerrainOf(NodeRecord node, NodeVertex place, bool last)
 TerrainOut terrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
     return placedTerrain(vertex, instance);
+}
+
+// How much is left of a tile at a vertex, where the Node beside shows less of its own or has none (TerrainLight.Lost): lost says how much is gone at each
+// edge, at the smallest and the largest x, then y. Within an eighth of the Node it is whole again.
+float tileLeft(NodeVertex place, float4 lost)
+{
+    float4 away = float4(float(place.i), float(LightQuads / 2u) - float(place.i), float(place.j), float(LightQuads / 2u) - float(place.j));
+    float4 left = 1.0 - (lost * (1.0 - saturate(away * (1.0 / 8.0))));
+    return min(min(left.x, left.y), min(left.z, left.w));
+}
+
+// What TerrainDraw.LightEdges packed above the edges' codes, and what LightCode did for the parent's tile.
+float4 ownLost(NodeRecord node)
+{
+    uint code = node.change.y >> 16;
+    return float4(float(code & 15u), float((code >> 4) & 15u), float((code >> 8) & 15u), float(code >> 12)) * (1.0 / 15.0);
+}
+
+float4 coarserLost(NodeRecord node)
+{
+    uint x = (node.change.w >> 22) & 31u;
+    uint y = node.change.w >> 27;
+    float2 share = float2(float(x >> 1), float(y >> 1)) * (1.0 / 15.0);
+    bool2 isMax = bool2((x & 1u) != 0u, (y & 1u) != 0u);
+    return float4(isMax.x ? 0.0 : share.x, isMax.x ? share.x : 0.0, isMax.y ? 0.0 : share.y, isMax.y ? share.y : 0.0);
+}
+
+// A vertex's normal where the parent's tile shows, as placedTerrainOf works it out where none does. Such a parent shows this Node's own normals: they are
+// what its tile holds. So the light ends its morph there, not at the parent's.
+float3 litVertexNormal(NodeRecord node, NodeVertex place)
+{
+    float3 own;
+    float3 a;
+    float3 b;
+    normalsOf(node, place, own, a, b);
+    float towards = place.k * (1.0 - (float((node.change.w >> 17) & 31u) * (1.0 / 31.0) * tileLeft(place, coarserLost(node))));
+    return normalFromHigh(normalize(own + ((normalize(a + b) - own) * towards)), upOf(place.own));
+}
+
+// change.w of a Node's record, as TerrainDraw.LightCode packs it: its Light Tile's slot in 11 bits, how much of that shows in 6,
+// how much of its parent's in 5, and how much of that is gone at the two edges they share in 5 each.
+[shader("vertex")]
+TerrainOut litTerrainVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
+{
+    NodeRecord node = nodes[instance];
+    NodeVertex place = nodeVertex(node, vertex, false);
+    TerrainOut o = placedTerrainOf(node, place, false);
+    o.bodyNormal = litVertexNormal(node, place);
+
+    float shows = float((node.change.w >> 11) & 63u) * (1.0 / 63.0) * tileLeft(place, ownLost(node)) * (1.0 - place.k);
+    o.viewPosition = float3(float(place.i) * 2.0, float(place.j) * 2.0, shows);
+    o.terrain |= (node.change.w & 2047u) << 16;
+    return o;
 }
 
 // What the stand-in colours' shading reads.
@@ -1111,7 +1204,9 @@ HeldTexture heldTexture(TerrainOut input)
 // The ground with a TerrainMaterial, triplanar in body-fixed axes. Rule weights: Steep where the ground leans more than
 // about 22 to 37 degrees, Shore up to about 40 m above the radius, Slope (Flat's own textures when the material has
 // none) on gentle slopes of about 10 to 18 degrees, Flat elsewhere; snow and the sea floor keep their stand-in colours.
+#ifndef FINE_LIGHT
 [shader("fragment")]
+#endif
 float4 texturedFragment(TerrainOut input) : SV_Target
 {
     float4 shares = sharesOf(input.terrain);
@@ -1578,6 +1673,19 @@ float4 texturedFragment(TerrainOut input) : SV_Target
         * contactAt(view, input.position);
     return lit(input.viewPosition, viewNormal, groundSurface(input.viewPosition, viewNormal, shading, colour, lerp(roughness, 1.0, snowy), occlusion), visibility);
 }
+
+// The same, lit by the Light Tiles (litTerrainVertex).
+#ifdef FINE_LIGHT
+[shader("fragment")]
+float4 litTexturedFragment(TerrainOut input) : SV_Target
+{
+    TerrainOut ground = input;
+    ground.terrain = input.terrain & 0xFFFFu;
+    ground.viewPosition = toView(turned(input.relative) + view->origin.xyz);
+    ground.bodyNormal = litNormal(input.bodyNormal, input.viewPosition, input.terrain >> 16, normalize(eyeHigh.xyz + input.relative));
+    return texturedFragment(ground);
+}
+#endif
 
 // The textured ground's pre-pass: the ground's normal, and its layers' roughness factors by their rule weights, without
 // the textures, the height blend or the snow.

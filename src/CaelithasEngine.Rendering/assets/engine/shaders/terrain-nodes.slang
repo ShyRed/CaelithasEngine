@@ -18,7 +18,8 @@ struct NodeRecord
                          // grass grows on it, whether it is tinted, whether the Node is a large one, and from bit 27 a tinted one's relief (ClassGrounds)
     float4 sward;        // rgb: TerrainMaterial.Sward, linear; w: 0 for none, 1 for one. By Surface Class the four's colours, packed
     uint4 change;        // with HasStep alone: x: how much of the step is still to come, of 65,535, in this Frame and from bit 16 in the last;
-                         // y: where the mixed edge along x ends its morph (TerrainMorph.EdgeCode), and from bit 8 the one along y; z: where
+                         // y: where the mixed edge along x ends its morph (TerrainMorph.EdgeCode), from bit 8 the one along y, and from bit 16 what is gone of
+                         // its Light Tile at each edge, HasStep or not (terrain.slang, ownLost); z: where
                          // each mixed corner does, a byte each
 };
 

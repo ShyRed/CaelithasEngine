@@ -1220,7 +1220,7 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     private TerrainDraw GetTerrainDraw() => _content.Terrain ??= new TerrainDraw(
-        Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials);
+        Gpu, _terrainShaders, _terrainCullShader, _pipelineCache.Handle, Graph.Resources[SceneTarget.Index].Format, ViewPass.DepthFormat, _content, _materials, _generation, _logger);
 
     /// <summary>Stops drawing <paramref name="terrain"/>, cancels its Surface Chunks still building and frees its Tile Pool; the GPU goes idle first. Materials you gave it stay until <see cref="RemoveMaterial"/>.</summary>
     /// <returns>Whether it was drawn.</returns>
@@ -1927,6 +1927,8 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         terrain.Streamer.Dispose();
         terrain.Pool.Dispose();
+        terrain.Light?.Tiles.Dispose();
+        terrain.Light?.Pool.Dispose();
     }
 
     // Records and presents one Frame through the plan.
@@ -1980,6 +1982,7 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.FarSwitchScale = MathF.Pow(2, Math.Clamp(_settings.Value.FarDetailBias, 0, 3));
             _content.PlainImpostors = _settings.Value.PlainImpostors;
             _content.HexTiling = _settings.Value.HexTiling;
+            _content.FineLight = _settings.Value.FineLight;
             _content.ParallaxSteps = Math.Clamp(_settings.Value.ParallaxSteps, 0, 32);
             _content.TerrainStep = _settings.Value.TerrainGrid == TerrainGrid.Half ? 2 : 1;
             _content.OrbitReach = Math.Clamp(_settings.Value.OrbitReach, 1, 16);
