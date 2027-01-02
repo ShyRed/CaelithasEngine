@@ -6,9 +6,9 @@ The game keeps running while generated Assets build. Content appears coarse firs
 
 ## Why
 
-- The sample's forest draws nothing until every species' mesh exists (`ForestAssets.IsReady`). After N5d that took 10.3 s cold on a laptop RTX 3070 (115 W) machine ([nature-results-content.md](../plans/nature-results-content.md)). Settled took 41.3 s cold there, and in M3's cold run on the RTX 5090, 352 of 1,490 start-up Frames fell below 60 fps ([nature-results-baseline.md](../plans/nature-results-baseline.md#start-up), [m3-results-sample.md](../plans/m3-results-sample.md)).
+- **Waiting for a whole set took too long.** The sample's forest once drew nothing until every species' mesh existed: 10.3 s without a cache on a laptop RTX 3070, and 41.3 s until Settled ([nature-results-content.md](../plans/nature-results-content.md), [nature-results-baseline.md](../plans/nature-results-baseline.md#start-up)).
 - **Meshes are not the cost.** A tree takes 30 to 36 ms, with 12 to 16 ms of it growth ([nature-results-trees.md](../plans/nature-results-trees.md)). A 1024² twig material takes 2.1 to 2.2 s with its encode ([nature-twig-generator.md](../research/nature-twig-generator.md#5-cost-and-start-up)). So materials and Impostor bakes gate the forest.
-- **Three pools compete.** The sample starts `ForestAssets`' Generation threads (half the cores, 2 to 8), the forest streamer's planner and builders (cores less 4, 2 to 12) and the terrain's 2. All are below normal, beside the Frame workers. On 16 logical cores that is 23 background threads [calc] (risk 12 in [nature-foundation-risks.md](../plans/nature-foundation-risks.md)).
+- **Three pools competed** for the cores, with 23 background threads on 16 logical cores [calc] (risk 12 in [nature-foundation-risks.md](../plans/nature-foundation-risks.md)).
 
 ## Decisions
 
@@ -63,9 +63,8 @@ The Ladder, Stand-in, Gameplay stage and Readiness of each kind are in [progress
 
 - `Forest` makes its CPU layers and canopy at once. `ForestAssets` asks per variant and fills variant slots as meshes are made, one a Frame, each once its own output and a rung of each of its materials exist.
 - Materials are Ladders: trees first draw with 64² bark and twig maps, then swap to 1024² once the fine textures' tails, the same 64², are resident, and sharpen as their levels stream. That is the streamed Tail, so the swap needs no fade.
-- Order: in the Ground band, the plan, the Clumps, the Nodes with grass and every variant's coarse rungs and mesh, beside the Surface Chunks; in the Placement band, the other Nodes; in the Assets band, the fine maps, three at a time. The near work by its distance over the grass's reach, the far Nodes over the forest's, the Assets by their nearest instance. The streamer starts once the Clumps exist, as it places grass with each Node.
+- Order: as decided above. The near work goes by its distance over the grass's reach, the far Nodes over the forest's. The streamer starts once the Clumps exist, as it places grass with each Node.
 - The canopy's shape comes from the tree Recipes' crown radius and height.
-- The forest streamer's builders, `ForestAssets`' threads and the terrain's threads are one pool (PC1).
 - The main menu warming the forest's Recipes into the Asset Cache is PC4's.
 
 ## Tests and Scripted Runs
@@ -89,7 +88,7 @@ On the laptop, a relative before and after, cold and warm, with `--measure 0:` f
 
 **The bars count on the NativeAOT build** (maintainer, 2026-12-22): players get it, and it has no JIT warm-up. A JIT run is a development figure, good for a before and after of one change but not for meeting a bar. The NativeAOT build meets those for first trees, Visible and terrain, [cold](../plans/nature-results-startup.md#the-cold-start-in-the-nativeaot-build) and [warm](../plans/nature-results-startup.md#the-warm-start-in-the-nativeaot-build).
 
-The bars began as proposals [A]. The first slice records the missing numbers before it changes anything. The Bench adds `Material.*` at Size 64 to check the 1/256 estimate, since the twig bake's raster may not scale with texels.
+The bars began as proposals [A]. When people and animals stand after Play, and how that was measured, is in pull request #808.
 
 ## Not in scope
 
@@ -98,9 +97,7 @@ The bars began as proposals [A]. The first slice records the missing numbers bef
 
 ## Where the slices live
 
-ADR 0031 was accepted on 2026-12-18, and the slices were placed:
-
-1. **PC1, the pool and the throttle (Core, app-host):** in the Nature foundation, merged with risk 12's terrain-streaming session ([plan](../plans/nature-foundation.md), [brief](../plans/nature-foundation-sessions-content.md#pc1-one-generation-pool-and-the-throttle)).
-2. **PC2, the sample's forest arrives progressively (Rendering, sample):** in the Nature foundation after PC1 and N5d, before the Worlds phase ([brief](../plans/nature-foundation-sessions-content.md#pc2-the-samples-forest-arrives-progressively)).
+1. **PC1, the pool and the throttle,** and
+2. **PC2, the sample's forest arrives progressively:** built in the Nature foundation ([briefs](../plans/nature-foundation-sessions-content.md)).
 3. **PC3, Gameplay stages (Procedural):** colliders of trees, bushes and rocks built ([characters.md](characters.md#what-stands-on-the-ground)), skeletons not; M4, with Zones and Jolt, the first consumer of trees' colliders ([roadmap](roadmap.md#carried-over)).
-4. **PC4, ahead of time (Cook, sample):** M4, or any time after PC2 ([roadmap](roadmap.md#carried-over)). It is the cheapest cold-start win, but it hides the problem PC2 solves, so it follows PC2.
+4. **PC4, ahead of time (Cook, sample):** M4, or any time after PC2 ([roadmap](roadmap.md#carried-over)).

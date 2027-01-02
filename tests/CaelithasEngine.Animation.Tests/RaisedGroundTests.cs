@@ -57,6 +57,8 @@ public sealed class RaisedGroundTests
             }
         }
 
+        // Whoever asks for the water gets the ground's.
+        Assert.Equal(-1, new RaisedGround(new Flat()).SampleLiquid(new double3(0, 1, 0)).Level);
         Assert.True(onBlock > 100 && onGround > 20, $"Feet stood {onBlock} times on the block and {onGround} times on the ground below.");
     }
 
@@ -86,5 +88,7 @@ public sealed class RaisedGroundTests
         public void Build(NodeId node, SurfaceChunk chunk) => throw new NotSupportedException();
 
         public SurfaceSample Sample(double3 direction) => new(0, direction);
+
+        public LiquidSample SampleLiquid(double3 direction) => new(LiquidKind.Water, -1);
     }
 }

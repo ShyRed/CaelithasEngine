@@ -1,0 +1,7 @@
+{
+  "source": "quaternius-swim.glb",
+  "clips": {
+    "ahead": { "movement": "Swim_Fwd_Loop", "loop": true, "tags": ["water"] },
+    "still": { "movement": "Swim_Idle_Loop", "loop": true, "tags": ["water"] }
+  }
+}
