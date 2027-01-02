@@ -120,8 +120,8 @@ internal sealed class SampleWood : IDisposable
     public void LayCampfire(double3 ground, ISurface surface)
     {
         TakeCampfire();
-        AskMaps();
-        if (_beds.Request(new EmberBedRecipe(Wood.Derive("bed")) { Height = BedHeight }, 0, out var bed))
+        AskMaps(NearContent.Priority(HomeTower.Sample.Ahead));
+        if (_beds.Request(new EmberBedRecipe(Wood.Derive("bed")) { Height = BedHeight }, NearContent.Priority(HomeTower.Sample.Ahead), out var bed))
         {
             var (x, up, z) = Axes(ground, surface);
             _bed.Add(new Piece(bed.Key) { Kind = PieceKind.Bed, At = On(ground, surface), Turn = Turn(x, up, z, Quaternion.Identity) });
@@ -308,10 +308,12 @@ internal sealed class SampleWood : IDisposable
 
     private Piece Ask(List<Piece> pieces, in WoodRecipe recipe)
     {
-        AskMaps();
+        // A torch is in the player's hand, and the fire burns in the tower.
+        var priority = NearContent.Priority(pieces == _torch ? 0 : HomeTower.Sample.Ahead);
+        AskMaps(priority);
 
         // What failed before isn't made again, and is left out.
-        var isAsked = _pieces.Request(recipe, 0, out var request);
+        var isAsked = _pieces.Request(recipe, priority, out var request);
         var piece = new Piece(request.Key);
         if (!isAsked)
         {
@@ -323,7 +325,7 @@ internal sealed class SampleWood : IDisposable
         return piece;
     }
 
-    private void AskMaps()
+    private void AskMaps(float priority)
     {
         if (_mapRequests[0].Key == default)
         {
@@ -331,7 +333,7 @@ internal sealed class SampleWood : IDisposable
             ReadOnlySpan<MaterialRecipe> maps = [BarkMaterials.Tile(bark), WoodMaterials.SplitWood(Wood, MapSize), WoodMaterials.SawnWood(Wood, MapSize), WoodMaterials.Charred(Wood, MapSize), WoodMaterials.Cloth(Wood, MapSize), EmberBedMaterials.AshOf(Wood, MapSize), EmberBedMaterials.AshenOf(Wood, MapSize), EmberBedMaterials.Glowing(Wood, MapSize)];
             for (var i = 0; i < maps.Length; i++)
             {
-                _maps.Request(maps[i], 0, out _mapRequests[i]);
+                _maps.Request(maps[i], priority, out _mapRequests[i]);
             }
         }
     }

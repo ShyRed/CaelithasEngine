@@ -76,16 +76,17 @@ internal sealed class TowerBanner : IDisposable
         }), MaterialTextures.Codec);
         _banners = _scheduler.Add(new BannerGenerator(), new Sink<BannerRecipe, BannerBundle>((_, banner) => _cloth = banner));
         _beams = _scheduler.Add(new WoodGenerator(), new Sink<WoodRecipe, MeshBundle>((key, wood) => (_bar, _mast) = key == _barKey ? (wood, _mast) : (_bar, wood)));
+        var priority = NearContent.Priority(HomeTower.Sample.Ahead);
         ReadOnlySpan<MaterialRecipe> maps = [WoodMaterials.Cloth(recipe.Seed, MapSize), WoodMaterials.SplitWood(recipe.Seed, MapSize), WoodMaterials.SawnWood(recipe.Seed, MapSize)];
         for (var i = 0; i < maps.Length; i++)
         {
-            _maps.Request(maps[i], 0, out _asked[i]);
+            _maps.Request(maps[i], priority, out _asked[i]);
         }
 
-        _banners.Request(recipe.Cloth, 0, out _);
-        _beams.Request(recipe.Bar, 0, out var bar);
+        _banners.Request(recipe.Cloth, priority, out _);
+        _beams.Request(recipe.Bar, priority, out var bar);
         _barKey = bar.Key;
-        _beams.Request(recipe.Mast, 0, out _);
+        _beams.Request(recipe.Mast, priority, out _);
     }
 
     // Whether it hangs.

@@ -65,6 +65,28 @@ internal sealed class PersonClothes : IDisposable
     // The materials go with the renderer: they are kept for every Play.
     public void Dispose() => _scheduler.Dispose();
 
+    // Asks for all that somebody wears at once: each texture takes seconds, and who looked at them one by one would wait for all after each other.
+    public void Ask(bool isArmed)
+    {
+        Ask(_wool);
+        Ask(_leather);
+        if (isArmed)
+        {
+            Ask(_quilted);
+            Ask(_metal);
+            Ask(_wood);
+        }
+    }
+
+    private void Ask(Cloth cloth)
+    {
+        if (cloth.Key == default)
+        {
+            cloth.Key = _maps.Generator.Key(cloth.Recipe);
+            _maps.Request(cloth.Recipe, NearContent.Priority(0), out _);
+        }
+    }
+
     private Material? Of(Cloth cloth)
     {
         if (cloth.Material is not null)
@@ -72,12 +94,7 @@ internal sealed class PersonClothes : IDisposable
             return cloth.Material;
         }
 
-        if (cloth.Key == default)
-        {
-            cloth.Key = _maps.Generator.Key(cloth.Recipe);
-            _maps.Request(cloth.Recipe, NearContent.Priority(0), out _);
-        }
-
+        Ask(cloth);
         _scheduler.Integrate();
         if (cloth.Maps is { } maps)
         {

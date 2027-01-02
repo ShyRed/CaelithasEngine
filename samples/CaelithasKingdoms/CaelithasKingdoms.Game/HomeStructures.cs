@@ -30,8 +30,8 @@ internal sealed class HomeStructures : IDisposable
     // Over a sawn end's fresh colours: a log's that lay out for years.
     private static readonly float4 OldEnd = new(0.5f, 0.7f, 1.3f, 1);
 
-    // Behind what the forest needs to be seen at all.
-    private const float Priority = 0.25f;
+    // By the wall, which is the nearest of them: none is shown before the materials of all are there.
+    private static readonly float Priority = NearContent.Priority(HomeWall.Sample.Ahead);
 
     // Over the stone's maps: lime is paler and a little warmer.
     private static readonly float4 Lime = new(1.5f, 1.44f, 1.28f, 1);

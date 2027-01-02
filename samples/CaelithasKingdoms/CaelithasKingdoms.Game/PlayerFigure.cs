@@ -222,6 +222,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
             (_leap, _fall, _land) = (game.Assets.Load<ClipFile>("people/jump.leap.clip"), game.Assets.Load<ClipFile>("people/jump.fall.clip"), game.Assets.Load<ClipFile>("people/jump.land.clip"));
             var sink = new Sink(this);
             var dressed = new HumanMeshRecipe(Traveller, HumanLook.InHood);
+            clothes.Ask(isArmed: false);
             _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, NearContent.Priority(0), out _);
             _scheduler.Add(new HumanMeshGenerator(), sink).Request(dressed, NearContent.Priority(0), out _);
             _scheduler.Add(new CloakGenerator(), sink).Request(new CloakRecipe(dressed, Cloak.Traveller), NearContent.Priority(0), out _);
