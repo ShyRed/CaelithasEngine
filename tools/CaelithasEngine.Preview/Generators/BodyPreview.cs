@@ -334,6 +334,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
                 metrics.Add(new($"km{Heights[k]}MissingPercent", Math.Round(100 * all.Lost, 2)));
                 metrics.Add(new($"km{Heights[k]}FirstPercent", Math.Round(100 * counts[k].Lost, 2)));
                 metrics.Add(new($"km{Heights[k]}Gaps", all.Gaps));
+                metrics.Add(new($"km{Heights[k]}StrayPixels", all.Strays));
                 foreach (var cause in Enum.GetValues<RiverSight.Cause>())
                 {
                     metrics.Add(new($"km{Heights[k]}{cause}Percent", Math.Round(100 * all.Missing[(int)cause] / Math.Max(1, all.Length), 2)));
@@ -349,7 +350,7 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 
                 for (var at = 0; at < pixels[k].Length; at++)
                 {
-                    image.Set((k * RiverSight.Lines) + (at % RiverSight.Lines), at / RiverSight.Lines, pixels[k][at] switch { 1 => RiverColour, 2 => new(220, 30, 30), _ => new(214, 220, 200) });
+                    image.Set((k * RiverSight.Lines) + (at % RiverSight.Lines), at / RiverSight.Lines, pixels[k][at] switch { 1 or 3 => RiverColour, 2 => new(220, 30, 30), 4 => new(250, 140, 0), _ => new(214, 220, 200) });
                 }
             }
 

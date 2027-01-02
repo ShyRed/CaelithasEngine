@@ -97,7 +97,7 @@ internal sealed class RiverSight
     public ISurface Ground => _ground;
 
     /// <summary>What its far Nodes are told of their rivers.</summary>
-    public RiverLines Lines => _field.Lines!;
+    public RiverLines FarLines => _field.Lines!;
 
     /// <summary>Why a stretch isn't drawn.</summary>
     public enum Cause
@@ -121,7 +121,7 @@ internal sealed class RiverSight
     /// <summary>A view's rivers.</summary>
     public sealed class Count
     {
-        /// <summary>Metres of river that are wide enough to be drawn in full.</summary>
+        /// <summary>Metres of river that are meant to be drawn in full, by their width against a pixel and the limit for far rivers.</summary>
         public double Length { get; set; }
 
         /// <summary>By <see cref="Cause"/> how many of them aren't.</summary>
@@ -129,6 +129,9 @@ internal sealed class RiverSight
 
         /// <summary>How often a line breaks off.</summary>
         public int Gaps { get; set; }
+
+        /// <summary>Pixels that show a line where no river is near; counted only with a picture.</summary>
+        public int Strays { get; set; }
 
         /// <summary>By level how many of the metres lie in Nodes of it.</summary>
         public double[] Levels { get; } = new double[NodeId.MaxLevel + 1];
@@ -139,7 +142,7 @@ internal sealed class RiverSight
         /// <summary>Adds another view's.</summary>
         public void Add(Count other)
         {
-            (Length, Gaps) = (Length + other.Length, Gaps + other.Gaps);
+            (Length, Gaps, Strays) = (Length + other.Length, Gaps + other.Gaps, Strays + other.Strays);
             for (var k = 0; k < Missing.Length; k++)
             {
                 Missing[k] += other.Missing[k];
@@ -182,7 +185,7 @@ internal sealed class RiverSight
     /// <summary>Counts what shows straight down from a height over a place.</summary>
     /// <param name="place">A unit direction.</param>
     /// <param name="height">Metres over the Surface's radius.</param>
-    /// <param name="pixels">Gets what each pixel of a square picture shows: 1 for water, 2 for a river that is missing; null for none.</param>
+    /// <param name="pixels">Gets what each pixel of a square picture shows: 1 for water, 2 for a river that is missing, 3 for a river's line and 4 for a line where no river is; null for none.</param>
     public Count Look(double3 place, double height, byte[]? pixels = null)
     {
         var view = new View(_ground, place, height);
@@ -192,19 +195,40 @@ internal sealed class RiverSight
             view.Draw(pixels);
         }
 
+        var isBeside = pixels is null ? null : new bool[pixels.Length];
         var near = (1.5 * view.Across / _ground.Radius) + (40_000 / _ground.Radius);
         foreach (var (ends, node, cell, isSmall) in _reaches)
         {
             if ((cell - place).Length() < near)
             {
-                Follow(view, ends.Reach(node), isSmall, count, pixels);
+                Follow(view, ends.Reach(node), isSmall, count, pixels, isBeside);
+                for (var arm = isBeside is null ? 0 : ends.Rivers.ArmsOf(node); arm > 0; arm--)
+                {
+                    var side = ends.Rivers.Arm(node, arm - 1);
+                    for (var k = 0; k <= 100; k++)
+                    {
+                        if (side.At(k / 100.0) is var point && view.Sees(point.Direction))
+                        {
+                            view.Allow(isBeside!, point.Direction, (Beside * view.Pixel) + (point.Width / 2));
+                        }
+                    }
+                }
+            }
+        }
+
+        for (var at = 0; pixels is not null && at < pixels.Length; at++)
+        {
+            if (pixels[at] == 3 && !isBeside![at])
+            {
+                count.Strays++;
+                pixels[at] = 4;
             }
         }
 
         return count;
     }
 
-    private void Follow(View view, in RiverReach reach, bool isSmall, Count count, byte[]? pixels)
+    private void Follow(View view, in RiverReach reach, bool isSmall, Count count, byte[]? pixels, bool[]? isBeside)
     {
         // Two places a pixel, and some more as it winds.
         var steps = Math.Max(4, Math.Min(reach.Steps, (int)(3 * (reach.At(1).Direction - reach.At(0).Direction).Length() * _ground.Radius / view.Pixel)));
@@ -222,7 +246,13 @@ internal sealed class RiverSight
         for (var k = 0; k < steps; k++)
         {
             var (here, next, width) = (places[k], places[k + 1], RiverShape.WidthOf(reach.DischargeAt(at[k])));
-            if (width < FullLineFrom * view.Pixel || !view.Sees(here))
+            if (isBeside is not null)
+            {
+                view.Allow(isBeside, here, (Beside * view.Pixel) + (width / 2));
+                view.Allow(isBeside, course[k], (Beside * view.Pixel) + (width / 2));
+            }
+
+            if (!view.Sees(here) || FarLines.Drawn(width, view.SpacingAt(here)) < FullLineFrom * view.Pixel)
             {
                 isGap = false;
                 continue;
@@ -303,6 +333,20 @@ internal sealed class RiverSight
             pixels[((int)((0.5 - y) * Lines) * Lines) + (int)((x + 0.5) * Lines)] = 2;
         }
 
+        // What lies so many metres around a place may show a line.
+        public void Allow(bool[] isBeside, double3 place, double around)
+        {
+            var (x, y) = On(place);
+            var (column, row, most) = ((int)((x + 0.5) * Lines), (int)((0.5 - y) * Lines), (int)Math.Ceiling(around / Pixel));
+            for (var j = Math.Max(0, row - most); j <= Math.Min(Lines - 1, row + most); j++)
+            {
+                for (var i = Math.Max(0, column - most); i <= Math.Min(Lines - 1, column + most); i++)
+                {
+                    isBeside[(j * Lines) + i] |= ((i - column) * (i - column)) + ((j - row) * (j - row)) <= most * most;
+                }
+            }
+        }
+
         public void Draw(byte[] pixels)
         {
             for (var y = 0; y < Lines; y++)
@@ -316,7 +360,7 @@ internal sealed class RiverSight
                     if ((b * b) - c is > 0 and var root)
                     {
                         var place = _camera + (ray * (-b - Math.Sqrt(root)));
-                        pixels[(y * Lines) + x] = IsWater(place * (1 / place.Length()), isExact: false) ? (byte)1 : (byte)0;
+                        pixels[(y * Lines) + x] = Shown(place * (1 / place.Length()), isExact: false);
                     }
                 }
             }
@@ -336,6 +380,8 @@ internal sealed class RiverSight
         }
 
         public int LevelAt(double3 place) => NodeAt(place).Level;
+
+        public double SpacingAt(double3 place) => DetailView.Spacing(_ground.Radius, LevelAt(place));
 
         // Whether a pixel across the river is drawn.
         public bool Shows(double3 place, double3 way, double reach)
@@ -410,26 +456,29 @@ internal sealed class RiverSight
         }
 
         // water.slang's waterPrepass at a place, and the depth test where nothing is laid on the ground.
-        private bool IsWater(double3 place, bool isExact)
+        private bool IsWater(double3 place, bool isExact) => Shown(place, isExact) != 0;
+
+        // 1 for water by its depth, 3 for a line.
+        private byte Shown(double3 place, bool isExact)
         {
             var node = NodeAt(place);
             var (chunk, _) = Built(node);
             if (chunk.Liquid is null)
             {
-                return false;
+                return 0;
             }
 
             var (corners, weights) = CornersAt(node, place);
             var (a, b, c) = (SideAt(node, corners[0], isExact), SideAt(node, corners[1], isExact), SideAt(node, corners[2], isExact));
             if (Math.Min(a.Own, Math.Min(b.Own, c.Own)) < NoLiquid)
             {
-                return false;
+                return 0;
             }
 
             var (share, depth) = (Mixed(a.Share, b.Share, c.Share), Mixed(a.Depth, b.Depth, c.Depth));
             if (!(share > 0 && depth <= 0))
             {
-                return depth > 0;
+                return depth > 0 ? (byte)1 : (byte)0;
             }
 
             var origin = chunk.Points[SurfaceChunk.IndexOf(corners[0].I, corners[0].J)];
@@ -451,11 +500,11 @@ internal sealed class RiverSight
                 half = half > 0 && wide < 1 ? 0.5 * pixel * Math.Clamp((wide - NoLineBelow) / (FullLineFrom - NoLineBelow), 0, 1) : half;
                 if (half - Math.Abs(double3.Dot(across, weights)) > 0)
                 {
-                    return true;
+                    return 3;
                 }
             }
 
-            return false;
+            return 0;
 
             double Mixed(double x, double y, double z) => (x * weights.X) + (y * weights.Y) + (z * weights.Z);
 

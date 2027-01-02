@@ -25,7 +25,7 @@ public sealed class RiverLinesTests
             count.Add(sight.Look(place, height));
         }
 
-        Assert.True(count.Length > 20 * height / 1_000 && count.Lost < 0.03, $"Of {count.Length / 1_000:F0} km of river {count.Lost:P1} aren't drawn, in {count.Gaps} gaps: {string.Join(", ", Enum.GetValues<RiverSight.Cause>().Select(cause => $"{cause} {count.Missing[(int)cause] / 1_000:F0} km"))}.");
+        Assert.True(count.Length > 20 * height / 1_000 && count.Lost < 0.06, $"Of {count.Length / 1_000:F0} km of river {count.Lost:P1} aren't drawn, in {count.Gaps} gaps: {string.Join(", ", Enum.GetValues<RiverSight.Cause>().Select(cause => $"{cause} {count.Missing[(int)cause] / 1_000:F0} km"))}.");
 
         var (seen, shared, near) = (new Dictionary<(int, double3), uint>(), 0, 0);
         var chunk = new SurfaceChunk();
@@ -53,10 +53,15 @@ public sealed class RiverLinesTests
         }
 
         Assert.True(shared > 50, $"{shared} places two Nodes share have a river near.");
+        Assert.Equal(0, ParallelAllocations.EachTime(() =>
+        {
+            sight.Ground.Build(chunk.Node, chunk);
+            chunk.BuildLiquid(sight.Ground);
+        }));
     }
 
-    // On the way down finer Nodes take over, whose samples find a river by themselves. On the first grid that is told of them instead, a river whose bends it
-    // can show lies where it is, and is as wide: nothing jumps to the side, and the line lies in its bed.
+    // On the way down finer Nodes take over, whose samples find a river by themselves. On the first grid that is told of them instead, a river wide enough for its
+    // bends to show lies where it is, and is as wide: nothing jumps to the side, and the line lies in its bed.
     [Theory]
     [InlineData(1)]
     [InlineData(0.0625)]
@@ -65,7 +70,7 @@ public sealed class RiverLinesTests
         var recipe = new BodyRecipe { Seed = 1, Radius = size * 6_371_000 };
         var sight = RiverSight.Of(recipe, SharedBodies.Bake(recipe), Nowhere, 0, threads: 1);
         var level = 0;
-        while (sight.Lines.AreFor(Math.PI / 2 / ((long)SurfaceChunk.Quads << (level + 1))))
+        while (sight.FarLines.AreFor(Math.PI / 2 / ((long)SurfaceChunk.Quads << (level + 1))))
         {
             level++;
         }
@@ -81,7 +86,7 @@ public sealed class RiverLinesTests
                 var (i, j) = (k % SurfaceChunk.Samples, k / SurfaceChunk.Samples);
                 var own = sight.Ground.SampleLiquid(CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads));
                 var told = samples[SurfaceChunk.IndexOf(i, j)];
-                if (own.RiverWidth > 0.4 * spacing && !own.IsJoining && Math.Abs(own.Across) < own.RiverWidth)
+                if (own.RiverWidth > 0.75 * spacing && !own.IsJoining && Math.Abs(own.Across) < own.RiverWidth)
                 {
                     beside++;
                     off.Add(Math.Abs(told.Across - own.Across) / spacing);

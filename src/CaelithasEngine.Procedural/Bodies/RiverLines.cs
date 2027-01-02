@@ -27,12 +27,19 @@ internal sealed class RiverLines
     /// <summary>What is usual for how narrow a river may be to be drawn, as a share of the distance between a Node's points.</summary>
     /// <remarks>Rivers from twice as wide on are drawn as wide as they are, and from half as wide on they are known, so that they fade in on the next finer
     /// grid.</remarks>
-    public const double UsualLeast = 1.0 / 96;
+    public const double UsualLeast = 1.0 / 40;
 
     // In steps of the grid: how far from its edge a river is told of, over which way around its turning point it is of both kinds, how far it goes on along the
     // one it joins, and how long its straight pieces are, along its bends and along its course.
     private const double Reach = 2.2;
     private const double Both = 2;
+
+    // How near a wider river is for a sample to go by it and not by the nearest: as far as samples of one triangle may lie apart.
+    private const double Keeps = 1.4143;
+
+    // Samples of one triangle that go by two rivers, one on either side, show a line between them where they lie nearer to those together than so many times
+    // their distance: it is no steeper than a river's own then (SteepestAcross in water.slang), with some room as grids are uneven.
+    private const double Steep = 1.7;
     private const double GoesOn = 2.5;
     private const double AlongBends = 1.0 / 3;
     private const double AlongCourse = 1.0 / 1.5;
@@ -40,8 +47,9 @@ internal sealed class RiverLines
     // A side arm shows from half a step of its river's width on.
     private const double Arms = 0.5;
 
-    // The way from sample to sample against its mean, where it is shortest, and how far a place may lie to the side of a face to be on its grid.
-    private const double Shortest = 1.35;
+    // How many times as close together as usual samples lie at most, in the middle of a face's edge and a little beyond it: from the cube's faces onto the ball
+    // 0.75 times the root of 2, over 2 / pi, is 1.67. And how far a place may lie to the side of a face to be on its grid.
+    private const double Closest = 1.8;
     private const double Aside = 0.15;
 
     // So many metres from where a river turns into a side river: farther than any grid reaches.
@@ -80,6 +88,13 @@ internal sealed class RiverLines
     /// <param name="grid">As for <see cref="IHeightField"/>, in radians.</param>
     public bool AreFor(double grid) => grid * _radius > _from;
 
+    /// <summary>How wide a river is drawn by a line, in metres: as wide as it is from twice the limit on, and nothing of it is left at that.</summary>
+    /// <param name="width">How wide it is.</param>
+    /// <param name="grid">Metres between two samples that are drawn.</param>
+    public double Drawn(double width, double grid) => width * ShareOf(width, grid, _least);
+
+    private static double ShareOf(double width, double grid, double least) => Math.Clamp((width / (least * grid)) - 1, 0, 1);
+
     /// <summary>Lays a Node's rivers. Good until the same thread lays another's.</summary>
     /// <param name="node">The Node.</param>
     /// <param name="step">As <see cref="SurfaceChunk.GridStep"/>.</param>
@@ -98,6 +113,8 @@ internal sealed class RiverLines
             {
                 Take(desk, small, showsSmall);
             }
+
+            desk.DropStrays();
         }
 
         return desk;
@@ -299,6 +316,7 @@ internal sealed class RiverLines
         // Of the river in hand the nearest of it to each sample, and which samples have any.
         private readonly Near[] _near = new Near[SurfaceChunk.TileLength];
         private readonly List<int> _touched = [];
+        private readonly List<int> _dropped = [];
         private readonly double3[] _directions = new double3[SurfaceChunk.TileLength];
         private double3[] _laid = new double3[256];
         private double3[] _course = new double3[256];
@@ -311,6 +329,7 @@ internal sealed class RiverLines
         private double _half;
         private double _spacing;
         private double _least;
+        private int _river;
         private (double3 Place, double Width, double Along, bool IsSpring) _last;
         private bool _hasLast;
         private (double3 From, double3 To, double Width, double WidthTo, double Along, double AlongTo, bool IsSpring) _piece;
@@ -339,7 +358,7 @@ internal sealed class RiverLines
             _lines.AsSpan().Clear();
             _narrow.AsSpan().Clear();
             _count.AsSpan().Clear();
-            (_hasLast, _hasPiece) = (false, false);
+            (_hasLast, _hasPiece, _river) = (false, false, 0);
 
             // The cube's face as a plane, as CubeSphere has it.
             _out = CubeSphere.Direction(node.Face, 0.5, 0.5);
@@ -464,7 +483,7 @@ internal sealed class RiverLines
             }
 
             var most = (0.5 * Math.Max(width, widthTo)) + (Reach * Grid);
-            var around = most / _spacing * Shortest;
+            var around = most / _spacing * Closest;
             var (left, right) = ((int)Math.Max(-1, Math.Ceiling(Math.Min(i, i2) - around)), (int)Math.Min(SurfaceChunk.Samples, Math.Floor(Math.Max(i, i2) + around)));
             var (low, high) = ((int)Math.Max(-1, Math.Ceiling(Math.Min(j, j2) - around)), (int)Math.Min(SurfaceChunk.Samples, Math.Floor(Math.Max(j, j2) + around)));
             var way = to - from;
@@ -509,7 +528,7 @@ internal sealed class RiverLines
         {
             Put(isLast: false);
             _hasLast = false;
-            var (most, both) = (Math.Sqrt(2) * Grid, Both * Grid);
+            var (most, both) = (Keeps * Grid, Both * Grid);
             foreach (var index in _touched)
             {
                 ref var near = ref _near[index];
@@ -520,9 +539,9 @@ internal sealed class RiverLines
                     continue;
                 }
 
-                var share = IsShown ? Math.Clamp((full / (_least * Grid)) - 1, 0, 1) : 0;
+                var share = IsShown ? ShareOf(full, Grid, _least) : 0;
                 var width = share > 0 ? (full * share) - (2 * near.Past) : -4;
-                var pick = new Pick((float)(near.IsRight ? -near.Away : near.Away), (float)(width == 0 ? -4 : width), (float)full);
+                var pick = new Pick((float)(near.IsRight ? -near.Away : near.Away), (float)(width == 0 ? -4 : width), (float)full, _river);
                 if (near.Along <= both)
                 {
                     Add(index, pick, share > 0, most);
@@ -535,6 +554,66 @@ internal sealed class RiverLines
             }
 
             _touched.Clear();
+            _river++;
+        }
+
+        /// <summary>Lets samples go by no river where they would show a line between two and their own river's line doesn't reach them.</summary>
+        /// <remarks>Not on the Node's edge, where the next one's would have to do the same and each knows only its own side.</remarks>
+        internal void DropStrays()
+        {
+            var step = (int)Math.Round(Grid / _spacing);
+            for (var kind = 0; kind < Kinds; kind++)
+            {
+                for (var j = step; j < SurfaceChunk.Quads; j += step)
+                {
+                    for (var i = step; i < SurfaceChunk.Quads; i += step)
+                    {
+                        if (IsStray((kind * SurfaceChunk.TileLength) + SurfaceChunk.IndexOf(i, j), step))
+                        {
+                            _dropped.Add((kind * SurfaceChunk.TileLength) + SurfaceChunk.IndexOf(i, j));
+                        }
+                    }
+                }
+            }
+
+            foreach (var at in _dropped)
+            {
+                _lines[at] = default;
+            }
+
+            _dropped.Clear();
+        }
+
+        private bool IsStray(int at, int step)
+        {
+            ref readonly var own = ref _lines[at];
+            if (own.Width <= 0)
+            {
+                return false;
+            }
+
+            // The corners of the triangles around it: every square is cut from its lowest corner to the one across.
+            ReadOnlySpan<int> around = [step, -step, step * SurfaceChunk.Stride, -step * SurfaceChunk.Stride, step * (SurfaceChunk.Stride + 1), -step * (SurfaceChunk.Stride + 1)];
+            var isStray = false;
+            for (var k = 0; k < around.Length; k++)
+            {
+                ref readonly var other = ref _lines[at + around[k]];
+                var isAcross = own.Across > 0 != other.Across > 0;
+                if (other.River == own.River && !other.IsNone)
+                {
+                    // Its line runs between the two, or so near that it is as wide.
+                    if (isAcross || Math.Min(Math.Abs(own.Across), Math.Abs(other.Across)) < own.Width / 2)
+                    {
+                        return false;
+                    }
+                }
+                else if (other.Width > 0)
+                {
+                    isStray |= isAcross && Math.Abs(own.Across) + Math.Abs(other.Across) < Steep * Grid * (k < 4 ? 1 : Math.Sqrt(2));
+                }
+            }
+
+            return isStray;
         }
 
         // In any order the same is left.
@@ -594,8 +673,8 @@ internal sealed class RiverLines
 
         private record struct Near(bool IsThere, double Away, double Side, bool IsRight, double Width, double Past, double Along);
 
-        // Across, the width there, and the river's own, which doesn't run out at its end.
-        private readonly record struct Pick(float Across, float Width, float Full)
+        // Across, the width there, the river's own, which doesn't run out at its end, and which river it is of those laid.
+        private readonly record struct Pick(float Across, float Width, float Full, int River)
         {
             public bool IsNone => Width == 0;
 
