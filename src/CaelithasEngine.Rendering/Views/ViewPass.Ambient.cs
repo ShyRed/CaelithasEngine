@@ -41,6 +41,9 @@ internal sealed unsafe partial class ViewPass
 
     internal int ContactSteps => _contactSteps;
 
+    // GTAO's passes, for tests.
+    internal AmbientOcclusion Occlusion => _occlusion;
+
     // In Prepare: whether GTAO runs this Frame, and how many steps contact shadows take, 0 for none: none without sun
     // shadows or with the setting off.
     [HotPath]
