@@ -488,7 +488,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     }
 
     // In Prepare, after SunShadows.Prepare: the casting Nodes that came or went since last Frame, by Node, edges and
-    // terrain, each made dirty in the cached cascades where it casts (SunShadows.Invalidate), so a split, merge or
+    // terrain, each made dirty in the cached cascades where it casts (SunShadows.InvalidateGround), so a split, merge or
     // edge change redraws only its own ground. A Node's morph is pinned there, so a Node that stays never changes.
     [HotPath]
     public void InvalidateShadows(SunShadows sun)
@@ -535,12 +535,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         {
             if (b >= count || (a < _lastCount && _lastKeys[a] < _sortedKeys[b]))
             {
-                sun.Invalidate(_lastSpheres[a].Centre, _lastSpheres[a].Radius, IsFading(_lastKeys[a]));
+                sun.InvalidateGround(_lastSpheres[a].Centre, _lastSpheres[a].Radius, IsFading(_lastKeys[a]));
                 a++;
             }
             else if (a >= _lastCount || _sortedKeys[b] < _lastKeys[a])
             {
-                sun.Invalidate(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius, IsFading(_sortedKeys[b]));
+                sun.InvalidateGround(_sortedSpheres[b].Centre, _sortedSpheres[b].Radius, IsFading(_sortedKeys[b]));
                 b++;
             }
             else
