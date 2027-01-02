@@ -91,7 +91,7 @@ AMD integrated GPU (RDNA 2), Low, 1280 × 720, NativeAOT, 2027-01-02: 6236b8dd a
 | `interior`, standing | 27.1 / 28.2, 27.2 / 28.1 | 27.1 / 28.0, 27.1 / 28.2 | 0.4 / 1.4, 0.4 / 1.4 | 0.4 / 1.3, 0.4 / 1.5 |
 | `meadow`, 5 s | 19.3 / 19.6, 19.3 / 19.6 | 19.3 / 19.6, 19.3 / 19.7 | 0.2 / 0.3, 0.2 / 0.3 | 0.2 / 0.3, 0.2 / 0.3 |
 
-The fast turn has 3.2 to 3.6 ms of room at p95 at `close`, where it had 1.4 on the same day's main. Standing costs what it did. Single Frames over 33.3 ms stay, 1 to 3% in every window in the forest, turning or not.
+The fast turn has 3.2 to 3.6 ms of room at p95 at `close`, where it had 1.4 on the same day's main. Standing costs what it did. Single Frames over 33.3 ms stay, before and after alike: up to 3% of a window at `close`, turning or not, up to 2% at `interior`, and none at `meadow`.
 
 **What else was counted, and left:**
 
