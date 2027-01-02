@@ -59,8 +59,8 @@ internal sealed partial class MadeGrounds : IDisposable
     {
         (_game, _logger) = (game, game.Logging.CreateLogger("CaelithasKingdoms.MadeGrounds"));
         _scheduler = new GenerationScheduler(
-            // As WorldPatterns: a landing waits for them.
-            new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 1 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
+            // With the ground they lie on, as WorldPatterns: in a lower band they would come seconds after the player has landed on it.
+            new GenerationOptions { Band = GenerationBand.Placement, CoarseBand = GenerationBand.Ground, ScratchBytes = 1 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
         _requests = _scheduler.Add(new MaterialTextureGenerator(), new Sink(Take), MaterialTextures.Codec);
     }
 
@@ -83,8 +83,9 @@ internal sealed partial class MadeGrounds : IDisposable
             }
 
             (_size, _isPlain) = _size > 0 ? (_size, _isPlain) : (fine ? 1024 : 512, !fine);
-            _requests.Request(kind.Recipe(_size, _isPlain), 0, out var request);
-            _asked[request.Key] = kind;
+            var ground = kind.Recipe(_size, _isPlain);
+            _requests.RequestLadder([ground], 0, out _);
+            _asked[_requests.Generator.Key(ground)] = kind;
             (_since, IsAwaited) = (_game.Time.GetTimestamp(), true);
         }
     }

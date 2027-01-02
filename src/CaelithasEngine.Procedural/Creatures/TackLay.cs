@@ -33,11 +33,12 @@ internal sealed class TackLay
     private readonly List<Saddled> _saddles = [];
     private readonly List<Rope> _ropes = [];
 
-    public TackLay(TackPlan tack, TackWearer wearer, bool hasHair)
+    public TackLay(TackPlan tack, TackWearer wearer, bool hasHair, in GenContext context)
     {
         (_tack, _on, _hasHair) = (tack, wearer, hasHair);
         foreach (var strap in tack.Straps)
         {
+            context.PausePoint();
             _straps.Add(Way(strap));
         }
 
@@ -45,7 +46,7 @@ internal sealed class TackLay
         {
             var saddle = plan.Fitted();
             var down = Math.Max(Math.Max(saddle.Pad?.Down ?? 0, saddle.Flaps?.Down ?? 0), Math.Max((saddle.Boards?.Aside + saddle.Boards?.Width) ?? 0, (saddle.Seat?.Width / 2) ?? 0));
-            var back = new Back(this, saddle, (saddle.Length / 2) + (saddle.Pad?.Over ?? 0) + 0.01f, down);
+            var back = new Back(this, saddle, (saddle.Length / 2) + (saddle.Pad?.Over ?? 0) + 0.01f, down, context);
             var bone = Holder(back.Skin(0, back.Middle).At);
             _saddles.Add(new Saddled(saddle, back, bone, BoneWeights.On(bone), saddle.Seat is null ? -1 : _saddles.Count(static one => one.Plan.Seat is not null)));
         }
@@ -867,12 +868,13 @@ internal sealed class TackLay
         private readonly float _each;
         private readonly float _step;
 
-        public Back(TackLay lay, TackSaddle saddle, float half, float down)
+        public Back(TackLay lay, TackSaddle saddle, float half, float down, in GenContext context)
         {
             Middle = lay._on.At(saddle.Middle).Z;
             (_from, _each, _step) = (Middle - half, 2 * half / Slices, (down + 0.02f) / Rows);
             for (var s = 0; s <= Slices; s++)
             {
+                context.PausePoint();
                 var (inside, raw) = (lay.Inside(saddle.Middle.Part, _from + (s * _each)), new List<Vector3>());
                 var length = 0f;
                 for (var k = 0; k <= 90 && length < down + 0.05f; k++)

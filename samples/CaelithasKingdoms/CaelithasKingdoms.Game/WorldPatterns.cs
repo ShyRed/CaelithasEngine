@@ -20,7 +20,7 @@ internal sealed partial class WorldPatterns : IDisposable
 
     private readonly GenerationScheduler _scheduler;
     private readonly GeneratorRequests<GroundPatternRecipe, GroundPatterns> _requests;
-    private readonly GenerationRequest _request;
+    private readonly UInt128 _key;
     private readonly ILogger _logger;
     private readonly long _since;
     private (Texture Texture, double Metres)? _made;
@@ -29,10 +29,13 @@ internal sealed partial class WorldPatterns : IDisposable
     {
         (_game, _since, _logger) = (game, game.Time.GetTimestamp(), game.Logging.CreateLogger("CaelithasKingdoms.WorldPatterns"));
         _scheduler = new GenerationScheduler(
-            // Beside the forest's fine maps: a trip away waits for it, and behind all else it would give way to them.
-            new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 1 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
+            // With the ground it is for: a trip away waits for it, and in a lower band it would give way to all of the home's. As a Ladder's only rung, so that
+            // it never takes the threads kept for Surface Chunks.
+            new GenerationOptions { Band = GenerationBand.Placement, CoarseBand = GenerationBand.Ground, ScratchBytes = 1 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
         _requests = _scheduler.Add(new GroundPatternGenerator(), new Sink(patterns => _made = (game.Rendering.CreateTexture(patterns.Texture), patterns.Metres)), GroundPatterns.Codec);
-        _requests.Request(new GroundPatternRecipe(Seed.From(42)), 0, out _request);
+        var recipe = new GroundPatternRecipe(Seed.From(42));
+        _key = _requests.Generator.Key(recipe);
+        _requests.RequestLadder([recipe], 0, out _);
     }
 
     // Whether it is worth waiting for: not once it is there, has failed or took too long. If it comes later still, it is drawn from then on.
@@ -53,10 +56,10 @@ internal sealed partial class WorldPatterns : IDisposable
             return true;
         }
 
-        if (IsAwaited && (_requests.HasFailed(_request.Key) || _game.Time.GetElapsedTime(_since) > Longest))
+        if (IsAwaited && (_requests.HasFailed(_key) || _game.Time.GetElapsedTime(_since) > Longest))
         {
             IsAwaited = false;
-            LogPlain(_logger, _requests.HasFailed(_request.Key));
+            LogPlain(_logger, _requests.HasFailed(_key));
         }
 
         return false;

@@ -57,7 +57,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
     {
         var body = HumanBody.Of(recipe.Human);
         context.PausePoint();
-        var figure = new HumanFigure(body, recipe.Look, recipe.Human.Seed);
+        var figure = new HumanFigure(body, recipe.Look, recipe.Human.Seed, context);
         context.PausePoint();
         var whole = MeshDraft.Take(context.Scratch, figure.Vertices.Count + Spare, figure.Indices.Count);
         foreach (var (at, normal, colour, weights, isHidden) in figure.Vertices)

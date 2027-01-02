@@ -110,7 +110,8 @@ internal sealed class GenerationPausePoint : Benchmark
         var spinner = default(SpinWait);
         while (_scheduler!.Integrate() == 0)
         {
-            spinner.SpinOnce();
+            // Never asleep: Windows' timer step would be most of what is measured.
+            spinner.SpinOnce(sleep1Threshold: -1);
         }
     }
 
