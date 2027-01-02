@@ -1,6 +1,6 @@
 # Tack
 
-Status: built (piece 6 of [m4-horse.md](../plans/m4-horse.md), M4 slice B9) · Packages: `CaelithasEngine.Procedural` (`Creatures/`: `TackPlan`, `TackGenerator`), `CaelithasEngine.Animation` (`ChainPlan.Of`, `Seat.Of`) · Research: [horse-and-riding.md](../research/horse-and-riding.md#6-saddle-bridle-reins-2027-01-01)
+Status: built (piece 6 of [m4-horse.md](../plans/m4-horse.md), M4 slice B9) · Packages: `CaelithasEngine.Procedural` (`Creatures/`: `TackPlan`, `TackGenerator`), `CaelithasEngine.Animation` (`ChainPlan.Of`, `Seat.Of`) · Research: [horse-and-riding.md](../research/riding.md#2-saddle-bridle-reins-2027-01-01)
 
 **Tack** is what a body wears to be ridden, led or loaded: saddle, bridle, reins, a pack, a halter. A `TackPlan` says what there is and where it lies, and a Generator lays it on the body's own skin. It knows no horse: a goat's light saddle and a dragon's for two are the same building blocks with other numbers.
 

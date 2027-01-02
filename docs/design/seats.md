@@ -1,6 +1,6 @@
 # Seats
 
-Status: built (piece 5 of [m4-horse.md](../plans/m4-horse.md#the-seat), M4 slice B9) · Package: `CaelithasEngine.Animation` · Code: `Seat`, `Seated`, `Rider` · Part of [animation.md](animation.md) · Research: [sitting-down.md](../research/sitting-down.md)
+Status: built (piece 5 of [m4-horse.md](../plans/m4-horse.md#the-seat), M4 slice B9) · Package: `CaelithasEngine.Animation` · Code: `Seat`, `Seated`, `SeatWalk`, `Rider` · Part of [animation.md](animation.md) · Research: [sitting-down.md](../research/sitting-down.md)
 
 How a body sits down on something, sits there and gets up again: a bench by a fire, a chair, a boat's thwart, a horse's back. A **Seat** is data: a place on a thing or on a bone of another body. `Seated` puts one body on it.
 
@@ -29,7 +29,7 @@ A saddle's Seat comes out of its [Tack](tack.md), with the way onto it from eith
 | On the seat | The hips are where the seat is in that very Frame; only how it tips comes with a share and a delay for each axis | Hips that lag hover over a horse's back |
 | The back | Takes up what the pelvis tips: a third of it is left at the chest and nothing at the head | Riders' heads are the calmest part of them |
 | Hands | On the thighs; or on what the Seat names, such as reins; or by the Seat's own clip of back and arms | |
-| Off | `GetUp` asks the game for each exit whether there is room, the one they came by first. None: false, and they stay | Nobody gets up into a wall |
+| Off | `GetUp` asks the game for each exit whether there is room, the one they came by first. None: false, and they stay. A game that would rather have them come down a little farther away asks `PhysicsScene.RoomNear`, and tells the `Rider` where (`EndAt`) | Nobody gets up into a wall, and nobody is held on a back by a stone below the stirrup |
 | A change of mind | Half way down `GetUp` turns back, and `SitDown` half way up: from where the hips are, and the speed they have dies out over half a second | Waiting until the way is over feels stuck; turned at once, hips would jerk |
 | The seat is gone | `Release`: from how they were, and as fast as they moved, into the poses the game gives from then on, of who stands or falls | A bench may be taken away, a horse may throw its rider |
 | What the hands carry | Wins: a layer or a `Reach` that holds a torch or a spear goes on after `Seated`. The other hand lies on its thigh | The Seat needs to know nothing of what is carried |
@@ -39,7 +39,7 @@ A saddle's Seat comes out of its [Tack](tack.md), with the way onto it from eith
 
 Who sits astride gets a leg over what is behind the seat. A `SeatExit` with an `Over` says so: how high and how wide the back is, and what the hands hold meanwhile. `Seat.Of(tack)` fills it in for both sides, the left first, as the Tack Generator measured it on skin and saddle. A machine's or a boat's is typed in.
 
-The near foot goes where it will be on the seat, such as its iron, and the hands to mane and pommel. The hips spring up beside the back until that leg is straight, the other leg swings over, and they come down. Off is the same way back.
+The near foot goes where it will be on the seat, such as its iron, and the hands to mane and pommel. The hips spring up beside the back until that leg is straight. The other leg comes over with its knee first, bent by nearly a right angle, the shank folded after it; the shank unfolds over the croup, the foot last; and the leg slides down the far side as they sit. Its foot then feels for its iron. Off is the same way back.
 
 | Topic | Decision | Why |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ The gait at the exit, `RestMovements`, what the seat is on (a horse's whole pose
 
 ## Numbers
 
-A game sets them on `Seat` and `SeatMoves`; lengths go with the body's size. Down 1.9 s and up 1.8 s; lean 34 degrees down and 43 up on a seat as high as the knees, up to 11 more on a lower one; pelvis back by 17, chest ahead by 11 [measured on people](../research/sitting-down.md#what-follows-for-the-seat). Set by eye: the hips' joints are 9 cm over the seat, hands lie at 0.72 of the thigh, the head goes along with 0.3 of the lean. Over a back 3.2 s up and 2.8 s down, by eye too: no measured times were found ([order and sources](../research/horse-and-riding.md#7-getting-on-and-hands-that-follow-2027-01-01)).
+A game sets them on `Seat` and `SeatMoves`; lengths go with the body's size. Down 1.9 s and up 1.8 s; lean 34 degrees down and 43 up on a seat as high as the knees, up to 11 more on a lower one; pelvis back by 17, chest ahead by 11 [measured on people](../research/sitting-down.md#what-follows-for-the-seat). Set by eye: the hips' joints are 9 cm over the seat, hands lie at 0.72 of the thigh, the head goes along with 0.3 of the lean. Over a back, `SeatClimb`: 0.75 s until the foot is in its iron, 0.65 to spring up, 0.5 for the leg over the back, 0.35 down, 0.8 for the other foot, and how far the knee bends; read off [a film of riders](../research/riding.md#3-getting-on-and-hands-that-follow-2027-01-01). Off in 2.8 s, by eye.
 
 ## Tests
 
@@ -89,5 +89,5 @@ A seat that heaves as at a trot, at 30 and at 240 Frames a second: the head stay
 - **Nobody rises to the trot:** they sit it out. In a gallop one would stand in the irons; neither is built.
 - **What hangs on a body** lies on a seat only where the game says so, by [things beside the body](swinging-chains.md#things-beside-the-body).
 - **A seat much higher than the hips** is hopped onto: the feet leave the ground before the hips are up, and nothing pushes.
-- **Nobody walks there by themselves.** `Stand` says where to.
+- **`SeatWalk` takes somebody there,** to the nearest exit they can get on by: it says which way to go and to face, and sits them down once they stand still. It goes straight and round nothing, and gives up after 5 s.
 - **Not replicated.** Which Seat, which exit and when it began say it all; a game sends those, and calls `Put` for who is late.

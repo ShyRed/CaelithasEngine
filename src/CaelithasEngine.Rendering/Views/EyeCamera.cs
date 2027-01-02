@@ -73,6 +73,10 @@ public sealed class EyeCamera
     private double _lag;
     private LookSettings _look = new();
 
+    // How long nobody has turned it, in seconds, and how fast it comes round by itself, in radians a second.
+    private double _untouched;
+    private double _comes;
+
     /// <summary>Eyes above some feet.</summary>
     /// <param name="feet">Where the body stands.</param>
     /// <param name="up">The way up there; any length.</param>
@@ -161,6 +165,7 @@ public sealed class EyeCamera
         var byStick = stick.Y * _look.PitchDegreesPerSecond * seconds * (_look.IsStickInverted ? -1 : 1);
         if (double.IsFinite(right + byMouse + byStick))
         {
+            _untouched = right == 0 && byMouse == 0 && byStick == 0 ? _untouched + Math.Max(seconds, 0) : 0;
             Turn(right * Degree, (byMouse + byStick) * Degree);
         }
     }
@@ -172,6 +177,36 @@ public sealed class EyeCamera
         var (sin, cos) = Math.SinCos(right);
         Heading = double3.Normalize((Heading * cos) + (double3.Cross(Heading, Up) * sin));
         Pitch = _pitch + up;
+    }
+
+    /// <summary>Comes round softly to face a way, such as where a horse goes that one rides, once nobody has turned it for a while (<see cref="LookBy"/>). Call it each Frame; it does nothing for somebody who looks elsewhere.</summary>
+    /// <param name="heading">The way, along the ground or not, of any length.</param>
+    /// <param name="seconds">The Frame's time.</param>
+    /// <param name="after">How long it waits after mouse or stick turned it, in seconds; infinite for it to stay as it is.</param>
+    /// <param name="takes">How long it takes for most of the way, in seconds.</param>
+    /// <exception cref="ArgumentOutOfRangeException">A time is below 0 or no number, the Frame's or what it takes isn't finite, or it takes none.</exception>
+    [HotPath]
+    public void ComeRound(double3 heading, double seconds, double after = 1.5, double takes = 0.8)
+    {
+        if (!(seconds >= 0 && after >= 0 && takes > 0 && double.IsFinite(seconds + takes)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Coming round takes finite times of 0 seconds or more.");
+        }
+
+        var goal = 0.0;
+        var along = heading - (Up * double3.Dot(heading, Up));
+        if (_untouched >= after && along.Length() > 1e-6)
+        {
+            goal = Math.Atan2(double3.Dot(along, double3.Cross(Heading, Up)), double3.Dot(along, Heading));
+        }
+
+        // A spring that doesn't swing past, worked out exactly, so that it is the same at any rate of Frames. While it waits it comes to rest.
+        var pull = 3 / takes;
+        var left = Math.Exp(-pull * seconds);
+        var sum = -_comes + (pull * goal);
+        var stays = (goal + (sum * seconds)) * left;
+        _comes = ((pull * (goal + (sum * seconds))) - sum) * left;
+        Turn(goal - stays, 0);
     }
 
     /// <summary>The direction to walk in for a move seen from the eyes, along the ground: at most of length 1.</summary>
