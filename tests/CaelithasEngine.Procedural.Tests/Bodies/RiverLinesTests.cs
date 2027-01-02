@@ -58,6 +58,15 @@ public sealed class RiverLinesTests
             sight.Ground.Build(chunk.Node, chunk);
             chunk.BuildLiquid(sight.Ground);
         }));
+
+        // A game may turn them off (BodyList.LeastFarRiver).
+        var none = new RiverLines(sight.Field, sight.Field.Large!, recipe.Radius, double.PositiveInfinity).Lay(chunk.Node, 1, null, showsSmall: false);
+        for (var k = 0; k < SurfaceChunk.TileLength; k++)
+        {
+            var water = RiverWater.None;
+            none.Tell(k, 0, ref water);
+            Assert.Equal(RiverWater.None, water);
+        }
     }
 
     // On the way down finer Nodes take over, whose samples find a river by themselves. On the first grid that is told of them instead, a river wide enough for its

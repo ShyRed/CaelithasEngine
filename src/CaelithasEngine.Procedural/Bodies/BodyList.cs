@@ -85,15 +85,18 @@ public sealed class BodyList : IReadOnlyList<Body>, IDisposable
     } = ClientMemory;
 
     /// <summary>How narrow a river may be to be drawn from far above, as a share of the distance between the points of the ground drawn there: fewer and only
-    /// wide ones the higher it is. For bodies whose rivers aren't laid out yet. Nothing that is stood on or swum in changes by it.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">Not above 0, or above 1.</exception>
+    /// wide ones the higher it is, and none of those a grid is too coarse for at infinity. For bodies whose rivers aren't laid out yet. Nothing that is stood on or swum in changes by it.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Not above 0.</exception>
     public double LeastFarRiver
     {
         get => _regions.LeastFarRiver;
         set
         {
-            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, 1);
+            if (!(value > 0))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Expected a share above 0, such as 1.0 / 24.");
+            }
+
             _regions.LeastFarRiver = value;
         }
     }

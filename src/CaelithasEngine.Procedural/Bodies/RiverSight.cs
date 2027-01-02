@@ -98,6 +98,9 @@ internal sealed class RiverSight
     /// <summary>What is drawn.</summary>
     public ISurface Ground => _ground;
 
+    /// <summary>Its rivers in the ground.</summary>
+    public RiverField Field => _field;
+
     /// <summary>What its far Nodes are told of their rivers.</summary>
     public RiverLines FarLines => _lines;
 
