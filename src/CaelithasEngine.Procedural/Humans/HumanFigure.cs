@@ -45,7 +45,7 @@ internal sealed class HumanFigure
     private readonly HelmForm? _helm;
     private readonly Vector3 _helmAt;
 
-    public HumanFigure(HumanBody body, HumanLook look, Seed seed)
+    public HumanFigure(HumanBody body, HumanLook look, Seed seed, in GenContext context)
     {
         ArgumentNullException.ThrowIfNull(look);
         (_body, _look) = (body, look);
@@ -62,7 +62,7 @@ internal sealed class HumanFigure
             (_helm, _helmAt) = (new HelmForm(helm), ((_joints[HumanBones.Index(HumanoidBones.LeftEye)] + _joints[HumanBones.Index(HumanoidBones.RightEye)]) / 2) - new Vector3(0, 0, helm.Eyes));
         }
 
-        AddBody();
+        AddBody(context);
         FirstEye = Indices.Count;
         AddEye(HumanPart.LeftEye, HumanoidBones.LeftEye);
         AddEye(HumanPart.RightEye, HumanoidBones.RightEye);
@@ -161,7 +161,7 @@ internal sealed class HumanFigure
         return most;
     }
 
-    private void AddBody()
+    private void AddBody(in GenContext context)
     {
         TightGarment[] worn = [Garment.Underwear, .. _look.Wears.OfType<TightGarment>()];
         Materials = [HumanMeshGenerator.Leather, HumanMeshGenerator.Leather, .. worn.Select(static garment => garment.Material)];
@@ -188,10 +188,11 @@ internal sealed class HumanFigure
         var bones = Enumerable.Range(0, count).Select(Heaviest).ToArray();
         for (var i = 0; i < worn.Length; i++)
         {
+            context.PausePoint();
             var (garment, layer) = (worn[i], FirstWorn + i);
             garment.Check();
             var covers = CoversOf(garment, count);
-            var normals = surface.Bridge(covers, garment.Bridging, bones);
+            var normals = surface.Bridge(covers, garment.Bridging, bones, context);
             var places = new Vector3[count];
             for (var point = 0; point < count; point++)
             {
@@ -218,11 +219,17 @@ internal sealed class HumanFigure
             var form = new GarmentForm([.. surface.At], [.. Enumerable.Range(0, count).Select(HangsOn)], new BoneNames([.. HumanBones.All.Select(static bone => bone.Name)]), [.. _joints]);
             foreach (var garment in _look.Wears.OfType<LooseGarment>())
             {
-                Loose.Add(new GarmentTailor(garment, form, _seed.At((ulong)Loose.Count), garment.IsOuter ? [.. Loose] : []));
+                context.PausePoint();
+                Loose.Add(new GarmentTailor(context, garment, form, _seed.At((ulong)Loose.Count), garment.IsOuter ? [.. Loose] : []));
             }
 
             for (var point = 0; point < count; point++)
             {
+                if (point % 256 == 0)
+                {
+                    context.PausePoint();
+                }
+
                 skin.Extra(point)[Hidden] = Loose.Exists(tailor => tailor.Hides(point)) ? 1 : 0;
             }
         }
@@ -232,7 +239,9 @@ internal sealed class HumanFigure
             skin.Extra(point)[Hidden] = IsUnderHelm(surface.At[point]) ? 1 : skin.Extra(point)[Hidden];
         }
 
+        context.PausePoint();
         skin.Build();
+        context.PausePoint();
         Add(skin, vertex => vertex.Layer switch
         {
             0 => _look.Skin * (1 + (0.06f * Mottle(vertex))),
@@ -406,7 +415,7 @@ internal sealed class HumanFigure
         // what is around, and that is let out again as far as anything around stands out of it. So what was there is inside.
         // Returns which way each point faces: evened out alike, as the small faces in a hollow that was drawn together face anywhere.
         // bones: the one that carries most of each point. What lies between two limbs is no hollow, and neither evens out the other.
-        public Vector3[] Bridge(float[] covers, float width, int[] bones)
+        public Vector3[] Bridge(float[] covers, float width, int[] bones, in GenContext context)
         {
             _hollows = [];
             if (width == 0)
@@ -415,13 +424,13 @@ internal sealed class HumanFigure
             }
 
             var inside = Enumerable.Range(0, covers.Length).Where(point => covers[point] > Outside && _beside[point].Length > 0).ToArray();
-            _hollows = Hollows(inside, width, bones, Areas());
+            _hollows = Hollows(inside, width, bones, Areas(), context);
             Settle(_at);
 
             // Points lie closer at a mouth than on a back, so each counts by how much of the surface is its own.
             var normals = Normals();
             var area = Areas();
-            var near = Near(inside, width, bones);
+            var near = Near(inside, width, bones, context);
             for (var i = 0; i < inside.Length; i++)
             {
                 for (var k = 0; k < near[i].Length; k++)
@@ -487,13 +496,18 @@ internal sealed class HumanFigure
         }
 
         // For each of these points those no farther than this on the same bone or the next one, itself among them, and how much each counts: less the farther it is.
-        private (int Index, float Share)[][] Near(int[] inside, float width, int[] bones)
+        private (int Index, float Share)[][] Near(int[] inside, float width, int[] bones, in GenContext context)
         {
             var near = new (int Index, float Share)[inside.Length][];
             var parents = HumanBones.All.Select(static bone => HumanBones.Index(bone.Parent)).ToArray();
             var found = new List<(int, float)>();
             for (var i = 0; i < inside.Length; i++)
             {
+                if (i % 64 == 0)
+                {
+                    context.PausePoint();
+                }
+
                 found.Clear();
                 var (at, bone) = (_at[inside[i]], bones[inside[i]]);
                 for (var j = 0; j < inside.Length; j++)
@@ -535,7 +549,7 @@ internal sealed class HumanFigure
         }
 
         // Which points look at another part of the skin nearer than this, on the same bone or the next one.
-        private int[] Hollows(int[] inside, float width, int[] bones, float[] area)
+        private int[] Hollows(int[] inside, float width, int[] bones, float[] area, in GenContext context)
         {
             var isHollow = new bool[_at.Length];
             var isInside = new bool[_at.Length];
@@ -548,8 +562,14 @@ internal sealed class HumanFigure
             var normals = Normals();
             var facing = Triangles.Where(t => isInside[t.A] && isInside[t.B] && isInside[t.C])
                 .Select(t => (t, Bone: bones[t.A], Middle: (_at[t.A] + _at[t.B] + _at[t.C]) / 3)).Select(t => (t.t, t.Bone, t.Middle, Reach: Vector3.Distance(t.Middle, _at[t.t.A]) + width + Clear)).ToArray();
-            foreach (var point in inside)
+            for (var i = 0; i < inside.Length; i++)
             {
+                if (i % 64 == 0)
+                {
+                    context.PausePoint();
+                }
+
+                var point = inside[i];
                 var way = normals[point];
                 var from = _at[point] + (way * Clear);
                 foreach (var (t, bone, middle, reach) in facing)

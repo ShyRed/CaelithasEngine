@@ -54,7 +54,7 @@ internal sealed class StoneRock
     {
         context.ThrowIfCancelled();
         scratch.Reset();
-        return new StoneRock(new RockGenerator().Generate(recipe with { Details = new DetailBudgets(300, 130, 56, 24) }, new GenContext(scratch, context.Cancellation)));
+        return new StoneRock(new RockGenerator().Generate(recipe with { Details = new DetailBudgets(300, 130, 56, 24) }, context.With(scratch)));
     }
 
     /// <summary>Lays the rock into a place at one of its levels, without the triangles that lie deeper than <paramref name="hidden"/>.</summary>

@@ -82,9 +82,9 @@ public sealed class GroundPatternGenerator : Generator<GroundPatternRecipe, Grou
         context.ThrowIfCancelled();
 
         // Between blocks, large ones and small ones in them, as rock breaks along joints. None runs far, as a noise opens and closes them.
-        var cracks = Cracks(recipe, "cracks", 12, 0.4f);
+        var cracks = Cracks(recipe, "cracks", 12, 0.4f, context);
         context.ThrowIfCancelled();
-        var small = Cracks(recipe, "small-cracks", 4, 0.22f);
+        var small = Cracks(recipe, "small-cracks", 4, 0.22f, context);
         context.ThrowIfCancelled();
         for (var t = 0; t < texels; t++)
         {
@@ -92,7 +92,7 @@ public sealed class GroundPatternGenerator : Generator<GroundPatternRecipe, Grou
         }
 
         // Growth is lowest where plants stand first: in patches, in cracks, and on each crown, so that what is left of a patch that thins out is whole bushes.
-        var growth = Standard(Waves(recipe, "growth", 48, 1.5, Frayed));
+        var growth = Standard(Waves(recipe, "growth", 48, 1.5, Frayed, context));
         var tall = Standard((float[])crowns.Clone());
         for (var t = 0; t < texels; t++)
         {
@@ -101,7 +101,7 @@ public sealed class GroundPatternGenerator : Generator<GroundPatternRecipe, Grou
 
         SpreadEvenly(growth);
         context.ThrowIfCancelled();
-        var streaks = Standard(Waves(recipe, "streaks", 40, 0.6, 0.76f));
+        var streaks = Standard(Waves(recipe, "streaks", 40, 0.6, 0.76f, context));
         var texture = new float[texels * 4];
         for (var t = 0; t < texels; t++)
         {
@@ -117,12 +117,13 @@ public sealed class GroundPatternGenerator : Generator<GroundPatternRecipe, Grou
     }
 
     // Noise with waves from some metres down to others, each half as long as the one before and so much weaker.
-    private static float[] Waves(in GroundPatternRecipe recipe, string name, double from, double to, float weaker)
+    private static float[] Waves(in GroundPatternRecipe recipe, string name, double from, double to, float weaker, in GenContext context)
     {
         var sum = new float[recipe.Size * recipe.Size];
         var (seed, share) = (recipe.Seed.Derive(name), 1f);
         for (var wave = from; wave >= to * 0.99; wave /= 2, share *= weaker)
         {
+            context.PausePoint();
             var cells = (uint)Math.Max(1, Math.Round(recipe.Metres / wave));
             var key = NoiseKey.From(seed.At((ulong)cells));
             var scale = cells / (float)recipe.Size;
@@ -137,16 +138,21 @@ public sealed class GroundPatternGenerator : Generator<GroundPatternRecipe, Grou
     }
 
     // 1 on the borders of blocks so many metres wide, down to 0 so many beside them. A border lies half way between the middles of two blocks.
-    private static float[] Cracks(in GroundPatternRecipe recipe, string name, double block, float width)
+    private static float[] Cracks(in GroundPatternRecipe recipe, string name, double block, float width, in GenContext context)
     {
         var size = recipe.Size;
         var cells = (int)Math.Max(4, Math.Round(recipe.Metres / block));
         var borders = new CellBorders(recipe.Seed.Derive(name), cells);
         var metres = recipe.Metres / cells;
-        var open = Standard(Waves(recipe, name + "-open", 20, 5, Frayed));
-        var bent = Standard(Waves(recipe, name + "-bent", 6, 1.5, Frayed));
+        var open = Standard(Waves(recipe, name + "-open", 20, 5, Frayed, context));
+        var bent = Standard(Waves(recipe, name + "-bent", 6, 1.5, Frayed, context));
         for (var t = 0; t < open.Length; t++)
         {
+            if (t % size == 0)
+            {
+                context.PausePoint();
+            }
+
             var bend = 0.05 * bent[t];
             var (x, y) = ((((t % size) + 0.5) * cells / size) + bend, (((t / size) + 0.5) * cells / size) - bend);
             var beside = borders.DistanceAt(x, y) * metres;
