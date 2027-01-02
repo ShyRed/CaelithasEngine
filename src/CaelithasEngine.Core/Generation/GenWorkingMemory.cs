@@ -5,16 +5,47 @@ using System.Runtime.InteropServices;
 
 namespace CaelithasEngine.Core.Generation;
 
-/// <summary>Blocks for <see cref="GenContext.Rent{T}"/>, kept between runs so that a Bake's working arrays don't become
-/// garbage: they are large enough that collecting them stops the game.</summary>
-/// <remarks>Any thread. Keeps at most <paramref name="mostKept"/> bytes and lets the blocks go that lay unused longest.</remarks>
-internal sealed class GenBlockPool(long mostKept)
+/// <summary>The blocks a <see cref="GenerationPool"/> lends its runs, for <see cref="GenContext.Rent{T}"/> and for their
+/// <see cref="GenScratch"/>, kept between runs so that working memory doesn't become garbage: it is large enough that
+/// collecting it stops the game.</summary>
+/// <remarks>
+/// Any thread. A block belongs to the run that took it until that ends, also while it sleeps, and to this pool otherwise. It keeps at most
+/// <see cref="MostKept"/> bytes and lets the blocks go that lay unused longest, and every block that lay unused for 5 to 10 seconds. Let go means that
+/// nothing holds it: the next full collection frees it.
+/// </remarks>
+internal sealed class GenBlockPool : IDisposable
 {
+    /// <summary>A Bake's largest stage works with about 33 MB and a person's mesh with 59 MB, so these fit side by side.</summary>
+    internal const long MostKept = 128L << 20;
+
+    private static readonly TimeSpan Period = TimeSpan.FromSeconds(5);
+
     private readonly Lock _gate = new();
 
-    // Longest unused first. A chain of stages asks for few sizes, so the list stays short.
-    private readonly List<byte[]> _free = [];
+    // Longest unused first, each with the period it came back in. A chain of stages asks for few sizes, so the list stays short.
+    private readonly List<(byte[] Bytes, int Since)> _free = [];
+    private readonly ITimer _timer;
+    private int _period;
+    private bool _isTimed;
+    private bool _isDisposed;
     private long _kept;
+
+    public GenBlockPool(TimeProvider time) => _timer = time.CreateTimer(static pool => ((GenBlockPool)pool!).EndPeriod(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+
+    /// <summary>The bytes that lie here unused.</summary>
+    internal long KeptBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _kept;
+            }
+        }
+    }
+
+    /// <summary>A new block. Pinned, as a <see cref="GenScratch"/> aligns what it hands out.</summary>
+    public static byte[] New(int bytes) => GC.AllocateUninitializedArray<byte>(bytes, pinned: true);
 
     /// <summary>A block of at least this many bytes, with whatever its last user left in it.</summary>
     public byte[] Take(int bytes)
@@ -25,7 +56,8 @@ internal sealed class GenBlockPool(long mostKept)
             for (var i = _free.Count - 1; i >= 0; i--)
             {
                 // Not one more than twice as large: a small ask would keep a large block from who needs it.
-                if (_free[i].Length >= bytes && _free[i].Length / 2 <= bytes && (best < 0 || _free[i].Length < _free[best].Length))
+                var length = _free[i].Bytes.Length;
+                if (length >= bytes && length / 2 <= bytes && (best < 0 || length < _free[best].Bytes.Length))
                 {
                     best = i;
                 }
@@ -33,27 +65,69 @@ internal sealed class GenBlockPool(long mostKept)
 
             if (best >= 0)
             {
-                var block = _free[best];
+                var block = _free[best].Bytes;
                 _free.RemoveAt(best);
                 _kept -= block.Length;
                 return block;
             }
         }
 
-        return GC.AllocateUninitializedArray<byte>(bytes);
+        return New(bytes);
     }
 
     public void Give(byte[] block)
     {
         lock (_gate)
         {
-            _free.Add(block);
-            _kept += block.Length;
-            while (_kept > mostKept)
+            if (_isDisposed)
             {
-                _kept -= _free[0].Length;
-                _free.RemoveAt(0);
+                return;
             }
+
+            _free.Add((block, _period));
+            _kept += block.Length;
+            while (_kept > MostKept)
+            {
+                DropOldest();
+            }
+
+            if (!_isTimed && _free.Count > 0)
+            {
+                _isTimed = _timer.Change(Period, Timeout.InfiniteTimeSpan);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _isDisposed = true;
+            _free.Clear();
+            _kept = 0;
+        }
+
+        _timer.Dispose();
+    }
+
+    private void DropOldest()
+    {
+        _kept -= _free[0].Bytes.Length;
+        _free.RemoveAt(0);
+    }
+
+    // What lay here for the whole of the period goes. By periods and not by the clock, which may stand still while a run steps it.
+    private void EndPeriod()
+    {
+        lock (_gate)
+        {
+            while (_free.Count > 0 && _free[0].Since < _period)
+            {
+                DropOldest();
+            }
+
+            _period++;
+            _isTimed = !_isDisposed && _free.Count > 0 && _timer.Change(Period, Timeout.InfiniteTimeSpan);
         }
     }
 }
