@@ -45,6 +45,7 @@ internal sealed class TravellerMoves
     private const double GlidesFrom = 1.5;
     private const double StandsAfter = 0.25;
     private const double StandsBelow = 0.25;
+    private const double HeldAfter = 0.6;
 
     // How steep a rock is at most that they slide down with their feet on it, by how far it faces up: 72 degrees. What is steeper is a wall they touch, and while they stand, so is what is steeper than RaisedGround has it.
     public const double LeastUp = 0.31;
@@ -170,7 +171,8 @@ internal sealed class TravellerMoves
 
         void Slides(BodyState<Now> from) => from.To(slides, static (in Now now) => now.Slides, 0.3);
 
-        void GoesAshore() => _swims?.To(goes, static (in Now now) => !now.IsAfloat, 0.45);
+        // Against a bank too steep to stand on they slide back at once, and don't stand up for a Frame.
+        void GoesAshore() => _swims?.To(slides, static (in Now now) => !now.IsAfloat && now.IsSteep, 0.3).To(goes, static (in Now now) => !now.IsAfloat, 0.45);
 
         void Swims(BodyState<Now> from) => _ = _swims is { } swims ? from.To(swims, static (in Now now) => now.IsAfloat, 0.5) : null;
     }
@@ -364,8 +366,8 @@ internal sealed class TravellerMoves
     {
         public bool Slides => !IsInAir && (IsSteep ? Slid > SlidesAfter && Pace > SlidesFrom : Slid > GlidesAfter && Pace > GlidesFrom);
 
-        // On the ground again, or so slow that they do.
-        public bool Stands => !IsInAir && (Slid < -StandsAfter || Pace < StandsBelow);
+        // On the ground again, or so slow that they do. Where it is too steep who is slow only begins to slide, unless something holds them there.
+        public bool Stands => !IsInAir && (Slid < -StandsAfter || (Pace < StandsBelow && (!IsSteep || Slid > HeldAfter)));
     }
 }
 

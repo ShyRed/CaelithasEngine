@@ -15,10 +15,10 @@ public sealed class SwimStanceTests
     private static readonly double s_tangent = Math.Tan(Falls * Math.PI / 180);
 
     // A body walks into water over a bed that falls away, floats once that is deep enough, swims on, stays for some seconds, turns and comes out again. A person lies level while they swim, is upright while they stay and before they
-    // stand, and makes a stroke every metre and a half; in tar they never lie. A hind stays upright all the time. Nobody's head goes under, no sole goes into the bed, and nothing jumps.
+    // stand, and makes a stroke every metre and a half; in tar they never lie, hang higher in it and take three times as long. A hind stays upright, her nose up, and her legs go on paddling. Nobody's head goes under, no sole goes into the bed, and nothing jumps.
     [Theory]
     [InlineData("person", 1.27)]
-    [InlineData("person in tar", 0.9)]
+    [InlineData("person in tar", 1.27)]
     [InlineData("hind", 0.85)]
     public void Apply_IntoWaterAndOut_LiesAsItSwimsAndNeverJumps(string what, double floats)
     {
@@ -32,8 +32,10 @@ public sealed class SwimStanceTests
         // A hind paddles as if she walked on a level floor, half a metre over where her feet may come down on the bed.
         var floor = new RaisedGround(bed);
         const double Surface = -0.5;
+        var limbs = skeleton.Legs.Average(leg => Reach(leg.Upper, leg.Lower) + (leg.Cannon < 0 ? Reach(leg.Lower, leg.Foot) : Reach(leg.Lower, leg.Cannon) + Reach(leg.Cannon, leg.Foot)));
+        float Reach(int one, int other) => Vector3.Distance(skeleton.Bones[one].Position, skeleton.Bones[other].Position);
         var (along, speed, side, turned, changed, seen) = (0.0, 0.0, 1.0, 0.0, 0.0, new List<string>());
-        var (hips, went, jump, lowest, deepest, strokes, was, swam) = (default(double3), default(double3), (Most: 0.0, At: 0.0), (Over: 10.0, At: 0.0), 0.0, 0, 0f, 0.0);
+        var (hips, went, jump, lowest, deepest, knees, swam) = (default(double3), default(double3), (Most: 0.0, At: 0.0), (Over: 10.0, At: 0.0), 0.0, new List<(double Time, float Bend)>(), 0.0);
         for (var frame = 0; frame < 33 / Frame; frame++)
         {
             var time = frame * Frame;
@@ -112,25 +114,44 @@ public sealed class SwimStanceTests
 
             Assert.True(time is not (> 13 and < 17) || upright > 0.9, $"{time:F2} s: as it stays its trunk is upright by {upright:F2}.");
 
-            // A knee that bends once a stroke.
-            var knee = pose.Bones[skeleton.Legs[0].Upper].Rotation;
-            var bent = (Quaternion.Conjugate(knee) * pose.Bones[skeleton.Legs[0].Lower].Rotation).X;
-            if (time is > 8 and < 11)
-            {
-                strokes += was < 0.3f && bent >= 0.3f ? 1 : 0;
-                swam += speed * Frame;
-            }
+            // At rest the hips are as deep as the plan says, however deep the physics floats the body.
+            var joints = what == "hind" ? skeleton.Legs.Average(leg => pose.Place(leg.Upper, default, Quaternion.Identity).Position.Length()) : now.Length();
+            Assert.True(time is not (> 13 and < 15) || Math.Abs(Surface - (joints - Radius) - (plan.Upright * limbs)) < 0.05, $"{time:F2} s: the hips are {Surface - joints + Radius:F2} m deep, and should be {plan.Upright * limbs:F2}.");
+            Assert.True(
+                what != "hind" || time is not (> 9 and < 17) || double3.Dot(pose.Place(0, Vector3.UnitZ, Quaternion.Identity).Position - now, up) > 0.1, $"{time:F2} s: her nose isn't up.");
 
-            was = bent;
+            // A knee bends and straightens once a stroke, or a stride.
+            knees.Add((time, (Quaternion.Conjugate(pose.Bones[skeleton.Legs[0].Upper].Rotation) * pose.Bones[skeleton.Legs[0].Lower].Rotation).X));
+            swam += time is > 8 and < 11 ? speed * Frame : 0;
         }
 
         Assert.Equal(["goes", "swims", "goes"], seen);
         Assert.True(lowest.Over > 0, $"The head is {lowest.Over * 100:F0} cm over the surface at {lowest.At:F2} s.");
         Assert.True(deepest < 0.02, $"A sole is {deepest * 100:F1} cm in the bed.");
         Assert.True(jump.Most < 1, $"The hips change by {jump.Most:F2} m/s at once at {jump.At:F2} s.");
-        if (plan.Strokes is not null)
+        var (ahead, still) = (Bends(8, 11), Bends(11.5, 17));
+        switch (what)
         {
-            Assert.InRange(strokes, (int)(swam / plan.StrokeWay) - 1, (int)(swam / plan.StrokeWay) + 1);
+            case "person":
+                Assert.InRange(ahead, (int)(swam / plan.StrokeWay) - 1, (int)(swam / plan.StrokeWay) + 1);
+                Assert.InRange(still, 2, 4);
+                break;
+            case "person in tar":
+                // One in six seconds.
+                Assert.InRange(ahead + still, 1, 2);
+                break;
+            default:
+                Assert.InRange(ahead, 2, 5);
+                break;
+        }
+
+        // How often a knee bends past the middle of its way in a stretch of time.
+        int Bends(double from, double to)
+        {
+            var bends = knees.Where(knee => knee.Time > from && knee.Time < to).Select(static knee => knee.Bend).ToArray();
+            var all = knees.Where(static knee => knee.Time is > 8 and < 17).Select(static knee => knee.Bend).ToArray();
+            var middle = (what == "person in tar" ? all.Min() + all.Max() : bends.Min() + bends.Max()) / 2;
+            return Enumerable.Range(1, bends.Length - 1).Count(i => bends[i - 1] < middle && bends[i] >= middle);
         }
     }
 
@@ -165,7 +186,7 @@ public sealed class SwimStanceTests
         }
 
         var plan = new SwimPlan { Strokes = lies.Build(), Treads = treads.Build() };
-        return (human.Skeleton, human.Names, human.Gait, what == "person" ? plan : plan with { Strokes = null, Upright = 0.1f, Pace = 0.33 });
+        return (human.Skeleton, human.Names, human.Gait, what == "person" ? plan : plan with { Strokes = null, Upright = 0.1f, Pace = 0.33, FloatDepth = 1.27f });
 
         static Quaternion About(float angle) => Quaternion.CreateFromAxisAngle(Vector3.UnitX, angle);
     }

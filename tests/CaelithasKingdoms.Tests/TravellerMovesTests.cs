@@ -307,12 +307,14 @@ public sealed class TravellerMovesTests
     }
 
     // Into water deeper than they can stand in and out again on the other side, by the player's own physics and the recorded strokes: from a flat shore, off a steep bank, and across a river that carries them along. They lie in the
-    // water while they swim and tread it where they wait, their head stays out of it once they float, and nothing about it is more abrupt than a walk or a fall. Who is put ashore from the middle of it stands there at once.
+    // water while they swim and tread it where they wait, their head stays out of it once they float, and nothing about it is more abrupt than a walk or a fall. Who is put ashore from the middle of it stands there at once. Against a bank too steep
+    // to stand on they stay afloat, and who floats no more there slides down it without standing up first.
     [Theory]
     [InlineData("a flat shore", 0)]
     [InlineData("a steep bank", 0)]
     [InlineData("a river", 1.5)]
     [InlineData("put ashore", 0)]
+    [InlineData("a steep way out", 0)]
     public void A_swim_is_seen_from_shore_to_shore(string what, double flow)
     {
         var human = new HumanGenerator().Generate(HumanRecipe.From(1.74f, Seed.From(7)) with { Male = 0.8f }, new GenContext(new GenScratch(0)));
@@ -337,13 +339,15 @@ public sealed class TravellerMovesTests
             "the ground around them");
 
         var (heading, hips, went, seen, waits) = (new double3(0, 0, 1), default(double3), default(double3), new List<string>(), 0);
-        var put = 100_000;
+        var (put, against) = (100_000, 0);
         var (jerk, least, levels) = ((Most: 0.0, At: 0.0), 1.0, (Ahead: 1.0, Still: 1.0));
         for (var frame = 0; frame < 45 / Frame && body.ViewPosition.Offset.Z < 28; frame++)
         {
+            against += what == "a steep way out" && body.ViewPosition.Offset.Z > 22 ? 1 : 0;
+            body.Settings = against == 120 ? body.Settings with { FloatDepth = float.PositiveInfinity } : body.Settings;
             var isWaiting = body.ViewPosition.Offset.Z > 14 && waits < 180;
             waits += isWaiting ? 1 : 0;
-            body.Input = new CharacterInput { Move = isWaiting ? default : new double3(0, 0, 1) };
+            body.Input = new CharacterInput { Move = isWaiting || against > 120 ? default : new double3(0, 0, 1) };
             scene.Advance(TimeSpan.FromSeconds(Frame));
             var (place, velocity, isInAir) = (body.ViewPosition.Offset, body.Velocity, body.Footing == Footing.Air);
             var up = place / place.Length();
@@ -351,7 +355,7 @@ public sealed class TravellerMovesTests
             var level = swims.Through - (up * double3.Dot(swims.Through, up));
             var turning = moves.Turn(ref heading, up, moves.Faces(up, heading, level), null, Frame) / Frame;
             moves.Frame(
-                ground, new CreatureMotion(up, heading, double3.Dot(level, heading), turning), new FootPlace(place, body.GroundNormal, body.Footing == Footing.Ground), double3.Dot(velocity, up), isInAir, Frame,
+                ground, new CreatureMotion(up, heading, double3.Dot(level, heading), turning), new FootPlace(place, body.GroundNormal, body.Footing is Footing.Ground or Footing.Steep), double3.Dot(velocity, up), isInAir, Frame,
                 Slide.Of(body), swims);
             if (seen.Count == 0 || seen[^1] != moves.State)
             {
@@ -371,12 +375,14 @@ public sealed class TravellerMovesTests
             }
 
             var over = now.Length() - Radius - ground.Sample(up).Height;
-            Assert.True(over > 0.3 || body.Footing == Footing.Liquid, $"{frame * Frame:F2} s: their hips are {over:F2} m over the ground.");
+            Assert.True(what != "put ashore" || over > 0.3 || body.Footing == Footing.Liquid, $"{frame * Frame:F2} s: their hips are {over:F2} m over the ground.");
             if (frame > put && frame < put + 30)
             {
                 jerk = (0, 0);
             }
 
+            // Who went under with their body comes up upright, though the key is held.
+            Assert.True(!moves.IsSwimming || swims.Depth < 1.6 || double3.Dot(pose.Place(0, Vector3.UnitY, Quaternion.Identity).Position - now, up) > 0.7, $"{frame * Frame:F2} s: they lie down {swims.Depth:F1} m deep.");
             if (!moves.IsSwimming || body.ViewPosition.Offset.Z is < 8 or > 20)
             {
                 continue;
@@ -387,13 +393,13 @@ public sealed class TravellerMovesTests
             levels = place.Z is > 11 and < 13.5 ? (Math.Min(levels.Ahead, trunk), levels.Still) : waits is > 120 and < 180 ? (levels.Ahead, Math.Min(levels.Still, trunk)) : levels;
         }
 
-        Assert.Equal(what == "a steep bank" ? "goes slides swims goes" : "goes swims goes", string.Join(" ", seen));
+        Assert.Equal(what switch { "a steep bank" => "goes slides swims goes", "a steep way out" => "goes swims slides goes", _ => "goes swims goes" }, string.Join(" ", seen));
         Assert.True(least > 0, $"Their face is {-least * 100:F0} cm under water.");
         Assert.True(levels.Ahead < 0.45, $"As they swim their trunk is upright by {levels.Ahead:F2}.");
         Assert.True(levels.Still > 0.9, $"As they tread water their trunk is upright by {levels.Still:F2}.");
         Assert.True(jerk.Most < 1.5, $"The hips go by {jerk.Most:F2} m/s faster or slower at once, at {jerk.At:F2} s.");
 
-        double Bed(double along) => Math.Clamp(what == "a steep bank" && along < 8 ? (along - 1) * 1.4 : Math.Min(along - 1, 25 - along) * 0.3, 0, 3.8);
+        double Bed(double along) => Math.Clamp(what == "a steep bank" && along < 8 ? (along - 1) * 1.4 : Math.Min((along - 1) * 0.3, (25 - along) * (what == "a steep way out" ? 1.4 : 0.3)), 0, 3.8);
     }
 
     internal static ClipFile Clip(string folder, string name) =>

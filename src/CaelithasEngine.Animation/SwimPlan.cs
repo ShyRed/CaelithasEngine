@@ -1,13 +1,13 @@
 namespace CaelithasEngine.Animation;
 
 /// <summary>How a body holds itself while it floats in a liquid, for a <see cref="SwimStance"/>.</summary>
-/// <remarks>Lengths are shares of a leg's but for the way of a stroke, and angles are radians, so that one plan fits a tall body and a short one. Data alone: any number of bodies may share one.</remarks>
+/// <remarks>Lengths are shares of a leg's, but for <see cref="StrokeWay"/> and <see cref="FloatDepth"/>, and metres for a body without legs; angles are radians. So one plan fits a tall body and a short one. Data alone: any number of bodies may share one.</remarks>
 /// <example>
 /// <code>
 /// // A person by two clips: a stroke that lies in the water, and treading water.
 /// var person = new SwimPlan { Strokes = breaststroke, Treads = treading };
 /// // In tar: higher up in it, never level, and every movement takes three times as long.
-/// var inTar = person with { Strokes = null, Upright = 0.1f, Pace = 0.33 };
+/// var inTar = person with { Strokes = null, Upright = 0.1f, Pace = 0.33, FloatDepth = 1.3f };
 /// // A dog paddles by its own gait, its nose up.
 /// var dog = SwimPlan.Paddling with { Pitch = 0.3f };
 /// </code>
@@ -44,6 +44,10 @@ public sealed record SwimPlan
     /// <summary>The same while it is upright.</summary>
     public float Upright { get; init; } = 0.45f;
 
+    /// <summary>How deep the physics floats it at rest, in metres from its feet to the surface, such as <c>CharacterSettings.FloatDepth</c>: what is deeper than that has fallen in, and is drawn where its body is. Null for where its hips, as deep as
+    /// <see cref="Upright"/> has them, are as high over its feet as while it stands: for a person by these numbers that is the 1.3 m a <c>Character</c> floats at by itself.</summary>
+    public float? FloatDepth { get; init; }
+
     /// <summary>How far its head is tilted up out of the liquid, about its hips, beyond what the clips or the gait have: of who lies level, and of who paddles.</summary>
     public float Pitch { get; init; } = 0.12f;
 
@@ -56,6 +60,7 @@ public sealed record SwimPlan
         Check(LiesFrom, 0, 1_000, nameof(LiesFrom));
         Check(Level, -2, 2, nameof(Level));
         Check(Upright, -2, 2, nameof(Upright));
+        Check(FloatDepth ?? 1, 0.001f, 1_000, nameof(FloatDepth));
         Check(Pitch, -1.5f, 1.5f, nameof(Pitch));
         if (Strokes is { IsLoop: false } || Treads is { IsLoop: false } || (Strokes is not null && Treads is null))
         {

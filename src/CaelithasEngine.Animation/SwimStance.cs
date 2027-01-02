@@ -32,10 +32,11 @@ namespace CaelithasEngine.Animation;
 ///         swim.Begin();
 ///     }
 ///
-///     // The depth where the body is drawn, which isn't quite where the physics last asked for it.
-///     var liquid = ground.SampleLiquid(walker.Place / walker.Place.Length());
+///     // The depth where the pose is, which isn't quite where the physics last asked for it, and not at all where a gait on a raised floor has it.
 ///     pose.PutAt(walker.Place, walker.Heading);
-///     swim.Apply(pose, liquid.DepthAt(walker.Place.Length() - ground.Radius), walker.Velocity - liquid.Flow, seconds, ground);
+///     var height = pose.Origin.Length();
+///     var liquid = ground.SampleLiquid(pose.Origin / height);
+///     swim.Apply(pose, liquid.DepthAt(height - ground.Radius), walker.Velocity - liquid.Flow, seconds, ground);
 /// }
 /// </code>
 /// </example>
@@ -138,16 +139,18 @@ public sealed class SwimStance
         var up = pose.Origin * (1 / pose.Origin.Length());
         var speed = (through - (up * double3.Dot(through, up))).Length();
         var below = bed is null ? double.PositiveInfinity : depth - FeetOnGround.Under(pose, bed, default).Height;
-        var lies = _plan.Strokes is null ? 0 : Smooth((speed - _plan.LevelFrom) / (_plan.LevelAt - _plan.LevelFrom)) * Smooth((below - (_plan.LiesFrom * _length)) / (Shallows * _length));
+
+        // Who fell in goes under with their body and comes up with it, upright: no deeper below the surface than where the physics floats them, and a little.
+        var deepest = (_plan.FloatDepth ?? _joints.Y + (_plan.Upright * _length)) + (Under * _length);
+        var surface = (float)Math.Min(depth, deepest);
+        var lies = _plan.Strokes is null ? 0
+            : Smooth((speed - _plan.LevelFrom) / (_plan.LevelAt - _plan.LevelFrom)) * Smooth((below - (_plan.LiesFrom * _length)) / (Shallows * _length)) * (1 - Smooth((depth - deepest) / (Under * _length)));
         if (_begins)
         {
             (_level, _stroke, _begins) = (new Glide(0), 0, false);
         }
 
         _level.Advance(lies, Pull, seconds);
-
-        // Who fell in goes under with their body, and comes up with it: at most so deep that they are upright where they would stand.
-        var surface = (float)Math.Min(depth, _joints.Y + ((_plan.Upright + Under) * _length));
         var fast = Math.Clamp(speed / _plan.LevelAt, ShortestStroke * ShortestStroke, 1);
         _stroke = Wrap(_stroke + (Math.Max(speed / (_plan.StrokeWay * Math.Sqrt(fast)), LeastRate) * seconds));
         if (_plan.Treads is { } treads)

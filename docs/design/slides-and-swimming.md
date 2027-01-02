@@ -38,10 +38,10 @@ var swim = new SwimStance(human.Skeleton, human.Names, new SwimPlan { Strokes = 
 var swims = states.AddPosed("swims");
 goes.To(swims, static (in Walker now) => now.IsAfloat, fade: 0.5);
 
-// Each Frame in that state; the depth is asked for where the body is drawn:
-var liquid = ground.SampleLiquid(up);
+// Each Frame in that state; the depth is asked for where the pose is:
 pose.PutAt(walker.Place, walker.Heading);
-swim.Apply(pose, liquid.DepthAt(walker.Place.Length() - ground.Radius), walker.Velocity - liquid.Flow, seconds, ground);
+var liquid = ground.SampleLiquid(up);
+swim.Apply(pose, liquid.DepthAt(pose.Origin.Length() - ground.Radius), walker.Velocity - liquid.Flow, seconds, ground);
 ```
 
 | Topic | Decision | Why |
@@ -51,7 +51,7 @@ swim.Apply(pose, liquid.DepthAt(walker.Place.Length() - ground.Radius), walker.V
 | Speed | Through the liquid, not over the ground | Who is carried by a river treads water, and nobody strokes faster downstream |
 | Strokes | By the way through the liquid, 1.5 m each; shorter for who is slow | Trained swimmers make [1.6 to 2.1 m](https://jhk.termedia.pl/pdf-220268-140527?filename=Fast-by-Training-or-by-Sk.pdf) a stroke in a race. At the 1 m/s of a `Character` that is a stroke in 1.5 s, and the clip's own is 1.3 |
 | Height | The hips so far below the surface, one number lying and one upright, and the clip's own rise and fall about that | A clip's floor says nothing of a surface. The physics floats the body at 0.72 of its height, which is the same place upright |
-| Who falls in | Goes under with the physics' body and comes up with it, upright | At the surface at once they would be a metre over where the camera has them |
+| Who falls in | Goes under with the physics' body and comes up with it, upright whatever the keys say. `FloatDepth` tells the plan how deep that body floats at rest, where it isn't the usual | At the surface at once they would be a metre over where the camera has them |
 | Near a shore | Upright again where the liquid is no deeper than about one and a half legs, and no foot goes into the bed | It stands soon, and would jump up from lying |
 | Who is thick in it | `Pace`, and no `Strokes` | In tar nobody lies. A gait paddles as fast as whoever drives it says |
 
@@ -70,6 +70,7 @@ The traveller braces themself after 0.1 s on what is steeper than 45 degrees, fr
 ## Limits
 
 - **Nobody dives,** and there are no splashes, wakes or wet clothes. A surface with waves would need its height handed in as the depth.
+- **The bed is the Surface alone:** feet go through a rock or a floor under water.
 - **No generated river flows yet:** their water has no speed, so nobody is carried along. A game's own Surface may have one, and the stance goes by it.
 - A cloak and hair only weigh less in water: they don't float up, and nothing carries them along with the flow.
 - A torch goes on burning in a swimmer's hand.

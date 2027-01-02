@@ -105,6 +105,9 @@ public sealed class RaisedGround : ISurface
     public SurfaceSample Sample(double3 direction) => _isRaised ? new SurfaceSample((double3.Dot(_at, _normal) / double3.Dot(direction, _normal)) - Radius, _normal) : _surface.Sample(direction);
 
     /// <inheritdoc/>
+    public LiquidSample SampleLiquid(double3 direction) => _surface.SampleLiquid(direction);
+
+    /// <inheritdoc/>
     public HeightRange Bounds(NodeId node) => _surface.Bounds(node);
 
     /// <inheritdoc/>
