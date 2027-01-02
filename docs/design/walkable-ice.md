@@ -31,7 +31,7 @@ var world = BodyRecipe.Temperate with { Seed = Seed.From(7), Ice = LastingIce.Na
 | Decision | Why |
 | --- | --- |
 | **Ragged,** by the noise and the degrees that fray the borders of the Surface Classes (`ClassEdges`): bays and tongues from 6 km down to 12 m | By the Climate alone it was one smooth line over hundreds of kilometres |
-| **The top goes down into the water as a slope:** from its full height to the water's line in some 5 m, 1 m under it after 10, down to 12 m, and then to the sea's own floor | The ground and the water's level are blended between a grid's points, so the line between ice and water is smooth. By a step, both would meet at the grid's own squares, in teeth |
+| **The top goes down into the water as a slope:** from its full height to the water's line in some 2 m, 1.5 m under it after 3, 5 m after 6, down to 12 m, and then to the sea's own floor | The ground and the water's level are blended between a grid's points, so the line between ice and water is smooth. By a step, both would meet at the grid's own squares, in teeth |
 | **About as steep on both sides of the line** | With one side steeper it lies at the points of that side, and teeth come back |
 | **Who walks off it** wades down the slope and floats, and comes back up the same way | Else nobody who fell off could get back: out of deep water nobody climbs higher than a step |
 

@@ -28,13 +28,14 @@ internal sealed class IceField
     // And it rises from there by so much of the water's depth.
     private const double ByDepth = 0.5;
 
-    // It rises from the water's line to that over so much more thickness, in metres: some 5 m of way, as the edges' noise changes by about 6 mm in each.
-    private const double Rises = 0.03;
+    // It rises from the water's line to that over so much more thickness, in metres: some 2 m of way, as the edges' noise changes by about 6 mm in each.
+    private const double Rises = 0.01;
 
     // How it goes down from there, in metres for each metre that is missing to the thinnest ice, and for the square of that; and how deep at most. At the line both sides are about as steep:
-    // else the line would lie at the points of the grid on one side, and run in teeth.
-    private const double Falls = 4;
-    private const double FallsOn = 300;
+    // else the line would lie at the points of the grid on one side, and run in teeth. No flatter than that, as shallow water shows the sea floor's mud; at the depth in which somebody
+    // floats it is some 35 degrees steep, so they can walk up it.
+    private const double Falls = 12;
+    private const double FallsOn = 3_000;
     private const double Deepest = 12;
 
     // Away from its edge and from the land the liquid below counts as lying so far under its level, in metres: from so much more thickness on, and by so much for each metre of that.
