@@ -45,7 +45,7 @@ internal sealed unsafe partial class TerrainDraw
 
     // Water one sees into (ClearWater): a module of its own from the same file, with CLEAR, for Photoreal alone, and its pipelines, which the setting in use asked for: the
     // shading and then the pre-pass for each form, and all of it again for a step. All at once, as the steps' would come in play.
-    public static readonly ShaderRequest ClearWaterShader = new("engine/shaders/water.slang", "waterVertex", "waterFragment", "waterBlended", "waterPrepassVertex", "waterPrepass")
+    public static readonly ShaderRequest ClearWaterShader = new("engine/shaders/water.slang", "waterVertex", "waterFragment", "waterPrepassVertex", "waterPrepass")
     {
         Links = [ShadingPreset.Photoreal.Module],
         Defines = [new ShaderDefine("CLEAR", "1")],
@@ -128,13 +128,12 @@ internal sealed unsafe partial class TerrainDraw
             _clearLayout = CreateLayoutWith(_behindSetLayout);
         }
 
-        var fragment = _clearWater == ClearWater.Blended ? "waterBlended\0"u8 : "waterFragment\0"u8;
         var preset = ShadingPreset.Photoreal.Index;
         for (var i = 0; i < _clearPipelines.Length; i++)
         {
             var (form, step) = (i / 2 % WaterForms, i >= _clearPipelines.Length / 2);
             _clearPipelines[i] = i % 2 == 0
-                ? CreatePipeline(cache, _clearModule, preset, "waterVertex\0"u8, fragment, TerrainPipeline.Shading, step: step, rivers: form, clear: _clearWater)
+                ? CreatePipeline(cache, _clearModule, preset, "waterVertex\0"u8, "waterFragment\0"u8, TerrainPipeline.Shading, step: step, rivers: form, clear: _clearWater)
                 : CreatePipeline(cache, _clearModule, preset, "waterPrepassVertex\0"u8, "waterPrepass\0"u8, TerrainPipeline.Prepass, step: step, rivers: form, clear: _clearWater);
         }
     }

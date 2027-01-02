@@ -5,7 +5,7 @@
 // gives the reasons. Lit by a Shading Preset's model, as terrain.slang is: compiled once per preset, linked with the
 // preset's module.
 // With CLEAR, a request of its own, one sees into it (docs/design/clear-water.md): drawn after all solid things are shaded, over what lies behind, which
-// it blends with (waterBlended) or reads bent by its ripples from a copy (waterFragment). Without it nothing here differs from a file that never had it.
+// it blends with, or reads bent by its ripples from a copy (Bends). Without it nothing here differs from a file that never had it.
 
 #include "instances.slang"
 #include "shadows.slang"
@@ -38,6 +38,8 @@ static const uint PresetAnime = 1;
 [[vk::constant_id(7)]] const float Reach = 150.0;
 [[vk::constant_id(8)]] const float Flattest = 0.12;
 [[vk::constant_id(9)]] const float Steepest = 0.30;
+// Whether what lies behind is read from the copy, bent: ClearWater.Bent. Otherwise the pipeline blends.
+[[vk::constant_id(10)]] const uint Bends = 0;
 #endif
 
 static const uint WaveCount = 16;            // TerrainWater.Waves
@@ -529,14 +531,16 @@ struct Floor
     bool isStandIn;
 };
 
-Floor floorOf(TerrainWater* w)
+// table: the View's material table, which begins with the DFG table, so no row is 0: without a row the texture is the white one in slot 0, and nothing of it shows.
+Floor floorOf(TerrainWater* w, float2* table)
 {
     uint row = w->shoreRow;
     Floor o;
     o.sward = w->sward;
     o.isStandIn = row == NoRow;
-    MaterialRecord shore = ((MaterialRecord*)view->materials)[o.isStandIn ? 0u : row];
-    o.shore = shore.baseColor.rgb * sampleSlotLevel(shore.baseColorNormal & 0xFFFFu, float2(0.5, 0.5), 16.0, 1.0).rgb;
+    MaterialRecord shore = ((MaterialRecord*)table)[o.isStandIn ? 0u : row];
+    uint slot = o.isStandIn ? 0u : shore.baseColorNormal & 0xFFFFu;
+    o.shore = shore.baseColor.rgb * sampleSlotLevel(slot, float2(0.5, 0.5), 16.0, 1.0).rgb;
     return o;
 }
 
@@ -657,8 +661,14 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
     return o;
 }
 
-// through: what is left of each channel of what lies behind, for a blend; 0 with bends, which has added it.
-float4 clearWater(WaterOut input, bool bends, out float3 through)
+struct ClearWaterOut
+{
+    [[vk::location(0)]] [[vk::index(0)]] float4 light : SV_Target0;
+    [[vk::location(0)]] [[vk::index(1)]] float4 through : SV_Target1; // what is left of each channel of what lies behind, for a blend that takes it (dual-source)
+};
+
+[shader("fragment")]
+ClearWaterOut waterFragment(WaterOut input)
 #else
 [shader("fragment")]
 float4 waterFragment(WaterOut input) : SV_Target
@@ -668,7 +678,8 @@ float4 waterFragment(WaterOut input) : SV_Target
 #ifdef CLEAR
     TerrainWater* w = (TerrainWater*)view->terrainWater + (input.terrain & 0xFFFFu);
     float backscatterShare = float(input.terrain >> 16) / 65535.0;
-    Floor reckoned = floorOf(w);
+    float2* table = view->materials;
+    Floor reckoned = floorOf(w, table);
 #else
     TerrainWater* w = (TerrainWater*)view->terrainWater + input.terrain;
 #endif
@@ -797,7 +808,7 @@ float4 waterFragment(WaterOut input) : SV_Target
     if (visible > 0.0)
     {
         float hit = depth;
-        if (bends)
+        if (Bends != 0u)
         {
             Behind found = bentBehind(input.viewPosition, normal, viewUp, depth, index, input.position.xy);
             visible *= found.isThere;
@@ -844,7 +855,7 @@ float4 waterFragment(WaterOut input) : SV_Target
 #ifdef CLEAR
     // The contact shadows and the occlusion of this Frame are those of what lies behind.
     float visibility = sunLight(view, input.viewPosition, viewUp);
-    image *= (1.0 - specularAlbedoOf(s, view->materials)) * (1.0 - foam) * shore;
+    image *= (1.0 - specularAlbedoOf(s, table)) * (1.0 - foam) * shore;
 #else
     float visibility = sunLight(view, input.viewPosition, viewUp) * contactAt(view, input.position);
 #endif
@@ -911,33 +922,11 @@ float4 waterFragment(WaterOut input) : SV_Target
     }
 
 #ifdef CLEAR
-    through = bends ? float3(0.0, 0.0, 0.0) : image;
-    lit += behind * image;
-#endif
-    return stored(lit + localLight<ShadingModel>(view, s, input.viewPosition));
-}
-
-#ifdef CLEAR
-[shader("fragment")]
-float4 waterFragment(WaterOut input) : SV_Target
-{
-    float3 through;
-    return clearWater(input, true, through);
-}
-
-struct BlendedWater
-{
-    [[vk::location(0)]] [[vk::index(0)]] float4 light : SV_Target0;
-    [[vk::location(0)]] [[vk::index(1)]] float4 through : SV_Target1;
-};
-
-[shader("fragment")]
-BlendedWater waterBlended(WaterOut input)
-{
-    BlendedWater o;
-    float3 through;
-    o.light = clearWater(input, false, through);
-    o.through = float4(through, 0.0);
+    ClearWaterOut o;
+    o.light = stored(lit + (behind * image) + localLight<ShadingModel>(view, s, input.viewPosition));
+    o.through = float4(image, 0.0);
     return o;
-}
+#else
+    return stored(lit + localLight<ShadingModel>(view, s, input.viewPosition));
 #endif
+}

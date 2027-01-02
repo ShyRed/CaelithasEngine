@@ -1553,8 +1553,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         fixed (byte* fragment = fragmentName)
         {
             // terrain.slang's Preset, HasFarField, HasHexTiles and HasClasses, terrain-nodes.slang's HasStep, and water.slang's HasThirds and HasRivers.
-            // With CLEAR also its Reach, Flattest and Steepest.
-            const int Most = 10;
+            // With CLEAR also its Reach, Flattest, Steepest and Bends.
+            const int Most = 11;
             var count = clear == ClearWater.Off ? 7 : Most;
             var rules = ClearWaterRules.Of(clear);
             var values = stackalloc uint[Most];
@@ -1568,6 +1568,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             values[7] = BitConverter.SingleToUInt32Bits((float)rules.Reach);
             values[8] = BitConverter.SingleToUInt32Bits(rules.Flattest);
             values[9] = BitConverter.SingleToUInt32Bits(rules.Steepest);
+            values[10] = clear == ClearWater.Bent ? 1u : 0u;
             var entries = stackalloc VkSpecializationMapEntry[Most];
             for (var i = 0; i < count; i++)
             {
