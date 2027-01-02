@@ -43,7 +43,8 @@ Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source,
 | contact shadows (N9b) | held | p50 | 0.05 ms |
 | clouds (N10a) | `clouds` | p50 | 0.15 ms |
 
-- [V] GTAO went from 0.03 to 0.04 ms with its 8 slices under TAA (#645): at 1920 × 1080 in a fast turn its p50 is 0.032 ms at High, where it was 0.019, 0.050 at Ultra (0.034) and 0.020 at Medium (0.018), two launches each at the full memory clock. In launches that idle at 810 MHz every pass is over, before and after.
+- [V] GTAO went from 0.03 to 0.04 ms because the pass does more since #645, 8 slices under TAA in place of 2, not because a run failed. Its p50 at 1920 × 1080 in a fast turn, two launches each, before and after: High 19.3 and 31.6 µs, Ultra 33.6 and 50.2, Medium, with 2 slices in place of 1, about 18 and 19.5. The new limit is a quarter over High's value, for the spread of 20%.
+- [V] Launches in which the memory clock idled at 810 MHz are left out of that: most passes are over their tripwire there, before the change too. Medium's are the exception: both launches from before idled, both from after didn't, so its two numbers don't compare well.
 - [A] Low, Medium and Ultra scale each share by their Frame tripwire against High's (1.0, 1.7 and 3.5 ms against 2.3). A first cut: each look slice that measures records its own group's number at every Quality, and refines its row.
 - [A] The tripwires hold only on the RTX 5090 at 1920 × 1080 output, where they were set; elsewhere `--measure` writes the numbers and flags nothing. The budget proper is the 3060 class's World share (11.5 ms at High), which the laptop measures directly ([nature-calibration.md](nature-calibration.md)).
 

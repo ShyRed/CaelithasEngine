@@ -69,7 +69,7 @@ Two ways were built and measured on the RTX 5090:
 - **Counting:** a pass says for each texel for how many Frames its surface has shown, and by eight taps whether something nearer moves past. Those texels take 12 slices, all together at most what 15% of the View would take. Grass and foliage are left out, or a meadow takes it all.
 - **Plain:** more slices for every texel.
 
-The error is against the same Frames with 64 slices: on a walking person's cloth, in levels of 255, and beside the arm alone, less what the calm cloth has anyway. Times are the occlusion's p50 in the meadow at 2560 x 1440, standing and in a turn of 240 degrees a second; each difference is to main in the same round of launches by turns, two each.
+The error is against the same Frames with 64 slices: on a walking person's cloth, in levels of 255, and beside the arm alone, less what the calm cloth has anyway. Times are the occlusion's p50 in the meadow at 2560 x 1440, standing and in a turn of 240 degrees a second; each difference is to main in the same round of launches by turns, two each. High and Medium draw at a Render Scale of 67% and Ultra at 100%. At 1920 x 1080 and the same scales, 8 slices add 12.3 µs at High in the turn and 16.7 at Ultra ([nature-tripwires.md](nature-tripwires.md#pass-shares-of-highs-23-ms)).
 
 | High | Cloth | Beside the arm | Test: behind an arm / before it | Standing | Turning |
 | --- | --- | --- | --- | --- | --- |
