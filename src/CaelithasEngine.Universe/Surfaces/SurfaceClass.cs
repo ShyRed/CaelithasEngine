@@ -30,7 +30,7 @@ public enum SurfaceLiquid
 /// Each range asks for one thing, and a place has to fit all of them. A range goes from its first number up to its second, without
 /// that one; null leaves an end open, and a range nobody sets asks for nothing. A place is passed over by a row that asks for what
 /// isn't known there: a body's map, whose cells are 40 km wide, knows no <see cref="Slope"/>,
-/// no <see cref="OverWater"/>, no <see cref="FromWater"/>, no <see cref="OverSea"/>, no <see cref="Cone"/>, no <see cref="Below"/>, no <see cref="Beside"/> and no <see cref="Hollow"/>.
+/// no <see cref="OverWater"/>, no <see cref="FromWater"/>, no <see cref="OverSea"/>, no <see cref="Cone"/>, no <see cref="Below"/>, no <see cref="Beside"/>, no <see cref="Hollow"/> and no <see cref="Patches"/>.
 /// </para>
 /// <para>Temperatures are in kelvin and those of the ground at its own height, or of the water's surface.</para>
 /// </remarks>
@@ -129,6 +129,12 @@ public sealed record SurfaceClass(string Name) : IRecipe
     /// <remarks>For what wind and water carry there, or leave bare: sand, snow, damp ground. Seen from near and far the same places have it.</remarks>
     public SurfaceHollow? Hollow { get; init; }
 
+    /// <summary>Patches: only so much of the ground that fits the row, in pieces so wide, and the rows after it take the rest; null for all of it. Known on
+    /// ground, not on a body's map.</summary>
+    /// <remarks>For what lies on other ground here and there, whatever the ground's shape: snow on ice, sand on rock, moss, salt. Rows that ask for the same patches have
+    /// them in the same places.</remarks>
+    public SurfacePatches? Patches { get; init; }
+
     /// <summary>What covers it; null for whatever there is.</summary>
     public SurfaceLiquid? Liquid { get; init; }
 
@@ -179,6 +185,15 @@ public sealed record SurfaceClass(string Name) : IRecipe
             writer.Write(hollow.Usual);
         }
 
+        if (Patches is { } patches)
+        {
+            writer.Write("patches");
+            writer.Write(patches.Share);
+            writer.Write(patches.Width);
+            writer.Write(patches.Edge);
+            writer.Write(patches.Drawn);
+        }
+
         if (Liquid is { } liquid)
         {
             writer.Write("liquid");
@@ -213,4 +228,27 @@ public readonly record struct SurfaceHollow(double Depth, double Reach)
     /// <summary>How much of the ground counts as such a hollow where it is drawn by points too far apart to show one, from 0 to 1: 0.2 by default. As much
     /// as it covers near by keeps the ground's colour the same from afar.</summary>
     public double Usual { get; init; } = 0.2;
+}
+
+/// <summary>How a <see cref="SurfaceClass"/> lies on other ground in patches.</summary>
+/// <example>
+/// <code>
+/// var table = SurfaceClasses.Default
+///     .Before("water ice", new SurfaceClass("drift") { Liquid = SurfaceLiquid.Ice, Patches = new SurfacePatches(0.2, 6) { Drawn = 3 } })
+///     .Before("rock", new SurfaceClass("sand on rock") { Slope = (null, 40), Wetness = (null, 0.5), Patches = new SurfacePatches(0.35, 12) });
+/// </code>
+/// </example>
+/// <param name="Share">How much of the ground they cover, from 0.01 to 0.99.</param>
+/// <param name="Width">How wide they usually are, in metres, from 2 to 1,000: there are smaller and larger ones, in groups. Less is left of those narrower than some 5,
+/// as a Node's points lie a metre apart at best.</param>
+[GameplayOutput]
+public readonly record struct SurfacePatches(double Share, double Width)
+{
+    /// <summary>Over how many metres a patch thins out at its edge, from 0 for a clean cut to <see cref="Width"/>: 0.5 by default. It is never drawn narrower than a
+    /// Node's points lie apart.</summary>
+    public double Edge { get; init; } = 0.5;
+
+    /// <summary>How many times longer they are from east to west, as a body's prevailing winds blow, than from north to south, from 1 to 8: 1 by default. Less towards
+    /// the poles, where they are round.</summary>
+    public double Drawn { get; init; } = 1;
 }

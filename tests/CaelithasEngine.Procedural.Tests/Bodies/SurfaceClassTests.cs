@@ -289,6 +289,67 @@ public sealed class SurfaceClassTests
         }
     }
 
+    // What lies on other ground here and there: as much of it as is asked for, in pieces as wide, drawn out from east to west where that is asked, whatever the
+    // ground's shape. A place by itself has what its Node shows, and from afar all points have the share.
+    [Theory]
+    [InlineData("snow on ice", 0.2, 6, 3)]
+    [InlineData("sand on rock", 0.45, 30, 1)]
+    public void Patches_CoverTheirShare_AsWideAsAsked(string what, double share, double width, double drawn)
+    {
+        var recipe = new BodyRecipe { Seed = 5, OceanShare = 0.3 };
+        var asked = new SurfacePatches(share, width) { Drawn = drawn };
+        var ground = new CoarseSurface(recipe with { SurfaceClasses = SurfaceClasses.Of([new SurfaceClass(what) { Patches = asked }, new SurfaceClass("rest")]) }, SharedBodies.Bake(recipe));
+        var (covered, all, pieces, length) = (0, 0, new int[2], new int[2]);
+        for (var line = 0; line < 60; line++)
+        {
+            // By the equator, a line to the east and one to the north, in steps of a tenth of a patch.
+            var (turn, lift, step) = (line * 2.399963229728653, 0.15 * Math.Sin(line), width / 10 / recipe.Radius);
+            for (var way = 0; way < 2; way++)
+            {
+                var wasIn = false;
+                for (var k = 0; k < 700; k++)
+                {
+                    var (east, north) = (turn + (way == 0 ? k * step / Math.Cos(lift) : 0), lift + (way == 0 ? 0 : k * step));
+                    var isIn = ground.SampleClass(new double3(Math.Cos(north) * Math.Cos(east), Math.Cos(north) * Math.Sin(east), Math.Sin(north)))!.Name == what;
+                    (all, covered, length[way]) = (all + 1, covered + (isIn ? 1 : 0), length[way] + (isIn ? 1 : 0));
+                    pieces[way] += isIn && !wasIn ? 1 : 0;
+                    wasIn = isIn;
+                }
+            }
+        }
+
+        var (wide, across) = (length[1] * 0.1 / pieces[1], length[0] / (double)pieces[0] / (length[1] / (double)pieces[1]));
+        Assert.True(Math.Abs((covered / (double)all) - share) < 0.06 && wide is > 0.6 and < 1.5 && Math.Abs((across / drawn) - 1) < 0.3,
+            $"{covered / (double)all:P0} of the ground is {what}, in pieces {wide:F2} times as wide as asked for and {across:F2} times as long.");
+
+        var (chunk, contact, same, points, shown, allocated) = (new SurfaceChunk(), CubeSphere.ContactLevel(recipe.Radius), 0, 0, 0.0, 0L);
+        covered = 0;
+        for (var place = 0; place < 24; place++)
+        {
+            ground.Build(new NodeId(place % 6, contact, 1_000 * (place + 1), 1_700 * (place + 1)), chunk);
+            chunk.BuildClasses(ground);
+            allocated += ParallelAllocations.EachTime(() => chunk.BuildClasses(ground));
+            for (var k = 0; k < 65 * 65; k += 7)
+            {
+                var at = SurfaceChunk.IndexOf(k % 65, k / 65);
+                var (first, second, part) = SurfaceChunk.UnpackClasses(chunk.Classes[at]);
+                var much = first == 0 ? second == 0 ? 1 : 1 - part : second == 0 ? part : 0;
+                var isIn = ground.SampleClass(SphereWays.Unit(chunk.Points[at]))!.Name == what;
+                (points, covered, shown, same) = (points + 1, covered + (isIn ? 1 : 0), shown + much, same + (Math.Abs(much - 0.5) < 0.05 || isIn == much > 0.5 ? 1 : 0));
+            }
+        }
+
+        ground.Build(new NodeId(1, contact - 9, 9, 5), chunk);
+        chunk.BuildClasses(ground);
+        for (var k = 0; k < 65; k++)
+        {
+            var (first, second, part) = SurfaceChunk.UnpackClasses(chunk.Classes[SurfaceChunk.IndexOf(k, k)]);
+            Assert.True(first == 0 && second == 1 && Math.Abs(1 - part - share) < 0.04, $"Far off a point is of {first} and {part:P0} of {second}.");
+        }
+
+        Assert.True(same == points && Math.Abs(shown - covered) < 0.03 * points && allocated == 0, $"{same} of {points} places are of what their Node shows, {covered} of them {what} and {shown:F0} there; {allocated} bytes.");
+    }
+
     // Hollows and ridges are where the ground lies lower or higher than all around, by a mean of our own over the same reach. A point has the same classes in
     // every Node that shows it, large or small, on either side of an edge or a corner of the cube, so that sand neither comes nor goes for who walks up to it.
     [Fact]
@@ -754,6 +815,7 @@ public sealed class SurfaceClassTests
     [InlineData("backwards", "fits no place: its Rain")]
     [InlineData("not a number", "fits no place: its Mean")]
     [InlineData("shallower than nothing", "lies 0 m below")]
+    [InlineData("wider than its patch", "an edge of 9 m")]
     [InlineData("before nothing", "No Surface Class is called 'mud'")]
     public void Table_ThatCantWork_SaysWhy(string table, string reason)
     {
@@ -764,6 +826,7 @@ public sealed class SurfaceClassTests
             "backwards" => SurfaceClasses.Of([new("dry") { Rain = (2, 1) }]),
             "not a number" => SurfaceClasses.Of([new("odd") { Mean = (double.NaN, null) }]),
             "shallower than nothing" => SurfaceClasses.Of([new("sand") { Hollow = new SurfaceHollow(0, 100) }]),
+            "wider than its patch" => SurfaceClasses.Of([new("drift") { Patches = new SurfacePatches(0.2, 6) { Edge = 9 } }]),
             _ => SurfaceClasses.Default.Before("mud", new("bog")),
         });
         Assert.Contains(reason, error.Message, StringComparison.Ordinal);

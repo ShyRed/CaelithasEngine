@@ -78,6 +78,11 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
             {
                 yield return new GroundNear(null, hollow.Reach) { Hollow = hollow };
             }
+
+            if (row.Patches is { } patches)
+            {
+                yield return new GroundNear(null, 0) { Patches = patches };
+            }
         }
     }
 
@@ -264,7 +269,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    /// <summary>What the rows ask for by <see cref="SurfaceClass.Below"/>, <see cref="SurfaceClass.Beside"/> and <see cref="SurfaceClass.Hollow"/>, each once.</summary>
+    /// <summary>What the rows ask for by <see cref="SurfaceClass.Below"/>, <see cref="SurfaceClass.Beside"/>, <see cref="SurfaceClass.Hollow"/> and <see cref="SurfaceClass.Patches"/>, each once.</summary>
     internal GroundNear[] Rules { get; }
 
     /// <summary>The number of the first row that fits; −1 for none.</summary>
@@ -337,6 +342,29 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Whether a row asks nothing of the ground itself, so that where its climate fits it takes all.</summary>
     internal bool TakesAll(int row) => _rules[row] == 0 && _rows[row] is { Liquid: null, Slope: (null, null), OverWater: (null, null), FromWater: (null, null) };
+
+    /// <summary>Some rows without those that can't be the first to fit where all ground is under this liquid: what asks for another, and all after one that takes the
+    /// whole of it.</summary>
+    internal SurfaceRows On(SurfaceLiquid liquid, SurfaceRows rows)
+    {
+        var possible = 0UL;
+        for (var left = rows.Possible; left != 0; left &= left - 1)
+        {
+            var row = BitOperations.TrailingZeroCount(left);
+            if (_rows[row].Liquid is { } wanted && wanted != liquid)
+            {
+                continue;
+            }
+
+            possible |= 1UL << row;
+            if ((rows.Sure & (1UL << row)) != 0 && _rules[row] == 0 && _rows[row] is { Slope: (null, null), OverWater: (null, null), FromWater: (null, null) })
+            {
+                break;
+            }
+        }
+
+        return new SurfaceRows(possible, rows.Sure & possible);
+    }
 
     /// <summary>Some rows without those that ask for any of these rules.</summary>
     internal SurfaceRows Without(SurfaceRows rows, ulong rules)
@@ -443,6 +471,11 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
             throw new ArgumentException($"Surface Class '{row.Name}' lies {hollow.Depth} m below the ground within {hollow.Reach} m, usually {hollow.Usual} of it: expected 0.01 to 1,000 m either way, a reach from 10 to {UphillGround.MaxReach} m and a share from 0 to 1.", name);
         }
 
+        if (row.Patches is { } patches && !(patches.Share is >= 0.01 and <= 0.99 && patches.Width is >= 2 and <= 1_000 && patches.Edge >= 0 && patches.Edge <= patches.Width && patches.Drawn is >= 1 and <= 8))
+        {
+            throw new ArgumentException($"Surface Class '{row.Name}' lies in patches on {patches.Share} of the ground, {patches.Width} m wide with an edge of {patches.Edge} m and {patches.Drawn} times longer: expected a share from 0.01 to 0.99, 2 to 1,000 m, an edge no wider than that and 1 to 8 times.", name);
+        }
+
         // NaN is in no range and before none, so it is found here too.
         void ThrowIfEmpty(string value, (double? From, double? To) range)
         {
@@ -455,10 +488,12 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 }
 
 /// <summary>Ground nearby that a row asks for: of at least <see cref="Steeper"/> degrees and higher, or under the sea's level where that is null. With a
-/// <see cref="Hollow"/> it is all of the ground around.</summary>
+/// <see cref="Hollow"/> it is all of the ground around, and with <see cref="Patches"/> none: those go by the place alone.</summary>
 internal readonly record struct GroundNear(double? Steeper, double Reach)
 {
     public SurfaceHollow? Hollow { get; init; }
+
+    public SurfacePatches? Patches { get; init; }
 }
 
 /// <summary>Some rows of a table, a bit for each.</summary>
