@@ -242,6 +242,7 @@ public sealed partial class LongBody
         _isPlaced = false;
         _isAhead = !_scene.HasGroundAt(Place);
         _wayOut = default;
+        _came = default;
         ForgetWay();
         _body.SetUp(Axes.ToFloat(_up));
         Put();
@@ -314,7 +315,7 @@ public sealed partial class LongBody
     private void Go()
     {
         var (way, most) = Choose();
-        var off = Off(way);
+        var off = Off(_back > 0 ? Level(_came) ?? way : way);
         GainSpeed(most, off);
         var turn = GainTurn(off);
         var from = (Place, _heading, _pitch);
@@ -333,6 +334,8 @@ public sealed partial class LongBody
                 (_turnRate, stand) = (0, _stand);
             }
         }
+
+        SeeWhetherItTurns(from.Place, from._heading);
 
         // A drop that no foot reached and no slope explains: it was put there, or the ground was taken away.
         LieOn(stand.Rise < -Hangs ? default : stand);
@@ -398,7 +401,11 @@ public sealed partial class LongBody
     private void GainSpeed(double most, double off)
     {
         var asked = Math.Clamp((double)_input.Speed, -_settings.BackSpeed, Math.Min(_settings.TopSpeed, most));
-        if (_settings.SpotTurn > 0 && Math.Abs(_speed) < Stands && Math.Abs(off) > FarOff)
+        if (_back > 0)
+        {
+            asked = -_settings.BackSpeed;
+        }
+        else if (_settings.SpotTurn > 0 && Math.Abs(_speed) < Stands && Math.Abs(off) > FarOff)
         {
             asked = 0;
         }

@@ -1,12 +1,10 @@
 using System.Globalization;
 using System.Numerics;
 using Brutal.Numerics;
-using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Gameplay.Movement;
 using CaelithasEngine.Physics;
-using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
@@ -14,116 +12,80 @@ using CaelithasEngine.Universe.Surfaces;
 namespace CaelithasKingdoms.Game;
 
 // One place of a ride, on the map around the start, and how fast the horse goes on the way there, in m/s.
-internal readonly record struct RidePlace(double2 At, float Speed);
-
-// A horse without a rider that goes along a list of places by a Long Body (docs/design/long-bodies.md): only for a run that asks for one with --ride. It is in the player's Physics Scene, so trees, rocks, the wall
-// and the tower are in its way as they are in theirs. Owned by the main thread; a Frame allocates nothing once it is made.
-internal sealed class HorseRide(GameContext game, WholeHorse horse, PersonClothes clothes, RidePlace[] places) : IDisposable
+internal readonly record struct RidePlace(double2 At, float Speed)
 {
-    // What its body takes up.
-    private static readonly LongBodySettings Body = new() { Will = 0.7f };
+    // Where the horse stands by the tower: a ride that begins there.
+    public static RidePlace Tower => new(default, 0);
+}
 
+// Where a run sends the saddled horse (--ride): along a list of places, by itself or with the traveller on it, who then steers it there by its paces. And a camera that watches it. Owned by the main thread; a Frame allocates nothing.
+internal sealed class HorseRide
+{
     // It is at a place once it is this near, in metres: a canter's bend is 7 m wide.
     private const double IsNear = 4;
 
-    private const float HoofRadius = 0.1f;
-    private const double Gravity = 9.81;
-
-    private readonly HorseTack _tack = new(game, clothes, horse.Kind);
-    private Task<GaitDriver>? _fitting;
-    private GaitDriver? _driver;
-    private SwingingChains? _loose;
-    private HorseShown? _shown;
-    private TackShown? _wears;
-    private LongBody? _body;
     private FlatMap? _map;
     private double3 _looksAt;
     private double3 _behind;
     private int _next = 1;
 
-    // Whether it is made and stands at its first place.
-    public bool IsReady => horse.IsReady && _tack.IsReady && _driver is not null && _body is { Footing: Footing.Ground };
+    // Where it is sent. Empty for nowhere: it stands by the tower.
+    public RidePlace[] Places { get; set { (field, _next, Goes) = (value, 1, false); } } = [];
 
     // Whether it goes: until then it stands at its first place.
     public bool Goes { get; set; }
+
+    // Whether it has been everywhere.
+    public bool IsOver => _next >= Places.Length;
 
     // From where one looks at it: how far round from straight behind it, in radians to its left, how far off and how high, in metres; null for the player's own view.
     public (double Round, double Off, double Up)? Watch { get; set; }
 
     public Camera Camera { get; } = new();
 
-    // Before the scene's step: where to next. middle: what the places are around.
-    public void Steer(PlayerBody player, double3 middle, ISurface ground)
+    // Puts the horse at the first place, facing the next one. middle: what the places are around.
+    public void Begin(SaddledHorse horse, double3 middle, ISurface ground)
     {
-        Make();
         _map ??= new FlatMap(middle, ground.Radius);
-        if (_body is null || !player.Has(_body))
+        _behind = default;
+        if (Places.Length > 1 && Places[0] != RidePlace.Tower)
         {
-            var (from, to) = (_map.DirectionAt(places[0].At), _map.DirectionAt(places[1].At));
-            _body = player.AddHorse(from * (ground.Radius + ground.Sample(from).Height + 0.05), to - from, Body);
-            (_next, _behind) = (1, default);
-            return;
+            var (from, to) = (_map.DirectionAt(Places[0].At), _map.DirectionAt(Places[1].At));
+            horse.PutAt(from * (ground.Radius + ground.Sample(from).Height + 0.05), to - from);
         }
-
-        if (!Goes || _next >= places.Length)
-        {
-            _body.Input = default;
-            return;
-        }
-
-        var goal = _map.DirectionAt(places[_next].At) * _body.Position.Offset.Length();
-        _body.Input = new LongBodyInput { Way = goal - _body.Position.Offset, Speed = places[_next].Speed };
-        _next += double3.Distance(goal, _body.Position.Offset) < IsNear ? 1 : 0;
     }
 
-    // After it: the horse by its clips where its body is, and the camera that watches it. bias: how much later it goes over to coarser Detail Levels (HorseShown.DetailBias).
+    // Where it is told to go in this Frame, and how fast; no speed for to stand.
     [HotPath]
-    public void Show(FrameId frame, ISurface ground, double fieldOfView, float bias, double seconds)
+    public LongBodyInput Word(SaddledHorse horse)
     {
-        if (_body is not { } body || _driver is not { } driver || !horse.IsReady || !_tack.IsReady)
+        if (!Goes || IsOver)
         {
-            return;
+            return default;
         }
 
-        var place = body.ViewPosition.Offset;
-        driver.Advance(ground, new CreatureMotion(place * (1 / place.Length()), body.ViewHeading, body.Speed, body.TurnRate), seconds);
-        var at = new UniversePosition(frame, driver.Pose.Origin);
-        var (wind, down) = (game.Rendering.WindAt(at), body.Up * -Gravity);
-        _loose?.Apply(driver.Pose, down, wind, seconds);
-        var shown = _shown ??= horse.Show();
-        shown.DetailBias = bias;
-        shown.Put(at, driver.Pose);
-        (_wears ??= _tack.Show(horse.Animal!.Skeleton.Bones.Length)).Put(at, driver.Pose, down, wind, seconds);
-        foreach (ref readonly var hoof in driver.Feet)
-        {
-            if (hoof.IsDown)
-            {
-                game.Rendering.GrassContacts.TryAdd(new GrassContact(new UniversePosition(frame, hoof.Position), default, HoofRadius));
-            }
-        }
-
-        if (Watch is { } watch)
-        {
-            Look(body, watch, frame, fieldOfView, seconds);
-        }
-    }
-
-    public void Dispose()
-    {
-        _shown?.Dispose();
-        _wears?.Dispose();
-        _tack.Dispose();
-        (_shown, _wears, _body) = (null, null, null);
+        var place = horse.Place;
+        var goal = _map!.DirectionAt(Places[_next].At) * place.Length();
+        var word = new LongBodyInput { Way = goal - place, Speed = Places[_next].Speed };
+        _next += double3.Distance(goal, place) < IsNear ? 1 : 0;
+        return word;
     }
 
     // Comes round after the horse softly, and looks at its withers.
-    private void Look(LongBody body, (double Round, double Off, double Up) watch, FrameId frame, double fieldOfView, double seconds)
+    [HotPath]
+    public void Look(SaddledHorse horse, FrameId frame, double fieldOfView, double seconds)
     {
-        var (up, place) = (body.Up, body.ViewPosition.Offset);
+        if (Watch is not { } watch)
+        {
+            return;
+        }
+
+        var place = horse.Place;
+        var up = place * (1 / place.Length());
         var (sin, cos) = Math.SinCos(watch.Round);
-        var back = body.ViewHeading * -1;
+        var back = horse.Heading * -1;
         var wanted = (back * cos) - (double3.Cross(up, back) * sin);
-        var breast = 0.7 * horse.Kind.Height;
+        var breast = 0.7 * horse.Kind.Kind.Height;
         var withers = place + (up * breast);
         var isFirst = _behind == default;
         var part = 1 - Math.Exp(-seconds / 0.7);
@@ -150,32 +112,24 @@ internal sealed class HorseRide(GameContext game, WholeHorse horse, PersonClothe
             0, 0, 0, 1));
         return new doubleQuat(turn.X, turn.Y, turn.Z, turn.W);
     }
-
-    private void Make()
-    {
-        horse.Make();
-        _tack.Make();
-        _fitting ??= horse.Drive();
-        if (_driver is null && _fitting is { IsCompleted: true } && horse.Swing(horse.Kind.Recipe.Seed) is { } loose)
-        {
-            (_driver, _loose) = (_fitting.GetAwaiter().GetResult(), loose);
-        }
-    }
 }
 
 // --ride 80:12,60:30:3.3,45:50:4.5: a horse stands at the first place, a bearing in degrees from north over east and metres from the start, and waits. --ride go: it goes on to the others, each with how fast it goes
-// there, in m/s. Needs --on-foot before it, as the player's Physics Scene is what it goes in.
+// there, in m/s; with the traveller on it as well. --ride over: the same, and waits until it has been everywhere. --ride tower, alone or in place of the first one: from where it stands as one plays. Needs --on-foot before it, as the player's Physics Scene is what it goes in.
 internal sealed class RideStep : IScriptedStep
 {
     private const string Example = "--ride 80:12,60:30:3.3,45:50:4.5";
     private readonly DawnScene _scene;
     private readonly RidePlace[]? _places;
+    private readonly bool _waits;
+    private bool _hasBegun;
 
     public RideStep(DawnScene scene, string value)
     {
         _scene = scene;
-        if (value == "go")
+        if (value is "go" or "over" or "tower")
         {
+            (_places, _waits) = (value == "tower" ? [RidePlace.Tower] : null, value == "over");
             return;
         }
 
@@ -183,6 +137,12 @@ internal sealed class RideStep : IScriptedStep
         _places = new RidePlace[parts.Length];
         for (var i = 0; i < parts.Length; i++)
         {
+            if (i == 0 && parts[0] == "tower")
+            {
+                _places[0] = RidePlace.Tower;
+                continue;
+            }
+
             Span<double> numbers = [0, 0, 1.5];
             var texts = parts[i].Split(':');
             var isRead = texts.Length is 2 or 3 && parts.Length > 1;
@@ -193,7 +153,7 @@ internal sealed class RideStep : IScriptedStep
 
             if (!isRead || numbers[1] is < 0 or > 300 || numbers[2] is <= 0 or > 10)
             {
-                throw new ArgumentException($"--ride needs two places or more, each a bearing in degrees, metres from the start up to 300 and, if wanted, m/s up to 10, such as {Example}, or go, not '{value}'.", nameof(value));
+                throw new ArgumentException($"--ride needs two places or more, each a bearing in degrees, metres from the start up to 300 and, if wanted, m/s up to 10, such as {Example}, or tower, go or over, not '{value}'.", nameof(value));
             }
 
             var (sin, cos) = Math.SinCos(numbers[0] * Math.PI / 180);
@@ -221,11 +181,23 @@ internal sealed class RideStep : IScriptedStep
             }
 
             ride.Goes = true;
-            return StepStatus.Done;
+            return _waits && !ride.IsOver ? StepStatus.Running : StepStatus.Done;
         }
 
-        _scene.Ride ??= new HorseRide(_scene.Game, _scene.Horses.Ridden, _scene.Clothes, _places);
-        return _scene.Ride.IsReady ? StepStatus.Done : StepStatus.Waiting;
+        if (_scene.Saddle() is not { } horse)
+        {
+            return StepStatus.Failed("--ride needs the tower the horse stands by: add --structures.");
+        }
+
+        if (!_hasBegun)
+        {
+            _hasBegun = true;
+            (_scene.Ride ??= new HorseRide()).Places = _places;
+            _scene.BeginRide();
+        }
+
+        // Made by workers, which takes as long as the machine needs; then it only has to come to stand, which takes Frames.
+        return horse.IsReady ? StepStatus.Done : horse.IsMade ? StepStatus.Running : StepStatus.Waiting;
     }
 }
 
@@ -264,5 +236,70 @@ internal sealed class WatchStep : IScriptedStep
         ride.Watch = _watch;
         _scene.View!.Cut();
         return StepStatus.Done;
+    }
+}
+
+// --use saddle: presses the key for using things, and waits until the traveller sits there: saddle, bench, or feet for getting up from either. --walk 52:72: they walk to a place, a bearing in degrees and metres from the start, or --walk horse, to its side.
+internal sealed class SeatStep(DawnScene scene, string value) : IScriptedStep
+{
+    private readonly string _where = value is "saddle" or "bench" or "feet" ? value : throw new ArgumentException($"--use needs saddle, bench or feet, where the traveller is to be afterwards, not '{value}'.", nameof(value));
+    private bool _asked;
+
+    public StepStatus Advance()
+    {
+        if (!scene.IsOnFoot)
+        {
+            return StepStatus.Failed("--use needs the player on their feet: --on-foot before it.");
+        }
+
+        if (!_asked)
+        {
+            _asked = true;
+            scene.Use();
+            return StepStatus.Running;
+        }
+
+        return scene.SitsOn == _where ? StepStatus.Done : StepStatus.Running;
+    }
+}
+
+internal sealed class WalkStep : IScriptedStep
+{
+    private readonly DawnScene _scene;
+    private readonly double2? _to;
+    private bool _asked;
+
+    public WalkStep(DawnScene scene, string value)
+    {
+        if (value == "horse")
+        {
+            _scene = scene;
+            return;
+        }
+
+        var parts = value.Split(':');
+        if (parts.Length != 2 || !double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var bearing) || !double.IsFinite(bearing)
+            || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) || metres is not (>= 0 and <= 300))
+        {
+            throw new ArgumentException($"--walk needs a bearing in degrees and metres from the start up to 300, such as --walk 52:72, or horse, not '{value}'.", nameof(value));
+        }
+
+        var (sin, cos) = Math.SinCos(bearing * Math.PI / 180);
+        (_scene, _to) = (scene, new double2(sin, cos) * metres);
+    }
+
+    public StepStatus Advance()
+    {
+        if (!_scene.IsOnFoot)
+        {
+            return StepStatus.Failed("--walk needs the player on their feet: --on-foot before it.");
+        }
+
+        if (!_asked)
+        {
+            (_asked, _scene.WalksTo) = (true, _to ?? _scene.BesideHorse);
+        }
+
+        return _scene.WalksTo is null ? StepStatus.Done : StepStatus.Running;
     }
 }

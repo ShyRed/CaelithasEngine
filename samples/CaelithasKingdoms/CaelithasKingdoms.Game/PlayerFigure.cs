@@ -123,9 +123,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     public (double3 Flame, double3 Way)? Torch => _shown is null || _moves is null ? null : _hand!.Hold(_moves.Pose);
 
     // walker: where the player is. ground: exact, for the feet. feet: where their body stands or flies, and on what. velocity: how they move, in m/s, with a leap or a fall in it. isInAir: whether nothing carries them.
-    // bench: where they sit down or walk to do so; null for nowhere. isSeen: false while one looks from their own eyes.
+    // seat: where they sit down, ride, or walk to do so; null for nowhere. isSeen: false while one looks from their own eyes.
     [HotPath]
-    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, BenchSeat? bench = null, bool isSeen = true)
+    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true)
     {
         Make();
         if (_moves is not { } moves)
@@ -133,41 +133,50 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
             return;
         }
 
-        if (bench is { IsFitted: false })
+        if (seat is { IsFitted: false })
         {
-            bench.Fit(moves.Pose.Skeleton, _names!);
+            seat.Fit(moves.Pose.Skeleton, _names!);
         }
 
-        var up = walker.Direction;
+        var stands = seat?.StandsOn ?? feet;
+        var up = seat?.StandsOn is { } on ? on.Position * (1 / on.Position.Length()) : walker.Direction;
         // Only its level part says where to: what is left of a leap on the spot is rounding, and points anywhere.
         var along = velocity - (up * double3.Dot(velocity, up));
         var speed = along.Length();
-        var wanted = bench?.Faces ?? (speed > 0.1 ? along * (1 / speed) : _heading);
+        var wanted = seat?.Faces ?? (speed > 0.1 ? along * (1 / speed) : _heading);
         _heading -= up * double3.Dot(_heading, up);
         _heading = _heading.Length() > 0.1 ? _heading * (1 / _heading.Length()) : walker.Heading;
         var left = wanted == default ? 0 : Math.Atan2(double3.Dot(double3.Cross(_heading, wanted), up), double3.Dot(_heading, wanted));
 
         // A spring that doesn't swing past. A long Frame counts as a short one, or it would.
         var step = Math.Min(seconds, 0.05);
-        var pull = bench?.TurnPull ?? TurnPull;
+        var pull = seat?.TurnPull ?? TurnPull;
         _turning += ((pull * pull * left) - (2 * pull * _turning)) * step;
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
-        moves.Frame(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), feet, double3.Dot(velocity, up), isInAir, seconds);
-        if (bench is { IsBusy: true })
+        moves.Frame(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), stands, double3.Dot(velocity, up), isInAir, seconds);
+        if (seat is { IsBusy: true })
         {
-            var (often, pose) = (bench.IsSitting ? 1 : 0, moves.Pose);
-            _sits!.Stand(pose, seconds * bench.Share, often);
+            var (often, pose) = (seat.AtEase, moves.Pose);
+            _sits!.Stand(pose, seconds * seat.Share, often);
             _sits.Apply(pose, seconds, often);
-            bench.Apply(pose, seconds);
+            seat.Apply(pose, seconds);
         }
 
-        CloseHands(moves, speed, seconds);
+        CloseHands(moves, seat is { HasHands: true }, speed, seconds);
         _layers!.Apply(moves.Pose, seconds);
         if (WearsCloak)
         {
-            BenchSeat.Lay(_hangs!, bench);
+            if (seat is null)
+            {
+                PlayerSeat.Clear(_hangs!);
+            }
+            else
+            {
+                seat.Lay(_hangs!);
+            }
+
             _hangs!.Apply(moves.Pose, up * -Gravity, game.Rendering.WindAt(new UniversePosition(frame, moves.Pose.Origin)) * Sheltered, seconds);
         }
 
@@ -181,14 +190,15 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         }
     }
 
-    // The faster they go, the more their hands close. A leap, a fall and a landing bend the fingers themselves, so these give way to them.
-    private void CloseHands(TravellerMoves moves, double speed, double seconds)
+    // The faster they go, the more their hands close. A leap, a fall and a landing bend the fingers themselves, and so does who holds reins: these give way to them.
+    private void CloseHands(TravellerMoves moves, bool isHolding, double speed, double seconds)
     {
         var fist = Math.Clamp((speed - WalkPace) / (RunPace - WalkPace), 0, 1);
         _fist += Math.Clamp(fist - _fist, -seconds / FistSeconds, seconds / FistSeconds);
-        if (moves.BendsFingers != _fingers!.Clip is null)
+        var gives = moves.BendsFingers || isHolding;
+        if (gives != _fingers!.Clip is null)
         {
-            if (moves.BendsFingers)
+            if (gives)
             {
                 _fingers.Stop(HandsSeconds);
             }
@@ -380,9 +390,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     {
         _bones = human.Skeleton.Bones.Length;
         (_moves, _names) = (moves, cloak.Names);
-        _sits = new RestMovements(cloak.Skeleton, cloak.Names, BenchSeat.AtEase, Traveller.Seed) { IsStanding = false };
+        _sits = new RestMovements(cloak.Skeleton, cloak.Names, BenchSeat.Rest, Traveller.Seed) { IsStanding = false };
         _layers = new PoseLayers(cloak.Skeleton, cloak.Names);
-        _hangs = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak) with { Things = BenchSeat.Things }, Traveller.Seed);
+        _hangs = new SwingingChains(cloak.Skeleton, cloak.Names, ChainPlan.Of(cloak) with { Things = PlayerSeat.Things }, Traveller.Seed);
         _layers.Add(HumanoidBones.LeftUpperLid, HumanoidBones.LeftLowerLid, HumanoidBones.RightUpperLid, HumanoidBones.RightLowerLid).Play(Blink);
         _fingers = _layers.Add(HandPose.Fingers);
         _fingers.Play(_hands = Hands(human), fade: 0);

@@ -357,7 +357,7 @@ public sealed partial class Seated
     {
         _doing = Doing.Stands;
         SitDown(exit);
-        (_time, _way) = (Seat.Moves.Down, 1);
+        (_time, _way) = (Seat.Moves.Down, Seat.Moves.Over.Seconds);
     }
 
     /// <summary>
@@ -528,7 +528,7 @@ public sealed partial class Seated
 
         // On the way over a back only what its own way leaves to the seat counts here.
         var over = _doing == Doing.Sits ? null : WayOver;
-        var moment = over is null ? Total(_doing, _time, _since).Within() : new Moment(Over((float)_way, 0.4f, 1), 0, 0, 0, 0);
+        var moment = over is null ? Total(_doing, _time, _since).Within() : new Moment(ShareOver(), 0, 0, 0, 0);
         Share = moment.Hips;
         var bones = pose.Writable;
         bones.CopyTo(_from);
@@ -636,7 +636,7 @@ public sealed partial class Seated
         // Feet that stood before the seat all along stand there still. To another exit they step.
         _stays &= exit == Exit;
         (_doing, Exit, _time, _then) = (Doing.GetsUp, exit, 0, -1);
-        (_way, _waySpeed) = (1, 0);
+        (_way, _waySpeed) = (Seat.Moves.Over.Seconds, 0);
     }
 
     // Goes the other way from here: from where in that one the hips are now, and what else is off, and how fast it moved, dies out.
@@ -961,9 +961,9 @@ public sealed partial class Seated
 
         foreach (var exit in seat.Exits)
         {
-            if (exit.Over is { } over && (exit.At is null || feet != 2 || over.Holds.IsDefault || !float.IsFinite(over.Clear) || !(over.Wide >= 0 && float.IsFinite(over.Wide)) || !(moves.Over > 0 && moves.Back > 0)))
+            if (exit.Over is { } over && (exit.At is null || feet != 2 || over.Holds.IsDefault || !float.IsFinite(over.Clear) || !(over.Wide >= 0 && float.IsFinite(over.Wide)) || !(moves.Over is { Step: > 0, Spring: > 0, Swing: > 0, Fall: > 0, Find: > 0, Bend: > 0.1f and < 2.4f } && float.IsFinite(moves.Over.Seconds) && moves.Back > 0)))
             {
-                throw new ArgumentException("A way over a back is for two legs: it starts at a place beside the seat, needs places for both feet and a time of its own, and its height and width are numbers.", nameof(seat));
+                throw new ArgumentException("A way over a back is for two legs: it starts at a place beside the seat, needs places for both feet and a time of its own for each part, its knee bends by 0.1 to 2.4, and its height and width are numbers.", nameof(seat));
             }
         }
 
@@ -980,7 +980,7 @@ public sealed partial class Seated
             }
         }
 
-        foreach (var number in (ReadOnlySpan<float>)[moves.Down, moves.Up, moves.Over, moves.Back, moves.LeanDown, moves.LeanUp, seat.Pitch.Seconds, seat.Roll.Seconds, seat.Pitch.Share, seat.Roll.Share])
+        foreach (var number in (ReadOnlySpan<float>)[moves.Down, moves.Up, moves.Back, moves.LeanDown, moves.LeanUp, seat.Pitch.Seconds, seat.Roll.Seconds, seat.Pitch.Share, seat.Roll.Share])
         {
             if (!(number >= 0 && float.IsFinite(number)) || seat.Pitch.Share > 1 || seat.Roll.Share > 1)
             {

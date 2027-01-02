@@ -69,7 +69,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 | 4 | **A long body,** steered | Never a trunk inside it; the same at 30 and 240 Frames a second | 2 |
 | 5 | **Seat,** proven on the bench; the engine's part built ([seats.md](../design/seats.md)) | Hips within 1 cm of the seat; off beside a wall | 2.5 |
 | 6 | **Saddle, bridle, reins** that fit any plan, a goat's and a dragon's too ([tack.md](../design/tack.md)); chains held at both ends ([held-chains.md](../design/held-chains.md)); built | On horse, donkey, goat and dragon nothing cuts in, and riders are within 1 cm of saddle, irons and reins | 1.5 |
-| 7 | **Riding in the sample,** camera, Low | `LocalGpu` smoke run with a ride | 2 |
+| 7 | **Riding in the sample,** camera, Low; built but for its measuring ([sample-player.md](../design/sample-player.md#on-the-horse)) | `LocalGpu` smoke run with a ride | 2 |
 
 **Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent. Built so, with the hock 10 degrees too bent and the trot shortened to an easy one: [what the clips are and aren't](../design/clip-import.md#in-the-sample).
 
