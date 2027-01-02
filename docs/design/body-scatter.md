@@ -56,3 +56,11 @@ A game lists what lies and grows on a generated body: `BodyLook.Scatter`, empty 
 - Colliders, and stones that can be picked up or moved.
 - An apron of debris: scree lies on the ground as it is, and doesn't heap it up.
 - A texture on stones: they are shaded by vertex colours. A field wall's stones have one, by texture coordinates projected on their sides and stored with their vertices; scattered ones can take the same way.
+
+## Ground that Nodes share
+
+Each Node is placed from the Surface Chunks of itself and the eight around it. Alone every Node builds its nine, so a forest builds each chunk about eight times over: in the sample 22,700 builds for 2,800 chunks, 98 % of what placing it cost. `SharedGround` keeps them for the Nodes around. Whoever places many Nodes gives one to each `ScatterGround`: `BodyScatterPlacer` does for all Scatters of a body, and the sample's `ForestStreamer` for its forest.
+
+- **The same to the bit,** as a chunk is what its Surface and its Node make it. A chunk that was built is only read from then on.
+- **Memory:** the owner sets the most chunks, 145 KB each. A disc of Nodes placed from the middle out builds none twice with about 17 for each Node of its radius, by a replay of the sample's order: 470 at High's 2,000 m. Chunks that all nine have asked for go first, then those nobody asked for the longest. At rest the owner trims it.
+- **Waiting:** a thread builds one chunk at a time and waits for none meanwhile, so whoever waits for a chunk waits for that one build, and never in a circle. It first takes all that nobody is at.

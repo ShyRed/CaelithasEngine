@@ -17,8 +17,14 @@ namespace CaelithasKingdoms.Game;
 // allocates nothing once the lists have grown.
 internal sealed class ForestStreamer : IDisposable
 {
-    // Placed Nodes waiting for the main thread, and builds in flight, at most: each holds a ground of about 1.3 MB.
+    // Placed Nodes waiting for the main thread, and builds in flight, at most.
     private const int Items = 32;
+
+    // Surface Chunks of 145 KB that the Nodes share (SharedGround), for each Node of the reach, so that none is built twice; and what stays of them once
+    // all has been placed for a while: what the next steps of a walk need.
+    private const int ChunksPerNodeOfReach = 18;
+    private const int ChunksAtRest = 160;
+    private const int RestFrames = 300;
 
     // Near Nodes' builds in the Ground band in flight at most, about 0.1 s each: ranked on one scale with the terrain,
     // more of them at once held enough of the Generation pool to make the terrain's completion later (#219).
@@ -35,6 +41,7 @@ internal sealed class ForestStreamer : IDisposable
     private readonly double _grassReach;
     private readonly int _grassNodes;
     private readonly GenerationLane _lane;
+    private readonly SharedGround _shared;
     private readonly object _lock = new();
     private readonly Plan _plan;
     private readonly Item[] _items = new Item[Items];
@@ -54,6 +61,7 @@ internal sealed class ForestStreamer : IDisposable
     private bool _started;
     private bool _stopping;
     private int _inFlight;
+    private int _restedFrames;
 
     // Of those, the builds in the Ground band (GroundBuilds).
     private int _groundInFlight;
@@ -72,6 +80,7 @@ internal sealed class ForestStreamer : IDisposable
         _grassReach = grassReach;
         _grassNodes = grassNodes;
         _lane = pool.AddLane(GenerationBand.Placement);
+        _shared = new SharedGround(Math.Max(ChunksAtRest, (int)(ChunksPerNodeOfReach * reach / NodeSide(surface, scatter))));
         _plan = new Plan(this);
         for (var i = 0; i < Items; i++)
         {
@@ -84,7 +93,7 @@ internal sealed class ForestStreamer : IDisposable
     // while it builds.
     public sealed class Item(ForestStreamer owner, SurfaceScatter scatter) : IStreamingWork
     {
-        public readonly ScatterGround Ground = new();
+        public readonly ScatterGround Ground = new(owner._shared);
         public readonly ScatterChunk Chunk = new(scatter);
 
         // With grass: the Node placed again with the margin, and its Grass Field built from it.
@@ -114,11 +123,17 @@ internal sealed class ForestStreamer : IDisposable
                 owner._margin!.Place(Ground, MarginChunk);
                 grass.Build(Ground, MarginChunk, Field);
             }
+            else
+            {
+                // Only grass reads it again, when it is taken.
+                Ground.Release();
+            }
         }
 
         // Its build was cancelled: the item goes back to the free stack, on whichever thread the cancel landed.
         public void Cancelled()
         {
+            Ground.Release();
             lock (owner._lock)
             {
                 owner._groundInFlight -= Job is { Grass: true } ? 1 : 0;
@@ -289,6 +304,12 @@ internal sealed class ForestStreamer : IDisposable
                 _groundInFlight += job.Grass ? 1 : 0;
                 item.Request = _lane.Enqueue(item, Priority(job), job.Grass ? GenerationBand.Ground : GenerationBand.Placement);
             }
+
+            _restedFrames = _inFlight == 0 && _pending.Count == 0 ? _restedFrames + 1 : 0;
+            if (_restedFrames == RestFrames)
+            {
+                _shared.Trim(ChunksAtRest);
+            }
         }
     }
 
@@ -312,6 +333,7 @@ internal sealed class ForestStreamer : IDisposable
             entry.Grass |= job.Grass;
         }
 
+        item.Ground.Release();
         job.Item = null;
         item.Job = null;
         _inFlight--;
@@ -319,6 +341,9 @@ internal sealed class ForestStreamer : IDisposable
         _free.Push(item);
         return true;
     }
+
+    // A Scatter Node's side at the equator of a cube face, in metres.
+    public static double NodeSide(ISurface ground, SurfaceScatter scatter) => 2 * ground.Radius * Math.PI / (4 << scatter.Level);
 
     // Cancels every queued plan and build; one running ends on its own and is never given.
     public void Dispose()
