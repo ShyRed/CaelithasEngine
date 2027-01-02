@@ -145,6 +145,14 @@ public sealed record RenderingSettings
     public bool HexTiling { get; init; } = true;
 
     /// <summary>
+    /// Whether steep, rough ground is lit by normals twice as fine as the points it is drawn with, so that far walls show their ribs
+    /// and gullies (docs/design/terrain-light.md). It costs work on the Generation threads, <see cref="Terrain.TerrainOptions.LightTiles"/>'
+    /// memory and four small reads a pixel there; other ground pays nothing. True by default; the
+    /// pipelines for it are made beside the Frames once such ground is there.
+    /// </summary>
+    public bool FineLight { get; init; } = true;
+
+    /// <summary>
     /// The most steps parallax occlusion mapping takes along a grazing eye ray, a quarter of them looking straight down:
     /// 32 by default, 0 for none. Clamped to 0 to 32.
     /// </summary>

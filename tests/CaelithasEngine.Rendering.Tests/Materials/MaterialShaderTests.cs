@@ -100,7 +100,7 @@ public sealed partial class MaterialShaderTests : IDisposable
         // vectors; its resolve: two addresses and four counts; the GPU Scatter's: eight addresses and the base quaternion,
         // for both entry points; the Ground Cover map's: two addresses, two vectors, its two bands and its shift, and the flower cover, padded; the
         // grass's Interaction Field: three addresses, three places, two counts, the rectangle's corner, the last rectangle and the rise; ViewPass.DrawPush, per preset: eight device addresses, the last the mesh table, and the
-        // Impostor's the same; TerrainDraw.DrawConstants, per preset: the full 128 bytes.
+        // Impostor's the same; TerrainDraw.DrawConstants, per preset with and without Light Tiles: the full 128 bytes.
         Assert.Equal(80, shaders[0].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[1].Layout.PushConstantBytes);
         Assert.Equal(80, shaders[2].Layout.PushConstantBytes);
@@ -110,10 +110,10 @@ public sealed partial class MaterialShaderTests : IDisposable
         Assert.Equal(80, shaders[6].Layout.PushConstantBytes);
         Assert.Equal(112, shaders[7].Layout.PushConstantBytes);
         Assert.Equal(96, shaders[8].Layout.PushConstantBytes);
-        Assert.Equal((ShadingPreset.All.Length * 3) + GrassDraw.Shaders.Length, shaders.Count - 9);
+        Assert.Equal((ShadingPreset.All.Length * 4) + GrassDraw.Shaders.Length, shaders.Count - 9);
         Assert.All(shaders.Skip(9).Take(ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
         Assert.All(shaders.Skip(9 + ShadingPreset.All.Length).Take(ShadingPreset.All.Length), shader => Assert.Equal(64, shader.Layout.PushConstantBytes));
-        Assert.All(shaders.Skip(9 + (ShadingPreset.All.Length * 2)).Take(ShadingPreset.All.Length), shader => Assert.Equal(128, shader.Layout.PushConstantBytes));
+        Assert.All(shaders.Skip(9 + (ShadingPreset.All.Length * 2)).Take(2 * ShadingPreset.All.Length), shader => Assert.Equal(128, shader.Layout.PushConstantBytes));
     }
 
     // Camera-relative positions are exact differences or hi + lo sums, and hold on a GPU only if its compiler adds and
