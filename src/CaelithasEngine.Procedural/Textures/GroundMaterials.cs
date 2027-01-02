@@ -199,6 +199,12 @@ public readonly record struct CrustGround()
         Plate = 0.34, Crack = 0.02, Open = 1, Nested = 0.75, Lump = 0.03, Lumpy = 0.2, DepthMetres = 0.035, Crust = new float3(0.27f, 0.225f, 0.17f), Beneath = new float3(0.08f, 0.062f, 0.045f),
     };
 
+    /// <summary>A lake's bare ice after a long frost: nearly smooth, blue-grey, with fine white cracks that come and go.</summary>
+    public static CrustGround WaterIce { get; } = new()
+    {
+        Plate = 1, Crack = 0.014, Open = 0.5, Nested = 0.5, Ragged = 0.25, Lump = 0.09, Lumpy = 0.22, DepthMetres = 0.012, Roughness = 0.4, Crust = new float3(0.30f, 0.385f, 0.43f), Beneath = new float3(0.58f, 0.62f, 0.64f),
+    };
+
     /// <summary>How much ground a tile covers, from 0.25 to 32: 4 by default, a terrain's.</summary>
     public double TileMetres { get; init; } = 4;
 
@@ -240,6 +246,9 @@ public readonly record struct CrustGround()
 
     /// <summary>The colour of what is beneath: in cracks, and where the crust is gone.</summary>
     public float3 Beneath { get; init; } = new(0.17f, 0.14f, 0.11f);
+
+    /// <summary>How rough it is to light, from 0.05, as a mirror, to 1: 0.92 by default, which has no shine.</summary>
+    public double Roughness { get; init; } = 0.92;
 
     /// <summary>How much of the ground has no crust, from 0 to 1. A tile has room for a patch or two, by which one sees it come again on open ground: 0 there, and
     /// another ground beside it for the patches.</summary>
@@ -377,6 +386,7 @@ public static class GroundMaterials
         Range(ground.Rise, 0, 1, nameof(ground.Rise));
         Range(ground.DepthMetres, 0, ground.TileMetres / 4, nameof(ground.DepthMetres));
         Range(ground.BeneathShare, 0, 1, nameof(ground.BeneathShare));
+        Range(ground.Roughness, 0.05, 1, nameof(ground.Roughness));
         Colour(ground.Crust, nameof(ground.Crust));
         Colour(ground.Beneath, nameof(ground.Beneath));
         Colour(ground.EdgeColour ?? ground.Crust, nameof(ground.EdgeColour));
@@ -438,7 +448,7 @@ public static class GroundMaterials
             colour = g.Blend(BlendMode.Lerp, colour, g.Map(lumps, [Stop(0.1, pale * 0.8f), Stop(0.7, pale * 1.1f)]), g.Levels(edge, 0.08, 0.45));
         }
 
-        return Built(g, colour, height, height, g.Constant(0.92), ground.DepthMetres / tile, 0.5 * ground.Plate / tile, isPlain);
+        return Built(g, colour, height, height, g.Constant(ground.Roughness), ground.DepthMetres / tile, 0.5 * ground.Plate / tile, isPlain);
     }
 
     // strength: how far a border is pushed for a slope of the bend by a whole tile, in tiles.
