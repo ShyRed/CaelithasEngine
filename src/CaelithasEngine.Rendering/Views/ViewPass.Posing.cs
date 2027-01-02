@@ -14,7 +14,7 @@ namespace CaelithasEngine.Rendering.Views;
 // whose vertices a compute dispatch writes into the mesh buffer whenever its pose or the Detail Levels it needs change
 // (posing.slang). It runs before the cull, so the shadows and the Views draw the shape as they draw any mesh. Only the
 // pre-pass has pipelines of its own for it, which read each vertex's place in the last Frame for its motion. A renderer
-// whose meshes have no bones has none of this: no pass, no pipeline, no buffer.
+// whose meshes have no bones has none of this, unless RenderingOptions.PosedMeshes asks for it: no pass, no pipeline, no buffer.
 internal sealed unsafe partial class ViewPass
 {
     public static readonly ShaderRequest PosingShader = new("engine/shaders/posing.slang", "bend");
@@ -29,7 +29,7 @@ internal sealed unsafe partial class ViewPass
     private VkPipelineLayout _posingLayout;
     private VkPipeline _posingPipeline;
 
-    // Whether a mesh with bones was made: its pipelines exist from then on.
+    // Whether a mesh with bones was made or asked for: its pipelines exist from then on.
     private bool _hasPosing;
 
     // The vertices the posing pass bent in the last Frame recorded, for tests and measurements.
@@ -37,7 +37,7 @@ internal sealed unsafe partial class ViewPass
 
     public static void RecordPosing(in PassContext pass) => ((ViewPass)pass.State!).RecordPosingInto(pass);
 
-    // Once, for the first mesh with bones.
+    // Once, for the first mesh with bones or with the first View (RenderingOptions.PosedMeshes).
     public void AddPosing(CompiledShader shader)
     {
         if (_hasPosing)

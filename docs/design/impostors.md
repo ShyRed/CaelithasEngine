@@ -35,7 +35,7 @@ A bake draws each row of frames into three strip targets: `R8G8B8A8_UNORM` albed
 
 `ImpostorAtlas.FinishRgba` dilates every empty texel to the nearest covered texel of its own frame by jump flooding, so filtering and mips never pull in black or a neighbour's colour; border texels take any. Each mip level scales its coverage so the share of texels passing the 0.5 threshold stays level 0's. `ImpostorAtlas.Encode` makes BC7 with the engine's encoder, and `Write` lays out the cache entry; `TryRead` rejects an entry cut short, of another version or of another size, which is then baked again.
 
-The atlas's two textures stream in through `GpuStreaming` like any texture made in code. Their material, `MeshImpostor.Material`, is a cut-out with the albedo as base colour and the normal and depth as normal texture. The mesh's row gets its Impostor word (`ImpostorFrames.Word`: views, layout, atlas size) once both are whole.
+The atlas's two textures stream in through `GpuStreaming` like any texture made in code. The worker that finished or read it also packs it for them (`ImpostorTextures`): it is some 11 MB, and the atlases of a forest arrive several in one Frame. Their material, `MeshImpostor.Material`, is a cut-out with the albedo as base colour and the normal and depth as normal texture. The mesh's row gets its Impostor word (`ImpostorFrames.Word`: views, layout, atlas size) once both are whole.
 
 A bake is deterministic on one GPU: two bakes into two empty caches write the same bytes (`ImpostorTests`). Across GPUs the raster may differ in its last bits, so an atlas from one GPU is reused on another rather than baked again.
 

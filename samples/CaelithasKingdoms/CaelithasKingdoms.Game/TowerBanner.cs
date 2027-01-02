@@ -52,6 +52,8 @@ internal sealed class TowerBanner : IDisposable
     private BannerBundle? _cloth;
     private MeshBundle? _bar;
     private MeshBundle? _mast;
+    private Material? _wool;
+    private Material[]? _wood;
     private SwingingChains? _chains;
     private Pose? _pose;
     private double _owed;
@@ -119,7 +121,12 @@ internal sealed class TowerBanner : IDisposable
                 return;
             }
 
-            Hang(_cloth, _bar, _mast);
+            if (!Make(_cloth, _bar, _mast))
+            {
+                return;
+            }
+
+            Hang();
         }
 
         Swing(seconds, (eye - _site.Origin).Length());
@@ -156,29 +163,51 @@ internal sealed class TowerBanner : IDisposable
         _owed = 0;
     }
 
-    private void Hang(BannerBundle cloth, MeshBundle bar, MeshBundle mast)
+    // One material or mesh a Frame, as each copies a megabyte or more on the main thread, then the chains. Whether all were there before.
+    private bool Make(BannerBundle cloth, MeshBundle bar, MeshBundle mast)
     {
-        if (_meshes.Count == 0)
+        if (_chains is not null)
         {
-            var (weave, split, sawn) = (_renderer.CreateMaterial(_textures[0]!), _renderer.CreateMaterial(_textures[1]!), _renderer.CreateMaterial(_textures[2]!));
+            return true;
+        }
+
+        if (_materials.Count < _textures.Length)
+        {
+            _materials.Add(_renderer.CreateMaterial(_textures[_materials.Count]!));
+            return false;
+        }
+
+        if (_wood is null)
+        {
+            var (weave, split, sawn) = (_materials[0], _materials[1], _materials[2]);
 
             // The weave's threads without its colour, which repeats every 6 cm; the vertices have the cloth's own. Light shines through it.
-            var wool = new Material
+            _wool = new Material
             {
                 Roughness = weave.Roughness, DoubleSided = true, Foliage = true, TextureScale = new float2(1 / WoodMaterials.ClothMetres, 1 / WoodMaterials.ClothMetres),
                 NormalTexture = weave.NormalTexture, MetallicRoughnessTexture = weave.MetallicRoughnessTexture, OcclusionTexture = weave.OcclusionTexture,
             };
-            _materials.AddRange([weave, split, sawn, wool]);
+            _materials.Add(_wool);
 
             // Poles without their bark, grey from the weather.
-            var wood = new Material[WoodMaterials.Count];
-            Array.Fill(wood, Weathered(split));
-            wood[WoodMaterials.Sawn] = Weathered(sawn);
-            _meshes.AddRange([_renderer.CreateMesh(cloth.Mesh, [wool]), _renderer.CreateMesh(bar, wood), _renderer.CreateMesh(mast, wood)]);
-            var plan = new ChainPlan { Chains = [.. cloth.Strips.Select(static strip => new Chain(strip.Bones, strip.Tip, [.. strip.Bones.Select((_, i) => i == strip.Bones.Length - 1 ? Hem : Wool)]))], IsLinked = true, Slack = 0.1f, Joint = Wool };
-            (_chains, _pose) = (new SwingingChains(cloth.Skeleton, cloth.Names, plan, _recipe.Seed), new Pose(cloth.Skeleton));
+            _wood = new Material[WoodMaterials.Count];
+            Array.Fill(_wood, Weathered(split));
+            _wood[WoodMaterials.Sawn] = Weathered(sawn);
         }
 
+        if (_meshes.Count < 3)
+        {
+            _meshes.Add(_meshes.Count == 0 ? _renderer.CreateMesh(cloth.Mesh, [_wool!]) : _renderer.CreateMesh(_meshes.Count == 1 ? bar : mast, _wood));
+            return false;
+        }
+
+        var plan = new ChainPlan { Chains = [.. cloth.Strips.Select(static strip => new Chain(strip.Bones, strip.Tip, [.. strip.Bones.Select((_, i) => i == strip.Bones.Length - 1 ? Hem : Wool)]))], IsLinked = true, Slack = 0.1f, Joint = Wool };
+        (_chains, _pose) = (new SwingingChains(cloth.Skeleton, cloth.Names, plan, _recipe.Seed), new Pose(cloth.Skeleton));
+        return false;
+    }
+
+    private void Hang()
+    {
         var hung = new double3(0, -HomeBanner.Below, HomeBanner.Beside);
         Add(_meshes[0], hung, Quaternion.Identity);
         Add(_meshes[1], hung, Quaternion.Identity);

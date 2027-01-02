@@ -42,9 +42,9 @@ var animal = renderer.AddMesh(renderer.CreateMesh(bundle, [hide]), position);
 | Colours through the Detail Levels | On a mesh with bones and more than one colour `Simplify` counts brightness as well. Any other mesh, a rock or a tree with its wind words, comes out as before, to the bit | A deer's eyes and nose are a few dark vertices on a smooth head: by shape alone they were gone at 1,000 triangles, which Low draws from 15 m |
 | Borders through the Detail Levels | On a mesh with bones whose vertices' alpha varies, `Simplify` counts alpha too, and more than colour. A Generator can say there what a vertex is of, and sets it back to 1 afterwards. Any other mesh comes out as before | Skin and a linen cap are about equally bright: at 8,000 triangles a person's cap ran into the forehead, and the iris was gone |
 | Impostor, Caster Level | None for a bundle with bones | Both show it at rest |
-| Without bones | A renderer whose meshes have no bones has no `posing` pass, no pipelines of it and no buffer | Nothing pays for what it doesn't use |
+| Without bones | A renderer whose meshes have no bones has no `posing` pass, no pipelines of it and no buffer, unless `RenderingOptions.PosedMeshes` asks for them | Nothing pays for what it doesn't use |
 
-The first mesh with bones adds the pass and its pipelines, which idles the GPU once: make it while loading.
+The first mesh with bones adds the pass and its pipelines and compiles the graph anew, which idles the GPU once. In play that is a hitch, so **a game whose animals, people or flags arrive in play sets `RenderingOptions.PosedMeshes`**: both are then made with the first View, in the one graph that is compiled there anyway. It is off by default, as only the game knows, and a game that forgets it reads so in its log. Either way the pipelines are there before the first Frame that draws it, so a body is never missing or unbent for a Frame.
 
 ## The run of a shape
 

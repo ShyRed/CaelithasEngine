@@ -315,14 +315,18 @@ public sealed class ImpostorTests : IDisposable
             mesh.SetMaterials(Materials(renderer, coarse: false));
         }
 
-        // What draws never goes back: nothing, the quick one, the full one.
+        // What draws never goes back: nothing, the quick one, the full one. And what the Frame allocates in which the atlas arrives.
         var drawn = impostor.Word;
+        var (state, bytes, arrival) = (impostor.State, GC.GetAllocatedBytesForCurrentThread(), 0L);
         RunUntil(
             host,
             () =>
             {
                 Assert.Contains(impostor.Word, drawn == 0 && quickUntil is not null ? new[] { 0u, quick, full } : [drawn, full]);
                 drawn = impostor.Word;
+                var now = GC.GetAllocatedBytesForCurrentThread();
+                arrival = state < ImpostorState.Uploading && impostor.State >= ImpostorState.Uploading ? now - bytes : arrival;
+                (state, bytes) = (impostor.State, now);
                 return impostor.State == ImpostorState.Ready;
             },
             "the Impostor");
@@ -336,6 +340,7 @@ public sealed class ImpostorTests : IDisposable
 
         var key = impostor.Key;
         Assert.True(host.Game.Assets.Cache.TryRead(key, out var atlas), "The atlas is not in the Asset Cache.");
+        Assert.True(arrival < atlas.Length / 2, $"The Frame its atlas of {atlas.Length:N0} bytes arrived in allocated {arrival:N0}: a worker is to copy it.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
         return (renderer.ViewPass!.Baker.GpuBakes, renderer.ViewPass.Baker.QuickBakes, key, atlas);
     }

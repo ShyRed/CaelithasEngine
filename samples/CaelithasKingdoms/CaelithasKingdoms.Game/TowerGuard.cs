@@ -65,6 +65,8 @@ internal sealed class TowerGuard : IDisposable
     private RestMovements? _rest;
     private PoseLayers? _layers;
     private (int Bone, Vector3 Offset) _on;
+    private bool _hasAsked;
+    private bool _hasStood;
     private bool _looks;
     private bool _visible = true;
     private int _level;
@@ -178,22 +180,46 @@ internal sealed class TowerGuard : IDisposable
             return true;
         }
 
+        var known = _human;
         _scheduler.Integrate();
-        if (_human is null || _made is null || _helm is null || _hat is null || _spear is null || _clothes.Wool is not { } wool || _clothes.Leather is not { } leather || _clothes.Quilted is not { } quilted || _clothes.Metal is not { } metal || _clothes.Wood is not { } wood)
+        if (_stands is null && known is { } human)
+        {
+            // Each in a Frame of its own after the one their bones came in, which has other things arriving.
+            if (_hasAsked)
+            {
+                Rig(human);
+            }
+            else
+            {
+                Ask(human);
+            }
+
+            return false;
+        }
+
+        if (_stands is null || _made is null || _helm is null || _hat is null || _spear is null || _clothes.Wool is not { } wool || _clothes.Leather is not { } leather || _clothes.Quilted is not { } quilted || _clothes.Metal is not { } metal || _clothes.Wood is not { } wood)
         {
             return false;
         }
 
+        // One mesh a Frame, as each is packed on the main thread; but all at once for another Graphics Quality, or they would be gone meanwhile.
         var renderer = _game.Rendering;
-        if (_meshes.Count == 0)
+        while (_meshes.Count < 4)
         {
-            // By HumanMeshGenerator's slots and the collar's own.
-            _meshes.Add(renderer.CreateMesh(_made, [wool, _clothes.Eyes, leather, quilted], finestLevel: _level));
-            _meshes.Add(renderer.CreateMesh(_helm, [metal], finestLevel: _level));
-            _meshes.Add(renderer.CreateMesh(_hat, [metal], finestLevel: _level));
+            _meshes.Add(_meshes.Count switch
+            {
+                // By HumanMeshGenerator's slots and the collar's own.
+                0 => renderer.CreateMesh(_made, [wool, _clothes.Eyes, leather, quilted], finestLevel: _level),
+                1 => renderer.CreateMesh(_helm, [metal], finestLevel: _level),
+                2 => renderer.CreateMesh(_hat, [metal], finestLevel: _level),
 
-            // By StaffGenerator's slots.
-            _meshes.Add(renderer.CreateMesh(_spear, [metal, wood], finestLevel: _level));
+                // By StaffGenerator's slots.
+                _ => renderer.CreateMesh(_spear, [metal, wood], finestLevel: _level),
+            });
+            if (!_hasStood)
+            {
+                return false;
+            }
         }
 
         _stands!.Advance(_ground, new CreatureMotion(_place.Feet, _place.Heading, Speed: 0), 0);
@@ -209,6 +235,7 @@ internal sealed class TowerGuard : IDisposable
         _shown.Add(renderer.AddMesh(_meshes[3], new UniversePosition(_body, _hand.Staff.Foot)));
         _shown[3].Rotation = _hand.Staff.Turn;
         Stand(null, 0);
+        _hasStood = true;
         return true;
     }
 
@@ -263,25 +290,30 @@ internal sealed class TowerGuard : IDisposable
         static Quaternion About(Vector3 axis, float angle) => Quaternion.CreateFromAxisAngle(axis, angle);
     }
 
-    // Their bones, and with them what they wear: the helm has their head's size.
-    private void Take(Human human)
+    // By their bones, what they wear: the helm has their head's size.
+    private void Ask(Human human)
     {
-        _human = human;
-        _stands = new GaitDriver(human.Skeleton, human.Gait);
-        _rest = new RestMovements(human.Skeleton, human.Names, Watch, HomeGuard.Person.Seed);
-        _layers = new PoseLayers(human.Skeleton, human.Names);
-        _layers.Add(HumanoidBones.LeftUpperArm).Play(Hanging(human), fade: 0);
-        _hand = new StaffHand(human, StaffHand.RadiusOf(HomeGuard.Spear, human));
-        _layers.Add(HumanoidBones.RightUpperArm).Play(_hand.Arm, fade: 0);
+        _hasAsked = true;
         var look = HomeGuard.Look(human);
         _on = look.Helm!.Value.On(human.Skeleton, human.Names);
         _bodies.Request(new HumanMeshRecipe(HomeGuard.Person, look), 0, out _);
         _helms.Request(look.Helm.Value, 0, out _);
     }
 
+    // What moves those bones.
+    private void Rig(Human human)
+    {
+        _stands = new GaitDriver(human.Skeleton, human.Gait);
+        _rest = new RestMovements(human.Skeleton, human.Names, Watch, HomeGuard.Person.Seed);
+        _layers = new PoseLayers(human.Skeleton, human.Names);
+        _layers.Add(HumanoidBones.LeftUpperArm).Play(Hanging(human), fade: 0);
+        _hand = new StaffHand(human, StaffHand.RadiusOf(HomeGuard.Spear, human));
+        _layers.Add(HumanoidBones.RightUpperArm).Play(_hand.Arm, fade: 0);
+    }
+
     private sealed class Sink(TowerGuard guard) : IGenerationSink<HumanRecipe, Human>, IGenerationSink<HumanMeshRecipe, MeshBundle>, IGenerationSink<HelmRecipe, MeshBundle>, IGenerationSink<StaffRecipe, MeshBundle>
     {
-        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => guard.Take(output);
+        public void Integrate(UInt128 key, in HumanRecipe recipe, Human output) => guard._human = output;
 
         public void Integrate(UInt128 key, in HumanMeshRecipe recipe, MeshBundle output) => guard._made = output;
 

@@ -211,6 +211,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _generation = generation;
         _frameStep = runLog.Frame;
         _content.Time = time;
+        _content.HasBones = options.PosedMeshes;
         _viewList = _content.Views.AsReadOnly();
         _atmosphereList = _content.Atmospheres.AsReadOnly();
         _terrainList = _content.Terrains.AsReadOnly();
@@ -1283,8 +1284,8 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>Puts triangles on the GPU that bend by <paramref name="bones"/>: <see cref="MeshInstance.SetPose"/> poses each instance.</summary>
     /// <remarks>
     /// Give each Detail Level vertices of its own, one level after another: the GPU then bends only those of the levels that may
-    /// show. Levels that share vertices are bent whole. The first such mesh adds a pass to the Frame, which idles the GPU once: make
-    /// it while loading.
+    /// show. Levels that share vertices are bent whole. The first such mesh adds a pass to the Frame, which idles the GPU once:
+    /// <see cref="RenderingOptions.PosedMeshes"/> has it there from the first View on.
     /// </remarks>
     /// <param name="vertices">The vertices at rest, in the mesh's own axes.</param>
     /// <param name="indices">Three per triangle, counter-clockwise seen from the front: every level's runs.</param>
@@ -1308,8 +1309,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var mesh = new Mesh(_meshBuffer, vertices, indices, levels, material, VertexKind.Static, bones);
         _meshes.RemoveAll(static m => m.IsDisposed);
         _meshes.Add(mesh);
-        _content.HasBones = true;
-        UpdateScenePasses();
+        EnsurePosing();
         return mesh;
     }
 
@@ -1321,7 +1321,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// The Impostor bakes on the GPU the first time a View draws the mesh, once its Level 0 materials' textures are on
     /// the GPU in full, a row of views per Frame, and is kept in the Asset Cache; until it is ready, Level 3 draws at
     /// every size (docs/design/impostors.md). A bundle with <see cref="MeshBundle.Joints"/> bends: <see cref="MeshInstance.SetPose"/>
-    /// poses each instance, and the first such mesh idles the GPU once, so make it while loading (docs/design/posed-meshes.md).
+    /// poses each instance, and the first such mesh idles the GPU once without <see cref="RenderingOptions.PosedMeshes"/>.
     /// </remarks>
     /// <param name="bundle">The bundle, such as a tree from <c>TreeGenerator</c>.</param>
     /// <param name="materials">One per material slot its Submeshes name, such as the tree's bark and leaves.</param>
@@ -1349,8 +1349,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _meshes.Add(mesh);
         if (mesh.BoneCount > 0)
         {
-            _content.HasBones = true;
-            UpdateScenePasses();
+            EnsurePosing();
         }
 
         return mesh;
@@ -1523,6 +1522,24 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(effect);
         return _effectWorld?.Remove(effect) == true;
+    }
+
+    // The posing pass and its pipelines, for the first mesh with bones of a game that didn't ask for them (RenderingOptions.PosedMeshes). At
+    // once, or with the first View if there is none, so the first Frame that draws it already bends it.
+    private void EnsurePosing()
+    {
+        if (_content.HasBones)
+        {
+            return;
+        }
+
+        _content.HasBones = true;
+        if (_viewsPass is not null && FramesPresented > 0)
+        {
+            LogLatePosing(_logger);
+        }
+
+        UpdateScenePasses();
     }
 
     // From the first Effect on they have a pass of their own.
@@ -2611,6 +2628,9 @@ public sealed unsafe partial class Renderer : IDisposable
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Noise parity on {Device} ({Floats}): {Report}")]
     private static partial void LogNoiseParity(ILogger logger, string device, ShaderFloats floats, NoiseProbeReport report);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The first mesh with bones came while Views were drawn, and making its pass idled the GPU. RenderingOptions.PosedMeshes makes it with the first View")]
+    private static partial void LogLatePosing(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "First present {Milliseconds:F0} ms after rendering started")]
     private static partial void LogFirstPresent(ILogger logger, double milliseconds);

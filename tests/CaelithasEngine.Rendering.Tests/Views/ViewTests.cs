@@ -1192,6 +1192,46 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // A game's first animal arrives in play. If the game said that it will, its pass and pipelines are there by then: the Frame keeps its
+    // plan, and creating the mesh allocates for the mesh alone. Each pipeline takes two cut copies of the shader's module, several megabytes
+    // together. If it didn't, nothing of it is there before. Either way its first Frame bends it.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_first_mesh_with_bones_makes_no_pipeline_and_no_plan_in_a_game_that_asked_for_Posed_Meshes(bool asked)
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " first posed mesh", folder, new int2(64, 64), posedMeshes: asked);
+        var renderer = host.Game.Rendering;
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+        var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(default));
+        renderer.Frames = frames;
+        renderer.AddView(new Camera { Position = new UniversePosition(zone, new double3(0, 1, 5)) });
+        host.Client.RunFrame();
+        var plan = renderer.Plan;
+        Assert.Equal(asked, plan.Passes.Any(static p => p.Pass.Name == "posing"));
+
+        var tube = LimbMesh.Tube(bones: 3, length: 2, radius: 0.3f);
+        var (vertices, indices, material) = (tube.Vertices, tube.Indices, new Material());
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var mesh = renderer.CreateMesh(vertices, indices, tube.Levels, material, tube.Bones);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        var instance = renderer.AddMesh(mesh, new UniversePosition(zone, default));
+        instance.SetPose(LimbMesh.Curl(tube, System.Numerics.Vector3.UnitZ, 0.2f));
+        host.Client.RunFrame();
+
+        Assert.True(renderer.ViewPass!.BentVertices > 0, "Its first Frame didn't bend it.");
+        if (asked)
+        {
+            Assert.Same(plan, renderer.Plan);
+            Assert.InRange(allocated, 0, 1 << 20);
+        }
+
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
     // The texels of a target inside an area, row by row.
     private static T[] Crop<T>(T[] texels, int2 size, int2 offset, int2 area)
     {
@@ -1717,7 +1757,7 @@ public sealed unsafe class ViewTests : IDisposable
 
     public void Dispose() => _log.Dispose();
 
-    private TestHost Start(string title, TemporaryFolder folder, int2 size) => TestHost.Start(builder => builder
+    private TestHost Start(string title, TemporaryFolder folder, int2 size, bool posedMeshes = false) => TestHost.Start(builder => builder
         .ConfigureLogging(logging => logging.AddProvider(_log))
         .UseClient()
         .UsePlatform()
@@ -1727,6 +1767,7 @@ public sealed unsafe class ViewTests : IDisposable
             NoBrutalSplash = "Engine test, not distributed",
             MainWindow = new WindowOptions { Title = title, Size = size },
             Validation = true,
+            PosedMeshes = posedMeshes,
         }));
 
     // Copies the first View's part of the frame slot's cull work into a host-visible buffer each Frame.
