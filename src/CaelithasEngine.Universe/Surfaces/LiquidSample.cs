@@ -82,7 +82,8 @@ public readonly record struct LiquidSample
 
     /// <summary>How thick the ice is that lies on the liquid there all year and carries, in metres; 0 for open liquid and on land.</summary>
     /// <remarks>
-    /// The ice's top is the ground there (<see cref="ISurface.Sample"/>). It stands a little over the <see cref="Level"/>, as ice floats, so the place counts as dry. At its edge it goes down into
+    /// The ice's top is the ground there (<see cref="ISurface.Sample"/>). It stands over the <see cref="Level"/>, as ice floats, so the place counts as dry; away from
+    /// the ice's edge the level counts as lower than the liquid stands, so that no water is drawn right below the ice. At its edge it goes down into
     /// the liquid, and is the ground below that. Who walks, collides or draws needs none of this: to them it is ground like any other, with a <see cref="SurfaceClass"/> of its own. Ice
     /// too thin to carry isn't there at all.
     /// </remarks>

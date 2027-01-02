@@ -37,6 +37,15 @@ internal sealed class IceField
     private const double FallsOn = 300;
     private const double Deepest = 12;
 
+    // Away from its edge and from the land the liquid below counts as lying so far under its level, in metres: from so much more thickness on, and by so much for each metre of that.
+    // A plane of water some centimetres under the ice shone through it from space, where depths are known to half a metre.
+    private const double Sinks = 40;
+    private const double SinksFrom = 0.1;
+    private const double SinksBy = 150;
+
+    // And only where the water is deeper than this, in metres, as by a shore the ice's height over the level tells the depth.
+    private const double SinksWhere = 0.3;
+
     private readonly LastingIce _ice;
     private readonly BodyField _mean;
     private readonly BodyField _cosine;
@@ -66,6 +75,9 @@ internal sealed class IceField
     /// <summary>The level of the body's sea; negative infinity without one.</summary>
     public double Sea => _sea.Level;
 
+    /// <summary>The most by which the liquid below it counts as lower than its level, in metres.</summary>
+    public static double Below => Sinks;
+
     /// <summary>The most that any of it stands out of the water, in metres.</summary>
     public double Highest => Math.Max(LeastOut, StandsOut * _ice.Thickest);
 
@@ -90,7 +102,7 @@ internal sealed class IceField
         var top = TopAt(thickness, level, height);
         if (thickness >= _ice.Thinnest || top > height)
         {
-            water = water.Under((float)Math.Max(thickness, _ice.Thinnest), top > height);
+            water = water.Under((float)Math.Max(thickness, _ice.Thinnest), top > height, SunkAt(thickness, level - height));
         }
 
         return Math.Max(top, height);
@@ -106,7 +118,9 @@ internal sealed class IceField
     public LiquidSample SeaAt(IHeightField ground, double3 direction)
     {
         var height = ground.Height(direction);
-        return height < Sea && ThicknessAt(direction, Sea) is var thickness && TopAt(thickness, Sea, height) > height ? _sea with { Ice = (float)Math.Max(thickness, _ice.Thinnest) } : _sea;
+        return height < Sea && ThicknessAt(direction, Sea) is var thickness && TopAt(thickness, Sea, height) > height
+            ? new LiquidSample(_sea.Kind!, Sea - SunkAt(thickness, Sea - height)) { Ice = (float)Math.Max(thickness, _ice.Thinnest) }
+            : _sea;
     }
 
     /// <summary>The same over a whole Node (<see cref="ISurface.BuildLiquid"/>).</summary>
@@ -139,6 +153,10 @@ internal sealed class IceField
             : warmer > _ice.Thinnest + 1 ? _ice.ThicknessAt(mean, swing)
             : _ice.ThicknessAt(mean + (_degrees * _ragged.At(direction * _radius, 0).Value), swing);
     }
+
+    // How far the liquid counts as lower there.
+    private double SunkAt(double thickness, double depth) =>
+        Math.Clamp((thickness - _ice.Thinnest - SinksFrom) * SinksBy, 0, Sinks) * Math.Clamp((depth - SinksWhere) / SinksWhere, 0, 1);
 
     // How high its top stands; negative infinity where there is none.
     private double TopAt(double thickness, double level, double height)

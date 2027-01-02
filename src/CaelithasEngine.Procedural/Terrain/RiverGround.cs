@@ -31,6 +31,9 @@ internal interface IRiverGround
     /// <summary>Between what levels the lakes with a say in a Node stand (<see cref="MapGround.LakesIn"/>).</summary>
     (double Lowest, double Highest) LakesIn(NodeId node);
 
+    /// <summary>By how much liquid may count as lower than it stands, under ice, in metres; 0 without any.</summary>
+    double SinksBy { get; }
+
     /// <summary>What shades far ground (<see cref="MapGround.Grain"/>).</summary>
     double3 Grain(double3 direction);
 }
@@ -188,10 +191,10 @@ internal static class RiverGround
         var (_, water, deepest) = rivers.LevelsIn(node);
         var highest = Math.Min(water, ground.Max + deepest);
         var lakes = rivers.LakesIn(node);
-        var lowest = Math.Min(sea.Level, rivers.Rivers?.Lakes?.SeaIn(node) ?? double.PositiveInfinity);
+        var lowest = Math.Min(sea.Level, rivers.Rivers?.Lakes?.SeaIn(node) ?? double.PositiveInfinity) - rivers.SinksBy;
         if (lakes.Lowest <= lakes.Highest)
         {
-            return new HeightRange(Math.Min(lowest, lakes.Lowest), Math.Max(Math.Max(sea.Level, highest), lakes.Highest));
+            return new HeightRange(Math.Min(lowest, lakes.Lowest - rivers.SinksBy), Math.Max(Math.Max(sea.Level, highest), lakes.Highest));
         }
 
         return new HeightRange(lowest, Math.Max(sea.Level, highest));
@@ -233,7 +236,7 @@ internal static class RiverGround
 
     // A river's level goes on under its banks; where the sea stands higher, it is the sea's. A lake's goes on under its shore, and rivers have it there.
     private static LiquidSample Higher(in LiquidSample sea, in RiverWater water) =>
-        (water.Lake is not null || water.Sea is not null || water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Highest(sea.Level)) : sea) with
+        (water.Lake is not null || water.Sea is not null || water.Ice > 0 || water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Highest(sea.Level)) : sea) with
         {
             Across = water.Across,
             RiverWidth = water.Width,

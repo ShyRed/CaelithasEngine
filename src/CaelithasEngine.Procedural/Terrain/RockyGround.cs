@@ -136,6 +136,9 @@ internal static class RockyGround
         ice?.FillSea(ground, node, samples);
     }
 
+    /// <summary>Between what levels that lies.</summary>
+    public static HeightRange LiquidBounds(IceField? ice, in LiquidSample sea) => new(ice is null ? sea.Level : sea.Level - IceField.Below, sea.Level);
+
     /// <summary>Half the squared radius of the circle around a triangle of a level's lattice, in face coordinates: Taylor's
     /// factor for a second derivative. The diagonal, a lattice step times the square root of 2, is the circle's
     /// diameter.</summary>

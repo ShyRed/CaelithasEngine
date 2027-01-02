@@ -112,7 +112,7 @@ public sealed class CoarseSurface : ISurface
     public LiquidSample SampleLiquid(double3 direction) => _ground.Ice?.SeaAt(_ground, direction) ?? _sea;
 
     /// <inheritdoc/>
-    public HeightRange LiquidBounds(NodeId node) => new(_sea.Level, _sea.Level);
+    public HeightRange LiquidBounds(NodeId node) => RockyGround.LiquidBounds(_ground.Ice, _sea);
 
     /// <inheritdoc/>
     public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => RockyGround.FillLiquid(_ground, _ground.Ice, _sea, node, samples);

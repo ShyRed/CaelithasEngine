@@ -155,6 +155,9 @@ public sealed class LastingIceTests
         }
 
         Assert.InRange(over, 0.1, 0.33);
+
+        // The water counts as far below: seen from space nothing of it may shine through.
+        Assert.True(ground.TryGround(CubeSphere.NodeAt(place, ground.CoarsestLevel), out var surface) && surface.SampleLiquid(place).Level < over - 10);
         Assert.Equal(0, person?.LiquidDepth ?? horse!.LiquidDepth);
         Go(0, 8);
         Assert.Equal(metres, (Where() - from).Length(), 0.05 * metres + 0.03);

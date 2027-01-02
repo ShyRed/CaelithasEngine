@@ -225,7 +225,7 @@ internal sealed class DrawnGround : ISurface
     public LiquidSample SampleLiquid(double3 direction) => _field.Rivers is null ? _field.Coarse.Ice?.SeaAt(_field, direction) ?? _sea : RiverGround.SampleLiquid(_field, _sea, direction);
 
     public HeightRange LiquidBounds(NodeId node) =>
-        _field.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_field, _sea, node, Bounds(node));
+        _field.Rivers is null ? RockyGround.LiquidBounds(_field.Coarse.Ice, _sea) : RiverGround.LiquidBounds(_field, _sea, node, Bounds(node));
 
     public void BuildLiquid(NodeId node, Span<LiquidSample> samples)
     {
@@ -280,6 +280,8 @@ internal sealed class DrawnGround : ISurface
         public int Changed { get; }
 
         public RiverField? Rivers => Coarse.Rivers;
+
+        public double SinksBy => Coarse.Ice is null ? 0 : IceField.Below;
 
         public double3 Grain(double3 direction) => Coarse.Grain(direction);
 
