@@ -18,3 +18,27 @@ Where a Node's points lie too far apart to find a river's bed, its water is draw
 | **A sample that happens to lie in the bed of a river drawn as a line is dry** | It would show a pond as wide as the grid |
 | **Visual Output.** Heights, `SampleLiquid` and who swims or floats where don't read it. No Generator's output holds it, so no Version or Look Revision moves | A Surface Chunk is built when it is needed and never kept in the Asset Cache |
 
+
+## How much it was
+
+The share of the rivers' length that is wide enough to be drawn in full and shows no pixel, three views straight down a body at 1,080 lines (`RiverSight`, for the small body one):
+
+| Body | 90 km before | now | 1,200 km before | now |
+| --- | --- | --- | --- | --- |
+| River Country, the place of #635 first | 78% | 4.9% | 85% | 0.5% |
+| Seed 47's plain Recipe | 81% | 8.3% | 84% | 1.2% |
+| Lakes | 72% | 8.4% | 81% | 0.2% |
+| Giant Mountains | 54% | 4.4% | 92% | 0.7% |
+| Salt Lakes | 93% | 4.4% | 59% | 0.1% |
+| A radius of 1,000 km | 69% | 1.0% | 98% | 1.7% |
+
+Nearly all of it were corners that knew of no river (51 to 98%). Bends, other rivers and the packing's rounding came to 3% together at most. What is left is mostly the tips of bends that the grid can't show.
+
+`preview body` with `"layer": "farRivers"` counts it for any Recipe, by cause, with the lines that stand where no river is, and draws the first view with what is missing in red. It works out each pixel as the shader does, without a graphics card.
+
+## Limits
+
+- **The thinnest rivers end in dots** over the stretch where their line fades below a quarter of a pixel.
+- **Three rivers of one kind within some steps of the grid:** the middle one breaks, as in [water.md](water.md#rivers-the-grid-is-too-coarse-for).
+- **Small rivers stop where solved land stops.** A view from above asks for no solve beyond what an eye lower than 1,000 km asks for around itself.
+- **From some 2,500 km up a line may lie up to a pixel beside its river,** as a sample can say no more than 3.7 km (`SurfaceChunk.PackRiver`) [calc].
