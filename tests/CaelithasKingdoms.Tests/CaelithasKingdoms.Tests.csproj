@@ -15,6 +15,8 @@
     <Compile Include="../CaelithasEngine.Procedural.Tests/Structures/DoorwayWalk.cs" Link="DoorwayWalk.cs" />
     <!-- The three clips of the sample's jump, as Cook makes them of samples/CaelithasKingdoms/assets/people/jump.clips. -->
     <None Include="Assets/leap/*.clip" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The same of people/swim.clips. -->
+    <None Include="Assets/swim/*.clip" CopyToOutputDirectory="PreserveNewest" />
     <!-- The traveller's recorded walk and run, as the animation's tests have them. -->
     <None Include="../CaelithasEngine.Animation.Tests/Assets/strides/*.clip" Link="Assets/strides/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <!-- The dawn Scripted Run's screenshot goldens, per renderer (DawnRunTests). -->

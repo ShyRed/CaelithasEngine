@@ -17,6 +17,8 @@ internal sealed class WalkedGround(IExactGround ground, ISurface drawn) : ISurfa
 
     public SurfaceSample Sample(double3 direction) => At(CubeSphere.NodeAt(direction, _level)).Sample(direction);
 
+    public LiquidSample SampleLiquid(double3 direction) => At(CubeSphere.NodeAt(direction, _level)).SampleLiquid(direction);
+
     public HeightRange Bounds(NodeId node) => At(node).Bounds(node);
 
     public SurfaceEstimate Estimate(NodeId node) => At(node).Estimate(node);
