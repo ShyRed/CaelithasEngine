@@ -571,10 +571,10 @@ internal sealed class BuildingMason
 
         var rows = Math.Max(2, (int)MathF.Ceiling(thickness / step));
         var blocks = _layout.Blocks(wall);
-        for (var n = 0; n < blocks.Count; n++)
+        for (var n = 0; n < blocks.Length; n++)
         {
             var block = blocks[n];
-            var (begins, ends) = (Math.Max(from, block.From), n == blocks.Count - 1 ? to : Math.Min(to, block.To));
+            var (begins, ends) = (Math.Max(from, block.From), n == blocks.Length - 1 ? to : Math.Min(to, block.To));
             ends = block.IsBroken ? Math.Min(ends, own) : ends;
             if (ends - begins > 0.005f && range.Holds((range.From + range.To) * 0.5f, _layout.Top(wall, (begins + ends) * 0.5f, block) - PanelRange.Least))
             {

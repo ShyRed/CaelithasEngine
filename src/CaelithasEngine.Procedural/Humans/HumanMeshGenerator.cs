@@ -231,6 +231,19 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         }
     }
 
+    private static bool IsUnder(GarmentTailor[] over, Vector3 at, BoneWeights weights)
+    {
+        foreach (var tailor in over)
+        {
+            if (tailor.Hides(at, weights))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // Cloth without what outer Garments and a helm hide of it.
     private static void AddOpen(HumanFigure figure, in MeshDraft from, ref MeshDraft to, GarmentTailor[] over)
     {
@@ -238,7 +251,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         for (var v = 0; v < number.Length; v++)
         {
             var (at, weights) = (from.Vertices[v].Position, from.WeightsOf(v));
-            isHidden[v] = figure.IsUnderHelm(at) || Array.Exists(over, tailor => tailor.Hides(at, weights));
+            isHidden[v] = figure.IsUnderHelm(at) || IsUnder(over, at, weights);
         }
 
         for (var i = 0; i < from.IndexCount; i += 3)
