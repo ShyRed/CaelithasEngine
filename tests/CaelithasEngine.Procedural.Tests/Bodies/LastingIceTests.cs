@@ -124,14 +124,16 @@ public sealed class LastingIceTests
         }
     }
 
-    // A whole Node by a shore says the same as its places do, and lies within what it says of itself. Of a sea and of a lake, with rivers in the ground and without.
+    // A whole Node by a shore says the same as its places do, and lies within what it says of itself. Of a sea and of a lake, with rivers in the ground and without. And a table may tell the
+    // sea's ice from a lake's: then the land by a shore goes over into the one that is there.
     [Theory]
     [InlineData("sea", null)]
     [InlineData("sea", 0.0)]
     [InlineData("lake", null)]
     public void Node_AtAFrozenShore_IsLevelIceAndLand(string water, double? valleys)
     {
-        var recipe = BodyRecipe.Frozen with { Seed = 1, Valleys = valleys, Lakes = water == "lake" ? Lakes.Natural : new Lakes() };
+        var recipe = BodyRecipe.Frozen with { Seed = 1, Valleys = valleys, Lakes = water == "lake" ? Lakes.Natural : new Lakes(), SurfaceClasses = SurfaceClasses.Default.Before("water ice", new SurfaceClass("sea ice") { Liquid = SurfaceLiquid.Ice, OverSea = (null, 3) }) };
+        var (kind, other) = water == "lake" ? ("water ice", "sea ice") : ("sea ice", "water ice");
         using var launch = new BodyRegionsTests.Launch();
         var ground = launch.Regions.Of(recipe, SharedBodies.Bake(recipe), 1);
         var (surface, node) = ShoreOf(launch, ground, water == "lake");
@@ -150,8 +152,10 @@ public sealed class LastingIceTests
             Assert.InRange(height, bounds.Min, bounds.Max);
             Assert.Equal(0, liquid.DepthAt(height));
             var isIce = liquid.Ice > 0;
-            Assert.Equal(isIce, surface.SampleClass(direction)?.Name == "water ice");
-            Assert.Equal(isIce, surface.Classes[SurfaceChunk.UnpackClasses(chunk.Classes[at]).First].Name == "water ice");
+            Assert.Equal(isIce, surface.SampleClass(direction)?.Name == kind);
+            var mix = SurfaceChunk.UnpackClasses(chunk.Classes[at]);
+            Assert.Equal(isIce, surface.Classes[mix.First].Name == kind);
+            Assert.False(mix.Share > 0 && surface.Classes[mix.Second].Name == other);
             (ice, land) = (ice + (isIce ? 1 : 0), land + (isIce ? 0 : 1));
         }
 

@@ -59,7 +59,20 @@ Sea ice has to be 1.6 to 1.8 times as thick by one table [22][S]. No number foun
 
 ## What it looks like
 
-Clear ice shows the dark water below; ice with air or snow in it is milky [26][S]. Cold opens white cracks, warmth pushes up ridges. Wind clears the snow off in places. How often lakes and seas are bare was not found. No photographs were gathered yet: the look has to be checked against a Reference Set.
+Clear ice shows the dark water below; ice with air or snow in it is milky [26][S]. Cold opens white cracks, warmth pushes up ridges. Wind clears the snow off in places. How often lakes and seas are bare was not found.
+
+**Reference Set** (`worlds/ice`), two photographs, measured in linear light:
+
+| | Lake Fryxell, Antarctica, from standing height [27] | Arctic sea ice, straight down from 457 m [28] |
+| --- | --- | --- |
+| Bare ice, snow beside it being 1 | 0.2 close by, 0.35 at 5 to 8 m | 0.34 to 0.40, young ice |
+| Blue over red, bare ice | 3.7 at 5 to 8 m | 1.7 |
+| Blue over red, snow | 1.1 to 1.2 | 1.2 |
+| Open water or the thinnest ice, snow being 1 | | 0.02 to 0.07 |
+| Long cracks | nearly straight for 10 m and more, 1 to 3 m apart, 2 to 8 cm wide; distances to about 20%, by an eye height of 1.6 m [A] | |
+| Snow on it, near the camera | a fifth, in patches with sharp edges | |
+
+So old, clear ice of a lake is blue, and young ice of the sea grey. A camera and a renderer treat bright light differently, and the first photograph was edited in 2003: these numbers give a direction. With snow at a reflectance of 0.85 [A] they come to about (0.15, 0.34, 0.46) for the lake and (0.27, 0.325, 0.385) for the sea [calc].
 
 ## Sources
 
@@ -89,3 +102,5 @@ Clear ice shows the dark water below; ice with air or snow in it is milky [26][S
 24. [NSIDC, multiyear ice](https://nsidc.org/learn/cryosphere-glossary/multiyear-ice)
 25. [McMurdo Dry Valleys, Lake Bonney](https://mcm.lternet.edu/content/lake-bonney)
 26. [Nordic Skaters, black ice](https://www.nordicskaters.org/black-ice)
+27. [Lake Fryxell](https://commons.wikimedia.org/wiki/File:Fryxellsee.jpg), photograph, public domain by its page (National Science Foundation); the page names Joe Mastroianni, the file Kristan Hutchison
+28. [Flying over Arctic Sea Ice](https://science.nasa.gov/earth/earth-observatory/flying-over-arctic-sea-ice-49932), first photograph, NASA, Digital Mapping System, Operation IceBridge 2011

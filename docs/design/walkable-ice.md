@@ -22,6 +22,12 @@ var world = BodyRecipe.Temperate with { Seed = Seed.From(7), Ice = LastingIce.Na
 | **Gameplay Output,** in the restricted arithmetic, worked out at each place and not baked | An Authority and its clients stand on the same ice to the bit, and no Bake Region is solved again for it |
 | **A class of its own, "water ice",** first in the default table (`SurfaceLiquid.Ice`), with a friction of 0.15. A table without such a row has snow or rock there by its other rows | So a game draws, hears and grips it as it likes. "ice" stays the glacier's |
 
+**Sea and lake apart,** where a game wants it: a row before `water ice` that asks for ice no more than 3 m over the sea takes the sea's. Each then has its own look, and needs its own grip (`GroundFriction.With`), as a class without one holds. The ice's top is 0.33 m high at most, so 3 m leave room. The body's map knows no height over the sea and keeps `water ice`, so wind and weather don't change. The sample's two icy planets do it: old lake ice is blue, young sea ice grey ([photographs](../research/walking-on-ice.md#what-it-looks-like)).
+
+```csharp
+var two = SurfaceClasses.Default.Before("water ice", new SurfaceClass("sea ice") { Liquid = SurfaceLiquid.Ice, OverSea = (null, 3) });
+```
+
 `water ice` changed the default table, so its stage has a new version: every body's classes are made again, in milliseconds.
 
 **One idea of ice.** `LiquidSample.FrozenShare` says for how much of the year a lake is below freezing, and is no second rule of where one may walk: it is for who draws or freezes a lake in winter. A lake with lasting ice has a share of 1, or close to it.

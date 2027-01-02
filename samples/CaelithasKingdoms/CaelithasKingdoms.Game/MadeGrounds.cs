@@ -38,7 +38,7 @@ internal sealed partial class MadeGrounds : IDisposable
         new("sand", [], HasDeserts, 4, 0, (size, isPlain) => GroundMaterials.Of(SandGround.Dune, Seed.From(8), size, isPlain)),
 
         new("salt flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Salt, Seed.From(9), size, isPlain)) { Join = HexJoin.Higher },
-        new("water ice", [], HasIce, 4, 0, (size, isPlain) => GroundMaterials.Of(CrustGround.WaterIce, Seed.From(11), size, isPlain)) { Join = HexJoin.Higher },
+        new("water ice", [Planets.SeaIce], HasIce, 4, 0, (size, isPlain) => GroundMaterials.Of(CrustGround.WaterIce, Seed.From(11), size, isPlain)) { Join = HexJoin.Higher },
         new("mud flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Mud, Seed.From(10), size, isPlain)) { Join = HexJoin.Higher },
     ];
 

@@ -199,10 +199,10 @@ public readonly record struct CrustGround()
         Plate = 0.34, Crack = 0.02, Open = 1, Nested = 0.75, Lump = 0.03, Lumpy = 0.2, DepthMetres = 0.035, Crust = new float3(0.27f, 0.225f, 0.17f), Beneath = new float3(0.08f, 0.062f, 0.045f),
     };
 
-    /// <summary>A lake's bare ice after a long frost: nearly smooth, blue-grey, with fine white cracks that come and go.</summary>
+    /// <summary>A lake's bare ice after a long frost: nearly smooth and blue, with fine white cracks that come and go. The sea's is greyer.</summary>
     public static CrustGround WaterIce { get; } = new()
     {
-        Plate = 1, Crack = 0.014, Open = 0.5, Nested = 0.5, Ragged = 0.25, Lump = 0.09, Lumpy = 0.22, DepthMetres = 0.012, Roughness = 0.4, Crust = new float3(0.30f, 0.385f, 0.43f), Beneath = new float3(0.58f, 0.62f, 0.64f),
+        Plate = 1, Crack = 0.014, Open = 0.5, Nested = 0.5, Ragged = 0.25, Lump = 0.09, Lumpy = 0.22, DepthMetres = 0.004, Roughness = 0.2, Crust = new float3(0.15f, 0.34f, 0.46f), Beneath = new float3(0.46f, 0.58f, 0.64f),
     };
 
     /// <summary>How much ground a tile covers, from 0.25 to 32: 4 by default, a terrain's.</summary>

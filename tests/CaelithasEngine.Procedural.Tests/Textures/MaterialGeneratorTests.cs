@@ -200,7 +200,7 @@ public sealed class MaterialGeneratorTests
                     ("lava", lava, 0.010, 0.030, 0.3, 1.1), ("broken lava", broken, 0.025, 0.060, 0.3, 1.2), ("cinder", cinder, 0.030, 0.070, 0.3, 1.1), ("gravel", gravel, 0.12, 0.26, 0.3, 1.1), ("stony plain", plain, 0.13, 0.18, 0.4, 1.1),
                     ("cold plain", Seen(GroundMaterials.Of(RubbleGround.ColdPlain, seed, size)), 0.12, 0.19, 0.25, 1.1), ("dune", Seen(GroundMaterials.Of(SandGround.Dune, seed, size)), 0.32, 0.37, 0.1, 1.1),
                     ("beach", Seen(GroundMaterials.Of(SandGround.Beach, seed, size)), 0.31, 0.36, 0.05, 1.1), ("salt", salt, 0.45, 0.62, 0.03, 0.3), ("mud", mud, 0.15, 0.26, 0.1, 0.5),
-                    ("water ice", Seen(GroundMaterials.Of(CrustGround.WaterIce, seed, size)), 0.34, 0.44, 0.02, 0.3),
+                    ("water ice", Seen(GroundMaterials.Of(CrustGround.WaterIce, seed, size)), 0.27, 0.36, 0.02, 0.3),
                 ])
             {
                 Assert.True(seen.Brightness >= least && seen.Brightness <= most, $"{name}, seed {number}: {seen.Brightness:0.000} bright");
