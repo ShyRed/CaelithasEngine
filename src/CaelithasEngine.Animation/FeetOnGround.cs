@@ -33,7 +33,7 @@ namespace CaelithasEngine.Animation;
 public sealed class FeetOnGround
 {
     // How straight a leg gets.
-    private const float MostStretch = 0.998f;
+    internal const float MostStretch = 0.998f;
 
     // A foot higher over the floor than this share of its leg stands no more: it isn't tilted, and asks for nothing.
     private const float Lifted = 0.15f;
@@ -113,7 +113,7 @@ public sealed class FeetOnGround
             var (height, normal) = Under(pose, ground, sole);
             var length = _legs.Length(i);
             var stands = 1 - Smooth(Math.Clamp(sole.Y / (Lifted * length), 0, 1));
-            var tilt = Quaternion.Slerp(Quaternion.Identity, Quaternion.Normalize(new Quaternion(normal.Z, 0, -normal.X, 1 + normal.Y)), stands);
+            var tilt = Quaternion.Slerp(Quaternion.Identity, Onto(normal), stands);
             var under = new Vector3(sole.X, 0, sole.Z);
             var place = under + new Vector3(0, height, 0) + Vector3.Transform(foot.Position - under, tilt);
             var turn = Quaternion.Normalize(tilt * foot.Rotation);
@@ -158,7 +158,7 @@ public sealed class FeetOnGround
     private float MostHeel(int leg) => _skeleton.Legs[leg] is { Toe: > 0, Cannon: < 0 } && _shapes[leg].Toes >= 0 ? Lowering.MostHeel * _legs.Length(leg) : 0;
 
     // How high the ground is over the pose's floor under a point, and which way it faces, both in the body's axes.
-    private static (float Height, Vector3 Normal) Under(Pose pose, ISurface ground, Vector3 at)
+    internal static (float Height, Vector3 Normal) Under(Pose pose, ISurface ground, Vector3 at)
     {
         var axes = pose.Axes;
         var place = pose.Origin + Turned(axes, new double3(at.X, 0, at.Z));
@@ -169,6 +169,9 @@ public sealed class FeetOnGround
         var normal = Turned(back, sample.Normal);
         return ((float)off.Y, new Vector3((float)normal.X, (float)normal.Y, (float)normal.Z));
     }
+
+    // The turn of a foot on level ground onto ground that faces another way.
+    internal static Quaternion Onto(Vector3 normal) => Quaternion.Normalize(new Quaternion(normal.Z, 0, -normal.X, 1 + normal.Y));
 
     private static double3 Turned(doubleQuat q, double3 v)
     {

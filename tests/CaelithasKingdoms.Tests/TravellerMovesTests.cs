@@ -4,7 +4,9 @@ using CaelithasEngine.Animation;
 using CaelithasEngine.Animation.Tests;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Humans;
+using CaelithasEngine.Universe;
 using CaelithasKingdoms.Game;
 
 namespace CaelithasKingdoms.Tests;
@@ -122,6 +124,95 @@ public sealed class TravellerMovesTests
 
         // What carries their body.
         double Height() => ground.Sample(up).Height + (Math.Atan2(up.Z, up.Y) * Radius < speed * 2.004 ? ledge : 0);
+    }
+
+    // Over an edge and down a slope too steep to stand on, by the player's own physics, to level ground at its foot, and on over ice as their body would: they brace themselves, their soles stay on the slope, their knees take up the foot of
+    // the slope, and they walk, run or stand again. A step that is steep for a moment doesn't make them slide.
+    [Theory]
+    [InlineData("at a run, and on", 52, 7, true, "goes slides goes")]
+    [InlineData("at a walk, and stops", 50, 7, false, "goes slides goes")]
+    [InlineData("a steeper one", 62, 5, true, "goes slides goes")]
+    [InlineData("one they can stand on", 40, 7, true, "goes")]
+    [InlineData("a step", 50, 0.15, false, "goes")]
+    [InlineData("ice", 0, 1, true, "goes slides goes")]
+    public void A_slide_is_seen_from_the_edge_to_the_ground_below(string what, double degrees, double length, bool runs, string expected)
+    {
+        var human = new HumanGenerator().Generate(HumanRecipe.From(1.74f, Seed.From(7)) with { Male = 0.8f }, new GenContext(new GenScratch(0)));
+        var (skeleton, names) = (human.Skeleton, human.Names);
+        var driver = new GaitDriver(skeleton, new StrideClips(skeleton, names).Add(1.4f, Clip("strides", "walk")).Add(3, Clip("strides", "run")));
+        var moves = new TravellerMoves(skeleton, names, driver, Clip("leap", "leap"), Clip("leap", "fall"), Clip("leap", "land"));
+        var ground = new SlopeSurface(Radius, degrees, length);
+        var middle = new double3(0, Radius, 0);
+        using var scene = new PhysicsScene(new UniversePosition(default, middle), Gravity.Uniform(new double3(0, -9.81, 0)));
+        var turn = (float)(degrees * Math.PI / 180);
+        var (down, end) = ((float)(length * Math.Sin(turn)), (float)ground.End);
+        Slab(new Vector3(0, -1, -20), 0, 20);
+        Slab(new Vector3(0, -down / 2, end / 2) + Vector3.Transform(new Vector3(0, -1, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitX, turn)), turn, (float)length / 2);
+        Slab(new Vector3(0, -1 - down, end + 20), 0, 20);
+        var settings = new CharacterSettings();
+        var body = scene.AddCharacter(new UniversePosition(default, middle + new double3(0, 0.01, -4)), settings);
+
+        var (heading, hips, went, seen) = (new double3(0, 0, 1), 0.0, 0.0, new List<string>());
+        var (jerk, deepest, bend, braced, glides, rose, hits) = ((Most: 0.0, At: 0.0), 0.0, 180f, 0, 3.5, 0.0, 0.0);
+        for (var frame = 0; frame < 8 / Frame; frame++)
+        {
+            var along = body.ViewPosition.Offset.Z;
+            var stops = what switch { "at a walk, and stops" => along > end - 0.5, "ice" => along > -1, _ => along > end + 4 };
+            body.Input = new CharacterInput { Move = stops ? default : new double3(0, 0, 1), Run = runs };
+            scene.Advance(TimeSpan.FromSeconds(Frame));
+            var (velocity, isSliding) = (body.Velocity, body.Footing == Footing.Steep);
+            if (what == "ice" && stops)
+            {
+                // What holds them there is a tenth and a half of their weight, and their own legs don't brake.
+                glides = Math.Max(0, glides - (0.15 * 9.81 * Frame));
+                (velocity, isSliding) = (new double3(0, 0, glides), glides > 0);
+                body.Input = new CharacterInput { Move = new double3(0, 0, glides / settings.RunSpeed), Run = true };
+            }
+
+            var place = body.ViewPosition.Offset;
+            var (up, isInAir) = (place / place.Length(), body.Footing == Footing.Air);
+            var level = velocity - (up * double3.Dot(velocity, up));
+            (rose, hits) = (velocity.Y, frame > 30 ? Math.Max(hits, Math.Abs(velocity.Y - rose)) : 0);
+            heading += ((moves.IsSliding ? moves.Faces(up, heading, level) : level.Length() > 0.1 ? level / level.Length() : heading) - heading) * (6 * Frame);
+            heading /= heading.Length();
+            var below = isInAir ? 0 : settings.Radius * ((1 / double3.Dot(body.GroundNormal, up)) - 1);
+            moves.Frame(
+                ground, new CreatureMotion(up, heading, isSliding ? 0 : double3.Dot(level, heading)) { Slides = isSliding ? velocity : default }, new FootPlace(place, body.GroundNormal, !isInAir), double3.Dot(velocity, up), isInAir, Frame, below);
+            if (seen.Count == 0 || seen[^1] != moves.State)
+            {
+                seen.Add(moves.State);
+                braced = 0;
+            }
+
+            var pose = moves.Pose;
+            var now = pose.Place(0, default, Quaternion.Identity).Position.Length() - Radius;
+            var step = (now - hips) / Frame;
+            jerk = frame > 30 && Math.Abs(step - went) > jerk.Most ? (Math.Abs(step - went), frame * Frame) : jerk;
+            (hips, went, braced) = (now, step, braced + 1);
+            // Where the slope begins and ends one foot is on other ground than the body.
+            if (!moves.IsSliding || braced < 24 || !isSliding || (length > 1 && (along < 1 || along > end - 1)))
+            {
+                continue;
+            }
+
+            foreach (var leg in skeleton.Legs)
+            {
+                var sole = pose.Place(leg.Foot, leg.Sole - skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position;
+                deepest = Math.Max(deepest, Math.Abs(sole.Length() - Radius - ground.Sample(sole / sole.Length()).Height));
+                var (thigh, shank) = (pose.Bones[leg.Lower].Position - pose.Bones[leg.Upper].Position, pose.Bones[leg.Foot].Position - pose.Bones[leg.Lower].Position);
+                bend = glides is 3.5 or > 2.5 ? MathF.Min(bend, MathF.Atan2(Vector3.Cross(thigh, shank).Length(), Vector3.Dot(thigh, shank)) * 180 / MathF.PI) : bend;
+            }
+        }
+
+        Assert.Equal(expected, string.Join(" ", seen));
+        Assert.True(deepest < 0.02, $"A sole is {deepest * 100:F1} cm off the slope.");
+        Assert.True(bend > 25, $"A knee is bent by {bend:F0} degrees only.");
+
+        // In metres a second, from one Frame to the next: their body comes to the foot of the slope at up to 9 m/s down and has none of that a Frame later.
+        Assert.True(jerk.Most < Math.Max(1.5, 0.65 * hits), $"The hips go by {jerk.Most:F2} m/s faster or slower at once, at {jerk.At:F2} s.");
+
+        void Slab(Vector3 centre, float tilt, float half) => scene.AddStatic(
+            new PhysicsDescription(0, default, boxes: [new BoxCollider(centre, Quaternion.CreateFromAxisAngle(Vector3.UnitX, tilt), new Vector3(20, 1, half))]), new UniversePosition(default, middle));
     }
 
     internal static ClipFile Clip(string folder, string name) =>

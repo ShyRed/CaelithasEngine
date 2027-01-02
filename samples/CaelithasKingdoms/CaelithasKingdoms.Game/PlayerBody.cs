@@ -88,6 +88,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Whether they slide on where they no longer want to, as on ice: they stand then, and make no steps.
     public bool IsGliding => _character is { IsSlipping: true } body && double3.Dot(body.Input.Move, body.Velocity) <= 0;
 
+    // Whether their feet slide: down what is too steep to stand on, or on over ice.
+    public bool IsSliding => _character is { Footing: Footing.Steep } || IsGliding;
+
     // Whether nothing carries the player: in a leap or a fall.
     public bool IsInAir => _character is { Footing: Footing.Air };
 
@@ -96,6 +99,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
     // Where the player's feet are to be seen and what carries them, in the body-fixed frame. Without a body nobody stands anywhere.
     public FootPlace Feet => _character is { } body ? new FootPlace(body.ViewPosition.Offset, body.GroundNormal, body.Footing is Footing.Ground or Footing.Steep) : _rides is { } mount ? new FootPlace(mount.ViewPosition.Offset, mount.Up, true) : default;
+
+    // How far below their feet what carries them is, in metres: their body is round below, and touches a slope beside them.
+    public double Under => _character is { } body && Feet is { IsCarried: true } feet ? s_person.Radius * ((1 / Math.Max(double3.Dot(feet.Normal, body.Up), 0.2)) - 1) : 0;
 
     // How the player moves, in m/s, in the body-fixed frame.
     public double3 WayVelocity => _character?.Velocity ?? default;

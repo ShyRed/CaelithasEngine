@@ -91,6 +91,11 @@ public sealed class BodyStates<T>
     private bool _starts;
     private bool _keepsWay;
     private Vector3 _goesOn;
+    private double _goesFrom;
+
+    // Whether the next pose is the second of a state that is posed: only then is it known how fast that goes up or down with the body.
+    private bool _isSecond;
+    private double _oldRises;
 
     private readonly BoneTransform[] _locals;
     private readonly BoneTransform[] _feet;
@@ -149,8 +154,8 @@ public sealed class BodyStates<T>
     /// <exception cref="InvalidOperationException">There is none yet.</exception>
     public BodyState<T> Now => _now ?? throw new InvalidOperationException("This body has no states yet. Add one first.");
 
-    /// <summary>Whether the pose is to come from elsewhere now, such as a gait: its state has no clip, and none is played.</summary>
-    public bool TakesPose => Shows is null;
+    /// <summary>Whether the pose is to come from elsewhere now, such as a gait: its state has no clip and isn't posed (<see cref="AddPosed"/>), and none is played.</summary>
+    public bool TakesPose => Shows is null && _now is not { IsPosed: true };
 
     /// <summary>Whether the last <see cref="Advance"/> changed what the body does: a gait that takes over goes on from the pose there is (<see cref="GaitDriver.GoOnFrom"/>).</summary>
     public bool HasChanged { get; private set; }
@@ -168,7 +173,7 @@ public sealed class BodyStates<T>
     private Clip? Shows => _played ?? _now?.Clip;
 
     // Whether it shows a clip whose feet stand on nothing.
-    private bool Flies => _played is not null ? !_playedStands : _now is { Clip: not null, StandsOnGround: false };
+    private bool Flies => _played is not null ? !_playedStands : _now is { IsGaits: false, StandsOnGround: false };
 
     /// <summary>Adds a state. The body is in the first one.</summary>
     /// <param name="name">What to call it.</param>
@@ -179,8 +184,21 @@ public sealed class BodyStates<T>
         ArgumentException.ThrowIfNullOrEmpty(name);
         var bones = new int[_skeleton.Bones.Length];
         Find(clip, bones);
-        var state = new BodyState<T>(this, name, clip, standsOnGround && !_skeleton.Legs.IsEmpty, bones);
+        var state = new BodyState<T>(this, name, clip, standsOnGround && !_skeleton.Legs.IsEmpty, bones, isPosed: false);
         _ground ??= state.StandsOnGround ? new FeetOnGround(_skeleton) : null;
+        _now ??= state;
+        return state;
+    }
+
+    /// <summary>Adds a state whose pose is worked out each Frame, such as a <see cref="SlideStance"/>'s, in place of a clip. The body is in the first state added.</summary>
+    /// <remarks>While it is the one the body is in, whoever makes its pose writes all the bones and where the body is, and then <see cref="Apply"/> only carries a change over into it. A gait's own state has no clip either, but goes from one Frame to
+    /// the next by itself (<see cref="Add"/>).</remarks>
+    /// <param name="name">What to call it.</param>
+    /// <param name="standsOnGround">Whether its feet stand, as of somebody who slides: whoever makes the pose puts them on the ground. Not of somebody who swims.</param>
+    public BodyState<T> AddPosed(string name, bool standsOnGround = false)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        var state = new BodyState<T>(this, name, null, standsOnGround && !_skeleton.Legs.IsEmpty, new int[_skeleton.Bones.Length], isPosed: true);
         _now ??= state;
         return state;
     }
@@ -199,9 +217,9 @@ public sealed class BodyStates<T>
         }
 
         CheckFade(fade);
-        var before = Shows;
+        var wasGaits = TakesPose;
         (_now, _played) = (state, null);
-        if (before is not null || state.Clip is not null)
+        if (!wasGaits || !TakesPose)
         {
             Begin(fade);
         }
@@ -303,7 +321,15 @@ public sealed class BodyStates<T>
         }
         else
         {
-            _since += _seconds;
+            if (_isSecond && _since < _fade && _seconds > 0 && _shownSeconds > 0)
+            {
+                // The old pose went up or down at another speed than the body, as a gait does on a slope.
+                var up = Up(pose.Axes);
+                var faster = (double3.Dot(pose.Origin - _origins[0], up) / _seconds) - _oldRises;
+                (_goesOn, _goesFrom) = (_goesOn - new Vector3(0, (float)faster, 0), _since);
+            }
+
+            (_since, _isSecond) = (_since + _seconds, false);
         }
 
         if (_since < _fade)
@@ -337,7 +363,7 @@ public sealed class BodyStates<T>
     // The next pose goes on from the last one, whatever either is. keepsWay: the hips also go on the way they went, a little, where that isn't towards the new pose: of who is thrown off in the middle of a movement.
     internal void Begin(double fade, bool keepsWay = false)
     {
-        (Time, _fade, _starts, _keepsWay, _goesOn) = (0, fade, true, keepsWay, default);
+        (Time, _fade, _starts, _keepsWay, _goesOn, _goesFrom, _isSecond) = (0, fade, true, keepsWay, default, 0, false);
         if (Shows is { IsLoop: true } loop && _count > 0 && !_skeleton.Legs.IsEmpty)
         {
             Time = MostAlike(loop, _played is null ? Now.Bones : _playedBones);
@@ -400,6 +426,7 @@ public sealed class BodyStates<T>
         var goesOn = !isLanding && _shownSeconds > 0 ? (float)(fell * _seconds / _shownSeconds) : 0;
         var rise = new Vector3(0, (float)double3.Dot(_origins[0] - pose.Origin, up) + goesOn, 0);
         var riseBefore = isLanding ? rise - new Vector3(0, fell, 0) : rise;
+        (_isSecond, _oldRises) = (!isLanding && _now is { IsPosed: true } && _played is null && _shownSeconds > 0, _shownSeconds > 0 ? fell / _shownSeconds : 0);
         if ((_origins[0] - pose.Origin).Length() > Elsewhere * _height)
         {
             _fade = 0;
@@ -472,7 +499,7 @@ public sealed class BodyStates<T>
         var on = _skeleton.Bones[bone].Parent;
         var left = (float)(1 - (_since / _fade));
         bones[bone] = on < 0
-            ? new BoneTransform(local.Position + _hips.At(_since) + (_goesOn * ((float)_since * left * left * left)), Quaternion.Normalize(local.Rotation))
+            ? new BoneTransform(local.Position + _hips.At(_since) + (_goesOn * ((float)(_since - _goesFrom) * left * left * left)), Quaternion.Normalize(local.Rotation))
             : new BoneTransform(bones[on].Position + Vector3.Transform(local.Position, bones[on].Rotation), Quaternion.Normalize(bones[on].Rotation * local.Rotation));
     }
 
@@ -489,7 +516,7 @@ public sealed class BodyState<T>
 {
     private readonly List<(BodyState<T> Next, StateRule<T>? When, double Fade)> _ways = [];
 
-    internal BodyState(BodyStates<T> of, string name, Clip? clip, bool standsOnGround, int[] bones) => (Of, Name, Clip, StandsOnGround, Bones) = (of, name, clip, standsOnGround, bones);
+    internal BodyState(BodyStates<T> of, string name, Clip? clip, bool standsOnGround, int[] bones, bool isPosed) => (Of, Name, Clip, StandsOnGround, Bones, IsPosed) = (of, name, clip, standsOnGround, bones, isPosed);
 
     /// <summary>What it is called.</summary>
     public string Name { get; }
@@ -497,8 +524,13 @@ public sealed class BodyState<T>
     /// <summary>What the body does in it; null for a pose from elsewhere.</summary>
     public Clip? Clip { get; }
 
+    /// <summary>Whether its pose is worked out each Frame (<see cref="BodyStates{T}.AddPosed"/>).</summary>
+    public bool IsPosed { get; }
+
     /// <summary>Whether its feet are put on the ground.</summary>
     public bool StandsOnGround { get; }
+
+    internal bool IsGaits => Clip is null && !IsPosed;
 
     internal BodyStates<T> Of { get; }
 
