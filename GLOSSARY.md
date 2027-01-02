@@ -953,7 +953,7 @@ What a whole body does until a rule of the game's says otherwise: go by its gait
 _Avoid_: animation state, state machine node
 
 **Stance**:
-How a body holds itself by what its physics says, worked out each Frame and not recorded: a `SlideStance` braces it while its feet slide. A plan, such as a `SlidePlan`, says how far. It is the Pose of a Body State.
+How a body holds itself by what its physics says, worked out each Frame and not recorded: a `SlideStance` braces it while its feet slide, a `SwimStance` lays it into the water. A plan, such as a `SlidePlan`, says how far. It is the Pose of a Body State.
 _Avoid_: procedural animation, slide animation, footing (that is what carries a body)
 
 **Reach**:

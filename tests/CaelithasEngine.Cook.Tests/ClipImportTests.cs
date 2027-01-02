@@ -45,6 +45,22 @@ public sealed class ClipImportTests
         Assert.All(clip.Bones, bone => Assert.Equal(clip.Turn(clip.Bones.IndexOf(bone), 0), clip.Turn(clip.Bones.IndexOf(bone), clip.Keys - 1)));
     }
 
+    // Hips that sway about level, as a swimmer's do, face now a little ahead and now a little back. They go the way their head points, or on their back their feet, all the time.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void Import_WhoLies_GoesTheWayTheyLie(int side)
+    {
+        var bytes = WalkingFigure.Glb(1.1f, onTheSpot: true, lies: at => side * ((MathF.PI / 2) + (0.15f * MathF.Sin(2 * MathF.PI * at / WalkingFigure.Cycle))));
+        var asset = Assert.Single(Import("{ \"source\": \"swim.glb\", \"clips\": { \"swim\": { \"loop\": true } } }", "swim.glb", bytes));
+        Assert.True(ClipFile.TryRead(asset.Content, out var clip, out var problem), problem);
+        for (var key = 0; key < clip.Keys; key++)
+        {
+            var head = Vector3.Transform(Vector3.UnitY, clip.Turn(clip.Bones.IndexOf("hips"), key));
+            Assert.True(head.Z * side > 0.95f, $"At key {key} their head points {head}.");
+        }
+    }
+
     // How far a bone points at most from where the figure's does, as a share of its length, if the clip begins at a time of the figure's.
     private static (float Off, string Worst) Farthest(ClipFile clip, float start)
     {

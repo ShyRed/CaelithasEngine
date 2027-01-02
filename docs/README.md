@@ -41,7 +41,7 @@ Three areas have an index of their own. A new doc of theirs gets its row there, 
 | [design/assets.md](design/assets.md) | Names, handles, sources, the Asset Cache, Provenance |
 | [design/asset-cook.md](design/asset-cook.md) | `Cook`: importers, import keys, `cook.lock.json`, `--check`, source formats |
 | [design/gltf-import.md](design/gltf-import.md) | The `gltf` importer: reader, limits, mesh optimisation, `MeshFile`, materials, textures and their kinds |
-| [design/slides-and-swimming.md](design/slides-and-swimming.md) | How a body holds itself while its feet slide, by slope and speed, on two legs and on four |
+| [design/slides-and-swimming.md](design/slides-and-swimming.md) | How a body holds itself while its feet slide, by slope and speed, and while it floats: by strokes, treading water or paddling by its gait |
 | [design/body-states.md](design/body-states.md) | What a whole body does, one state at a time: gait, fall, landing, seat, a door; rules, changes that never jump, the way back to a gait |
 | [design/clip-import.md](design/clip-import.md) | The `clip` importer: movements out of `.glb` and `.bvh`, bone maps, the shared stance, footfalls, `ClipFile` |
 | [design/asset-streaming.md](design/asset-streaming.md) | Streaming priorities, the `Streaming` scheduler, cancellation, byte budgets, residency |

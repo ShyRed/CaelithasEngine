@@ -30,7 +30,8 @@ internal static class WalkingFigure
     /// <param name="seconds">How long it walks.</param>
     /// <param name="onTheSpot">Whether the ground goes by instead of the body.</param>
     /// <param name="reaches">Whether it stands at rest as somebody recorded may: upper arms sloping down, elbows bent ahead, hands dipped and rolled; and has the knuckles that show where its palms face.</param>
-    public static byte[] Glb(float seconds, bool onTheSpot = false, bool reaches = false)
+    /// <param name="lies">How far its hips are turned over ahead as it moves, by the time: a quarter turn for a swimmer, who lies on their belly. Null for who goes upright.</param>
+    public static byte[] Glb(float seconds, bool onTheSpot = false, bool reaches = false, Func<float, float>? lies = null)
     {
         // Every bone's own axes at rest: another turn for each, as an exporter may have them.
         var own = Bones.Select(static (_, i) => Quaternion.Normalize(new Quaternion(0.3f * i, 0.5f, -0.1f * i, 1))).ToArray();
@@ -61,7 +62,7 @@ internal static class WalkingFigure
             {
                 // From arms held out to arms that hang, then as they swing, then the bone's own axes.
                 var down = IsArm(i, out var side) ? Quaternion.CreateFromAxisAngle(Vector3.UnitZ, -side * MathF.PI / 2) : Quaternion.Identity;
-                world[i] = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Swing(i, at)) * down * own[i];
+                world[i] = Quaternion.CreateFromAxisAngle(Vector3.UnitX, Swing(i, at) + (lies?.Invoke(at) ?? 0)) * down * own[i];
                 var turn = Bones[i].Parent < 0 ? world[i] : Quaternion.Conjugate(world[Bones[i].Parent]) * world[i];
                 turns[i].AddRange([turn.X, turn.Y, turn.Z, turn.W]);
             }

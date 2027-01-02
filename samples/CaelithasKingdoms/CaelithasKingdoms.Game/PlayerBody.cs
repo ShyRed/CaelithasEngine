@@ -91,6 +91,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Whether they slide down what is too steep to stand on.
     public bool IsOnSteep => _character is { Footing: Footing.Steep };
 
+    // Whether they float.
+    public bool IsAfloat => _character is { Footing: Footing.Liquid };
+
     // Whether nothing carries the player: in a leap or a fall.
     public bool IsInAir => _character is { Footing: Footing.Air };
 

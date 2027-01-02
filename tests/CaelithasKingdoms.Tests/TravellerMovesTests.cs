@@ -5,6 +5,7 @@ using CaelithasEngine.Animation.Tests;
 using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
+using CaelithasEngine.Physics.Tests;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
@@ -224,6 +225,98 @@ public sealed class TravellerMovesTests
 
         void Slab(Vector3 centre, float tilt, float half) => scene.AddStatic(
             new PhysicsDescription(0, default, boxes: [new BoxCollider(centre, Quaternion.CreateFromAxisAngle(Vector3.UnitX, tilt), new Vector3(20, 1, half))]), new UniversePosition(default, middle));
+    }
+
+    // Into water deeper than they can stand in and out again on the other side, by the player's own physics and the recorded strokes: from a flat shore, off a steep bank, and across a river that carries them along. They lie in the
+    // water while they swim and tread it where they wait, their head stays out of it once they float, and nothing about it is more abrupt than a walk or a fall. Who is put ashore from the middle of it stands there at once.
+    [Theory]
+    [InlineData("a flat shore", 0)]
+    [InlineData("a steep bank", 0)]
+    [InlineData("a river", 1.5)]
+    [InlineData("put ashore", 0)]
+    public void A_swim_is_seen_from_shore_to_shore(string what, double flow)
+    {
+        var human = new HumanGenerator().Generate(HumanRecipe.From(1.74f, Seed.From(7)) with { Male = 0.8f }, new GenContext(new GenScratch(0)));
+        var (skeleton, names) = (human.Skeleton, human.Names);
+        var driver = new GaitDriver(skeleton, new StrideClips(skeleton, names).Add(1.4f, Clip("strides", "walk")).Add(3, Clip("strides", "run")));
+        var moves = new TravellerMoves(skeleton, names, driver, Clip("leap", "leap"), Clip("leap", "fall"), Clip("leap", "land"), Clip("swim", "ahead"), Clip("swim", "still"));
+
+        // Water up to 3.5 m deep and 24 m wide at a height of 0, and a shore 0.3 m over it.
+        var liquid = new LiquidSample(LiquidKind.Water, 0, new double3(flow, 0, 0));
+        var ground = new TestGround(Radius, direction => 0.3 - Bed(direction.Z / direction.Y * Radius), liquid);
+        var middle = new double3(0, Radius, 0);
+        using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 2 });
+        using var scene = new PhysicsScene(new UniversePosition(default, middle), Gravity.OnSurface(Radius, 9.81));
+        var colliders = scene.AddGround(ground, pool);
+        var settings = new CharacterSettings();
+        var body = scene.AddCharacter(new UniversePosition(default, middle + new double3(0, 0.32, -1)), settings);
+        Eventually.Until(
+            () =>
+            {
+                scene.Advance(TimeSpan.Zero);
+                return colliders.Readiness == Readiness.Placed;
+            },
+            "the ground around them");
+
+        var (heading, hips, went, seen, waits) = (new double3(0, 0, 1), default(double3), default(double3), new List<string>(), 0);
+        var put = 100_000;
+        var (jerk, least, levels) = ((Most: 0.0, At: 0.0), 1.0, (Ahead: 1.0, Still: 1.0));
+        for (var frame = 0; frame < 45 / Frame && body.ViewPosition.Offset.Z < 28; frame++)
+        {
+            var isWaiting = body.ViewPosition.Offset.Z > 14 && waits < 180;
+            waits += isWaiting ? 1 : 0;
+            body.Input = new CharacterInput { Move = isWaiting ? default : new double3(0, 0, 1) };
+            scene.Advance(TimeSpan.FromSeconds(Frame));
+            var (place, velocity, isInAir) = (body.ViewPosition.Offset, body.Velocity, body.Footing == Footing.Air);
+            var up = place / place.Length();
+            var swims = Swim.Of(ground, place, velocity, body.Footing == Footing.Liquid);
+            var level = swims.Through - (up * double3.Dot(swims.Through, up));
+            heading += ((level.Length() > 0.1 ? level / level.Length() : heading) - heading) * (4 * Frame);
+            heading /= heading.Length();
+            moves.Frame(
+                ground, new CreatureMotion(up, heading, double3.Dot(level, heading)), new FootPlace(place, body.GroundNormal, body.Footing == Footing.Ground), double3.Dot(velocity, up), isInAir, Frame,
+                body.Footing == Footing.Steep ? new Slide(velocity, settings.Radius * ((1 / double3.Dot(body.GroundNormal, up)) - 1), true) : default, swims);
+            if (seen.Count == 0 || seen[^1] != moves.State)
+            {
+                seen.Add(moves.State);
+            }
+
+            // As it is seen from the body, which the river takes along.
+            var pose = moves.Pose;
+            var now = pose.Place(0, default, Quaternion.Identity).Position;
+            var step = (now - hips) / Frame;
+            jerk = frame > 30 && Math.Abs(double3.Dot(step - went, up)) is var faster && faster > jerk.Most ? (faster, frame * Frame) : jerk;
+            (hips, went) = (now, step);
+            if (what == "put ashore" && waits == 120)
+            {
+                body.Teleport(new UniversePosition(default, middle + new double3(0, 0.35, 27)));
+                (waits, put) = (1_000, frame);
+            }
+
+            var over = now.Length() - Radius - ground.Sample(up).Height;
+            Assert.True(over > 0.3 || body.Footing == Footing.Liquid, $"{frame * Frame:F2} s: their hips are {over:F2} m over the ground.");
+            if (frame > put && frame < put + 30)
+            {
+                jerk = (0, 0);
+            }
+
+            if (!moves.IsSwimming || body.ViewPosition.Offset.Z is < 8 or > 20)
+            {
+                continue;
+            }
+
+            least = Math.Min(least, pose.Place(skeleton.Head, new Vector3(0, 0.1f, 0), Quaternion.Identity).Position.Length() - Radius);
+            var trunk = double3.Dot(pose.Place(0, Vector3.UnitY, Quaternion.Identity).Position - now, up);
+            levels = place.Z is > 11 and < 13.5 ? (Math.Min(levels.Ahead, trunk), levels.Still) : waits is > 120 and < 180 ? (levels.Ahead, Math.Min(levels.Still, trunk)) : levels;
+        }
+
+        Assert.Equal(what == "a steep bank" ? "goes slides swims goes" : "goes swims goes", string.Join(" ", seen));
+        Assert.True(least > 0, $"Their face is {-least * 100:F0} cm under water.");
+        Assert.True(levels.Ahead < 0.45, $"As they swim their trunk is upright by {levels.Ahead:F2}.");
+        Assert.True(levels.Still > 0.9, $"As they tread water their trunk is upright by {levels.Still:F2}.");
+        Assert.True(jerk.Most < 1.5, $"The hips go by {jerk.Most:F2} m/s faster or slower at once, at {jerk.At:F2} s.");
+
+        double Bed(double along) => Math.Clamp(what == "a steep bank" && along < 8 ? (along - 1) * 1.4 : Math.Min(along - 1, 25 - along) * 0.3, 0, 3.8);
     }
 
     internal static ClipFile Clip(string folder, string name) =>
