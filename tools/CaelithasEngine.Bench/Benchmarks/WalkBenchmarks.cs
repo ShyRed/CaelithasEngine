@@ -46,11 +46,11 @@ internal sealed class WalkingPerson(bool isByClips) : Benchmark
         }
     }
 
-    // The two strides that the animation tests hold bodies against (tests/CaelithasEngine.Animation.Tests/Assets/strides/README.md).
-    private static ClipFile Clip(string name) =>
+    // The strides that the animation tests hold bodies against (tests/CaelithasEngine.Animation.Tests/Assets/strides/README.md).
+    internal static ClipFile Clip(string name) =>
         ClipFile.TryRead(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "strides", name + ".clip")), out var clip, out var problem) ? clip : throw new InvalidDataException(problem);
 
-    private sealed class Level : ISurface
+    internal sealed class Level : ISurface
     {
         public double Radius => 6_371_000;
 
