@@ -558,6 +558,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _eyeHeight = CameraStop.Meadow.Height;
         _walker.Camera.VerticalFieldOfView = FieldOfView;
         _ground = _walker.StandHeight;
+        // The banner, the animals and the people arrive while the player walks.
+        renderer.PreparePosedMeshes();
         _view = renderer.AddView(_walker.Camera);
         (_wallPlace, _towerPlace) = _hasStructures ? (HomeWall.Sample.On(world.Ground, _startDirection), HomeTower.Sample.On(world.Ground, _startDirection)) : (null, null);
         _guardPlace = _hasGuard ? HomeGuard.On(world.Ground, _towerPlace!) : null;

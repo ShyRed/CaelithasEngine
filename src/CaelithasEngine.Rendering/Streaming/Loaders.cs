@@ -6,6 +6,10 @@ using CaelithasEngine.Rendering.Views;
 
 namespace CaelithasEngine.Rendering.Streaming;
 
+// A texture's blocks as they stream: the level index, the tail, and every level in one run, null where all is tail. Immutable, so a worker
+// packs them and the main thread makes the texture.
+internal sealed record PackedLevels(Ktx2Header Header, Ktx2Level[] Index, byte[] Tail, byte[]? All);
+
 // Loads cooked KTX2 textures on a Streaming worker: the header, the level index and the tail levels, decoded. The rest
 // streams later through the reader it keeps. Hands each new texture to GpuStreaming, which uploads its tail.
 internal sealed class TextureLoader(GpuStreaming streaming, Texture fallback) : IAssetLoader<Texture>
@@ -65,7 +69,11 @@ internal sealed class TextureLoader(GpuStreaming streaming, Texture fallback) : 
 
     // A texture made in code from its blocks, level 0 first, full chain or not: it streams like a cooked one, its
     // levels above the tail read from memory.
-    public static Texture FromLevels(AssetName name, Ktx2Format format, int width, int height, IReadOnlyList<byte[]> levels)
+    public static Texture FromLevels(AssetName name, Ktx2Format format, int width, int height, IReadOnlyList<byte[]> levels) =>
+        FromPacked(name, Pack(format, width, height, levels));
+
+    // The half of FromLevels that copies the blocks, for a worker that made them: it touches nothing else.
+    public static PackedLevels Pack(Ktx2Format format, int width, int height, IReadOnlyList<byte[]> levels)
     {
         if (levels.Count is < 1 or > Ktx2File.MaxLevels)
         {
@@ -95,8 +103,12 @@ internal sealed class TextureLoader(GpuStreaming streaming, Texture fallback) : 
 
         var tailLevel = Texture.TailOf(width, height, levels.Count);
         var tail = all.AsSpan((int)index[tailLevel].Offset).ToArray();
-        return new Texture(name, header, index, tail, tailLevel > 0 ? AssetReader.FromMemory(all) : null);
+        return new PackedLevels(header, index, tail, tailLevel > 0 ? all : null);
     }
+
+    // On the main thread, and copies nothing but the level index.
+    public static Texture FromPacked(AssetName name, PackedLevels packed) =>
+        new(name, packed.Header, packed.Index, packed.Tail, packed.All is { } all ? AssetReader.FromMemory(all) : null);
 
     // A magenta and black checker, 8 x 8 texels of BC1 in 2 x 2 blocks, all of it tail.
     public static Texture Checker()

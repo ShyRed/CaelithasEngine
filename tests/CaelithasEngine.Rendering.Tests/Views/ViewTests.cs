@@ -1192,6 +1192,46 @@ public sealed unsafe class ViewTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
     }
 
+    // A game's first animal arrives in play: its pass and pipelines are there by then, so the Frame keeps its plan and creating the mesh
+    // allocates for the mesh alone. Each pipeline takes two cut copies of the shader's module, several megabytes together.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_first_mesh_with_bones_makes_no_pipeline_and_no_plan_once_the_renderer_is_prepared_for_it(bool beforeTheView)
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(nameof(ViewTests) + " posed meshes prepared", folder, new int2(64, 64));
+        var renderer = host.Game.Rendering;
+        var frames = new ReferenceFrames();
+        var galaxy = frames.Add(FrameKind.Galaxy, frames.Root, FramePlacement.InSector(default, default));
+        var system = frames.Add(FrameKind.StarSystem, galaxy, FramePlacement.InSector(default, default));
+        var zone = frames.Add(FrameKind.Zone, system, FramePlacement.At(default));
+        renderer.Frames = frames;
+        if (beforeTheView)
+        {
+            renderer.PreparePosedMeshes();
+        }
+
+        renderer.AddView(new Camera { Position = new UniversePosition(zone, new double3(0, 1, 5)) });
+        renderer.PreparePosedMeshes();
+        host.Client.RunFrame();
+        var plan = renderer.Plan;
+
+        var tube = LimbMesh.Tube(bones: 3, length: 2, radius: 0.3f);
+        var (vertices, indices, material) = (tube.Vertices, tube.Indices, new Material());
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var mesh = renderer.CreateMesh(vertices, indices, tube.Levels, material, tube.Bones);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        var instance = renderer.AddMesh(mesh, new UniversePosition(zone, default));
+        instance.SetPose(LimbMesh.Curl(tube, System.Numerics.Vector3.UnitZ, 0.2f));
+        host.Client.RunFrame();
+
+        Assert.Same(plan, renderer.Plan);
+        Assert.True(renderer.ViewPass!.BentVertices > 0, "It wasn't bent.");
+        Assert.InRange(allocated, 0, 1 << 20);
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0, ValidationErrors);
+    }
+
     // The texels of a target inside an area, row by row.
     private static T[] Crop<T>(T[] texels, int2 size, int2 offset, int2 area)
     {

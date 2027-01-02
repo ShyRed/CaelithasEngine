@@ -1280,11 +1280,33 @@ public sealed unsafe partial class Renderer : IDisposable
         return mesh;
     }
 
+    /// <summary>Makes what Posed Meshes need before there is one: their pass and its pipelines.</summary>
+    /// <remarks>
+    /// The first mesh with bones makes them otherwise, in the Frame it is created in, tens of milliseconds in which the GPU idles. A game
+    /// whose animals, people or cloth arrive while it is played calls this while it loads, before or after its first View. A second
+    /// call does nothing, and a game without such meshes needs none (docs/design/posed-meshes.md).
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// renderer.PreparePosedMeshes();   // behind the loading screen
+    /// var view = renderer.AddView(camera);
+    /// </code>
+    /// </example>
+    public void PreparePosedMeshes()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_content.HasBones)
+        {
+            _content.HasBones = true;
+            UpdateScenePasses();
+        }
+    }
+
     /// <summary>Puts triangles on the GPU that bend by <paramref name="bones"/>: <see cref="MeshInstance.SetPose"/> poses each instance.</summary>
     /// <remarks>
     /// Give each Detail Level vertices of its own, one level after another: the GPU then bends only those of the levels that may
-    /// show. Levels that share vertices are bent whole. The first such mesh adds a pass to the Frame, which idles the GPU once: make
-    /// it while loading.
+    /// show. Levels that share vertices are bent whole. The first such mesh adds a pass to the Frame, which idles the GPU once:
+    /// <see cref="PreparePosedMeshes"/> does that while loading.
     /// </remarks>
     /// <param name="vertices">The vertices at rest, in the mesh's own axes.</param>
     /// <param name="indices">Three per triangle, counter-clockwise seen from the front: every level's runs.</param>
@@ -1308,8 +1330,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var mesh = new Mesh(_meshBuffer, vertices, indices, levels, material, VertexKind.Static, bones);
         _meshes.RemoveAll(static m => m.IsDisposed);
         _meshes.Add(mesh);
-        _content.HasBones = true;
-        UpdateScenePasses();
+        PreparePosedMeshes();
         return mesh;
     }
 
@@ -1321,7 +1342,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// The Impostor bakes on the GPU the first time a View draws the mesh, once its Level 0 materials' textures are on
     /// the GPU in full, a row of views per Frame, and is kept in the Asset Cache; until it is ready, Level 3 draws at
     /// every size (docs/design/impostors.md). A bundle with <see cref="MeshBundle.Joints"/> bends: <see cref="MeshInstance.SetPose"/>
-    /// poses each instance, and the first such mesh idles the GPU once, so make it while loading (docs/design/posed-meshes.md).
+    /// poses each instance, and the first such mesh idles the GPU once unless <see cref="PreparePosedMeshes"/> came before it.
     /// </remarks>
     /// <param name="bundle">The bundle, such as a tree from <c>TreeGenerator</c>.</param>
     /// <param name="materials">One per material slot its Submeshes name, such as the tree's bark and leaves.</param>
@@ -1349,8 +1370,7 @@ public sealed unsafe partial class Renderer : IDisposable
         _meshes.Add(mesh);
         if (mesh.BoneCount > 0)
         {
-            _content.HasBones = true;
-            UpdateScenePasses();
+            PreparePosedMeshes();
         }
 
         return mesh;

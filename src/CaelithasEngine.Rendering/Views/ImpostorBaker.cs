@@ -135,7 +135,15 @@ internal sealed class MeshImpostor(ImpostorRequest request, DetailLevel source)
 }
 
 // What a probe or a finish hands back: the cache key and the atlas, or none to bake.
-internal sealed record ImpostorProbe(AssetCacheKey Key, ImpostorAtlasLevels? Atlas, string? Problem = null);
+internal sealed record ImpostorProbe(AssetCacheKey Key, ImpostorTextures? Atlas, string? Problem = null);
+
+// The two atlases as the textures they become. The worker packs them: they are some 10 MB, and several arrive in one Frame.
+internal sealed record ImpostorTextures(PackedLevels Albedo, PackedLevels NormalDepth)
+{
+    public static ImpostorTextures Of(ImpostorAtlasLevels atlas) => new(
+        TextureLoader.Pack(Ktx2Format.Bc7Srgb, atlas.Side, atlas.Side, atlas.Albedo),
+        TextureLoader.Pack(Ktx2Format.Bc7Unorm, atlas.Side, atlas.Side, atlas.NormalDepth));
+}
 
 // Bakes the Impostors of meshes drawn with one on the GPU, one mesh at a time, without stalling a Frame
 // (docs/design/impostors.md). On first use a worker hashes the mesh's Level 0, request and materials into an Asset
@@ -682,7 +690,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
         try
         {
             return cache.TryRead(key, out var entry) && ImpostorAtlas.TryRead(entry, request.AtlasSize, out var atlas)
-                ? new ImpostorProbe(key, atlas)
+                ? new ImpostorProbe(key, ImpostorTextures.Of(atlas))
                 : new ImpostorProbe(key, null);
         }
         catch (IOException)
@@ -751,7 +759,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
                 cache.Write(key, ImpostorAtlas.Write(atlas));
             }
 
-            return new ImpostorProbe(key, atlas);
+            return new ImpostorProbe(key, ImpostorTextures.Of(atlas));
         }
         catch (OperationCanceledException)
         {
@@ -766,7 +774,7 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     }
 
     // The full atlas is on its way. A quick one that does not draw yet never will: its bake is abandoned.
-    private void Arrive(Mesh mesh, ImpostorAtlasLevels atlas)
+    private void Arrive(Mesh mesh, ImpostorTextures atlas)
     {
         var impostor = mesh.Impostor!;
         impostor.Expect(AtlasMaterial(impostor.Source, impostor.Baked, atlas), _materials);
@@ -777,12 +785,11 @@ internal sealed unsafe partial class ImpostorBaker : IDisposable
     }
 
     // The atlas's two textures stream in; the material names them with Level 0's mean factors.
-    private Material AtlasMaterial(DetailLevel source, Material[] baked, ImpostorAtlasLevels atlas)
+    private Material AtlasMaterial(DetailLevel source, Material[] baked, ImpostorTextures atlas)
     {
-        var side = atlas.Side;
         var name = ++_created;
-        var albedo = TextureLoader.FromLevels(AssetName.Parse($"generated/impostor-{name}-albedo.ktx2"), Ktx2Format.Bc7Srgb, side, side, atlas.Albedo);
-        var normalDepth = TextureLoader.FromLevels(AssetName.Parse($"generated/impostor-{name}-normal.ktx2"), Ktx2Format.Bc7Unorm, side, side, atlas.NormalDepth);
+        var albedo = TextureLoader.FromPacked(AssetName.Parse($"generated/impostor-{name}-albedo.ktx2"), atlas.Albedo);
+        var normalDepth = TextureLoader.FromPacked(AssetName.Parse($"generated/impostor-{name}-normal.ktx2"), atlas.NormalDepth);
         _streaming.Arrive(albedo);
         _streaming.Arrive(normalDepth);
         var (metallic, roughness) = MeanFactors(source, baked);
