@@ -31,6 +31,11 @@ public readonly struct GenContext(GenScratch scratch, CancellationToken cancella
     /// <exception cref="OperationCanceledException">The content is no longer needed.</exception>
     public void ThrowIfCancelled() => PausePoint();
 
+    /// <summary>The same call with other scratch memory, such as a block of its own for a part that is tried again and again and
+    /// reset in between. Unlike a context made anew, it still pauses, shares its loops and lends memory (<see cref="Rent"/>).</summary>
+    /// <param name="scratch">Scratch memory, owned by the calling thread.</param>
+    public GenContext With(GenScratch scratch) => _memory is { } memory ? new(scratch, _run, memory, Cancellation) : new(scratch, Cancellation);
+
     /// <summary>Takes zeroed memory for <paramref name="count"/> values that a loop's body (<see cref="For"/>) can capture,
     /// such as a large working array that all threads of the run write.</summary>
     /// <remarks>
@@ -106,8 +111,8 @@ public readonly struct GenContext(GenScratch scratch, CancellationToken cancella
     /// <remarks>
     /// While work of a higher <see cref="GenerationBand"/> waits for this thread, the call sleeps here with all it holds, its
     /// <see cref="Scratch"/> too, and goes on when its turn comes again. So never call it while holding a lock that other
-    /// work may want. Nothing it reads can have changed, so the output keeps its bits. Where nothing waits it takes some 50 ns:
-    /// once a row of a picture is fine, once a texel isn't. Inside a loop's body it only looks for a cancel.
+    /// work may want. Nothing it reads can have changed, so the output keeps its bits. Where nothing waits it takes a fraction of a
+    /// microsecond: once a row of a picture is fine, once a texel isn't. Inside a loop's body it only looks for a cancel.
     /// </remarks>
     /// <exception cref="OperationCanceledException">The content is no longer needed.</exception>
     public void PausePoint()

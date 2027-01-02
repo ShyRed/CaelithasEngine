@@ -40,6 +40,8 @@ A fine material map takes seconds, and while a few of them run nothing more urge
 - **Never inside a loop's body:** there `PausePoint` only looks for a cancel. Of a run that takes several threads a helper leaves between two chunks and never sleeps, so nobody waits for it at the loop's end.
 - **The bits don't depend on it:** nothing a run reads can change while it sleeps.
 - **What has no `GenContext`,** such as a game's own work on a lane, doesn't pause. Keep it short, or make it a Generator.
+- **With scratch memory of its own** for a part, a Generator passes `context.With(scratch)` on. A context made anew never pauses.
+- **Which band:** a run that a player waits for belongs in a band that says so. In the lowest one it now gives way to all that is placed, where it once kept its thread by luck.
 
 ### Runs that take several threads
 

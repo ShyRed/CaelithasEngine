@@ -231,7 +231,7 @@ internal class PoolRun(StreamingScheduler scheduler, int slot, int band)
     public void Begin() => _edge = Scheduler.Time.GetTimestamp();
 
     /// <summary>The work itself has ended.</summary>
-    public void End() => Measure(_edge);
+    public void End() => Measure(_edge, Scheduler.Time.GetTimestamp());
 
     // From any thread.
     public void Signal() => _signal.Release();
@@ -275,22 +275,28 @@ internal class PoolRun(StreamingScheduler scheduler, int slot, int band)
         }
     }
 
-    // Whether the run slept and lost its helpers.
+    // Whether an edge needs a look under the scheduler's lock.
+    protected virtual bool MustLook => !GoesToItsEnd && Scheduler.PauseMustLook(Band);
+
+    // That look, asleep for as long as it takes. Returns whether the run slept and lost its helpers.
     protected virtual bool Look()
     {
-        if (!GoesToItsEnd && Scheduler.PauseMustLook(Band))
-        {
-            Scheduler.Pause(this);
-        }
-
+        Scheduler.Pause(this);
         return false;
     }
 
     protected bool Edge(CancellationToken token)
     {
-        Measure(_edge);
-        var slept = Look();
-        _edge = Scheduler.Time.GetTimestamp();
+        var now = Scheduler.Time.GetTimestamp();
+        Measure(_edge, now);
+        var slept = false;
+        if (MustLook)
+        {
+            slept = Look();
+            now = Scheduler.Time.GetTimestamp();
+        }
+
+        _edge = now;
 
         // The scheduler marks a cancel before the request's own token is.
         if (IsCancelled)
@@ -316,9 +322,9 @@ internal class PoolRun(StreamingScheduler scheduler, int slot, int band)
     }
 
     // From the run's own thread and its helpers'.
-    protected void Measure(long from)
+    protected void Measure(long from, long to)
     {
-        var length = Scheduler.Time.GetTimestamp() - from;
+        var length = to - from;
         var longest = Volatile.Read(ref _longest);
         while (length > longest)
         {

@@ -625,8 +625,8 @@ public sealed partial class GenerationSchedulerTests
                 for (var loop = 0; loop < Loops; loop++)
                 {
                     var (read, write, add) = (before, after, (ulong)loop);
-                    var inside = context;
-                    context.For(Cells, 16, (from, to) =>
+                    var inside = context.With(new GenScratch(0));
+                    inside.For(Cells, 16, (from, to) =>
                     {
                         Wait(seed, Environment.CurrentManagedThreadId == owner);
 

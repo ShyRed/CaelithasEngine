@@ -59,7 +59,8 @@ internal sealed partial class MadeGrounds : IDisposable
     {
         (_game, _logger) = (game, game.Logging.CreateLogger("CaelithasKingdoms.MadeGrounds"));
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 1 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
+            // As WorldPatterns: a landing waits for them.
+            new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 1 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
         _requests = _scheduler.Add(new MaterialTextureGenerator(), new Sink(Take), MaterialTextures.Codec);
     }
 

@@ -527,7 +527,7 @@ internal sealed class TeamRun(StreamingScheduler scheduler, int slot, int band) 
                     return false;
                 }
 
-                Measure(from);
+                Measure(from, Scheduler.Time.GetTimestamp());
             }
         }
         finally
@@ -536,7 +536,9 @@ internal sealed class TeamRun(StreamingScheduler scheduler, int slot, int band) 
         }
     }
 
-    protected override bool Look() => Scheduler.TeamsMustLook && Scheduler.OwnerEdge(this);
+    protected override bool MustLook => Scheduler.TeamsMustLook;
+
+    protected override bool Look() => Scheduler.OwnerEdge(this);
 
     /// <summary>One loop's chunks, claimed in order by whoever is free.</summary>
     internal sealed class Loop(int count, int grain, Action<int, int> body)

@@ -56,7 +56,9 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
     public override MeshBundle Generate(in HumanMeshRecipe recipe, in GenContext context)
     {
         var body = HumanBody.Of(recipe.Human);
+        context.PausePoint();
         var figure = new HumanFigure(body, recipe.Look, recipe.Human.Seed);
+        context.PausePoint();
         var whole = MeshDraft.Take(context.Scratch, figure.Vertices.Count + Spare, figure.Indices.Count);
         foreach (var (at, normal, colour, weights, isHidden) in figure.Vertices)
         {
@@ -94,7 +96,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
         var least = float.MaxValue;
 
         // Each try at a body takes working memory that the call's own scratch would keep to its end.
-        var tries = new GenContext(new GenScratch(8 << 20), context.Cancellation);
+        var tries = context.With(new GenScratch(8 << 20));
 
         // The coarser bodies are made from the finest.
         var finest = MeshDraft.Take(context.Scratch, whole.VertexCount, whole.IndexCount);
@@ -113,6 +115,7 @@ public sealed class HumanMeshGenerator : Generator<HumanMeshRecipe, MeshBundle>
                 level.StartPart(material);
                 for (var i = 0; i < figure.Loose.Count; i++)
                 {
+                    context.PausePoint();
                     cloth.Clear();
                     figure.Loose[i].Lay(ref cloth, n, material);
                     AddOpen(figure, cloth, ref level, [.. figure.Loose.Skip(i + 1).Where(static tailor => tailor.IsOuter)]);

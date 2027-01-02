@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Meshes;
 
@@ -51,10 +52,11 @@ internal sealed class TackLay
     }
 
     // The bones of all that hangs, after the body's.
-    public ImmutableArray<TackHanging> Hang(ImmutableArray<Bone>.Builder bones, ImmutableArray<string>.Builder names)
+    public ImmutableArray<TackHanging> Hang(ImmutableArray<Bone>.Builder bones, ImmutableArray<string>.Builder names, in GenContext context)
     {
         foreach (var line in _tack.Lines)
         {
+            context.PausePoint();
             var isMiddle = IsOutline(line.From);
             var (from, out_) = isMiddle ? Middle(line.From) : Side(line.From);
             from += out_ * line.Off;
@@ -88,6 +90,7 @@ internal sealed class TackLay
 
         foreach (var (saddle, back, bone, _, seat) in _saddles)
         {
+            context.PausePoint();
             if (saddle.Stirrups is { } irons)
             {
                 // Over pad and flap, and where the iron hangs turned out as far off as half of it is wide.
@@ -121,6 +124,7 @@ internal sealed class TackLay
             }
         }
 
+        context.PausePoint();
         var (body, at2) = (Body(bones), 0);
         foreach (var rope in _ropes)
         {

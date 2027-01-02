@@ -29,7 +29,8 @@ internal sealed partial class WorldPatterns : IDisposable
     {
         (_game, _since, _logger) = (game, game.Time.GetTimestamp(), game.Logging.CreateLogger("CaelithasKingdoms.WorldPatterns"));
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 1 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
+            // Beside the forest's fine maps: a trip away waits for it, and behind all else it would give way to them.
+            new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 1 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
         _requests = _scheduler.Add(new GroundPatternGenerator(), new Sink(patterns => _made = (game.Rendering.CreateTexture(patterns.Texture), patterns.Metres)), GroundPatterns.Codec);
         _requests.Request(new GroundPatternRecipe(Seed.From(42)), 0, out _request);
     }

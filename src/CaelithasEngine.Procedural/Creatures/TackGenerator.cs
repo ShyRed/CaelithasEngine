@@ -124,7 +124,8 @@ public sealed class TackGenerator : Generator<TackRecipe, TackBundle>
     {
         var lay = new TackLay(recipe.Tack, new AnimalWearer(recipe.Animal, animal, recipe.Hair), recipe.Hair is not null);
         var (bones, names) = (animal.Skeleton.Bones.ToBuilder(), animal.Names.All.ToBuilder());
-        var lines = lay.Hang(bones, names);
+        context.PausePoint();
+        var lines = lay.Hang(bones, names, context);
         var levels = new DetailLevel[MeshBundle.LevelCount];
         var most = new int[levels.Length];
         for (var level = 0; level < levels.Length; level++)
