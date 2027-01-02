@@ -296,6 +296,64 @@ public sealed partial class PhysicsScene : IDisposable
         }
     }
 
+    /// <summary>The nearest place to one where somebody has room, that one first: for who gets off or out of something beside a wall or among rocks, or comes into a room that is full.</summary>
+    /// <remarks>It is on the ground or on what lies there, up or down by half their height at most, and never behind a wall: the way there from where they are is free. It looks at some 60 places, so it isn't for every Frame.</remarks>
+    /// <param name="position">Where their feet would rather be.</param>
+    /// <param name="from">Where the middle of their body is now, such as on the saddle.</param>
+    /// <param name="reach">How far from the place it may be, in metres.</param>
+    /// <param name="settings">Their size and what stops them; the defaults when null.</param>
+    /// <returns>Where their feet can be, or null where there is no room.</returns>
+    /// <exception cref="ArgumentException">A position is in another frame than the scene.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The reach isn't from 0 to 5 m.</exception>
+    public UniversePosition? RoomNear(in UniversePosition position, in UniversePosition from, double reach, CharacterSettings? settings = null)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (!(reach is >= 0 and <= 5))
+        {
+            throw new ArgumentOutOfRangeException(nameof(reach), reach, "Room is looked for up to 5 m away.");
+        }
+
+        settings ??= new CharacterSettings();
+        var (wanted, middle) = (PlaceOf(position), PlaceOf(from));
+        var pull = Gravity.At(wanted);
+        var up = pull.Length() > 0 ? pull * (-1 / pull.Length()) : new double3(0, 1, 0);
+        var right = double3.Normalize(double3.Cross(up, Math.Abs(up.Y) < 0.9 ? new double3(0, 1, 0) : new double3(1, 0, 0)));
+        var ahead = double3.Cross(right, up);
+        var filter = FilterOf(settings.CollidesWith);
+        var asked = new Character(this, wanted, settings with { CollidesWith = settings.CollidesWith.Except(Layers.Ground) });
+        try
+        {
+            const double Apart = 0.25;
+            const int Sides = 12;
+            for (var aside = 0.0; aside <= reach + 1e-9; aside += Apart)
+            {
+                for (var i = 0; i < (aside == 0 ? 1 : Sides); i++)
+                {
+                    var (sin, cos) = Math.SinCos(i * 2 * Math.PI / Sides);
+                    var there = wanted + (((right * cos) + (ahead * sin)) * aside);
+                    if (FeelDown(there, up, settings.Height / 2, settings.Height / 2, 0.08f, filter) is not { } rise)
+                    {
+                        continue;
+                    }
+
+                    there += up * (rise + 0.02);
+                    var way = there + (up * (settings.Height * 0.6)) - middle;
+                    asked.Teleport(new UniversePosition(Origin.Frame, there));
+                    if (!asked.IsInsideSomething() && MeetsBall(middle, way, 0.1, filter) is null)
+                    {
+                        return new UniversePosition(Origin.Frame, there);
+                    }
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            asked.Dispose();
+        }
+    }
+
     /// <summary>Takes somebody out of the scene. They can't be used after it.</summary>
     /// <returns>False when they aren't in it.</returns>
     public bool Remove(Character character)
