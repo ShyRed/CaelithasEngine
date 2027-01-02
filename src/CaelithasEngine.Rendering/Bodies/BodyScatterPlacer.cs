@@ -21,15 +21,17 @@ internal sealed class BodyScatterPlacer : IDisposable
     // Frames between looks for Nodes whose exact ground has come.
     private const int WaitFrames = 15;
 
-    // Once all is placed for this many Frames, this much stays of the ground that Nodes share: what the next steps need.
-    private const int RestFrames = 300;
+    // Surface Chunks of 145 KB that Nodes share: many while many Nodes wait, and as few as a walk needs once none was placed for this many Frames.
+    private const int MostChunks = 384;
     private const int ChunksAtRest = 64;
+    private const int ManyNodes = 100;
+    private const int RestFrames = 300;
 
     private readonly Renderer _renderer;
     private readonly GenerationLane _lane;
     private readonly List<Mesh> _meshes = [];
     private readonly List<Layer> _layers = [];
-    private readonly SharedGround _shared = new(256);
+    private readonly SharedGround _shared = new(ChunksAtRest);
     private int _shapesToCome;
     private int _restedFrames;
 
@@ -122,24 +124,22 @@ internal sealed class BodyScatterPlacer : IDisposable
             layer.Advance(eye, drawn, _lane);
         }
 
-        _restedFrames = IsResting() ? _restedFrames + 1 : 0;
-        if (_restedFrames == RestFrames)
-        {
-            _shared.Trim(ChunksAtRest);
-        }
-    }
-
-    private bool IsResting()
-    {
+        var (waiting, isResting) = (0, true);
         foreach (var layer in _layers)
         {
-            if (!layer.IsResting)
-            {
-                return false;
-            }
+            waiting += layer.Waiting;
+            isResting &= layer.IsResting;
         }
 
-        return true;
+        _restedFrames = isResting ? _restedFrames + 1 : 0;
+        if (_restedFrames == RestFrames)
+        {
+            _shared.Chunks = ChunksAtRest;
+        }
+        else if (!isResting && waiting > ManyNodes)
+        {
+            _shared.Chunks = MostChunks;
+        }
     }
 
     public void Dispose()
@@ -289,6 +289,9 @@ internal sealed class BodyScatterPlacer : IDisposable
         public CpuScatterLayers Drawn { get; }
 
         public BodyScatter Scatter { get; }
+
+        // Nodes to place, also those whose ground isn't there yet.
+        public int Waiting => _waiting.Count;
 
         // Whether none of its Nodes is being placed.
         public bool IsResting => _free.Count == Items;

@@ -115,6 +115,7 @@ public sealed class ScatterGround
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentOutOfRangeException.ThrowIfZero(node.Level, nameof(node));
+        Release();
         Surface = null;
         _uphill?.Release();
         for (var slot = 0; slot < Slots; slot++)
@@ -160,6 +161,7 @@ public sealed class ScatterGround
     private void TakeWanted(SharedGround shared, object source, ISurface centre, NodeId node)
     {
         Release();
+        _source = source;
         for (var round = 0; round < 2; round++)
         {
             for (var slot = 0; slot < Slots; slot++)

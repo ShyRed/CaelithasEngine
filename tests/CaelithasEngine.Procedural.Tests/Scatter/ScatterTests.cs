@@ -116,15 +116,19 @@ public sealed class ScatterTests
     }
 
     // Nodes placed side by side on several threads build the ground between them once, and place what each places alone, to the bit. So do they with room for
-    // far fewer chunks than they need, building some again. Given back and trimmed, nothing of it is held.
+    // far fewer chunks than they need, building some again. Given back and with no room left, nothing of it is held.
     [Theory]
     [InlineData("interior", 512)]
     [InlineData("edge", 512)]
     [InlineData("corner", 512)]
     [InlineData("interior", 4)]
-    public void Place_NodesThatShareTheirGround_AsEachAlone_BuildingItOnce(string patch, int chunks)
+    [InlineData("interior", 512, true)]
+    public void Place_NodesThatShareTheirGround_AsEachAlone_BuildingItOnce(string patch, int chunks, bool looksUphill = false)
     {
-        var scatter = Generate();
+        // A layer that looks uphill reads ground farther off, which each Node still builds for itself.
+        var scatter = looksUphill
+            ? new ScatterGenerator().Generate(Forest with { Layers = [new ScatterLayer("scree", 1.5) { PerSquareMetre = 0.05, Below = new ScatterBelow(12, 60) }] }, new GenContext(new GenScratch(0)))
+            : Generate();
         var nodes = Patch(patch);
         foreach (var node in nodes.ToArray())
         {
@@ -147,14 +151,15 @@ public sealed class ScatterTests
         }, static _ => { });
 
         Assert.All(nodes.Zip(together), pair => Assert.Equal(alone[pair.First], pair.Second));
-        if (chunks > 4)
+        Assert.Contains(together, static bits => bits.Length > 0);
+        if (chunks > 4 && !looksUphill)
         {
             Assert.All(ground.Builds, static built => Assert.Equal(1, built.Value));
             Assert.Equal(ground.Builds.Count, shared.Held);
         }
 
         Assert.InRange(shared.Held, 1, chunks);
-        shared.Trim();
+        shared.Chunks = 0;
         Assert.Equal(0, shared.Held);
 
         uint[] Bits(ScatterGround around, ScatterChunk output, ISurface surface, NodeId node)
@@ -180,7 +185,7 @@ public sealed class ScatterTests
 
         Assert.Equal(9, shared.Held);
         Assert.Equal(10, ground.Builds.Values.Sum());
-        shared.Trim();
+        shared.Chunks = 0;
         Assert.Equal(0, shared.Held);
     }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasEngine.Procedural.Scatter;
@@ -12,9 +13,9 @@ namespace CaelithasEngine.Procedural.Scatter;
 /// <see cref="ScatterGround.Release"/> once a placed Node's ground has been read. What is placed is the same, to the bit, with one or without.
 /// </para>
 /// <para>
-/// <b>Memory:</b> at most <see cref="Chunks"/> chunks of about 145 KB, and more only while that many are in use at once. The chunks stay for the next
-/// Nodes; <see cref="Trim"/> lets go of them, for when everything is placed. A disc of Nodes placed from the middle out needs about 17 chunks for each
-/// Node of its radius to build none twice. With fewer some are built again.
+/// <b>Memory:</b> at most <see cref="Chunks"/> chunks of about 145 KB, and more only while that many are in use at once. Once there are so many, it uses them
+/// again and allocates nothing. A disc of Nodes placed from the middle out needs about 17 chunks for each Node of its radius to build none twice; with
+/// fewer some are built again. Set it lower once everything is placed: a walk needs far fewer.
 /// </para>
 /// <para>
 /// <b>Threads:</b> any. A chunk that another thread is building is waited for, never longer than that one build: a thread builds one chunk at a
@@ -38,20 +39,44 @@ public sealed class SharedGround
 
     private readonly object _gate = new();
     private readonly Dictionary<(object Source, NodeId Node), Entry> _entries = [];
-    private readonly Stack<Entry> _spare = new();
+    private readonly List<Entry> _unused = [];
     private long _clock;
+    private int _chunks;
 
     /// <summary>Makes it, without a chunk yet.</summary>
-    /// <param name="chunks">The most chunks it keeps; above zero. 512 are about 75 MB.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="chunks"/> is zero or less.</exception>
+    /// <param name="chunks">The most chunks it keeps (<see cref="Chunks"/>). 512 are about 75 MB.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="chunks"/> is negative.</exception>
     public SharedGround(int chunks = 512)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(chunks);
-        Chunks = chunks;
+        ArgumentOutOfRangeException.ThrowIfNegative(chunks);
+        _chunks = chunks;
     }
 
-    /// <summary>The most chunks it keeps.</summary>
-    public int Chunks { get; }
+    /// <summary>The most chunks it keeps. Set lower, it lets go at once of those that nobody uses; 0 keeps none.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">Set below zero.</exception>
+    public int Chunks
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _chunks;
+            }
+        }
+
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            lock (_gate)
+            {
+                _chunks = value;
+                if (_entries.Count > value)
+                {
+                    LetGo(_entries.Count - value);
+                }
+            }
+        }
+    }
 
     /// <summary>The chunks it holds now, in use or not, about 145 KB each.</summary>
     public int Held
@@ -60,21 +85,7 @@ public sealed class SharedGround
         {
             lock (_gate)
             {
-                return _entries.Count + _spare.Count;
-            }
-        }
-    }
-
-    /// <summary>Lets go of chunks that nobody uses until at most <paramref name="keep"/> are left, such as once all is placed.</summary>
-    /// <param name="keep">How many may stay, for the next Nodes as a player walks: with too few, each step allocates.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="keep"/> is negative.</exception>
-    public void Trim(int keep = 0)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(keep);
-        lock (_gate)
-        {
-            while (_entries.Count + _spare.Count > keep && (_spare.TryPop(out _) || TryEvict(out _)))
-            {
+                return _entries.Count;
             }
         }
     }
@@ -104,12 +115,12 @@ public sealed class SharedGround
                 Monitor.Wait(_gate);
             }
 
-            if (!_spare.TryPop(out entry) && (_entries.Count < Chunks || !TryEvict(out entry)))
+            if (_entries.Count < _chunks || !TryEvict(out entry))
             {
                 entry = new Entry();
             }
 
-            (entry!.Key, entry.Users, entry.Asked, entry.LastAsked, entry.IsBuilt) = ((source, node), 1, 1, ++_clock, false);
+            (entry.Key, entry.Users, entry.Asked, entry.LastAsked, entry.IsBuilt) = ((source, node), 1, 1, ++_clock, false);
             _entries.Add(entry.Key, entry);
         }
 
@@ -128,7 +139,7 @@ public sealed class SharedGround
                 if (!isBuilt)
                 {
                     // Whoever waits for it tries it themself, and sees why it failed.
-                    Drop(entry);
+                    _entries.Remove(entry.Key);
                 }
 
                 Monitor.PulseAll(_gate);
@@ -141,28 +152,20 @@ public sealed class SharedGround
         lock (_gate)
         {
             entry.Users--;
-            if (entry.Users == 0 && _entries.Count + _spare.Count > Chunks)
+            if (entry.Users == 0 && _entries.Count > _chunks)
             {
                 _entries.Remove(entry.Key);
-                entry.Key = default;
             }
         }
     }
 
-    private void Drop(Entry entry)
-    {
-        _entries.Remove(entry.Key);
-        entry.Key = default;
-        _spare.Push(entry);
-    }
-
     // Takes a chunk out that nobody uses: one that every Node around it has asked for, else the one not asked for the longest.
-    private bool TryEvict(out Entry? evicted)
+    private bool TryEvict([NotNullWhen(true)] out Entry? evicted)
     {
         evicted = null;
         foreach (var entry in _entries.Values)
         {
-            if (entry.Users == 0 && entry.IsBuilt && (evicted is null || Rank(entry).CompareTo(Rank(evicted)) < 0))
+            if (entry.Users == 0 && entry.IsBuilt && (evicted is null || Compare(entry, evicted) < 0))
             {
                 evicted = entry;
             }
@@ -174,11 +177,30 @@ public sealed class SharedGround
         }
 
         _entries.Remove(evicted.Key);
-        evicted.Key = default;
         return true;
-
-        static (bool IsNeeded, long LastAsked) Rank(Entry entry) => (entry.Asked < Askers, entry.LastAsked);
     }
+
+    private void LetGo(int count)
+    {
+        foreach (var entry in _entries.Values)
+        {
+            if (entry.Users == 0 && entry.IsBuilt)
+            {
+                _unused.Add(entry);
+            }
+        }
+
+        _unused.Sort(Compare);
+        for (var i = 0; i < count && i < _unused.Count; i++)
+        {
+            _entries.Remove(_unused[i].Key);
+        }
+
+        _unused.Clear();
+    }
+
+    // What goes first comes first.
+    private static int Compare(Entry one, Entry other) => (one.Asked < Askers, one.LastAsked).CompareTo((other.Asked < Askers, other.LastAsked));
 
     internal sealed class Entry
     {

@@ -20,10 +20,11 @@ internal sealed class ForestStreamer : IDisposable
     // Placed Nodes waiting for the main thread, and builds in flight, at most.
     private const int Items = 32;
 
-    // Surface Chunks of 145 KB that the Nodes share (SharedGround), for each Node of the reach, so that none is built twice; and what stays of them once
-    // all has been placed for a while: what the next steps of a walk need.
+    // Surface Chunks of 145 KB that the Nodes share (SharedGround), for each Node of the reach while many are wanted, so that none is built twice. Once all
+    // has been placed for a while, as few as a walk needs, which has some 20 Nodes placed every 16 m.
     private const int ChunksPerNodeOfReach = 18;
     private const int ChunksAtRest = 160;
+    private const int ManyNodes = 100;
     private const int RestFrames = 300;
 
     // Near Nodes' builds in the Ground band in flight at most, about 0.1 s each: ranked on one scale with the terrain,
@@ -62,6 +63,7 @@ internal sealed class ForestStreamer : IDisposable
     private bool _stopping;
     private int _inFlight;
     private int _restedFrames;
+    private readonly int _mostChunks;
 
     // Of those, the builds in the Ground band (GroundBuilds).
     private int _groundInFlight;
@@ -80,7 +82,8 @@ internal sealed class ForestStreamer : IDisposable
         _grassReach = grassReach;
         _grassNodes = grassNodes;
         _lane = pool.AddLane(GenerationBand.Placement);
-        _shared = new SharedGround(Math.Max(ChunksAtRest, (int)(ChunksPerNodeOfReach * reach / NodeSide(surface, scatter))));
+        _mostChunks = Math.Max(ChunksAtRest, (int)(ChunksPerNodeOfReach * reach / NodeSide(surface, scatter)));
+        _shared = new SharedGround(ChunksAtRest);
         _plan = new Plan(this);
         for (var i = 0; i < Items; i++)
         {
@@ -291,6 +294,11 @@ internal sealed class ForestStreamer : IDisposable
                 n++;
             }
 
+            if (_pending.Count > ManyNodes)
+            {
+                _shared.Chunks = _mostChunks;
+            }
+
             // Nearest last in the pending list: a free item takes the nearest wanted Node. Near Nodes, which come first,
             // wait while GroundBuilds of them build.
             while (_pending.Count > 0 && _free.Count > 0 && !(_pending[^1].Grass && _groundInFlight >= GroundBuilds))
@@ -308,7 +316,7 @@ internal sealed class ForestStreamer : IDisposable
             _restedFrames = _inFlight == 0 && _pending.Count == 0 ? _restedFrames + 1 : 0;
             if (_restedFrames == RestFrames)
             {
-                _shared.Trim(ChunksAtRest);
+                _shared.Chunks = ChunksAtRest;
             }
         }
     }
