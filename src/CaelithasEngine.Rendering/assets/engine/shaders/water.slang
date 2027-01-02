@@ -601,11 +601,13 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
     float2 moved = (float2(bed.x * projection.x, -bed.y * projection.y) / max(-bed.z, projection.z)) - ndc;
     float2 room = (inside - (ndc * sign(moved))) / max(abs(moved), 1e-6);
     ray = normalize(lerp(straight, ray, saturate(min(room.x, room.y) / 3.0)));
-    float whole = 1.5 * depth / max(-dot(ray, up), 0.1);
+    float down = max(-dot(ray, up), 0.1);
+    float whole = 1.5 * depth / down;
     float2 spot = pixel;
     float beforeGap = -p.z - farAt(pixel, int2(size));
     float beforeWay = 0.0;
-    float thick = BehindThickness + (2.0 * whole * abs(ray.z) / float(BendSteps));
+    // A step goes past a surface by its own length at most, and seen flat what lies that much higher is many times as far before it.
+    float thick = BehindThickness + (whole * (abs(ray.z) + (down / max(-dot(straight, up), 0.02))) / float(BendSteps));
     for (uint n = 1; n <= BendSteps; n++)
     {
         float way = whole * (float(n) / float(BendSteps));
