@@ -115,9 +115,9 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
         _wears ??= _tack.Show(horse.Animal!.Skeleton.Bones.Length);
     }
 
-    // And after the pose of who sits on it, or its reins lag behind their hands. gravity: how hard it is pulled there, in m/s².
+    // And after the pose of who sits on it, or its reins lag behind their hands. gravity: how hard it is pulled there, in m/s². bias: how much later it goes over to coarser Detail Levels (HorseShown.DetailBias).
     [HotPath]
-    public void Show(FrameId frame, double3 gravity, double seconds)
+    public void Show(FrameId frame, double3 gravity, float bias, double seconds)
     {
         if (!IsMade || _wears is null)
         {
@@ -127,7 +127,9 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
         var at = new UniversePosition(frame, Pose.Origin);
         var wind = game.Rendering.WindAt(at);
         _loose?.Apply(Pose, gravity, wind, seconds);
-        (_shown ??= horse.Show()).Put(at, Pose);
+        var shown = _shown ??= horse.Show();
+        shown.DetailBias = bias;
+        shown.Put(at, Pose);
         _wears.Put(at, Pose, gravity, wind, seconds);
         if (Speed > 0.3)
         {
