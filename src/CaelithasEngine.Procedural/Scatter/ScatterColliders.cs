@@ -157,7 +157,7 @@ public sealed partial class ScatterColliders : IGroundColliderSource
             return new GenContext(_scratch);
         }
 
-        // 16 MB that nobody needs once the shapes are made.
+        // Up to 16 MB that nobody needs once the shapes are made.
         public void LetScratchGo() => _scratch = null;
     }
 

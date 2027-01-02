@@ -66,10 +66,11 @@ Rules: no `async`/`await` or `Task` in the frame or tick. Workers receive immuta
 `GenContext.Rent` and the `GenScratch` of every run take blocks from one place, the pool's `GenBlockPool`, shared by all its schedulers.
 
 - **Who owns a block:** the run that took it, until it ends by any path, also while it sleeps. Otherwise the pool.
-- **How much a run gets:** what its Generator asks for. `GenerationOptions.ScratchBytes` is a limit that costs nothing. Blocks double from 1 to 16 MB, and a larger take gets one of its own, so a run may hold up to about twice what it uses. Whether a take fits the budget never depends on that.
+- **How much a run gets:** what its Generator asks for. `GenerationOptions.ScratchBytes` is a limit that costs nothing. Blocks double from 1 to 16 MB, and a larger take gets one of its own, so a run may hold a few times what it uses at worst. Whether a take fits the budget never depends on that.
 - **What stays:** at most 128 MB that lie unused, and none of it longer than 10 s. Blocks that runs hold come on top. Letting go means that nothing holds it any more: the next full collection frees it.
 - **Used again means dirty.** `Take` and `Rent` clear what they hand out, so no Generator sees what another left.
-- **Why not native memory,** which would be free at once: a span that outlives its run would read freed memory. Now it reads stale bytes of a live array.
+- **Never use a span past its run or a `Reset`:** its block may already belong to another run, of any scheduler, and both would write it. Native memory would be free at once, but such a fault would then hit freed memory.
+- **Not from there:** a `GenScratch` that a Generator makes itself, and that of an inline Generator, which its scheduler keeps.
 
 ## The frame and the tick
 

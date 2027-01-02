@@ -200,7 +200,7 @@ public sealed class GenScratch
         return MemoryMarshal.Cast<byte, T>(span);
     }
 
-    /// <summary>Reclaims everything taken, for the next call.</summary>
+    /// <summary>Reclaims everything taken, for the next call. A span taken before may be another run's memory from here on.</summary>
     public void Reset()
     {
         _used = 0;
