@@ -27,6 +27,7 @@ Three steps before your first change:
 - **AOT and trim safe:** no reflection, no `Reflection.Emit`, source-generated JSON and logging only.
 - **Generators pause:** a run gives way to more urgent work at least every half second (`GenContext.PausePoint`, `For` or `ThrowIfCancelled`), never while holding a lock.
 - **Generators are pure** (ADR 0006, 0029): output depends only on the Recipe, the Generator version and its Look Revision. Gameplay Output uses the restricted arithmetic, and a change in it bumps the version and updates its golden tests in the same change. A change in Visual Output only bumps the Look Revision.
+- **Generated on the fly:** whatever a Generator makes can be made while the game plays, with no cache and nothing baked ahead, and play goes on meanwhile. The Asset Cache and data shipped with a game only save time: both are optional, the game decides over them, and the player may set the cache's size. So a slow start is mended in the generation first.
 - **Stack memory is not zeroed** (`SkipLocalsInit` in every project): write or `Clear()` a `stackalloc` buffer before reading it.
 - **BRUTAL conventions:** read `brutal-conventions.md` in the `ahwoo.brutal.core` NuGet package before touching BRUTAL types. `Ptr<T>` is a view and `PtrOwner<T>` owns. `[Fixed]` spans never escape. Use stock exception types only.
 - **Licences:** add only dependencies and Assets whose licence lets games ship commercially. Record the Provenance of every shipped Asset. Never copy content from other games.
