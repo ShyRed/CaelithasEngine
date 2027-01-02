@@ -114,8 +114,9 @@ public sealed partial class StreamingScheduler
     // Whether a request of a higher band, or a team run, waits for the place of this run.
     private bool GivesWay(int index)
     {
+        // Not once it is cancelled, though its own token may not say so yet: nobody would come to wake it.
         // At most one asleep for each place such runs can have, as in a menu: each holds its memory.
-        if (_held || _stopping || _slots[index].RunsKept || _paused.Count >= _threads.Length - _kept || Next(out _, out _, out _))
+        if (_slots[index].Cancelled || _held || _stopping || _slots[index].RunsKept || _paused.Count >= _threads.Length - _kept || Next(out _, out _, out _))
         {
             return false; // or a free thread is about to take what waits
         }
