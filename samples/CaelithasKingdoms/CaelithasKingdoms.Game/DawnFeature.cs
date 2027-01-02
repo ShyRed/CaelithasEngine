@@ -43,7 +43,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
-        game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
+        game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value.Split(',', 2)[0]), value.Contains(',', StringComparison.Ordinal) ? CameraStop.ParseLanding(value.Split(',', 2)[1]) : null), example: "20");
         game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : Planets.Named(value) is { } planet ? new PlanetStep(scene, planet) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
         game.ScriptedRun.AddStep("--firewood", value => new FirewoodStep(scene, value), example: "3");
@@ -730,7 +730,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     internal static partial void LogFailed(ILogger logger, string failure);
 
     // --descend 20: starts the way down from the orbit stop to the coast stop, that many seconds long, and goes on to the
-    // next step, so a --record or --measure after it takes it in (DawnScene.Descend).
+    // next step, so a --record or --measure after it takes it in (DawnScene.Descend). --descend 20,at:33.5,-128,0,500,-30 goes
+    // down to that place instead, as --stop takes it.
     internal static double DescendSeconds(string value) =>
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds is >= 1 and <= 600
             ? seconds
@@ -784,7 +785,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     [LoggerMessage(6, LogLevel.Information, "The ground changed with the eye {Height:F1} km up, by up to {Metres:F0} m: places in view move by {Middle:F2} pixels in the middle, 95% under {Most95:F1}, all under {Most:F1}")]
     internal static partial void LogGroundChanged(ILogger logger, double height, double metres, double middle, double most95, double most);
 
-    private sealed class DescendStep(DawnScene scene, double seconds) : IScriptedStep
+    private sealed class DescendStep(DawnScene scene, double seconds, CameraStop? place) : IScriptedStep
     {
         public StepStatus Advance()
         {
@@ -793,7 +794,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
                 return status;
             }
 
-            scene.Descend(seconds);
+            scene.Descend(seconds, place);
             return StepStatus.Done;
         }
     }

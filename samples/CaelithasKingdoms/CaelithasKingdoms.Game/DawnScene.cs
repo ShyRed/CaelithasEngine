@@ -1482,20 +1482,21 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         walker.EyeHeight = _eyeHeight;
     }
 
-    // Starts the way down from the orbit stop to the coast stop, seconds long at any Frame rate, with Universe Time held.
-    public void Descend(double seconds)
+    // Starts the way down from the orbit stop to the coast stop, or from as high over a place down to it, seconds long at any Frame rate, with Universe Time
+    // held.
+    public void Descend(double seconds, CameraStop? place = null)
     {
-        GoTo(CameraStop.Orbit);
+        GoTo(place is { } stop ? stop with { Height = CameraStop.Orbit.Height, Pitch = CameraStop.Orbit.Pitch } : CameraStop.Orbit);
         IsHeld = true;
-        _descent = new Descent(seconds);
+        _descent = new Descent(seconds, place);
     }
 
-    // One Frame of it: the height falls by the same share each second, and the view tips up to the coast stop's over the
+    // One Frame of it: the height falls by the same share each second, and the view tips up to the coast stop's, or the place's, over the
     // last 2 km.
     private void Descend(ref Descent descent, double delta)
     {
-        const double TipHeight = 2_000;
-        var (from, to) = (CameraStop.Orbit with { Height = HeightOf(CameraStop.Orbit) }, CameraStop.Coast);
+        const double TipHeight = CameraStop.LowestPlaceToTip;
+        var (from, to) = (CameraStop.Orbit with { Height = descent.Place is null ? HeightOf(CameraStop.Orbit) : CameraStop.Orbit.Height }, descent.Place ?? CameraStop.Coast);
         descent = descent with
         {
             Elapsed = descent.Elapsed + delta,
@@ -1506,7 +1507,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         _eyeHeight = from.Height * Math.Pow(to.Height / from.Height, descent.Part);
         var tip = Math.Clamp(Math.Log(_eyeHeight / TipHeight) / Math.Log(to.Height / TipHeight), 0, 1);
         tip = tip * tip * (3 - (2 * tip));
-        if (IsAtHome)
+        if (IsAtHome && descent.Place is null)
         {
             // A body's stops face where its places do, both the same way.
             Face(double.Lerp(from.Look!.Value, to.Look!.Value, tip));
@@ -2249,9 +2250,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private static double3 Normalize(double3 v) => v / v.Length();
 }
 
-// A descent from the orbit stop under way (DawnScene.Descend): how long it takes and how far it is, the longest Frame in
+// A descent from the orbit stop under way (DawnScene.Descend): how long it takes, to which place if not the coast stop, how far it is, the longest Frame in
 // seconds, and how many Frames had Surface Chunks still to come.
-internal readonly record struct Descent(double Seconds, double Elapsed = 0, int Frames = 0, double Longest = 0, int Waiting = 0)
+internal readonly record struct Descent(double Seconds, CameraStop? Place = null, double Elapsed = 0, int Frames = 0, double Longest = 0, int Waiting = 0)
 {
     public double Part => Math.Min(1, Elapsed / Seconds);
 }
