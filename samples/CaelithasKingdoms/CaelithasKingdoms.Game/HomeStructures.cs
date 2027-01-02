@@ -30,8 +30,11 @@ internal sealed class HomeStructures : IDisposable
     // Over a sawn end's fresh colours: a log's that lay out for years.
     private static readonly float4 OldEnd = new(0.5f, 0.7f, 1.3f, 1);
 
-    // Behind what the forest needs to be seen at all.
+    // The shapes, in the forest Nodes' band and ahead of them: what one walks into comes with them, and they take a second or two.
     private const float Priority = 0.25f;
+
+    // The textures, which take far longer. By the wall, which is the nearest of them: none is shown before the materials of all are there.
+    private static readonly float MapPriority = NearContent.Priority(HomeWall.Sample.Ahead);
 
     // Over the stone's maps: lime is paler and a little warmer.
     private static readonly float4 Lime = new(1.5f, 1.44f, 1.28f, 1);
@@ -46,6 +49,7 @@ internal sealed class HomeStructures : IDisposable
     private readonly GenerationPool _pool;
     private readonly ILogger _logger;
     private readonly GenerationScheduler _scheduler;
+    private readonly GenerationScheduler _mapScheduler;
     private readonly GeneratorRequests<MaterialRecipe, MaterialTextures> _maps;
     private readonly GeneratorRequests<WallRecipe, WallBundle> _walls;
     private readonly GeneratorRequests<StoneBuildingRecipe, StoneBuildingBundle> _buildings;
@@ -88,7 +92,9 @@ internal sealed class HomeStructures : IDisposable
         (_renderer, _body, _finestLevel, _cache, _pool, _logger) = (renderer, body, finestLevel, cache, pool, logger);
         _scheduler = new GenerationScheduler(
             new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
-        _maps = _scheduler.Add(
+        _mapScheduler = new GenerationScheduler(
+            new GenerationOptions { Band = NearContent.Band, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
+        _maps = _mapScheduler.Add(
             new MaterialTextureGenerator(),
             new Sink<MaterialRecipe, MaterialTextures>((key, m) =>
             {
@@ -147,7 +153,7 @@ internal sealed class HomeStructures : IDisposable
             Take(key, log, Vector3.Zero, PieceKind.Log);
             _arrived++;
         }));
-        _maps.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, HomeWall.Sample.Seed.Derive("field stone"), StoneMapSize), Priority, out _stoneMaps);
+        _maps.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, HomeWall.Sample.Seed.Derive("field stone"), StoneMapSize), MapPriority, out _stoneMaps);
     }
 
     // Whether every piece is handed over, or none is still to come: a Generator that failed was logged, and what is missing
@@ -202,13 +208,13 @@ internal sealed class HomeStructures : IDisposable
         Ask(request, tower.Site, () => _buildings.HasFailed(request.Key));
         if (_sodMaps is null)
         {
-            _maps.Request(MaterialRecipe.From(MaterialTemplate.Grass, HomeWall.Sample.Seed.Derive("sod"), SodMapSize), Priority, out var sod);
+            _maps.Request(MaterialRecipe.From(MaterialTemplate.Grass, HomeWall.Sample.Seed.Derive("sod"), SodMapSize), MapPriority, out var sod);
             _sodMaps = sod;
         }
 
         if (_clayMaps is null)
         {
-            _maps.Request(VesselGenerator.Clay(HomeTower.Sample.Seed.Derive("clay"), ClayMapSize), Priority, out var clay);
+            _maps.Request(VesselGenerator.Clay(HomeTower.Sample.Seed.Derive("clay"), ClayMapSize), MapPriority, out var clay);
             _clayMaps = clay;
         }
 
@@ -217,8 +223,8 @@ internal sealed class HomeStructures : IDisposable
         if (_greyMaps is null)
         {
             var wood = HomeTower.Sample.Seed.Derive("grey wood");
-            _maps.Request(WoodMaterials.Weathered(wood, WoodMapSize), Priority, out var grey);
-            _maps.Request(WoodMaterials.SawnWood(wood, WoodMapSize / 2), Priority, out var sawn);
+            _maps.Request(WoodMaterials.Weathered(wood, WoodMapSize), MapPriority, out var grey);
+            _maps.Request(WoodMaterials.SawnWood(wood, WoodMapSize / 2), MapPriority, out var sawn);
             (_greyMaps, _sawnMaps) = (grey, sawn);
         }
 
@@ -238,8 +244,8 @@ internal sealed class HomeStructures : IDisposable
         _banner = banner is { } recipe ? new TowerBanner(_renderer, _cache, _pool, _body, recipe, tower.BannerSite(recipe), _logger) { Visible = _visible } : null;
     }
 
-    // The pieces made so far, whether they are drawn already or not, and the colliders of each.
-    public int Pieces => _pieces.Count;
+    // The pieces drawn so far, and the colliders of each: nobody is to run into a wall they can't see yet.
+    public int Pieces => _meshes.Count;
 
     public (PhysicsDescription Colliders, double3 At, doubleQuat Turn) CollidersOf(int piece) => (_pieces[piece].Mesh.Physics, _pieces[piece].At, _pieces[piece].Turn);
 
@@ -248,6 +254,7 @@ internal sealed class HomeStructures : IDisposable
     {
         _banner?.Frame(seconds, eye);
         _scheduler.Integrate();
+        _mapScheduler.Integrate();
         if (!_visible || _instances.Count == _pieces.Count || !HasMaterials())
         {
             return;
@@ -269,6 +276,7 @@ internal sealed class HomeStructures : IDisposable
         Visible = false;
         _banner?.Dispose();
         _scheduler.Dispose();
+        _mapScheduler.Dispose();
         DisposeMeshes();
 
         // After the meshes, which hold them: they are made anew at every Play.

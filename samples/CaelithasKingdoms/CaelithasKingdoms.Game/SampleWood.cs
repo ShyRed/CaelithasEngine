@@ -56,6 +56,10 @@ internal sealed class SampleWood : IDisposable
     private readonly GeneratorRequests<WrapRecipe, MeshBundle> _wraps;
     private readonly GeneratorRequests<EmberBedRecipe, MeshBundle> _beds;
     private readonly GenerationRequest[] _mapRequests = new GenerationRequest[Maps];
+    private float _mapsPriority;
+
+    // For what was last laid down.
+    private float _priority;
     private readonly MaterialTextures?[] _textures = new MaterialTextures?[Maps];
     private readonly Dictionary<UInt128, MeshBundle> _bundles = [];
     private readonly Dictionary<UInt128, Mesh> _meshes = [];
@@ -77,7 +81,7 @@ internal sealed class SampleWood : IDisposable
     {
         (_renderer, _body, _finestLevel) = (renderer, body, finestLevel);
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
+            new GenerationOptions { Band = NearContent.Band, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
         _maps = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>((key, maps) =>
         {
             for (var i = 0; i < Maps; i++)
@@ -117,11 +121,13 @@ internal sealed class SampleWood : IDisposable
     }
 
     // Logs in a star around a fire's place on the ground, burnt from the middle, each another one, on a bed of ash and coals.
-    public void LayCampfire(double3 ground, ISurface surface)
+    // metres: how far from the player.
+    public void LayCampfire(double3 ground, ISurface surface, double metres)
     {
         TakeCampfire();
-        AskMaps();
-        if (_beds.Request(new EmberBedRecipe(Wood.Derive("bed")) { Height = BedHeight }, 0, out var bed))
+        _priority = NearContent.Priority(metres);
+        AskMaps(_priority);
+        if (_beds.Request(new EmberBedRecipe(Wood.Derive("bed")) { Height = BedHeight }, _priority, out var bed))
         {
             var (x, up, z) = Axes(ground, surface);
             _bed.Add(new Piece(bed.Key) { Kind = PieceKind.Bed, At = On(ground, surface), Turn = Turn(x, up, z, Quaternion.Identity) });
@@ -143,8 +149,9 @@ internal sealed class SampleWood : IDisposable
     }
 
     // A stack of firewood across the way to it: eight kinds, over and over.
-    public void LayStack(double3 ground, double3 across, ISurface surface)
+    public void LayStack(double3 ground, double3 across, ISurface surface, double metres)
     {
+        _priority = NearContent.Priority(metres);
         Take(_stack);
         var places = WoodPile.Stack(Wood.Derive("stack"), columns: 14, rows: 6, LogLength, LogThickness);
         for (var i = 0; i < places.Length; i++)
@@ -308,10 +315,12 @@ internal sealed class SampleWood : IDisposable
 
     private Piece Ask(List<Piece> pieces, in WoodRecipe recipe)
     {
-        AskMaps();
+        // A torch is in the player's hand.
+        var priority = pieces == _torch ? NearContent.Priority(0) : _priority;
+        AskMaps(priority);
 
         // What failed before isn't made again, and is left out.
-        var isAsked = _pieces.Request(recipe, 0, out var request);
+        var isAsked = _pieces.Request(recipe, priority, out var request);
         var piece = new Piece(request.Key);
         if (!isAsked)
         {
@@ -323,7 +332,7 @@ internal sealed class SampleWood : IDisposable
         return piece;
     }
 
-    private void AskMaps()
+    private void AskMaps(float priority)
     {
         if (_mapRequests[0].Key == default)
         {
@@ -331,7 +340,18 @@ internal sealed class SampleWood : IDisposable
             ReadOnlySpan<MaterialRecipe> maps = [BarkMaterials.Tile(bark), WoodMaterials.SplitWood(Wood, MapSize), WoodMaterials.SawnWood(Wood, MapSize), WoodMaterials.Charred(Wood, MapSize), WoodMaterials.Cloth(Wood, MapSize), EmberBedMaterials.AshOf(Wood, MapSize), EmberBedMaterials.AshenOf(Wood, MapSize), EmberBedMaterials.Glowing(Wood, MapSize)];
             for (var i = 0; i < maps.Length; i++)
             {
-                _maps.Request(maps[i], 0, out _mapRequests[i]);
+                _maps.Request(maps[i], priority, out _mapRequests[i]);
+            }
+
+            _mapsPriority = priority;
+        }
+        else if (priority > _mapsPriority)
+        {
+            // Somebody nearer needs them too.
+            _mapsPriority = priority;
+            foreach (var request in _mapRequests)
+            {
+                _maps.SetPriority(request, priority);
             }
         }
     }

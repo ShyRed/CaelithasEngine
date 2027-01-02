@@ -30,6 +30,9 @@ internal sealed class TowerGuard : IDisposable
     private const double Far = 90;
     private const int Skipped = 4;
 
+    // They stand by the tower.
+    private static readonly float Priority = NearContent.Priority(HomeTower.Sample.Ahead, NearContent.Person);
+
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
 
@@ -77,14 +80,14 @@ internal sealed class TowerGuard : IDisposable
     {
         (_game, _clothes, _body, _place, _ground) = (game, clothes, body, place, ground);
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Guard"), pool: game.Generation);
+            new GenerationOptions { Band = NearContent.Band, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Guard"), pool: game.Generation);
         var sink = new Sink(this);
         _bodies = _scheduler.Add(new HumanMeshGenerator(), sink);
         _helms = _scheduler.Add(new HelmGenerator(), sink);
         _hatKey = _helms.Generator.Key(HomeGuard.Hat);
-        _helms.Request(HomeGuard.Hat, 0, out _);
-        _scheduler.Add(new StaffGenerator(), sink).Request(HomeGuard.Spear, 0, out _);
-        _scheduler.Add(new HumanGenerator(), sink).Request(HomeGuard.Person, 0, out _);
+        _helms.Request(HomeGuard.Hat, Priority, out _);
+        _scheduler.Add(new StaffGenerator(), sink).Request(HomeGuard.Spear, Priority, out _);
+        _scheduler.Add(new HumanGenerator(), sink).Request(HomeGuard.Person, Priority, out _);
     }
 
     // The place the player can't walk through: a body as wide as shoulders.
@@ -294,10 +297,11 @@ internal sealed class TowerGuard : IDisposable
     private void Ask(Human human)
     {
         _hasAsked = true;
+        _clothes.AskForGuard(Priority);
         var look = HomeGuard.Look(human);
         _on = look.Helm!.Value.On(human.Skeleton, human.Names);
-        _bodies.Request(new HumanMeshRecipe(HomeGuard.Person, look), 0, out _);
-        _helms.Request(look.Helm.Value, 0, out _);
+        _bodies.Request(new HumanMeshRecipe(HomeGuard.Person, look), Priority, out _);
+        _helms.Request(look.Helm.Value, Priority, out _);
     }
 
     // What moves those bones.

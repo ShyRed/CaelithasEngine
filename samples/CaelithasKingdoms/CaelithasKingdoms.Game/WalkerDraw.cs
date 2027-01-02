@@ -143,6 +143,9 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
     private readonly PlayerState[] _player = new PlayerState[1];
     private static readonly ImmutableArray<double> Often = Resting.Often(WalkerHerds.Hinds);
 
+    // About how far from the start the Stone Walkers begin, for the order things are made in.
+    private const double StoneMetres = 30;
+
     private readonly Figures _walkers;
     private MeadowHorse[] _horses = [];
     private readonly FlatMap _map;
@@ -156,7 +159,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
 
         // Two Ticks ago, so that there is a newer state to blend towards even when a Tick starts late.
         _delay = 2 * game.Time.TimestampFrequency / game.Authority.TicksPerSecond;
-        _walkers = new Figures(game, rules.Bodies[..(rules.StoneCount + rules.HindCount)]);
+        _walkers = new Figures(game, rules.Bodies[..(rules.StoneCount + rules.HindCount)], id => id < rules.StoneCount ? NearContent.Priority(StoneMetres, NearContent.Person) : NearContent.Priority(rules.HindsAt.Metres));
         _map = new FlatMap(rules.World.Point, rules.World.Ground.Radius);
     }
 
@@ -238,7 +241,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
             _horses = new MeadowHorse[_rules.HorseCount];
             for (var i = 0; i < _horses.Length; i++)
             {
-                _horses[i] = new MeadowHorse(_game, scene.Horses.Grazing, _rules.Bodies[_walkers.Count + i]);
+                _horses[i] = new MeadowHorse(_game, scene.Horses.Grazing(_rules.HorsesAt.Metres), _rules.Bodies[_walkers.Count + i]);
             }
         }
 

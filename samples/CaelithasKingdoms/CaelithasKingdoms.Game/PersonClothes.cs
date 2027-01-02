@@ -29,7 +29,7 @@ internal sealed class PersonClothes : IDisposable
     {
         _game = game;
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 16 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Clothes"), pool: game.Generation);
+            new GenerationOptions { Band = NearContent.Band, CoarseBand = NearContent.FigureBand, ScratchBytes = 16 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Clothes"), pool: game.Generation);
         _maps = _scheduler.Add(new MaterialTextureGenerator(), new Sink(this), MaterialTextures.Codec);
 
         // By how much each texture's own grey is made up for: what colour a thing is comes with its mesh.
@@ -65,6 +65,37 @@ internal sealed class PersonClothes : IDisposable
     // The materials go with the renderer: they are kept for every Play.
     public void Dispose() => _scheduler.Dispose();
 
+    // Asks for all that somebody wears at once: each texture takes seconds, and who looked at them one by one would wait for all after each other.
+    public void AskForPlayer()
+    {
+        foreach (var cloth in (ReadOnlySpan<Cloth>)[_wool, _leather])
+        {
+            // A Ladder of one rung goes in the scheduler's higher band, and takes along whoever asked for the same before.
+            if (!cloth.IsPlayers && cloth.Maps is null && cloth.Material is null)
+            {
+                (cloth.IsPlayers, cloth.Key) = (true, _maps.Generator.Key(cloth.Recipe));
+                _maps.RequestLadder([cloth.Recipe], NearContent.FigurePriority, out _);
+            }
+        }
+    }
+
+    public void AskForGuard(float priority)
+    {
+        foreach (var cloth in (ReadOnlySpan<Cloth>)[_wool, _leather, _quilted, _metal, _wood])
+        {
+            Ask(cloth, priority);
+        }
+    }
+
+    private void Ask(Cloth cloth, float priority)
+    {
+        if (cloth.Key == default)
+        {
+            cloth.Key = _maps.Generator.Key(cloth.Recipe);
+            _maps.Request(cloth.Recipe, priority, out _);
+        }
+    }
+
     private Material? Of(Cloth cloth)
     {
         if (cloth.Material is not null)
@@ -72,12 +103,7 @@ internal sealed class PersonClothes : IDisposable
             return cloth.Material;
         }
 
-        if (cloth.Key == default)
-        {
-            cloth.Key = _maps.Generator.Key(cloth.Recipe);
-            _maps.Request(cloth.Recipe, 0, out _);
-        }
-
+        Ask(cloth, NearContent.Priority(0));
         _scheduler.Integrate();
         if (cloth.Maps is { } maps)
         {
@@ -102,6 +128,8 @@ internal sealed class PersonClothes : IDisposable
         public bool IsMetal { get; } = isMetal;
 
         public UInt128 Key { get; set; }
+
+        public bool IsPlayers { get; set; }
 
         public MaterialTextures? Maps { get; set; }
 
