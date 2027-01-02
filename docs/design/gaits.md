@@ -73,10 +73,6 @@ A body with named bones goes by recorded strides ([clip-import.md](clip-import.m
 - **Known limits:** faster than a fifth above the fastest clip it gets hard, at 5 m/s by a run made for 3 the hips are pushed by 2 g; list a faster one. A horse that trots over the top of a slope of 15 degrees is pushed by 1.4 g, where its trot on the level has 0.8 [M]. A hind told to canter down 25 degrees still hangs by 4 cm. No leaning into curves: that takes clips of their own.
 - **Choose recordings of people built like the body.** One with other legs goes crouched by them.
 
-## Sliding
-
-On ice a body goes on without its legs: `CreatureMotion.Slides` takes its feet along as they stand ([ground-friction.md](ground-friction.md#a-slide-looks-like-one)).
-
 ## On what is no Surface
 
 A gait takes its ground from an `ISurface`. A wall, a rock, a cart or a floor is none, so whoever stood there was drawn with their feet on the ground below. `RaisedGround` gives a gait, or `FeetOnGround`, the plane a body stands on instead, for as long as something carries it:
