@@ -156,6 +156,7 @@ public sealed class TackTests
         rider.Begin(exit);
         var (hips, head) = (new Course(), new Course());
         var (least, sits, slid, off) = (float.MaxValue, 0f, 0.0, 0.0);
+        var (ends, last) = (default(double3), default(double3));
         for (var frame = 0; frame < 900; frame++)
         {
             switch (frame)
@@ -172,6 +173,9 @@ public sealed class TackTests
                     // The side they came by is taken.
                     Assert.True(rider.Seated.GetUp((place, _) => place.X < 0 == (exit == 0)));
                     Assert.Equal(1 - exit, rider.Seated.Exit);
+
+                    // Right below the iron lies a rock: there is room half a metre away.
+                    ends = rider.EndAside(mount, new double3(exit == 0 ? -0.3 : 0.3, 0, -0.4));
                     break;
             }
 
@@ -184,6 +188,7 @@ public sealed class TackTests
 
             hips.Goes(rider.Hips);
             head.Goes(rider.Head);
+            last = rider.Stands;
             if (rider.Seated.IsSitting && frame > 400)
             {
                 off = Math.Max(off, rider.Off(mount));
@@ -212,6 +217,7 @@ public sealed class TackTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{kind} by exit {exit}: legs {least * 1000:F0} mm off the skin at the least and {sits * 1000:F0} on the seat, {off * 1000:F1} mm off seat, irons and reins, the foot {slid * 1000:F1} off its iron; hips pushed by {hips.Most:F1} m/s², the head by {head.Most:F1}.");
         Assert.False(rider.Seated.IsActive);
         Assert.True(rider.StandsAsBefore);
+        Assert.InRange(double3.Distance(last, ends), 0, 0.02);
         Assert.InRange(least, sits - 0.01f, 1);
         Assert.InRange(off, 0, 0.01);
         Assert.InRange(slid, 0, 0.01);
@@ -377,12 +383,23 @@ public sealed class TackTests
 
         public double3 Head => At(_human.Skeleton.Head);
 
+        public double3 Stands => _pose.Origin;
+
         public bool StandsAsBefore => _pose.Bones.SequenceEqual(_stands.Bones);
 
         public bool Reaches(Pose mount, int exit)
         {
             var (place, axes) = mount.Place(_bone, default, Quaternion.Identity);
             return _seated.Reaches(exit, place, axes);
+        }
+
+        // Gets off to a place beside their exit.
+        public double3 EndAside(Pose mount, double3 aside)
+        {
+            var (place, axes) = mount.Place(_bone, default, Quaternion.Identity);
+            var ends = _seated.Stand(_seated.Exit, place, axes).Place + aside;
+            _rider.EndAt(ends);
+            return ends;
         }
 
         // Stands at an exit, and begins to get on.
@@ -397,6 +414,14 @@ public sealed class TackTests
         public void Show(Pose mount)
         {
             _pose.Follow(_stands, _stands.Bones.Length);
+            if (_seated.Share <= 0)
+            {
+                // Not quite where they should stand, nor quite round, as somebody who walked there.
+                var (place, axes) = mount.Place(_bone, default, Quaternion.Identity);
+                var (at, heading) = _seated.Stand(_seated.Exit, place, axes);
+                _pose.PutAt(at + new double3(0.02, 0, 0.03), heading + (double3.Cross(new double3(0, 1, 0), heading) * 0.15));
+            }
+
             _rider.Apply(_pose, mount, null, 1 / 60.0);
         }
 

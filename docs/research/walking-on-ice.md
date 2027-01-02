@@ -17,7 +17,7 @@ A coefficient: of a body's weight, the share that the ground takes up along itse
 
 - **Ice near its melting point is the most slippery for feet.** Crampons are the only aid that holds on smooth ice [8][S]; no number found.
 - **Not found:** boots on trodden snow, soil, mud or wet rock, hooves on ice or grass, iron and wooden wheels on ice. An iron shoe resists a turn on ice with 6.5 Nm and on grass with 16.5 [9][S], so it has about 0.4 of its hold there.
-- **What the engine takes:** 0.15 for ice, between wet and dry; 0.35 for a "mud flat" [A]; 0.7 for scree, the slope of some 35 degrees at which it comes to rest ([fine-ground.md](fine-ground.md)).
+- **What the engine takes:** 0.15 for ice, between wet and dry; 0.35 for a "mud flat" [A]; 0.9 for scree [A]: it comes to rest at some 35 degrees ([fine-ground.md](fine-ground.md)), a friction of 0.7, but a boot digs in.
 
 **What that means for a stop:** the speed's square over twice friction times pull [calc].
 

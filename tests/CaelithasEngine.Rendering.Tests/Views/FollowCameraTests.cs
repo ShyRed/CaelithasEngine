@@ -73,6 +73,26 @@ public sealed class FollowCameraTests
 
     // A walk between trunks, a wall and over hills while looking about: the camera never comes nearer to anything than the near plane's
     // corners, and moves out softly.
+    [Theory]
+    [InlineData(0.25, -0.15)]
+    [InlineData(-0.6, 0)]
+    public void Update_RoundToASide_StandsThereAndLooksPastWhomItFollows(double round, double pitch)
+    {
+        var eyes = new EyeCamera(new UniversePosition(default, default), new double3(0, 1, 0), new double3(0, 0, -1)) { Pitch = pitch };
+        var camera = new FollowCamera(eyes) { Round = round, Settings = new FollowSettings { Side = 0, Drop = 0, MostSink = 10 } };
+        camera.Update(1);
+        var from = camera.Camera.Position.Offset - eyes.Camera.Position.Offset;
+
+        // North is ahead, −Z, so right is +X; and it looks back along the way it came.
+        Assert.Equal(3.5 * Math.Cos(pitch) * Math.Sin(round), from.X, 1e-6);
+        Assert.Equal(3.5 * Math.Cos(pitch) * Math.Cos(round), from.Z, 1e-6);
+        var (q, axis) = (camera.Camera.Orientation, new double3(camera.Camera.Orientation.X, camera.Camera.Orientation.Y, camera.Camera.Orientation.Z));
+        var twice = double3.Cross(axis, new double3(0, 0, -1)) * 2;
+        var looks = new double3(0, 0, -1) + (twice * q.W) + double3.Cross(axis, twice);
+        Assert.InRange((looks + (from / from.Length())).Length(), 0, 1e-6);
+        Assert.InRange((eyes.Heading - new double3(0, 0, -1)).Length(), 0, 1e-12);
+    }
+
     [Fact]
     public void Update_OnAWalkAmongThings_IsNeverInsideOne()
     {

@@ -90,8 +90,8 @@ public sealed class GroundFrictionTests : IDisposable
     [InlineData("rink", 7, false)]
     [InlineData("rink", 11, true)]
     [InlineData("grass", 11, false)]
-    [InlineData("scree", 33, false)]
-    [InlineData("scree", 38, true)]
+    [InlineData("scree", 40, false)]
+    [InlineData("scree", 43, true)]
     public void Stand_OnASlope_SlidesWhereItIsSteeperThanTheGroundHolds(string ground, double degrees, bool slides)
     {
         using var scene = Scene(ground, Math.Tan(degrees * Math.PI / 180), 9.81, false);

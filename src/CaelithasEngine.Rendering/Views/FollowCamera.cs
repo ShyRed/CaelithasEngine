@@ -144,6 +144,10 @@ public sealed class FollowCamera
         set => _distance = double.IsNaN(value) ? _distance : Math.Clamp(value, _settings.MinDistance, _settings.MaxDistance);
     }
 
+    /// <summary>How far round to the right of straight behind it stands, in radians, still looking past whom it follows; to the left below 0, and 0 at first. Behind a horse, whose tail hides its legs, 0.2 shows how it goes.</summary>
+    /// <remarks>The eyes go on facing ahead, so what a player steers by them stays straight. It follows at once: ease it in the game.</remarks>
+    public double Round { get; set => field = double.IsFinite(value) ? value : field; }
+
     /// <summary>How far behind it stands now, in metres: 0 at the eyes.</summary>
     public double Reach { get; private set; }
 
@@ -195,7 +199,9 @@ public sealed class FollowCamera
         var ease = jumped ? 1 : 1 - Math.Exp(-seconds / Math.Max(_settings.ReturnSeconds, 1e-6));
 
         // To the side first, then back from there: in a doorway the side shrinks to what there is.
-        var right = double3.Cross(_eyes.Heading, _eyes.Up);
+        var (aside, along) = Math.SinCos(Round * share);
+        var ahead = (_eyes.Heading * along) - (double3.Cross(_eyes.Heading, _eyes.Up) * aside);
+        var right = double3.Cross(ahead, _eyes.Up);
         var middle = eye with { Offset = eye.Offset - (_eyes.Up * (_settings.Drop * share)) };
         var wantedSide = _settings.Side * share;
         var freeSide = Math.Abs(wantedSide) > 1e-6 ? Math.Max(Free(middle, right * wantedSide, out _) - Slack, 0) : 0;
@@ -203,7 +209,8 @@ public sealed class FollowCamera
         var shoulder = middle with { Offset = middle.Offset + (right * _side) };
 
         var (sin, cos) = Math.SinCos(_eyes.Pitch);
-        var back = -((_eyes.Heading * cos) + (_eyes.Up * sin));
+        var looks = (ahead * cos) + (_eyes.Up * sin);
+        var back = looks * -1;
         _far += (_distance - _far) * ease;
         back *= _far;
         back += _eyes.Up * Math.Max(-double3.Dot(back, _eyes.Up) - _settings.MostSink, 0);
@@ -229,6 +236,11 @@ public sealed class FollowCamera
         Reach = reach;
         var place = shoulder with { Offset = shoulder.Offset + (back * reach) };
         Copy();
+        if (aside != 0)
+        {
+            Camera.Orientation = CameraAxes.ToOrientation(right, (_eyes.Up * cos) - (ahead * sin), looks * -1);
+        }
+
         Camera.Position = place;
         Hide(seconds);
     }
