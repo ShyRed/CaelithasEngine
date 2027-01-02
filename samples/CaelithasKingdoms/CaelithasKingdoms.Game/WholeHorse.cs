@@ -30,8 +30,9 @@ internal sealed class WholeHorse : IDisposable
     public WholeHorse(GameContext game, HomeHorses shared, HorseKind kind, double metres)
     {
         (_game, _shared, Kind, Priority) = (game, shared, kind, NearContent.Priority(metres, NearContent.Horse));
+        // On several threads: at this fineness its mesh takes one of them 12 seconds, most of it asking how far each point of a grid is from the body.
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = NearContent.Band, ScratchBytes = 128 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Horse"), pool: game.Generation);
+            new GenerationOptions { Band = NearContent.Band, Team = true, ScratchBytes = 128 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Horse"), pool: game.Generation);
         var sink = new Sink(this);
         _scheduler.Add(new AnimalGenerator(), sink).Request(kind.Recipe, Priority, out _);
 
