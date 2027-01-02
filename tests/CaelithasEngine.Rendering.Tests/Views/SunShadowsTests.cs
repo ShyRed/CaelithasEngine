@@ -55,27 +55,30 @@ public sealed class SunShadowsTests
 
     // Turning the camera keeps every cascade's texel, so its shadows' resolution does not breathe, and each cascade's
     // box holds its whole slice of the frustum.
-    [Fact]
-    public void A_cascade_keeps_its_texel_size_under_rotation_and_holds_its_slice_of_the_frustum()
+    [Theory]
+    [InlineData(ShadowQuality.High)]
+    [InlineData(ShadowQuality.Low)]
+    public void A_cascade_keeps_its_texel_size_under_rotation_and_holds_its_slice_of_the_frustum(ShadowQuality quality)
     {
+        var settings = ShadowSettings.Of(quality, software: false);
         Poses.Sample(
             pose =>
             {
                 var sun = new SunShadows();
-                var view = Prepare(sun, pose.Camera, pose.Turn, pose.Sun);
-                var texels = new double[High.Cascades];
-                for (var c = 0; c < High.Cascades; c++)
+                var view = Prepare(sun, pose.Camera, pose.Turn, pose.Sun, settings);
+                var texels = new double[settings.Cascades];
+                for (var c = 0; c < settings.Cascades; c++)
                 {
                     texels[c] = sun[c].Texel;
                 }
 
                 var receiver = Receiver(sun, view);
-                Span<double> ends = stackalloc double[High.Cascades + 1];
-                SunShadows.Splits(ShadowSettings.Near, High.Far, ShadowSettings.Lambda, ends);
+                Span<double> ends = stackalloc double[settings.Cascades + 1];
+                SunShadows.Splits(ShadowSettings.Near, settings.Far, ShadowSettings.Lambda, ends);
                 Assert.Equal(ShadowSettings.Near, ends[0]);
-                Assert.Equal(High.Far, ends[^1]);
+                Assert.Equal(settings.Far, ends[^1]);
                 var (tanX, tanY) = Tangents(view);
-                for (var c = 0; c < High.Cascades; c++)
+                for (var c = 0; c < settings.Cascades; c++)
                 {
                     foreach (var d in (ReadOnlySpan<double>)[ends[c], ends[c + 1]])
                     {
@@ -87,13 +90,51 @@ public sealed class SunShadowsTests
                     }
                 }
 
-                _ = Prepare(sun, pose.Camera, Normalize(new doubleQuat(pose.Step.X, pose.Step.Y, pose.Step.Z, 0.5)), pose.Sun);
-                for (var c = 0; c < High.Cascades; c++)
+                _ = Prepare(sun, pose.Camera, Normalize(new doubleQuat(pose.Step.X, pose.Step.Y, pose.Step.Z, 0.5)), pose.Sun, settings);
+                for (var c = 0; c < settings.Cascades; c++)
                 {
                     Assert.Equal(texels[c], sun[c].Texel);
                 }
             },
             iter: 2_000);
+    }
+
+    // Turning on the spot swings every cascade's box round the camera by the same share of its width, so on Low, where the
+    // boxes scroll by steps, all cached cascades would scroll in the same Frames. Their steps are out of phase (#747): at 60°
+    // a second and 30 Frames a second, over two full circles, all of them scroll in hardly any Frame, and no more than one
+    // strip of any comes in at most of the Frames that scroll.
+    [Fact]
+    public void Turning_on_the_spot_scrolls_the_cached_cascades_in_different_frames()
+    {
+        var settings = ShadowSettings.Of(ShadowQuality.Low, software: false);
+        var position = new double3(0, 6.4e6, 0);
+        var noon = Normalize(new double3(0.3, 1, 0.2));
+        var sun = new SunShadows();
+        Prepare(sun, position, doubleQuat.Identity, noon, settings);
+        var (all, scrolls, single) = (0, 0, 0);
+        for (var f = 1; f <= 360; f++)
+        {
+            var half = f * Math.PI / 180;
+            Prepare(sun, position, new doubleQuat(0, Math.Sin(half), 0, Math.Cos(half)), noon, settings, frames: 1);
+            var (cascades, strips) = (0, 0);
+            for (var c = settings.FirstCached; c < settings.Cascades; c++)
+            {
+                // A strip is a step wide; the rolling refresh's band is a few rows.
+                var here = 0;
+                foreach (var rect in sun.Rects(c))
+                {
+                    here += Math.Min(rect.X1 - rect.X0, rect.Y1 - rect.Y0) >= settings.ScrollStep ? 1 : 0;
+                }
+
+                (cascades, strips) = (cascades + (here > 0 ? 1 : 0), strips + here);
+            }
+
+            all += cascades == settings.Cascades - settings.FirstCached ? 1 : 0;
+            scrolls += strips > 0 ? 1 : 0;
+            single += strips == 1 ? 1 : 0;
+        }
+
+        Assert.True(scrolls > 100 && all <= scrolls / 20 && single > scrolls / 2, $"Of {scrolls} Frames that scroll, {all} scroll every cascade and {single} bring in one strip.");
     }
 
     // Moving a point in view a centimetre changes what each cascade contributes to its shadow by no more than the blend
@@ -313,8 +354,8 @@ public sealed class SunShadowsTests
                             Assert.True(SunShadows.Inside(receiver.Cascades[c], corner).Inside, $"Cascade {c} misses its slice's corner {d:F2} m away.");
                         }
 
-                        // It moves by whole steps, but the blend into the next runs from its slice's own centre, so it never jumps.
-                        Assert.True(!sun.Cached(c) || (sun[c].CellX % scrollStep == 0 && sun[c].CellY % scrollStep == 0), $"Cascade {c} left its steps.");
+                        // It lies up to half a step off its slice, but the blend into the next runs from the slice's own centre, so it never jumps.
+                        Assert.True(Math.Max(Math.Abs(sun[c].ShiftX), Math.Abs(sun[c].ShiftY)) <= scrollStep * 0.5, $"Cascade {c} lies past half a step off its slice.");
                         var axial = SunShadows.SliceSphere(tanX, tanY, ends[c], ends[c + 1]).Axial;
                         var (_, edge) = SunShadows.Inside(receiver.Cascades[c], new float3(0, 0, (float)-axial));
                         var (pick, extent) = (receiver.Cascades[c].Pick, sun[c].Extent(size));
@@ -703,12 +744,12 @@ public sealed class SunShadowsTests
     // Every cascade drawn: the cached ones take one whole redraw a Frame, so the same pose is prepared until each has.
     private static CameraView Prepare(SunShadows sun, double3 position, doubleQuat turn, double3 toLight) => Prepare(sun, position, turn, toLight, High);
 
-    private static CameraView Prepare(SunShadows sun, double3 position, doubleQuat turn, double3 toLight, in ShadowSettings settings)
+    private static CameraView Prepare(SunShadows sun, double3 position, doubleQuat turn, double3 toLight, in ShadowSettings settings, int? frames = null)
     {
         var camera = new Camera { Position = new UniversePosition(Frame, position), Orientation = turn };
         var view = new CameraView(camera, 16.0 / 9);
         var (tanX, tanY) = Tangents(view);
-        for (var f = 0; f < settings.Cascades; f++)
+        for (var f = 0; f < (frames ?? settings.Cascades); f++)
         {
             sun.Prepare(settings, view, tanX, tanY, toLight, anchor: default);
             sun.Finish();
