@@ -8,7 +8,7 @@ How the `Gpu` tests run in CI, how a session captures goldens, and what it runs 
 
 Decided in the fast-goldens change ([research](../research/reference-image-ci.md)) and with the [CI tiers](ci-pipeline.md#ci-tiers).
 
-- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in twelve jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method. Each shard takes 3 to 5.5 min of tests after about 2.5 min of setup. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
+- **Shards.** `gpu-tests.yml` runs every `Gpu` test but the `LocalGpu` ones in thirteen jobs, each with its own runner and Xvfb display, split by `Rendering.Tests` namespace, class and method. Each shard takes 3 to 4.5 min of tests on an ordinary runner, after about 2.5 min of setup, so one that is 1.5 times slower stays within the [budget](running-tests.md#the-time-budget) of 7. Inside a job, test projects run one at a time. Each job prints its ten slowest tests.
 
   | Shard | Tests |
   | --- | --- |
@@ -16,14 +16,15 @@ Decided in the fast-goldens change ([research](../research/reference-image-ci.md
   | `motion` | `MotionTests` |
   | `impostors` | `ImpostorTests`: the bakes |
   | `far` | `Far_*` of `Terrain`, and `ImpostorTests`' trees at the switch distance |
-  | `terrain` | `Terrain`, but for the methods in `far`, `ground`, `surface-classes` and `sea` |
-  | `ground` | `Terrain`'s ground layers |
-  | `surface-classes` | `Terrain`'s Surface Classes, 3.5 min of one test and growing with their number, and its ground read through hexagons, as it has the most room |
-  | `sea` | `Terrain`'s sea, narrow rivers and textures on rising ground |
+  | `terrain` | `Terrain`, but for the methods in `far`, `ground`, `surface-classes`, `sea` and `passes` |
+  | `ground` | `Terrain`'s ground layers and narrow rivers; `Noise` |
+  | `surface-classes` | `Terrain`'s Surface Classes, 3.5 min of one test and growing with their number, its ground read through hexagons, and the shadows of ground out of view |
+  | `sea` | `Terrain`'s sea and textures on rising ground |
   | `bodies` | `Bodies`, `GpuScatterTests` |
-  | `exposures` | `Exposures`, `Noise` |
+  | `exposures` | `Exposures`, but for the step in `passes` |
   | `skies` | `Atmospheres`, `Materials` |
-  | `rest` | Every other `Gpu` test in any project, the sample's menu runs among them, so a new namespace always runs; then `TemporalAaTests` |
+  | `passes` | Passes over the whole picture: `TemporalAaTests`, `AmbientOcclusionTests`, `Terrain`'s Anime lines and the auto-exposure's light step |
+  | `rest` | Every other `Gpu` test in any project, the sample's menu runs among them, so a new namespace always runs |
 
 - **Speed varies with the runner's CPU**: a test took up to 1.8 times as long on one of GitHub's runner models as on another ([research](../research/ci-tiers.md#1-where-the-waiting-went)), so budgets leave that headroom.
 - **Goldens artefact.** A missing or failing golden is saved at its path in the repository under `artifacts/goldens/` (`Goldens.AssertMatches`), and the run merges the shards' copies into one `goldens` artefact.
