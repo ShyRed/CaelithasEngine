@@ -246,6 +246,18 @@ public sealed record RenderingOptions
     public long StreamingBudgetBytes { get; init; }
 
     /// <summary>
+    /// Whether the game will have Posed Meshes: animals, people, cloth. What bends them is then made with the first View. Without it (the
+    /// default) a game that has none pays nothing, and the first mesh with bones makes it, which takes tens of milliseconds of the Frame it is
+    /// created in and idles the GPU: a hitch, if that comes in play. It draws the same either way.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// builder.UseRendering(new RenderingOptions { PosedMeshes = true });
+    /// </code>
+    /// </example>
+    public bool PosedMeshes { get; init; }
+
+    /// <summary>
     /// Whether uploads may use a transfer-only queue when the GPU has one (the default). False puts them on the graphics
     /// queue, the path GPUs with a single queue family, such as lavapipe, take: tests run both.
     /// </summary>

@@ -66,6 +66,7 @@ internal sealed class TowerGuard : IDisposable
     private PoseLayers? _layers;
     private (int Bone, Vector3 Offset) _on;
     private bool _hasAsked;
+    private bool _hasStood;
     private bool _looks;
     private bool _visible = true;
     private int _level;
@@ -179,8 +180,9 @@ internal sealed class TowerGuard : IDisposable
             return true;
         }
 
+        var known = _human;
         _scheduler.Integrate();
-        if (_human is { } human && _stands is null)
+        if (_stands is null && known is { } human)
         {
             // Each in a Frame of its own after the one their bones came in, which has other things arriving.
             if (_hasAsked)
@@ -195,14 +197,14 @@ internal sealed class TowerGuard : IDisposable
             return false;
         }
 
-        if (_human is null || _made is null || _helm is null || _hat is null || _spear is null || _clothes.Wool is not { } wool || _clothes.Leather is not { } leather || _clothes.Quilted is not { } quilted || _clothes.Metal is not { } metal || _clothes.Wood is not { } wood)
+        if (_stands is null || _made is null || _helm is null || _hat is null || _spear is null || _clothes.Wool is not { } wool || _clothes.Leather is not { } leather || _clothes.Quilted is not { } quilted || _clothes.Metal is not { } metal || _clothes.Wood is not { } wood)
         {
             return false;
         }
 
-        // One mesh a Frame: each is packed on the main thread.
+        // One mesh a Frame, as each is packed on the main thread; but all at once for another Graphics Quality, or they would be gone meanwhile.
         var renderer = _game.Rendering;
-        if (_meshes.Count < 4)
+        while (_meshes.Count < 4)
         {
             _meshes.Add(_meshes.Count switch
             {
@@ -214,7 +216,10 @@ internal sealed class TowerGuard : IDisposable
                 // By StaffGenerator's slots.
                 _ => renderer.CreateMesh(_spear, [metal, wood], finestLevel: _level),
             });
-            return false;
+            if (!_hasStood)
+            {
+                return false;
+            }
         }
 
         _stands!.Advance(_ground, new CreatureMotion(_place.Feet, _place.Heading, Speed: 0), 0);
@@ -230,6 +235,7 @@ internal sealed class TowerGuard : IDisposable
         _shown.Add(renderer.AddMesh(_meshes[3], new UniversePosition(_body, _hand.Staff.Foot)));
         _shown[3].Rotation = _hand.Staff.Turn;
         Stand(null, 0);
+        _hasStood = true;
         return true;
     }
 

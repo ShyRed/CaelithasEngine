@@ -47,7 +47,8 @@ public static class KingdomsGame
             .UseBodies(new BodiesOptions { IsGroundCached = body is not { IsFresh: true } })
             .Use(dawn)
             .UseWalkers(walkers, hasStructures, WalkerFeature.ReadHinds(args), WalkerFeature.ReadHorses(args))
-            .UseRendering(new RenderingOptions { MainWindow = MainWindow(args) })
+            // The banner, the animals and the people arrive while the player walks.
+            .UseRendering(new RenderingOptions { MainWindow = MainWindow(args), PosedMeshes = true })
             .UseBodyDrawing()
             .UseGameDefaults()
             // FSR 3.1, which RenderingSettings.Upscaler "fsr" picks in place of TAA's own upscale.
