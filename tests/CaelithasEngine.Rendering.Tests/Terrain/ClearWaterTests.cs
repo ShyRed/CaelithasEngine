@@ -257,12 +257,12 @@ public sealed class ClearWaterTests : IDisposable
         {
             for (var x = 0; x < with.Width; x++)
             {
-                off = Math.Max(off, Math.Abs(with.Sample(x, y, 1) - without.Sample(x, y, 1)));
+                // The boards, nearly white, are solid and have occlusion of their own at their edges.
+                off = without.Sample(x, y, 1) < 200 ? Math.Max(off, Math.Abs(with.Sample(x, y, 1) - without.Sample(x, y, 1))) : off;
             }
         }
 
-        // The boards are solid and have a trace of both themselves.
-        Assert.True(off <= 3, $"Milk takes the occlusion or the contact shadows of what lies in it for its own: {off} of 255.");
+        Assert.True(off <= 1, $"Milk takes the occlusion or the contact shadows of what lies in it for its own: {off} of 255.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
