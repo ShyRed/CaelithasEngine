@@ -3,7 +3,9 @@ using System.Runtime.CompilerServices;
 using Brutal.Numerics;
 using Brutal.VulkanApi;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Rendering.Devices;
 using CaelithasEngine.Rendering.Shaders;
+using CaelithasEngine.Rendering.Views;
 
 namespace CaelithasEngine.Rendering.Terrain;
 
@@ -40,6 +42,117 @@ internal sealed unsafe partial class TerrainDraw
     private PipelineShader[] _waterModules = [];
     private TerrainWater[] _waters = new TerrainWater[8];
     private double _seconds;
+
+    // Water one sees into (ClearWater): a module of its own from the same file, with CLEAR, for Photoreal alone, and its pipelines, which the setting in use asked for: the
+    // shading and then the pre-pass for each form, and all of it again for a step. All at once, as the steps' would come in play.
+    public static readonly ShaderRequest ClearWaterShader = new("engine/shaders/water.slang", "waterVertex", "waterFragment", "waterPrepassVertex", "waterPrepass")
+    {
+        Links = [ShadingPreset.Photoreal.Module],
+        Defines = [new ShaderDefine("CLEAR", "1")],
+        Floats = ShaderFloats.Precise,
+    };
+
+    private readonly VkPipeline[] _clearPipelines = new VkPipeline[2 * WaterForms * 2];
+    private PipelineShader? _clearModule;
+    private VkDescriptorSetLayout _behindSetLayout;
+    private VkPipelineLayout _clearLayout;
+    private ClearWater _clearWater;
+
+    // By View: whether it draws its liquid after all else, as one may see into some of it.
+    private bool[] _seesInto = new bool[4];
+
+    // Whether a View's liquid is one that is drawn late (DrawClearWater), not with the ground (DrawWater).
+    public bool SeesInto(int view) => _seesInto[view];
+
+    // How one sees into liquid in any View, now that UseClearWater has looked at what this device and its samples per pixel allow: Off also while no terrain has liquid or no View is Photoreal.
+    public ClearWater ClearWaterInUse
+    {
+        get
+        {
+            if (_clearWater == ClearWater.Off || !AnyWet(_content.Terrains))
+            {
+                return ClearWater.Off;
+            }
+
+            foreach (var view in _content.Views)
+            {
+                if (view.ShadingPreset == ShadingPreset.Photoreal)
+                {
+                    return _clearWater;
+                }
+            }
+
+            return ClearWater.Off;
+        }
+    }
+
+    // Each Frame, before Prepare: how one sees into liquid (RenderingSettings.ClearWater). The caller gives the shader compiled; the first wet terrain's pipelines wait for AddWater.
+    public void UseClearWater(VkPipelineCache cache, CompiledShader shader, ClearWater water)
+    {
+        if (water == ClearWater.Blended && (_gpu.EnabledFeatures & DeviceFeatures.DualSourceBlend) == 0)
+        {
+            water = ClearWater.Off;
+        }
+
+        // Multisampled, liquid stays opaque: drawn late, the depth and the G-buffer would have to resolve twice.
+        water = HasWater && _samples == VkSampleCountFlags._1Bit ? water : ClearWater.Off;
+        if (water == _clearWater)
+        {
+            return;
+        }
+
+        if (_clearWater != ClearWater.Off)
+        {
+            _gpu.WaitIdle();
+            DestroyClearPipelines();
+        }
+
+        _clearWater = water;
+        if (water != ClearWater.Off)
+        {
+            CreateClearPipelines(cache, shader);
+        }
+    }
+
+    private void CreateClearPipelines(VkPipelineCache cache, CompiledShader shader)
+    {
+        if (_clearModule is null)
+        {
+            if (!shader.Succeeded)
+            {
+                throw new InvalidOperationException($"The engine's clear water shader failed to compile:\n{shader.Diagnostics}");
+            }
+
+            _clearModule = new PipelineShader(_device, shader);
+            _behindSetLayout = SceneBehind.CreateReadLayout(_device);
+            _clearLayout = CreateLayoutWith(_behindSetLayout);
+        }
+
+        var preset = ShadingPreset.Photoreal.Index;
+        for (var i = 0; i < _clearPipelines.Length; i++)
+        {
+            var (form, step) = (i / 2 % WaterForms, i >= _clearPipelines.Length / 2);
+            _clearPipelines[i] = i % 2 == 0
+                ? CreatePipeline(cache, _clearModule, preset, "waterVertex\0"u8, "waterFragment\0"u8, TerrainPipeline.Shading, step: step, rivers: form, clear: _clearWater)
+                : CreatePipeline(cache, _clearModule, preset, "waterPrepassVertex\0"u8, "waterPrepass\0"u8, TerrainPipeline.Prepass, step: step, rivers: form, clear: _clearWater);
+        }
+    }
+
+    private void DestroyClearPipelines()
+    {
+        for (var i = 0; i < _clearPipelines.Length; i++)
+        {
+            _device.PInvoke.vkDestroyPipeline.Invoke(_device.Handle, _clearPipelines[i], null);
+            _clearPipelines[i] = default;
+        }
+    }
+
+    private void DisposeClearWater()
+    {
+        DestroyClearPipelines();
+        _device.PInvoke.vkDestroyPipelineLayout.Invoke(_device.Handle, _clearLayout, null);
+        _device.PInvoke.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _behindSetLayout, null);
+    }
 
     // Whether there are pipelines for liquid.
     public bool HasWater => _waterModules.Length > 0;
@@ -91,13 +204,22 @@ internal sealed unsafe partial class TerrainDraw
         }
     }
 
+    // As DrawWater, for a View that sees into its liquid (SeesInto), both phases' Nodes at once: after the View's shading, over what lies behind (SceneBehind.Read).
+    [HotPath]
+    public void DrawClearWater(VkCommandBuffer commands, int view, ulong viewConstants, int slot, VkDescriptorSet shadows, VkDescriptorSet behind, bool prepass)
+    {
+        DrawWater(commands, view, viewConstants, slot, shadows, late: false, ShadingPreset.Photoreal, prepass, behind);
+        DrawWater(commands, view, viewConstants, slot, shadows, late: true, ShadingPreset.Photoreal, prepass, behind);
+    }
+
     // As Draw, for the terrains' liquid in one phase.
     [HotPath]
-    public void DrawWater(VkCommandBuffer commands, int view, ulong viewConstants, int slot, VkDescriptorSet shadows, bool late, ShadingPreset preset, bool prepass)
+    public void DrawWater(VkCommandBuffer commands, int view, ulong viewConstants, int slot, VkDescriptorSet shadows, bool late, ShadingPreset preset, bool prepass, VkDescriptorSet behind = default)
     {
         ref var table = ref _device.PInvoke;
         var bound = false;
-        var sets = stackalloc VkDescriptorSet[2];
+        var clear = _seesInto[view];
+        var sets = stackalloc VkDescriptorSet[3];
         var visible = new WorkLayout(_batchCount, _recordCount).Visible;
         for (var kind = 1; kind < _stepKind; kind++)
         {
@@ -114,8 +236,18 @@ internal sealed unsafe partial class TerrainDraw
                     bound = true;
                     sets[0] = _materialTable.Set(slot);
                     sets[1] = shadows;
-                    table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, _layout, 0, 2, sets, 0, null);
+                    sets[2] = behind;
+                    table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Graphics, clear ? _clearLayout : _layout, 0, clear ? 3 : 2, sets, 0, null);
                     table.vkCmdBindIndexBuffer.Invoke(commands, _indices, default, VkIndexType.UInt16);
+                }
+
+                if (clear)
+                {
+                    var form = kind < ShoreRivers ? NoRivers : kind == ThirdRivers ? Thirds : Rivers;
+                    var place = (2 * form) + (prepass ? 1 : 0) + (_batches[b].Changing ? _clearPipelines.Length / 2 : 0);
+                    table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Graphics, _clearPipelines[place]);
+                    DrawPhase(commands, _batches[b], b, late ? 1 : 0, viewConstants, _works[slot], visible);
+                    continue;
                 }
 
                 var pipeline = WaterPipelineOf(preset.Index, kind < ShoreRivers ? NoRivers : kind == ThirdRivers ? Thirds : Rivers, prepass) + (_batches[b].Changing ? _waterPipelines.Length / 2 : 0);
@@ -144,7 +276,7 @@ internal sealed unsafe partial class TerrainDraw
         return false;
     }
 
-    private void ClearWater(TerrainInstance terrain, int index)
+    private void ForgetWater(TerrainInstance terrain, int index)
     {
         _waters[index] = TerrainWater.None(terrain.Pool.Address, _gpu.Zeros);
         _gpu.CheckAddresses(_waters[index]);
@@ -175,7 +307,8 @@ internal sealed unsafe partial class TerrainDraw
                 }
 
                 ref readonly var liquid = ref streamer.LiquidOf(node.Slot);
-                if (kind != KindOf(terrain.Pool, node, liquid.Coarse))
+                // Over a floor one sees, as fine as that is.
+                if (kind != KindOf(terrain.Pool, node, liquid.Coarse && !node.SeesInto))
                 {
                     continue;
                 }
@@ -200,7 +333,8 @@ internal sealed unsafe partial class TerrainDraw
 
                 // What the ground's layers take in a record holds the liquid's kind instead (water.slang).
                 var (absorption, backscatter) = (liquid.Kind!.Absorption, liquid.Kind.Backscatter);
-                _records[_recordCount++] = RecordOf(
+                ref var record = ref _records[_recordCount++];
+                record = RecordOf(
                     node,
                     terrain,
                     classes: null,
@@ -208,6 +342,10 @@ internal sealed unsafe partial class TerrainDraw
                     new float4((float)backscatter.X, (float)backscatter.Y, (float)backscatter.Z, (float)liquid.Level),
                     index % _terrains,
                     _step);
+                if (node.SeesInto)
+                {
+                    record.Change = record.Change with { W = (uint)Math.Clamp(Math.Round(liquid.Kind.BackscatterShare * 65535), 1, 65535) };
+                }
             }
 
             _batches[batch] = ground with { First = first, Count = _recordCount - first, Wireframe = false, Terrain = null, Changing = IsInSteps(terrain) };
@@ -252,5 +390,9 @@ internal sealed unsafe partial class TerrainDraw
             _device.PInvoke.vkDestroyPipeline.Invoke(_device.Handle, _waterPipelines[i], null);
             _waterPipelines[i] = default;
         }
+
+        // UseClearWater makes them again.
+        DestroyClearPipelines();
+        _clearWater = ClearWater.Off;
     }
 }

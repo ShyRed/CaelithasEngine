@@ -169,7 +169,12 @@ void occlusionAt(ViewConstants* view, float3 p, float3 normal, out float visibil
 {
     visibility = 1.0;
     bent = normal;
+#ifdef CLEAR
+    // Of what lies behind such a surface, not its own (water.slang).
+    float4 area = float4(0.0, 0.0, 0.0, 0.0);
+#else
     float4 area = view->occlusionArea;
+#endif
     float distance = -p.z;
     if (area.z == 0.0 || distance <= 1e-3)
     {

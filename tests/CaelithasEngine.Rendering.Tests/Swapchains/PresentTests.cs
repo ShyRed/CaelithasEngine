@@ -339,7 +339,7 @@ public sealed class PresentTests
     }, ["--run-log", cache.Combine("logs")]);
 
     // The platform keeps SDL handles to itself; the test finds its window by its unique title.
-    private static SdlWindow FindWindow(string title)
+    internal static SdlWindow FindWindow(string title)
     {
         for (uint id = 1; id < 1024; id++)
         {

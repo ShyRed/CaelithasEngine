@@ -133,6 +133,7 @@ internal sealed unsafe partial class ViewPass
     internal void MakeEveryPipeline(CompiledShader posing)
     {
         AddPosing(posing);
+        _behind ??= new SceneBehind(_gpu, ClearWaterShaders!.Value.Behind, _cache);
         var (samples, plain) = (_samples, _plainImpostors);
         RemakePipelines(SamplesFor(samples == VkSampleCountFlags._1Bit ? Msaa.X4 : Msaa.Off), !plain);
         RemakePipelines(samples, plain);

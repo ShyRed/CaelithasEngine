@@ -121,6 +121,8 @@ jobs:
           hexagons="$ns.Terrain.TerrainRenderingTests.Ground_read_through_hexagons_*"
           shade="$ns.Terrain.TerrainRenderingTests.Ground_out_of_view_*"
           lines="$ns.Terrain.TerrainRenderingTests.Anime_lines_*"
+          clear="$ns.Terrain.ClearWaterTests.An_image_fades_*"
+          within="$ns.Terrain.ClearWaterTests.A_View_without_*"
           step="$ns.Exposures.ExposureTests.Auto_exposure_follows_*"
           switch="$ns.Views.ImpostorTests.Trees_at_the_switch_distance_*"
           # A class by "Class.*" where a shard also takes methods, as filters of two kinds narrow each other.
@@ -130,11 +132,11 @@ jobs:
                              --filter-not-class $ns.Views.TemporalAaTests --filter-not-class $ns.Views.AmbientOcclusionTests) ;;
             motion)    args=(--project tests/$ns --filter-class $ns.Views.MotionTests) ;;
             impostors) args=(--project tests/$ns --filter-class $ns.Views.ImpostorTests --filter-not-method "$switch") ;;
-            far)       args=(--project tests/$ns --filter-method "$far" --filter-method "$switch") ;;
+            far)       args=(--project tests/$ns --filter-method "$far" --filter-method "$switch" --filter-method "$within") ;;
             terrain)   args=(--project tests/$ns --filter-namespace $ns.Terrain --filter-not-method "$far" --filter-not-method "$layers"
                              --filter-not-method "$classes" --filter-not-method "$sea" --filter-not-method "$rivers"
                              --filter-not-method "$textures" --filter-not-method "$hexagons" --filter-not-method "$shade"
-                             --filter-not-method "$lines") ;;
+                             --filter-not-method "$lines" --filter-not-method "$clear" --filter-not-method "$within") ;;
             ground)    args=(--project tests/$ns --filter-method "$layers" --filter-method "$rivers" --filter-method "$ns.Noise.*") ;;
             surface-classes) args=(--project tests/$ns --filter-method "$classes" --filter-method "$hexagons" --filter-method "$shade") ;;
             sea)       args=(--project tests/$ns --filter-method "$sea" --filter-method "$textures") ;;
@@ -142,7 +144,7 @@ jobs:
             exposures) args=(--project tests/$ns --filter-namespace $ns.Exposures --filter-not-method "$step") ;;
             skies)     args=(--project tests/$ns --filter-namespace $ns.Atmospheres --filter-namespace $ns.Materials) ;;
             passes)    args=(--project tests/$ns --filter-method "$ns.Views.TemporalAaTests.*" --filter-method "$ns.Views.AmbientOcclusionTests.*"
-                             --filter-method "$lines" --filter-method "$step") ;;
+                             --filter-method "$lines" --filter-method "$step" --filter-method "$clear") ;;
             rest)      args=(--filter-not-namespace $ns.Views --filter-not-namespace $ns.Terrain --filter-not-namespace $ns.Bodies
                              --filter-not-namespace $ns.Exposures --filter-not-namespace $ns.Noise --filter-not-namespace $ns.Materials
                              --filter-not-namespace $ns.Atmospheres) ;;

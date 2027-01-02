@@ -114,7 +114,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(WaitLimit, TimeSpan.Zero, nameof(options));
         _waitNanoseconds = Math.Min(WaitLimit.Ticks, long.MaxValue / 100) * 100;
 
-        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc | DeviceFeatures.ImageCubeArray | DeviceFeatures.FillModeNonSolid | DeviceFeatures.DepthClamp | DeviceFeatures.SeparateDepthStencilLayouts);
+        var optional = info.Features & (DeviceFeatures.HdrMetadata | DeviceFeatures.SwapchainMaintenance1 | DeviceFeatures.TextureCompressionBc | DeviceFeatures.ImageCubeArray | DeviceFeatures.FillModeNonSolid | DeviceFeatures.DepthClamp | DeviceFeatures.SeparateDepthStencilLayouts | DeviceFeatures.DualSourceBlend);
         if (options.TraceDeviceLoss)
         {
             optional |= info.Features & (DeviceFeatures.BufferMarkers | DeviceFeatures.DeviceFault);
@@ -887,6 +887,7 @@ public sealed unsafe partial class GpuDevice : IDisposable
         features.Features.ImageCubeArray = (optional & DeviceFeatures.ImageCubeArray) != 0;
         features.Features.FillModeNonSolid = (optional & DeviceFeatures.FillModeNonSolid) != 0;
         features.Features.DepthClamp = (optional & DeviceFeatures.DepthClamp) != 0;
+        features.Features.DualSrcBlend = (optional & DeviceFeatures.DualSourceBlend) != 0;
 
         var priority = 1f;
         var queues = stackalloc VkDeviceQueueCreateInfo[2];

@@ -177,6 +177,13 @@ internal sealed unsafe partial class ViewPass
         _occlusion.EnsureReady(commands);
         _contact.Match(target);
         _contact.EnsureReady(commands);
+        if (_behind is { } behind)
+        {
+            // By this Frame's targets, as the two above: a window that was resized since Prepare has others.
+            behind.Match(_content.Terrain is { ClearWaterInUse: ClearWater.Bent } ? target : new int2(1, 1));
+            behind.EnsureReady(commands);
+        }
+
         var sky = _content.SkyRadiance!;
         sky.EnsureReady(commands);
         var canopy = _content.Canopy!;

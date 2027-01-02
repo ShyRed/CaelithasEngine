@@ -77,9 +77,9 @@ public sealed class TerrainGenerator : Generator<TerrainRecipe, TerrainSurface>
         if (!(IsPositive(liquid.Density) && IsPositive(liquid.Viscosity) && IsPositive(liquid.FreezingPoint)
             && double.IsFinite(liquid.RefractiveIndex) && liquid.RefractiveIndex >= 1
             && IsShare(absorption.X) && IsShare(absorption.Y) && IsShare(absorption.Z)
-            && IsShare(backscatter.X) && IsShare(backscatter.Y) && IsShare(backscatter.Z)))
+            && IsShare(backscatter.X) && IsShare(backscatter.Y) && IsShare(backscatter.Z) && IsPositive(liquid.BackscatterShare) && liquid.BackscatterShare <= 1))
         {
-            throw new ArgumentOutOfRangeException(nameof(liquid), liquid, "Expected finite values: a positive density, viscosity and freezing point, a refractive index of at least 1, and no negative absorption or back-scatter.");
+            throw new ArgumentOutOfRangeException(nameof(liquid), liquid, "Expected finite values: a positive density, viscosity and freezing point, a refractive index of at least 1, no negative absorption or back-scatter, and a back-scatter share above 0 to 1.");
         }
 
         static bool IsPositive(double value) => double.IsFinite(value) && value > 0;

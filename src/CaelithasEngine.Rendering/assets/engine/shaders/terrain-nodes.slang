@@ -20,7 +20,8 @@ struct NodeRecord
     uint4 change;        // with HasStep alone: x: how much of the step is still to come, of 65,535, in this Frame and from bit 16 in the last;
                          // y: where the mixed edge along x ends its morph (TerrainMorph.EdgeCode), from bit 8 the one along y, and from bit 16 what is gone of
                          // its Light Tile at each edge, HasStep or not (terrain.slang, ownLost); z: where
-                         // each mixed corner does, a byte each
+                         // each mixed corner does, a byte each; w: of the ground its Light Tile's code (terrain.slang), of liquid one sees into its
+                         // LiquidKind.BackscatterShare in 65,535ths, HasStep or not (water.slang)
 };
 
 // One Tile Pool sample, TerrainPosition.Sample: a ground point in the body-fixed frame as whole units (floats) plus

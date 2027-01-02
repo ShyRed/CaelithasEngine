@@ -74,6 +74,9 @@ internal sealed class ViewContent
     // Whether the sun's contact shadows draw while it casts shadows, from the settings each Frame.
     public bool ContactShadows = true;
 
+    // Whether one sees into the terrains' liquid, from the settings each Frame.
+    public ClearWater ClearWater;
+
     // The terrain draw once a terrain was added: it streams in Prepare and draws inside each View after its meshes.
     public TerrainDraw? Terrain;
 
@@ -503,6 +506,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _preparedViews = views.Count;
         _preparedGroups = groupCount;
         PrepareMultisampling();
+        PrepareClearWater();
         _content.Terrain?.Prepare(target, _frame, _windSeconds, Follows, LastCameras);
         PrepareShadows(target, groupCount);
         PrepareOcclusion();
@@ -816,6 +820,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         _edges?.Dispose();
         _occlusion?.Dispose();
         _contact?.Dispose();
+        _behind?.Dispose();
         _lights?.Dispose();
         ref var table = ref _device.PInvoke;
         DestroyDrawPipelines();
@@ -866,6 +871,7 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         var target = new ViewTarget(size, resolved, pass.Images.View(_depth), multisampled ? _msaaDepthView : default, &color, &depth, &stencil, gbuffer);
+        _sceneImage = pass.Images.Image(_scene);
         _occlusionDepthView = pass.Images.SampledView(_depth);
         _occlusionNormals = pass.Images.Image(_gbufferNormals);
         _occlusionNormalsView = pass.Images.View(_gbufferNormals);
@@ -1018,10 +1024,12 @@ internal sealed unsafe partial class ViewPass : IDisposable
             terrain!.Draw(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: true);
         }
 
+        // Liquid one sees into comes after all else (RecordClearWater).
+        var opaqueWater = nodes && terrain!.HasWater && !terrain.SeesInto(index);
         marks?.Mark(commands, slot, ViewStep.EarlySolid);
-        if (nodes && terrain!.HasWater)
+        if (opaqueWater)
         {
-            terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: true);
+            terrain!.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: true);
         }
 
         table.vkCmdEndRendering.Invoke(commands);
@@ -1054,9 +1062,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
             }
 
             marks?.Mark(commands, slot, ViewStep.LateSolid);
-            if (nodes && terrain!.HasWater)
+            if (opaqueWater)
             {
-                terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: true);
+                terrain!.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: true);
             }
 
             table.vkCmdEndRendering.Invoke(commands);
@@ -1117,9 +1125,9 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         marks?.Mark(commands, slot, ViewStep.SolidShaded);
-        if (nodes && terrain!.HasWater)
+        if (opaqueWater)
         {
-            terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: false);
+            terrain!.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: false, preset, prepass: false);
             terrain.DrawWater(commands, index, address, slot, _shadowMaps.Set(slot), late: true, preset, prepass: false);
             marks?.Mark(commands, slot, ViewStep.WaterShaded);
         }
@@ -1147,6 +1155,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         table.vkCmdEndRendering.Invoke(commands);
+        if (nodes && terrain!.SeesInto(index))
+        {
+            RecordClearWater(commands, slot, index, address, target, offset, size);
+            marks?.Mark(commands, slot, ViewStep.ClearWaterDrawn);
+        }
 
         // The preset's lines from this View's own depth, before a later View draws over part of its area.
         if (preset.Outlines)
@@ -1156,6 +1169,59 @@ internal sealed unsafe partial class ViewPass : IDisposable
 
         marks?.Mark(commands, slot, ViewStep.End);
     }
+
+    // A View's liquid one sees into, once all else is shaded (docs/design/clear-water.md): what lies behind is copied where it will be read, then the liquid goes into depth and the thin
+    // G-buffer and is shaded where it won, as all else before. So whatever follows this pass finds the liquid's surface there, as with opaque one.
+    [HotPath]
+    private void RecordClearWater(VkCommandBuffer commands, int slot, int index, ulong address, in ViewTarget target, int2 offset, int2 size)
+    {
+        ref var table = ref _device.PInvoke;
+        var behind = _behind!;
+        if (_content.ClearWater == ClearWater.Bent)
+        {
+            behind.Record(commands, slot, _sceneImage, target.Color->ImageView, target.Depth, _occlusionDepthView, offset, size);
+        }
+        else
+        {
+            // The same between the shading and this pre-pass.
+            RecordPrepassToShading(commands);
+        }
+
+        var terrain = _content.Terrain!;
+        BeginPrepass(commands, target, offset, size, last: true);
+        terrain.DrawClearWater(commands, index, address, slot, _shadowMaps.Set(slot), behind.Read(slot), prepass: true);
+        table.vkCmdEndRendering.Invoke(commands);
+        RecordPrepassToShading(commands);
+        BeginShading(commands, target, offset, size);
+        terrain.DrawClearWater(commands, index, address, slot, _shadowMaps.Set(slot), behind.Read(slot), prepass: false);
+        table.vkCmdEndRendering.Invoke(commands);
+    }
+
+    // Before the terrains prepare: what the setting needs to see into their liquid, made with the first that is on.
+    private void PrepareClearWater()
+    {
+        if (_content.Terrain is not { } terrain || ClearWaterShaders is not { } shaders)
+        {
+            return;
+        }
+
+        terrain.UseClearWater(_cache, shaders.Water, _content.ClearWater);
+        if (terrain.ClearWaterInUse != ClearWater.Off)
+        {
+            _behind ??= new SceneBehind(_gpu, shaders.Behind, _cache);
+        }
+    }
+
+    // What clear water draws with, and the copy of what lies behind it; null until a setting asked for it (Renderer.NeedClearWater). Set before Prepare.
+    internal (CompiledShader Water, CompiledShader Behind)? ClearWaterShaders { get; set; }
+
+    private SceneBehind? _behind;
+
+    // The copies for water one sees into, for tests; null before any was asked for.
+    internal SceneBehind? Behind => _behind;
+
+    // This Frame's Scene Target.
+    private VkImage _sceneImage;
 
     // A pre-pass scope over the whole target with the View's viewport and scissor: the thin G-buffer and depth. The first
     // clears them; the rest load what the scopes before left. Under MSAA a View's last pre-pass scope resolves the

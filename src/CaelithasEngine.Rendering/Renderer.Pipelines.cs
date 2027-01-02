@@ -10,7 +10,8 @@ public sealed unsafe partial class Renderer
     internal void MakeEveryPipeline()
     {
         MakeTerrainPipelines();
-        _views!.MakeEveryPipeline(_posingShader);
+        _views!.ClearWaterShaders = NeedClearWater();
+        _views.MakeEveryPipeline(_posingShader);
         GetScatter().MakeProbing();
         GetUpscalerInputs();
         _output.MakePipeline(MainSwapchain.Format.Format);

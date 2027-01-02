@@ -126,6 +126,14 @@
       "modified": false
     },
     {
+      "path": "engine/shaders/behind.slang",
+      "kind": "shader",
+      "title": "The copy of colour and depth that see-through surfaces read",
+      "author": "CaelithasEngine contributors",
+      "licence": "MIT",
+      "modified": false
+    },
+    {
       "path": "engine/shaders/mesh.slang",
       "kind": "shader",
       "title": "Mesh and sky fill shader: instanced indirect draws",

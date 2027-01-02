@@ -45,6 +45,9 @@ internal readonly record struct TerrainNode(SelectedNode Selection, int Slot, No
 
     // What covers most of it (NodeClasses).
     public ulong Classes { get; init; }
+
+    // Whether one may see into its liquid in this View (ClearWaterRules): it is near and shallow enough somewhere, and its ground is drawn.
+    public bool SeesInto { get; init; }
 }
 
 // Classes: what covers most of it (NodeClasses), as a Node far off is drawn by its parent's points.
@@ -53,8 +56,9 @@ internal readonly record struct CoarserTile(int Slot, bool HasDepths, bool IsSte
 // A resident Node's liquid: what it is, null for a dry Node, and its level; whether it covers all the Node's ground;
 // whether so few triangles draw it that no pixel shows (TerrainDraw.DrownedStep); the sphere it is culled by; and how high
 // it reaches at most, and how far its flat triangles may sink under that, in metres; and whether any is left once the
-// step its Node was built for has ended.
-internal readonly record struct SlotLiquid(LiquidKind? Kind, double Level, bool Drowned, bool Coarse, NodeBounds Bounds, double Highest, double Sag, bool WetAfter = true);
+// step its Node was built for has ended. Shallowest: how deep it is at least over any of the Node's samples, in metres, below 0 where one is dry, at any time of a step; Sight: how
+// deep one sees into its kind (ClearWaterRules.SightDepth).
+internal readonly record struct SlotLiquid(LiquidKind? Kind, double Level, bool Drowned, bool Coarse, NodeBounds Bounds, double Highest, double Sag, bool WetAfter = true, double Shallowest = 0, double Sight = 0);
 
 // Streams one terrain Surface's Chunks into the Tile Pool by screen-space error, on the owner (main) thread
 // (docs/design/terrain-streaming.md).
@@ -679,10 +683,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // (TerrainDraw.PrepareShadows). Valid until the next Select.
     public ReadOnlySpan<TerrainNode> Selected => _casters.AsSpan(0, _casterCount);
 
-    // Selects one View's Nodes and returns those to draw: resident and in view. Valid until the next call.
+    // Whether one may see into the liquid of any Node of the last Select.
+    public bool SeesIntoAny { get; private set; }
+
+    // Selects one View's Nodes and returns those to draw: resident and in view. clear: how one sees into liquid there, default for not at all. Valid until the next call.
     [HotPath]
-    public ReadOnlySpan<TerrainNode> Select(in TerrainEye eye)
+    public ReadOnlySpan<TerrainNode> Select(in TerrainEye eye, in ClearWaterRules clear = default)
     {
+        SeesIntoAny = false;
         _eye = eye;
         _hasSelected = true;
         if (_eyeCount == _eyes.Length)
@@ -706,6 +714,18 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             ? _surface.SampleLiquid(eye.Position * (1 / (altitude + _surface.Radius))).Level
             : double.NegativeInfinity;
         _casterCount = 0;
+        if (clear.IsOn && altitude >= level)
+        {
+            foreach (var node in selected)
+            {
+                if (_resident.TryGetValue(node.Node, out var slot) && SeesInto(slot, eye, clear))
+                {
+                    SeesIntoAny = true;
+                    break;
+                }
+            }
+        }
+
         foreach (var node in selected)
         {
             if (!_resident.TryGetValue(node.Node, out var slot))
@@ -717,7 +737,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
 
             Touch(slot);
             var bounds = BoundsOf(slot);
-            var (ground, liquid) = (true, false);
+            var (ground, liquid, casts, seesInto) = (true, false, true, false);
             if (LiquidVisible && _slotLiquid.Length > 0 && _slotLiquid[slot].Kind is not null)
             {
                 // Liquid is opaque from above, so the ground wholly under it neither shows nor casts, once the eye is clear of
@@ -725,19 +745,30 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                 // Skirts would hang there as walls.
                 ref readonly var water = ref _slotLiquid[slot];
                 ground = !(water.Drowned && altitude > level + ClearOfLevel);
-                liquid = altitude >= level && InSight(eye, water.Bounds)
-                    && !eye.PastHorizon(water.Bounds.Centre, water.Bounds.Radius, _opaque - water.Sag, _surface.Radius + water.Highest);
+                liquid = altitude >= level && Shows(water, eye);
+                if (SeesIntoAny)
+                {
+                    // Nothing hides the floor then, so it is left out wherever it can't be seen. What is drawn of it for that alone casts no shadow.
+                    ground = !(water.Drowned && altitude > level + clear.Cut);
+                    casts = ground;
+                    seesInto = liquid && SeesInto(slot, eye, clear);
+                    ground |= seesInto || bounds.DistanceTo(eye.Position) < clear.AllBedsWithin;
+                }
             }
 
             if (ground)
             {
-                _casters[_casterCount++] = Drawn(node, slot, bounds) with { Changes = ChangesOf(slot), Moved = HasMoved(slot), StandsOut = _slotStandsOut[slot] };
+                if (casts)
+                {
+                    _casters[_casterCount++] = Drawn(node, slot, bounds) with { Changes = ChangesOf(slot), Moved = HasMoved(slot), StandsOut = _slotStandsOut[slot] };
+                }
+
                 ground = InSight(eye, bounds);
             }
 
             if (ground || liquid)
             {
-                _drawn[count++] = Drawn(node, slot, bounds) with { Ground = ground, Liquid = liquid };
+                _drawn[count++] = Drawn(node, slot, bounds) with { Ground = ground, Liquid = liquid, SeesInto = seesInto };
             }
             else
             {
@@ -751,6 +782,22 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         // Requested now, so they build while the rest of the Frame records, as the roots must for the first view.
         RequestCandidates();
         return _drawn.AsSpan(0, count);
+    }
+
+    // Whether a slot's liquid is in view.
+    private bool Shows(in SlotLiquid water, in TerrainEye eye) =>
+        InSight(eye, water.Bounds) && !eye.PastHorizon(water.Bounds.Centre, water.Bounds.Radius, _opaque - water.Sag, _surface.Radius + water.Highest);
+
+    // Whether one may see into it from above its level: it is in view, near, and somewhere no deeper than its kind lets one see.
+    private bool SeesInto(int slot, in TerrainEye eye, in ClearWaterRules clear)
+    {
+        if (!LiquidVisible || _slotLiquid.Length == 0 || _slotLiquid[slot].Kind is null)
+        {
+            return false;
+        }
+
+        ref readonly var water = ref _slotLiquid[slot];
+        return water.Shallowest < water.Sight && water.Bounds.DistanceTo(eye.Position) < clear.Reach && Shows(water, eye);
     }
 
     private TerrainNode Drawn(in SelectedNode node, int slot, in NodeBounds bounds) => new(node, slot, bounds)
@@ -1008,9 +1055,23 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var span = TerrainDraw.DrownedStep * spacing;
         var sag = span * span / (8 * _surface.Radius);
         var coarse = chunk.Drowned && sag <= _surface.LevelError(chunk.Node.Level);
-        LiquidBoxesOf(chunk, quarters, out var wetAfter);
-        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, default, default, sag, wetAfter);
+        LiquidBoxesOf(chunk, quarters, out var wetAfter, out var shallowest);
+        return new SlotLiquid(kind, chunk.LiquidLevel, chunk.Drowned, coarse, default, default, sag, wetAfter, shallowest, SightOf(kind));
     }
+
+    // Of the kind asked for last, as nearly all Nodes of a body have the same.
+    private double SightOf(LiquidKind kind)
+    {
+        if (!ReferenceEquals(_sightKind, kind))
+        {
+            (_sightKind, _sight) = (kind, ClearWaterRules.SightDepth(kind));
+        }
+
+        return _sight;
+    }
+
+    private LiquidKind? _sightKind;
+    private double _sight;
 
     // The boxes around a chunk's liquid, a quarter each and empty where none shows: each ground point lifted to the level, as water.slang does.
     // Only around what can show: the liquid goes on under dry land, and a sphere around that too stands inside the hills,
@@ -1019,7 +1080,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // one. Kept by blocks of 8 x 8 quads, one bit each. At every second row and column (TerrainGrid) a triangle and all the
     // samples it takes lie in one cell of 4 x 4 quads, which a block holds whole, with any wet sample of it.
     // Of a Node built for a step, around what shows before it or after; wetAfter: whether any does after.
-    internal static void LiquidBoxesOf(SurfaceChunk chunk, Span<NodeBox> quarters, out bool wetAfter)
+    internal static void LiquidBoxesOf(SurfaceChunk chunk, Span<NodeBox> quarters, out bool wetAfter, out double shallowest)
     {
         const int Block = 8;
         const int Blocks = SurfaceChunk.Quads / Block;
@@ -1029,6 +1090,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         var higher = chunk.Higher;
         var shown = 0UL;
         wetAfter = false;
+        var least = float.PositiveInfinity;
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
             for (var i = 0; i < SurfaceChunk.Samples; i++)
@@ -1036,6 +1098,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                 var sample = SurfaceChunk.IndexOf(i, j);
                 var isLine = chunk.IsBesideLine(sample);
                 wetAfter |= depths[sample] >= 0 || isLine;
+                least = Math.Min(least, depths[sample] + (higher.IsEmpty ? 0 : Math.Min(higher[sample], 0)));
                 if (depths[sample] + (higher.IsEmpty ? 0 : Math.Max(higher[sample], 0)) >= 0 || isLine)
                 {
                     for (var y = Math.Max((j - Near - 1) >> 3, 0); y <= Math.Min((j + Near) >> 3, Blocks - 1); y++)
@@ -1049,6 +1112,7 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             }
         }
 
+        shallowest = least;
         quarters.Fill(NodeBox.Empty);
         for (; shown != 0; shown &= shown - 1)
         {

@@ -20,7 +20,7 @@ Days are nominal [A]. **Look:** OK needs the maintainer's approval on pictures; 
 | B10e | The readers move over, one pull request each | See [below](#who-reads-the-wind) | – | 3 | B10d | OK each |
 | B10f | Weather as game state | `WeatherOverride` as a replicated component; wetness and snow depth; fog's sight; a forecast; climatology above 60x Time Warp | A spell's storm over a village; a farm that only asks "does it rain tomorrow?" | 3 | B10b | same |
 | B10g | Gameplay waves | A sum of waves to float on, from wind, fetch and swell ([water.md](../design/water.md)) | A pond and an ocean | 3 | B10a | same |
-| B10h | Clear water | P0's transparent pass, refraction, depth colour | Glass or ice in the same pass | 4 | – | Ref, OK |
+| B10h | [Clear water](../design/clear-water.md) | The bed and what stands in it through clear shallows, bent by the ripples; clear and muddy water side by side. Three pull requests: the way to draw it (off), the look, the kinds | A green acid. Glass and ice need a pass after the mist and are a piece of their own | 4 | – | Ref, OK |
 | B10i | Boat | Buoyancy and a sail as parts of any Vehicle | A raft without a sail; a barrel | 3 | B10g, B10h, B10c | Ref, OK |
 | B10j | Glider | Wings as parts, rising air | A kite on a rope | 3 | B10c | Ref, OK |
 | B10k | Cart | Wheels, a hitch | A hand cart without an animal | 3 | B9 | Ref, OK |

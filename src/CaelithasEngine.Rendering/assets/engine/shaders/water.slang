@@ -4,6 +4,8 @@
 // floor's colour comes from the ground's own rules at the depth below, not from the pixel behind. docs/design/water.md
 // gives the reasons. Lit by a Shading Preset's model, as terrain.slang is: compiled once per preset, linked with the
 // preset's module.
+// With CLEAR, a request of its own, one sees into it (docs/design/clear-water.md): drawn after all solid things are shaded, over what lies behind, which
+// it blends with, or reads bent by its ripples from a copy (Bends). Without it nothing here differs from a file that never had it.
 
 #include "instances.slang"
 #include "shadows.slang"
@@ -26,6 +28,19 @@ static const uint PresetAnime = 1;
 // Whether these Nodes, or their parents, have a river at all. A sea's have none, and theirs are the most pixels: without one no line is read, and the
 // pre-pass leaves no pixel out, so the depth test comes before it.
 [[vk::constant_id(6)]] const uint HasRivers = 1;
+
+#ifdef CLEAR
+// SceneBehind's: what was shaded before the water, and how far away it is, reversed-Z, 0 where nothing was drawn.
+[[vk::binding(0, 2)]] Sampler2D<float4> behindColour;
+[[vk::binding(1, 2)]] Sampler2D<float> behindDepth;
+
+// ClearWaterRules: where the image has gone with the distance, and the sines of the angles it goes between as the eye looks flatter.
+[[vk::constant_id(7)]] const float Reach = 150.0;
+[[vk::constant_id(8)]] const float Flattest = 0.12;
+[[vk::constant_id(9)]] const float Steepest = 0.30;
+// Whether what lies behind is read from the copy, bent: ClearWater.Bent. Otherwise the pipeline blends.
+[[vk::constant_id(10)]] const uint Bends = 0;
+#endif
 
 static const uint WaveCount = 16;            // TerrainWater.Waves
 static const uint NoRow = 0xFFFFFFFFu;
@@ -365,7 +380,7 @@ struct WaterOut
     float slope : TEXCOORD3;          // the floor's steepness
     nointerpolation float4 absorption : ABSORPTION; // rgb per metre; w: the refractive index
     nointerpolation float4 backscatter : BACKSCATTER; // rgb per metre; w: the level
-    nointerpolation uint terrain : TERRAIN;
+    nointerpolation uint terrain : TERRAIN; // with CLEAR, from bit 16: LiquidKind.BackscatterShare in 65,535ths, 0 where nothing is to be seen through this Node
 };
 
 [shader("vertex")]
@@ -384,6 +399,10 @@ WaterOut waterVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
     o.absorption = asfloat(node.layers);
     o.backscatter = node.sward;
     o.terrain = uint(node.morph.w);
+#ifdef CLEAR
+    // No output of its own: one more made AMD's compiler spill (docs/design/gpu-workarounds.md, #402).
+    o.terrain |= node.change.w << 16;
+#endif
     return o;
 }
 
@@ -503,11 +522,169 @@ float3 cloudedSky(AmbientLight* a, float3 clear, float3 seen)
     return (clear * share) + (clouds * (lerp(low, light, saturate(seen.z)) / max(light, 1e-6)));
 }
 
+#ifdef CLEAR
+// floorColour's for any number of heights, from what it takes of the terrain's row: read once, before any branch (docs/design/gpu-workarounds.md, #533).
+struct Floor
+{
+    float3 shore;
+    float4 sward;
+    bool isStandIn;
+};
+
+// table: the View's material table, which begins with the DFG table, so no row is 0: without a row the texture is the white one in slot 0, and nothing of it shows.
+Floor floorOf(TerrainWater* w, float2* table)
+{
+    uint row = w->shoreRow;
+    Floor o;
+    o.sward = w->sward;
+    o.isStandIn = row == NoRow;
+    MaterialRecord shore = ((MaterialRecord*)table)[o.isStandIn ? 0u : row];
+    uint slot = o.isStandIn ? 0u : shore.baseColorNormal & 0xFFFFu;
+    o.shore = shore.baseColor.rgb * sampleSlotLevel(slot, float2(0.5, 0.5), 16.0, 1.0).rgb;
+    return o;
+}
+
+float3 colourAt(Floor o, float height, float steepness)
+{
+    float3 colour = lerp(o.shore, o.sward.rgb, o.sward.w > 1.5 ? 1.0 : smoothstep(4.0, 40.0, height) * o.sward.w);
+    return o.isStandIn ? groundAlbedo(height, rsqrt(1.0 + (steepness * steepness))) : lerp(float3(0.10, 0.11, 0.10), colour, smoothstep(-30.0, 0.0, height));
+}
+
+// What lies behind a point of the surface: its light, how deep under the level it is, and whether there is anything.
+struct Behind
+{
+    float3 light;
+    float depth;
+    float isThere;
+};
+
+static const uint BendSteps = 8;
+// How thick what is seen is taken for, metres: a ray that passes farther behind it goes on.
+static const float BehindThickness = 0.3;
+// A hit this far above the level is a bank or what stands out of the water, in metres.
+static const float AboveLevel = 0.02;
+
+// How far away what the copy holds at a place between its pixels' middles is, in metres along the view, without end where nothing was drawn. Depth is even across
+// a plane's picture, so between four pixels of one surface it is exact; at an edge the nearest pixel's counts.
+float farAt(float2 place, int2 size)
+{
+    // Never outside the copy.
+    float2 at = clamp(place - 0.5, float2(0.0, 0.0), float2(size) - 1.0);
+    int2 first = int2(floor(at));
+    int2 last = min(first + 1, size - 1);
+    float2 share = at - float2(first);
+    float4 four = float4(
+        behindDepth.Load(int3(first, 0)), behindDepth.Load(int3(last.x, first.y, 0)), behindDepth.Load(int3(first.x, last.y, 0)), behindDepth.Load(int3(last, 0)));
+    float least = min(min(four.x, four.y), min(four.z, four.w));
+    float most = max(max(four.x, four.y), max(four.z, four.w));
+    uint nearest = (share.x >= 0.5 ? 1u : 0u) + (share.y >= 0.5 ? 2u : 0u);
+    float depth = most > 1.1 * least ? four[nearest] : lerp(lerp(four.x, four.y, share.x), lerp(four.z, four.w, share.x), share.y);
+    return view->projection.z / max(depth, 1e-12);
+}
+
+// The ray that the surface bends at p goes on under it until it meets something the View has drawn: in steps, as far as the bed under p and half as
+// far again. p, normal and up in view axes; depth: of the bed under p; pixel: p's own.
+Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, float2 pixel)
+{
+    uint2 size;
+    behindDepth.GetDimensions(size.x, size.y);
+    float4 projection = view->projection;
+    float2 ndc = float2(p.x * projection.x, -p.y * projection.y) / -p.z;
+    float2 half = float2(projection.y / projection.x, 1.0) / projection.w;
+    float2 inside = 1.0 - projection.w;
+    float3 straight = normalize(p);
+    // Where it would meet a bed as deep as under p. Nearer to the picture's edge on that side than three times the way there, it bends by less, down to not at all at the edge: so it
+    // stays inside, and the bed is stretched by half there at most. Held back only where it would leave, all rows there showed the last one, as streaks.
+    float3 ray = refract(straight, normal, 1.0 / index);
+    float3 bed = p + (ray * (depth / max(-dot(ray, up), 0.1)));
+    float2 moved = (float2(bed.x * projection.x, -bed.y * projection.y) / max(-bed.z, projection.z)) - ndc;
+    float2 room = (inside - (ndc * sign(moved))) / max(abs(moved), 1e-6);
+    ray = normalize(lerp(straight, ray, saturate(min(room.x, room.y) / 3.0)));
+    float whole = 1.5 * depth / max(-dot(ray, up), 0.1);
+    float2 spot = pixel;
+    float beforeGap = -p.z - farAt(pixel, int2(size));
+    float beforeWay = 0.0;
+    float thick = BehindThickness + (2.0 * whole * abs(ray.z) / float(BendSteps));
+    for (uint n = 1; n <= BendSteps; n++)
+    {
+        float way = whole * (float(n) / float(BendSteps));
+        float3 q = p + (ray * way);
+        if (-q.z <= projection.z)
+        {
+            break;
+        }
+
+        float2 at = clamp(float2(q.x * projection.x, -q.y * projection.y) / -q.z, -inside, inside);
+        float2 there = pixel + ((at - ndc) * half);
+        float far = farAt(there, int2(size));
+        float gap = -q.z - far;
+        if (gap >= 0.0)
+        {
+            if (gap > thick)
+            {
+                continue;
+            }
+
+            if (dot(p - (q * (far / -q.z)), up) < -AboveLevel)
+            {
+                break;
+            }
+
+            // Between this step and the one before, by how far each was from it.
+            q = p + (ray * lerp(beforeWay, way, saturate(beforeGap / min(beforeGap - gap, -1e-6))));
+            at = clamp(float2(q.x * projection.x, -q.y * projection.y) / -q.z, -inside, inside);
+            spot = pixel + ((at - ndc) * half);
+            break;
+        }
+
+        spot = there;
+        beforeGap = gap;
+        beforeWay = way;
+    }
+
+    // Once more the pixel itself if that one shows what stands before or above the water: what is behind itself always does.
+    Behind o;
+    for (uint k = 0; k < 2; k++)
+    {
+        float2 at = ndc + ((spot - pixel) / half);
+        float far = farAt(spot, int2(size));
+        o.isThere = far < 1e9 ? 1.0 : 0.0;
+        o.depth = dot(p - (float3(at.x / projection.x, -at.y / projection.y, -1.0) * far), up);
+        if (o.depth >= -AboveLevel && far >= -p.z)
+        {
+            break;
+        }
+
+        spot = pixel;
+    }
+
+    o.depth = max(o.depth, 0.0);
+    o.light = behindColour.SampleLevel(spot / float2(size), 0.0).rgb;
+    return o;
+}
+
+struct ClearWaterOut
+{
+    [[vk::location(0)]] [[vk::index(0)]] float4 light : SV_Target0;
+    [[vk::location(0)]] [[vk::index(1)]] float4 through : SV_Target1; // what is left of each channel of what lies behind, for a blend that takes it (dual-source)
+};
+
+[shader("fragment")]
+ClearWaterOut waterFragment(WaterOut input)
+#else
 [shader("fragment")]
 float4 waterFragment(WaterOut input) : SV_Target
+#endif
 {
     // Only where the pre-pass left water: the depth test is EQUAL.
+#ifdef CLEAR
+    TerrainWater* w = (TerrainWater*)view->terrainWater + (input.terrain & 0xFFFFu);
+    float backscatterShare = float(input.terrain >> 16) / 65535.0;
+    float2* table = view->materials;
+    Floor reckoned = floorOf(w, table);
+#else
     TerrainWater* w = (TerrainWater*)view->terrainWater + input.terrain;
+#endif
     float inside = 0.0;
     float bed = 0.0;
     // How far the nearest river's own way changes from pixel to pixel.
@@ -600,7 +777,11 @@ float4 waterFragment(WaterOut input) : SV_Target
     float sinBelow = sqrt(1.0 - (facing * facing)) / index;
     float path = depth * (1.18 + rsqrt(1.0 - (sinBelow * sinBelow)));
     float height = input.backscatter.w - depth;
+#ifdef CLEAR
+    float3 ground = colourAt(reckoned, height, steepness);
+#else
     float3 ground = floorColour(w, height, steepness);
+#endif
     float3 body;
     if (Preset == PresetAnime)
     {
@@ -619,6 +800,41 @@ float4 waterFragment(WaterOut input) : SV_Target
 
     float3 viewUp = normalize(toView(turned(up)));
     float3 normal = normalize(toView(turned(bent)));
+#ifdef CLEAR
+    // How much of the image behind shows at all: no river drawn by its line, which lies on the dry ground, nothing far away or seen too flat.
+    float visible = backscatterShare > 0.0
+        ? (1.0 - saturate(input.across.w)) * (1.0 - smoothstep(0.7 * Reach, Reach, distance)) * smoothstep(Flattest, Steepest, facing)
+        : 0.0;
+    float3 image = float3(0.0, 0.0, 0.0);
+    float3 behind = float3(0.0, 0.0, 0.0);
+    if (visible > 0.0)
+    {
+        float hit = depth;
+        if (Bends != 0u)
+        {
+            Behind found = bentBehind(input.viewPosition, normal, viewUp, depth, index, input.position.xy);
+            visible *= found.isThere;
+            behind = found.light;
+            hit = lerp(depth, found.depth, visible);
+        }
+
+        // The light goes down to what is seen and comes up again. Its brightness is lost to absorption and what is scattered back; its image also to
+        // what is scattered aside, which then is light without an image (docs/design/clear-water.md).
+        float down = 1.18 * hit;
+        float back = hit * rsqrt(1.0 - (sinBelow * sinBelow));
+        float3 lost = input.absorption.rgb + input.backscatter.rgb;
+        float3 beam = input.absorption.rgb + (input.backscatter.rgb / backscatterShare);
+        float3 left = exp(-lost * (down + back));
+        float3 sharp = visible * exp(-((lost * down) + (beam * back)));
+        float3 bottom = colourAt(reckoned, input.backscatter.w - hit, steepness);
+        float3 deep = 0.33 * input.backscatter.rgb / max(lost, float3(1e-6, 1e-6, 1e-6));
+        float3 whole = deep + ((bottom - deep) * left);
+        float3 leaves = 0.51 / (1.0 - (0.48 * whole));
+        body = leaves * (whole - (bottom * sharp));
+        image = leaves * sharp;
+    }
+
+#endif
     float f0 = (index - 1.0) / (index + 1.0);
     f0 *= f0;
     SurfaceData s;
@@ -638,7 +854,13 @@ float4 waterFragment(WaterOut input) : SV_Target
 
     LightSample first;
     LightSample second;
+#ifdef CLEAR
+    // The contact shadows and the occlusion of this Frame are those of what lies behind.
+    float visibility = sunLight(view, input.viewPosition, viewUp);
+    image *= (1.0 - specularAlbedoOf(s, table)) * (1.0 - foam) * shore;
+#else
     float visibility = sunLight(view, input.viewPosition, viewUp) * contactAt(view, input.position);
+#endif
     lightsAt(view, visibility, input.viewPosition, first, second);
     AmbientSample ambient = ambientAt(view, s, input.viewPosition, viewUp);
 
@@ -690,6 +912,10 @@ float4 waterFragment(WaterOut input) : SV_Target
             SurfaceData film = s;
             film.normal = viewUp;
             film.baseColor = lerp(ground, FoamColour, foam);
+#ifdef CLEAR
+            film.baseColor = lerp(ground * (1.0 - visible), FoamColour, foam);
+            image += visible * (1.0 - foam) * (1.0 - shore);
+#endif
             film.diffuseColor = film.baseColor;
             film.f0 = float3(0.04, 0.04, 0.04);
             film.perceptualRoughness = 1.0;
@@ -697,5 +923,12 @@ float4 waterFragment(WaterOut input) : SV_Target
         }
     }
 
+#ifdef CLEAR
+    ClearWaterOut o;
+    o.light = stored(lit + (behind * image) + localLight<ShadingModel>(view, s, input.viewPosition));
+    o.through = float4(image, 0.0);
+    return o;
+#else
     return stored(lit + localLight<ShadingModel>(view, s, input.viewPosition));
+#endif
 }

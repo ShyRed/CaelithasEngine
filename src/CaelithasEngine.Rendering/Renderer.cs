@@ -122,6 +122,11 @@ public sealed unsafe partial class Renderer : IDisposable
     private readonly CompiledShader _cloudsNoiseShader = null!;
     private readonly CompiledShader[] _terrainShaders = null!;
     private readonly CompiledShader[] _waterShaders = null!;
+
+    // Only once the setting asks for them (NeedClearWater): one is all of water.slang once more, which every first start would wait for.
+    private static readonly ShaderRequest[] ClearWaterRequests = [TerrainDraw.ClearWaterShader, SceneBehind.Shader];
+    private readonly ShaderCompiler _compiler = null!;
+    private (CompiledShader Water, CompiledShader Behind)? _clearWaterShaders;
     private readonly CompiledShader[] _grassShaders = null!;
     private readonly CompiledShader _exposureShader = null!;
     private readonly CompiledShader _bloomShader = null!;
@@ -221,7 +226,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var engineAssets = new EmbeddedAssetSource(typeof(Renderer).Assembly);
         assets.AddSource(engineAssets);
         var compiler = new ShaderCompiler([engineAssets], assets.Cache, logger);
-        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, Lights.LocalLights.Shader, TemporalAa.FleetingShader, TemporalAa.FleetingHalfShader, UpscalerInputs.FleetingShader, ViewPass.PosingShader, EffectsPass.Shader, StillMaps.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders]);
+        var shaders = compiler.CompileAll([OutputPass.Shader, UiPass.Shader, ViewEdges.Shader, AtmospherePass.Shader, TerrainDraw.CullShader, AtmospherePass.SkyObjectsShader, ExposurePass.Shader, BloomPass.Shader, GlarePass.Shader, LocalExposurePass.Shader, ViewPass.CullShader, ViewPass.CompactShader, ViewPass.HiZShader, ImpostorBaker.BakeShader, ImpostorBaker.ResolveShader, GpuScatter.Shader, AmbientOcclusion.Shader, Canopy.Shader, TemporalAa.Shader, TemporalAa.HalfShader, TemporalAa.SharpenShader, UpscalerInputs.Shader, ContactShadows.Shader, AtmospherePass.CloudsShader, AtmospherePass.CloudsNoiseShader, GroundCover.Shader, InteractionField.Shader, MistPass.Shader, Lights.LocalLights.Shader, TemporalAa.FleetingShader, TemporalAa.FleetingHalfShader, UpscalerInputs.FleetingShader, ViewPass.PosingShader, EffectsPass.Shader, StillMaps.Shader, .. ViewPass.Shaders, .. ViewPass.ImpostorShaders, .. TerrainDraw.Shaders, .. TerrainDraw.WaterShaders, .. GrassDraw.Shaders, .. settings.ClearWater != ClearWater.Off ? ClearWaterRequests : []]);
         var shader = shaders[0];
         _uiShader = shaders[1];
         _edgeShader = shaders[2];
@@ -261,7 +266,9 @@ public sealed unsafe partial class Renderer : IDisposable
         _impostorShaders = [.. shaders.Skip(35 + ViewPass.Shaders.Length).Take(ViewPass.ImpostorShaders.Length)];
         _terrainShaders = [.. shaders.Skip(35 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length).Take(TerrainDraw.Shaders.Length)];
         _waterShaders = [.. shaders.Skip(35 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length).Take(TerrainDraw.WaterShaders.Length)];
-        _grassShaders = [.. shaders.Skip(35 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length)];
+        _grassShaders = [.. shaders.Skip(35 + ViewPass.Shaders.Length + ViewPass.ImpostorShaders.Length + TerrainDraw.Shaders.Length + TerrainDraw.WaterShaders.Length).Take(GrassDraw.Shaders.Length)];
+        _compiler = compiler;
+        _clearWaterShaders = settings.ClearWater != ClearWater.Off ? (shaders[^2], shaders[^1]) : null;
         _cache = assets.Cache;
 
         MainWindow = platform.CreateWindow(options.MainWindow);
@@ -1218,6 +1225,22 @@ public sealed unsafe partial class Renderer : IDisposable
         var draw = GetTerrainDraw();
         draw.AddWater(_waterShaders, _pipelineCache.Handle);
         draw.MakeAllPipelines(_pipelineCache.Handle);
+        foreach (var water in (ClearWater[])[ClearWater.Blended, ClearWater.Bent])
+        {
+            draw.UseClearWater(_pipelineCache.Handle, NeedClearWater().Water, water);
+        }
+    }
+
+    // Compiled here if the settings didn't ask for it at the start, which holds this Frame up once, unless the Asset Cache has it.
+    private (CompiledShader Water, CompiledShader Behind) NeedClearWater()
+    {
+        if (_clearWaterShaders is not { } shaders)
+        {
+            var made = _compiler.CompileAll(ClearWaterRequests);
+            _clearWaterShaders = shaders = (made[0], made[1]);
+        }
+
+        return shaders;
     }
 
     private TerrainDraw GetTerrainDraw() => _content.Terrain ??= new TerrainDraw(
@@ -2013,6 +2036,12 @@ public sealed unsafe partial class Renderer : IDisposable
             _content.GradientScale = TemporalAa.GradientScale(render, output, _taaPass is not null ? _upscaling!.Upscaler.MipBiasOffset : 0f);
             _content.Occlusion = _settings.Value.AmbientOcclusion;
             _content.ContactShadows = _settings.Value.ContactShadows;
+            _content.ClearWater = _settings.Value.ClearWater;
+            if (_content.ClearWater != ClearWater.Off)
+            {
+                _views!.ClearWaterShaders = NeedClearWater();
+            }
+
             _content.ClearColor = SceneClear;
             _views!.Prepare(render);
         }
