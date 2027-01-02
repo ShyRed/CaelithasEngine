@@ -44,7 +44,7 @@ var animal = renderer.AddMesh(renderer.CreateMesh(bundle, [hide]), position);
 | Impostor, Caster Level | None for a bundle with bones | Both show it at rest |
 | Without bones | A renderer whose meshes have no bones has no `posing` pass, no pipelines of it and no buffer, unless `RenderingOptions.PosedMeshes` asks for them | Nothing pays for what it doesn't use |
 
-The first mesh with bones adds the pass and its pipelines and compiles the graph anew, which idles the GPU once. In play that is a hitch, so **a game whose animals, people or flags arrive in play sets `RenderingOptions.PosedMeshes`**: both are then made with the first View, in the one graph that is compiled there anyway. It is off by default, as only the game knows, and a game that forgets it reads so in its log. Either way the pipelines are there before `CreateMesh` returns, so a body is never missing or unbent for a Frame.
+The first mesh with bones adds the pass and its pipelines and compiles the graph anew, which idles the GPU once. In play that is a hitch, so **a game whose animals, people or flags arrive in play sets `RenderingOptions.PosedMeshes`**: both are then made with the first View, in the one graph that is compiled there anyway. It is off by default, as only the game knows, and a game that forgets it reads so in its log. Either way the pipelines are there before the first Frame that draws it, so a body is never missing or unbent for a Frame.
 
 ## The run of a shape
 

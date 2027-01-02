@@ -1524,8 +1524,8 @@ public sealed unsafe partial class Renderer : IDisposable
         return _effectWorld?.Remove(effect) == true;
     }
 
-    // The posing pass and its pipelines, for the first mesh with bones of a game that didn't ask for them (RenderingOptions.PosedMeshes). Before
-    // the mesh is handed out, so its first Frame already draws it bent.
+    // The posing pass and its pipelines, for the first mesh with bones of a game that didn't ask for them (RenderingOptions.PosedMeshes). At
+    // once, or with the first View if there is none, so the first Frame that draws it already bends it.
     private void EnsurePosing()
     {
         if (_content.HasBones)
