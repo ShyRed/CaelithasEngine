@@ -21,18 +21,18 @@ Where a Node's points lie too far apart to find a river's bed, its water is draw
 
 ## How much it was
 
-The share of the rivers' length that is meant to be a full line and shows no pixel, three views straight down a body at 1,080 lines on the Nodes High draws, for the small body one (`RiverSight`):
+The share of the rivers' length that is meant to be a full line and shows no pixel, three views straight down a body at 1,080 lines on the Nodes High draws, for the small body one (`RiverSight`). All but that have the radius of the sample's planets, 6,915 km:
 
 | Body | 90 km before | now | 1,200 km before | now |
 | --- | --- | --- | --- | --- |
-| River Country, the place of #635 first | 12% in 690 gaps | 0.2% | 83% | 0.3% |
-| Seed 47's plain Recipe | 4.5% in 267 gaps | 0.1% | 82% | 0.7% |
-| Lakes | 4.2% in 218 gaps | 0.3% | 79% | 0.2% |
-| Giant Mountains | 8.8% in 422 gaps | 0.2% | 91% | 0.4% |
-| Salt Lakes | 6.3% in 71 gaps | 0.1% | 59% | 0.0% |
+| River Country, the place of #635 first | 25% in 826 gaps | 0.1% | 80% | 0.4% |
+| Seed 47's plain Recipe | 15% in 543 gaps | 0.1% | 87% | 0.7% |
+| Lakes | 6.3% in 224 gaps | 0.1% | 82% | 0.2% |
+| Giant Mountains | 6.7% in 273 gaps | 0.3% | 86% | 0.7% |
+| Salt Lakes | 22% in 35 gaps | 0.3% | 90% | 0.2% |
 | A radius of 1,000 km | 67% in 1201 gaps | 0.2% | 98% | 1.7% |
 
-From 1,200 km nearly all of it were corners that knew of no river; from 90 km that was half of it and more, and the rest bends the grid cut short. Other rivers near by and the packing's rounding hardly counted.
+From 1,200 km nearly all of it were corners that knew of no river. From 90 km that was a quarter to half of it on most bodies, and the rest mostly bends too tight for the grid: samples said left and right of them by chance. Other rivers near by and the packing's rounding hardly counted. Lines where no river is show in 10 pixels of all 32 views together.
 
 `preview body` with `"layer": "farRivers"` counts it for any Recipe, by cause, with the lines that stand where no river is. It draws the view at `latitude` and `longitude`, or else the one with most missing, with that in red. It works out each pixel as the shader does, without a graphics card. Hold it against a real picture when the terrain's way of choosing Nodes changes: a first version took a coarser grid than the game and was far off.
 
