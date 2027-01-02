@@ -181,6 +181,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private BenchSeat? _bench;
     private SaddledHorse? _saddled;
     private SaddleSeat? _saddle;
+
+    // Whether that horse stands on the world the player is on, and not at home: only in a run that puts it there.
+    private bool _isHorseAway;
     private FlatMap? _map;
 
     // Whether the player is to use what is near in their next step, without the key.
@@ -280,6 +283,24 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         return _saddled;
     }
+
+    // Puts it to the player's right, on whatever world they are, for a run (--ride beside). They can get on from where they stand.
+    public SaddledHorse? SaddleBeside()
+    {
+        if (_saddled is null && _walker is { } walker)
+        {
+            var (ground, up) = (FeetGround(walker), walker.Direction);
+            var at = (_player.Feet.Position * (1 / _player.Feet.Position.Length() * ground.Radius)) + (double3.Cross(walker.Heading, up) * 1.5);
+            at *= 1 / at.Length();
+            _saddled = new SaddledHorse(_game, Horses.Ridden, _clothes, at * (ground.Radius + ground.Sample(at).Height), walker.Heading);
+            (_saddle, _isHorseAway) = (new SaddleSeat(_saddled, _player, ground), !IsAtHome);
+        }
+
+        return _saddled;
+    }
+
+    // The ground that horse goes on; null while the player is elsewhere.
+    private ISurface? HorseGround => _saddled is null || _isHorseAway == IsAtHome ? null : _isHorseAway ? FeetGround(_walker!) : _world!.Ground;
 
     // Where the player is: on the saddle, on the bench, on their feet, or null on the way.
     public string? SitsOn => _player.IsRiding ? "saddle" : _bench is { IsSitting: true } ? "bench" : _saddle is { IsBusy: true } || _bench is { IsBusy: true } ? null : "feet";
@@ -1654,10 +1675,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var move = input.Value(KingdomsActions.Move);
         var (uses, wants) = (input.Pressed(KingdomsActions.Interact) || _uses, (move.X * move.X) + (move.Y * move.Y) > 0.04);
         _uses = false;
-        var saddle = IsAtHome ? _saddle : null;
+        var under = HorseGround;
+        var saddle = under is null ? null : _saddle;
         if (saddle is not null)
         {
-            _saddled!.Prepare(_player, _world!.Ground);
+            _saddled!.Prepare(_player, under!);
             saddle.HasOneHand = _figure.HoldsTorch;
         }
 
@@ -1770,8 +1792,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var walker = _walker!;
         var behind = IsOnFoot ? _player.Behind : null;
         _view!.Camera = behind?.Camera ?? walker.Camera;
-        var horse = IsAtHome ? _saddled : null;
-        horse?.Advance(_world!.Ground, seconds);
+        var under = HorseGround;
+        var horse = under is null ? null : _saddled;
+        horse?.Advance(under!, seconds);
         if (Ride is { Watch: not null } ride && horse is not null)
         {
             ride.Look(horse, walker.Camera.Position.Frame, walker.Camera.VerticalFieldOfView, seconds);
@@ -1788,7 +1811,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var isSeen = behind is { HidesBody: false } || (Ride?.Watch is not null && behind is not null);
         if (isSeen || seat is not null)
         {
-            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds, seat, isSeen);
+            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds, seat, isSeen, _player.IsGliding);
         }
         else
         {
@@ -1808,7 +1831,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         Ride = null;
         WalksTo = null;
         _saddled?.Dispose();
-        (_saddled, _saddle) = (null, null);
+        (_saddled, _saddle, _isHorseAway) = (null, null, false);
     }
 
     // At home what is drawn is exact. The same object as long as the world is, as feet take another for ground that changed.
