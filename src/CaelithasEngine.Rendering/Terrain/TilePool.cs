@@ -60,6 +60,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     private readonly uint[] _pendingThirds;
     private readonly int[] _pendingThird;
     private readonly int[] _thirdOf;
+    private readonly bool[] _hasRiver;
     private readonly int[] _freeThirds;
     private readonly int[] _moved;
     private int _freeThirdCount;
@@ -85,6 +86,7 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
         _pendingThirds = new uint[_pendingDepths.Length];
         _pendingThird = new int[maxIntegrations];
         _moved = new int[2 * maxIntegrations];
+        _hasRiver = new bool[slots];
         _thirdOf = new int[slots];
         Array.Fill(_thirdOf, -1);
         _freeThirds = new int[liquid ? Math.Max(slots / SlotsPerThird, 1) : 0];
@@ -136,6 +138,9 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
     // Where the table of third lines starts, likewise.
     public ulong ThirdAddress => DepthAddress == 0 ? 0 : LineAddress + ((ulong)_slots * LineBytes);
 
+    // Whether any sample of a slot knows a river (SurfaceChunk.RiverLines).
+    public bool HasRiver(int slot) => _hasRiver[slot];
+
     // Whether a slot has third lines.
     public bool HasThird(int slot) => _thirdOf[slot] >= 0;
 
@@ -186,7 +191,9 @@ internal sealed unsafe class TilePool : ITileUploads, IDisposable
 
         var depths = DepthAddress == 0 ? [] : chunk.LiquidDepths;
         depths.CopyTo(_pendingDepths.AsSpan(DepthAddress == 0 ? 0 : _pendingCount * Samples));
-        (DepthAddress == 0 ? [] : chunk.RiverLines).CopyTo(_pendingLines.AsSpan(DepthAddress == 0 ? 0 : _pendingCount * Samples));
+        var lines = DepthAddress == 0 ? [] : chunk.RiverLines;
+        lines.CopyTo(_pendingLines.AsSpan(DepthAddress == 0 ? 0 : _pendingCount * Samples));
+        _hasRiver[slot] = lines.ContainsAnyExcept(0u);
         _pendingWet[_pendingCount] = depths.Length > 0;
         TakeThird(slot, DepthAddress == 0 ? [] : chunk.ThirdLines, drawn, frame);
         _pendingSlots[_pendingCount++] = slot;

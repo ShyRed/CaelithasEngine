@@ -1800,7 +1800,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         // After who sits on it, whose hands have its reins.
-        horse?.Show(_view.Camera.Position.Frame, _player.PullAt(horse.Place), seconds);
+        horse?.Show(_view.Camera.Position.Frame, _player.PullAt(horse.Place), QualityLevel.Of(DrawnGraphics).FigureBias, seconds);
     }
 
     private void EndRide()

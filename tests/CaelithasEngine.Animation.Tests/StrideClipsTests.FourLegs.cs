@@ -71,6 +71,21 @@ public sealed partial class StrideClipsTests
 
         if (body == "horse" && degrees == 0)
         {
+            // A hoof that carries comes off its heel only once its leg is behind: as it stops or turns on the spot the clip's stride goes on, and hooves under the body once stood on their tips for a second, by 55 degrees. It may land on its tip and has a tenth of a second to come down.
+            const int Landing = (int)(0.1 / Frame);
+            var (tips, when) = (0f, 0);
+            for (var i = Landing; i < frames.Count; i++)
+            {
+                foreach (var leg in skeleton.Legs.Where((leg, at) => frames[(i - Landing)..(i + 1)].All(frame => frame.Down[at]) && frames[i].Bones[leg.Hoof].Position.Z > skeleton.Bones[leg.Hoof].Position.Z))
+                {
+                    var tip = MathF.Asin(MathF.Abs(Vector3.Transform(Vector3.UnitZ, frames[i].Bones[leg.Hoof].Rotation).Y)) * 180 / MathF.PI;
+                    (tips, when) = tip > tips ? (tip, i) : (tips, when);
+                }
+            }
+
+            TestContext.Current.TestOutputHelper?.WriteLine($"a hoof under the body is up to {tips:F1} degrees off the ground, at {when * Frame:F1} s");
+            Assert.True(tips < 5, $"{when * Frame:F2} s: a hoof that stands under the body is {tips:F0} degrees off the ground.");
+
             // Once a gait goes steadily no hoof that stands moves by a centimetre. While it changes some drag for longer.
             foreach (var pace in (int[])[1, 2, 3])
             {

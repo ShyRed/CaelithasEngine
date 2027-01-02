@@ -19,8 +19,9 @@ public sealed class WalkerTests
     [Theory]
     [InlineData(4, false, 8)]
     [InlineData(5, true, 0)]
+    [InlineData(2, false, 3, 2)]
     [Trait("Category", "Slow")]
-    public void Walkers_and_herds_roam_clear_of_everything_smoothly_and_the_same_every_time(int stone, bool together, int hinds)
+    public void Walkers_and_herds_roam_clear_of_everything_smoothly_and_the_same_every_time(int stone, bool together, int hinds, int horses = 0)
     {
         var world = DawnWorld.Generate(DawnRecipe.Sample);
         var around = new WalkerRules(world, 1, hasStructures: true);
@@ -30,11 +31,11 @@ public sealed class WalkerTests
 
         string Roam()
         {
-            var rules = new WalkerRules(world, stone, hasStructures: true, hinds: hinds, keepsTogether: together);
+            var rules = new WalkerRules(world, stone, hasStructures: true, hinds: hinds, keepsTogether: together, horses: horses);
             using var host = TestHost.Start();
             host.Authority.Add(new WalkerSystem(host.Authority.World, rules));
             Tell(rules, default);
-            var (before, walked, alone) = (new Walker[stone + hinds], new double[stone + hinds], new double[stone + hinds]);
+            var (before, walked, alone) = (new Walker[rules.Bodies.Length], new double[rules.Bodies.Length], new double[rules.Bodies.Length]);
             var (heads, longest) = (0, 0.0);
             const int Ticks = 10 * 60 * 30;
             for (var tick = 0; tick < Ticks; tick++)
@@ -44,32 +45,32 @@ public sealed class WalkerTests
                 foreach (ref readonly var row in rows)
                 {
                     var (walker, id) = (row.Walker, row.Walker.Id);
-                    var (place, isHind) = (ground.Map.PlaceAt(walker.Direction), id >= stone);
+                    var (place, isAnimal, isHorse) = (ground.Map.PlaceAt(walker.Direction), id >= stone, rules.IsHorse(id));
                     var (radius, nearest) = (rules.Bodies[id].Radius, double.PositiveInfinity);
                     Assert.True(ground.RoomAt(place) >= radius - 0.01, $"walker {id} at {tick * TickSeconds:F1} s has {ground.RoomAt(place):F2} m of room, and needs {radius:F2} m");
                     foreach (ref readonly var other in rows)
                     {
                         var apart = (ground.Map.PlaceAt(other.Walker.Direction) - place).Length();
                         Assert.True(other.Walker.Id == id || apart > radius + rules.Bodies[other.Walker.Id].Radius - 0.01, $"walkers {id} and {other.Walker.Id} touch at {tick * TickSeconds:F1} s: {apart:F2} m apart");
-                        nearest = other.Walker.Id != id && other.Walker.Id >= stone == isHind ? Math.Min(nearest, apart) : nearest;
+                        nearest = other.Walker.Id != id && other.Walker.Id >= stone == isAnimal && rules.IsHorse(other.Walker.Id) == isHorse ? Math.Min(nearest, apart) : nearest;
                     }
 
                     if (tick > 0)
                     {
-                        Assert.InRange(Math.Abs(walker.Speed - before[id].Speed), 0, (isHind ? 1.05 : 0.75) * TickSeconds);
-                        Assert.InRange(Math.Abs(walker.TurnRate - before[id].TurnRate), 0, (isHind ? 1.25 : 0.65) * TickSeconds);
+                        Assert.InRange(Math.Abs(walker.Speed - before[id].Speed), 0, (isAnimal ? 1.05 : 0.75) * TickSeconds);
+                        Assert.InRange(Math.Abs(walker.TurnRate - before[id].TurnRate), 0, (isAnimal ? 1.25 : 0.65) * TickSeconds);
                     }
 
-                    var plan = isHind ? WalkerHerds.Hinds : WalkerHerds.Company;
-                    alone[id] = (isHind || together) && nearest > plan.Far ? alone[id] + TickSeconds : 0;
+                    var plan = isHorse ? WalkerHerds.Horses : isAnimal ? WalkerHerds.Hinds : WalkerHerds.Company;
+                    alone[id] = (isAnimal || together) && nearest > plan.Far ? alone[id] + TickSeconds : 0;
                     longest = Math.Max(longest, alone[id]);
-                    heads += isHind && plan.Habits[row.Habit].Name is not (WalkerHerds.Graze or WalkerHerds.StepOn) ? 1 : 0;
+                    heads += isAnimal && plan.Habits[row.Habit].Name is not (WalkerHerds.Graze or WalkerHerds.StepOn) ? 1 : 0;
                     walked[id] += walker.Speed * TickSeconds;
                     before[id] = walker;
                 }
             }
 
-            var share = (double)heads / (Ticks * Math.Max(1, hinds));
+            var share = (double)heads / (Ticks * Math.Max(1, hinds + horses));
             TestContext.Current.TestOutputHelper!.WriteLine($"Longest alone {longest:F0} s, heads up {share:P0}, walked {string.Join(", ", walked.Select(static metres => $"{metres:F0}"))} m.");
             Assert.InRange(longest, 0, 20);
             Assert.InRange(share, hinds > 0 ? 0.1 : 0, 0.2);
@@ -248,20 +249,22 @@ public sealed class WalkerTests
 
     // Runs that measure, capture or test name what they want, and none asks for walkers: they stay as they were.
     [Theory]
-    [InlineData("", 3, true, 8)]
+    [InlineData("", 3, true, 8, null, 0.0, 20.0, false, 1)]
     [InlineData("--stop meadow --screenshot a.png --quit", 0, true)]
     [InlineData("--walkers 0", 0, true)]
     [InlineData("--settings Quality=Low --walkers 10", 10, true)]
     [InlineData("--walkers 3:push", 3, false)]
     [InlineData("--walkers 5:together:push", 5, false, 0, null, 0.0, 20.0, true)]
     [InlineData("--hinds 2 --quit", 0, true, 2)]
+    [InlineData("--horses 2 --quit", 0, true, 0, null, 0.0, 20.0, false, 2)]
     [InlineData("--hinds 1:255:40", 0, true, 1, 255.0, 40.0)]
     [InlineData("--hinds 1:255:40:8", 0, true, 1, 255.0, 40.0, 8.0)]
-    public void Only_a_game_started_without_a_flag_has_walkers_unasked(string commandLine, int walkers, bool stopForPlayer, int hinds = 0, double? bearing = null, double metres = 0, double within = 20, bool together = false)
+    public void Only_a_game_started_without_a_flag_has_walkers_unasked(string commandLine, int walkers, bool stopForPlayer, int hinds = 0, double? bearing = null, double metres = 0, double within = 20, bool together = false, int horses = 0)
     {
         var args = commandLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         Assert.Equal((walkers, stopForPlayer, together), WalkerFeature.Read(args));
         Assert.Equal(hinds, WalkerFeature.ReadHinds(args).Count);
+        Assert.Equal(horses, WalkerFeature.ReadHorses(args).Count);
         Assert.Equal(bearing is { } way ? new HindPlace(way, metres, within) : null, WalkerFeature.ReadHinds(args).At);
     }
 
