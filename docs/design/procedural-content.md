@@ -12,7 +12,7 @@ Blue-noise placement by hash-priority thinning (Matern type II: each candidate h
 
 ### CPU Scatter
 
-`ScatterGenerator` turns a `ScatterRecipe` (Seed, the Surface's radius, up to eight `ScatterLayer`s) into a `SurfaceScatter`. Its `Place(ScatterGround, ScatterChunk)` places one Node from the 3 × 3 Surface Chunks around it, into a buffer the caller reuses; it allocates nothing ([research](../research/cpu-scatter.md#8-design-and-results-slice-10)).
+`ScatterGenerator` turns a `ScatterRecipe` (Seed, the Surface's radius, up to eight `ScatterLayer`s) into a `SurfaceScatter`. Its `Place(ScatterGround, ScatterChunk)` places one Node from the 3 × 3 Surface Chunks around it ([shared](body-scatter.md#ground-that-nodes-share)), into a buffer the caller reuses; it allocates nothing ([research](../research/cpu-scatter.md#8-design-and-results-slice-10)).
 
 | Topic | Decision | Why |
 | --- | --- | --- |

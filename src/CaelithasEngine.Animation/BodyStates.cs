@@ -79,6 +79,9 @@ public sealed class BodyStates<T>
 
     // Whether the last pose was one with nothing under its feet, which moves with the body alone.
     private bool _flew;
+
+    // Whether the last pose was one that is worked out.
+    private bool _wasPosed;
     private int _count;
 
     // What is left of the last change.
@@ -93,7 +96,7 @@ public sealed class BodyStates<T>
     private Vector3 _goesOn;
     private double _goesFrom;
 
-    // Whether the next pose is the second of a state that is posed: only then is it known how fast that goes up or down with the body.
+    // Whether the next pose is the second after a change into a state that is posed, or out of one: only then is it known how fast that goes up or down with the body.
     private bool _isSecond;
 
     private readonly BoneTransform[] _locals;
@@ -173,6 +176,8 @@ public sealed class BodyStates<T>
 
     // Whether it shows a clip whose feet stand on nothing.
     private bool Flies => _played is not null ? !_playedStands : _now is { IsGaits: false, IsCarried: false };
+
+    private bool IsPosed => _played is null && _now is { IsPosed: true };
 
     /// <summary>Adds a state. The body is in the first one.</summary>
     /// <param name="name">What to call it.</param>
@@ -343,7 +348,7 @@ public sealed class BodyStates<T>
         (_shown[0], _shown[1]) = (_shown[1], _shown[0]);
         bones.CopyTo(_shown[0]);
         (_origins[1], _origins[0]) = (_origins[0], pose.Origin);
-        (_shownSeconds, _count, _flew) = (_seconds, Math.Min(2, _count + 1), Flies);
+        (_shownSeconds, _count, _flew, _wasPosed) = (_seconds, Math.Min(2, _count + 1), Flies, IsPosed);
     }
 
     internal static void CheckFade(double fade)
@@ -429,7 +434,7 @@ public sealed class BodyStates<T>
         var goesOn = !isLanding && _shownSeconds > 0 ? (float)(fell * _seconds / _shownSeconds) : 0;
         var rise = new Vector3(0, (float)double3.Dot(_origins[0] - pose.Origin, up) + goesOn, 0);
         var riseBefore = isLanding ? rise - new Vector3(0, fell, 0) : rise;
-        _isSecond = !isLanding && !_keepsWay && _count > 1 && _now is { IsPosed: true } && _played is null;
+        _isSecond = !isLanding && !_keepsWay && _count > 1 && (_wasPosed || IsPosed);
         if ((_origins[0] - pose.Origin).Length() > Elsewhere * _height)
         {
             _fade = 0;
@@ -534,7 +539,7 @@ public sealed class BodyState<T>
     public bool StandsOnGround { get; }
 
     /// <summary>Whether something carries the body in it: then a fall ends there.</summary>
-    public bool IsCarried { get => field || StandsOnGround; internal init; }
+    public bool IsCarried { get => field || StandsOnGround || IsGaits; internal init; }
 
     internal bool IsGaits => Clip is null && !IsPosed;
 

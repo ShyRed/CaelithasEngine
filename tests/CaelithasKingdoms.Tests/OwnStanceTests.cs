@@ -25,12 +25,16 @@ public sealed class OwnStanceTests
         stands.To(climbs, static (in bool isOnWall) => isOnWall, 0.4);
         climbs.To(stands, static (in bool isOnWall) => !isOnWall, 0.4);
 
-        var (up, ahead, height) = (new double3(0, 1, 0), new double3(0, 0, 1), 0.0);
-        var (hips, went, jump, off, changed) = (default(double3), default(double3), 0.0, 0f, 0);
+        var (up, ahead, height, speed) = (new double3(0, 1, 0), new double3(0, 0, 1), 0.0, 0.0);
+        int[] bones = [0, .. human.Skeleton.Legs.Select(static leg => leg.Foot), human.Names.IndexOf(HumanoidBones.LeftHand), human.Names.IndexOf(HumanoidBones.RightHand)];
+        var (places, went, jumps, off, changed) = (new double3[bones.Length], new double3[bones.Length], new double[bones.Length], 0f, 0);
         for (var frame = 0; frame < 8 / Frame; frame++)
         {
             var time = frame * Frame;
-            height = time is > 1 and < 4 ? height + (0.4 * Frame) : Math.Max(0, height - (time > 4 ? 0.4 * Frame : 0));
+
+            // Off the ground at once at full speed, and down onto it as fast; at the top they turn round softly.
+            speed = time < 1 ? 0 : speed == 0 && height == 0 && time < 3 ? 0.4 : Math.Max(-0.4, time > 3.5 ? speed - (1.5 * Frame) : speed);
+            height = Math.Max(0, height + (speed * Frame));
             var state = states.Advance(height > 0, Frame);
             changed = states.HasChanged ? frame : changed;
             if (state == climbs)
@@ -49,15 +53,22 @@ public sealed class OwnStanceTests
             }
 
             states.Apply(driver.Pose, ground);
-            var now = driver.Pose.Place(0, default, Quaternion.Identity).Position;
-            var step = (now - hips) / Frame;
-            jump = frame > 2 ? Math.Max(jump, (step - went).Length()) : jump;
-            (hips, went) = (now, step);
+            for (var i = 0; i < bones.Length; i++)
+            {
+                var now = driver.Pose.Place(bones[i], default, Quaternion.Identity).Position;
+                var step = (now - places[i]) / Frame;
+                jumps[i] = frame > 2 ? Math.Max(jumps[i], (step - went[i]).Length()) : 0;
+                (places[i], went[i]) = (now, step);
+            }
+
             off = state == climbs && frame > changed + 26 ? MathF.Max(off, climb.Off(driver.Pose)) : off;
         }
 
         Assert.True(off < 0.01f, $"A hand or a foot is {off * 100:F1} cm off its rung.");
-        Assert.True(jump < 0.6, $"The hips change by {jump:F2} m/s at once.");
+
+        // Less than the 0.4 m/s of the climb itself for the hips; a limb goes to its next rung at up to three times that.
+        Assert.True(jumps[0] < 0.3, $"The hips change by {jumps[0]:F2} m/s at once.");
+        Assert.True(jumps.Skip(1).Max() < 1, $"A hand or a foot changes by {jumps.Skip(1).Max():F2} m/s at once.");
     }
 
     // The game's own stance, for a wall half an arm ahead with a rung every 0.35 m.

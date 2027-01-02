@@ -215,10 +215,11 @@ public sealed class TravellerMovesTests
     }
 
     // On ice and on loose stones, by the friction the engine has for them: who stops or turns round at a run braces themself once, whatever the keys say meanwhile, and doesn't change to and fro. Who walks, turns aside or only stops on
-    // stones goes on by their steps. Once they stand they come round to where they slid, with steps and not like a statue.
+    // stones goes on by their steps. Once they stand they come round to where they slid, with steps and not like a statue; who is put elsewhere meanwhile stays as they are.
     [Theory]
     [InlineData("water ice", "runs and stops", "goes slides goes")]
     [InlineData("water ice", "runs, stops and runs on", "goes slides goes")]
+    [InlineData("water ice", "runs, stops and is put elsewhere", "goes slides goes")]
     [InlineData("water ice", "runs and turns round", "goes slides goes")]
     [InlineData("water ice", "runs and turns aside", "goes")]
     [InlineData("water ice", "walks and stops", "goes")]
@@ -243,7 +244,7 @@ public sealed class TravellerMovesTests
             "the ground around them");
         scene.Advance(TimeSpan.FromSeconds(0.2));
 
-        var (heading, turning, seen, stood, steps) = (new double3(0, 0, 1), 0.0, new List<string>(), -1, 0);
+        var (heading, seen, stood, steps, hips, went, jerk, off) = (new double3(0, 0, 1), new List<string>(), -1, 0, 0.0, 0.0, 0.0, 0.0);
         for (var frame = 0; frame < 12 / Frame; frame++)
         {
             // Up to speed on ice takes some three seconds.
@@ -261,11 +262,7 @@ public sealed class TravellerMovesTests
             var (up, velocity, isGliding) = (place / place.Length(), body.Velocity, Slide.IsGliding(body));
             var level = velocity - (up * double3.Dot(velocity, up));
 
-            // As fast as the figure turns.
-            var wanted = moves.Faces(up, heading, level);
-            var left = Math.Atan2(double3.Dot(double3.Cross(heading, wanted), up), double3.Dot(heading, wanted));
-            turning += ((56 * left) - (15 * turning)) * Frame;
-            heading = (heading * Math.Cos(turning * Frame)) + (double3.Cross(up, heading) * Math.Sin(turning * Frame));
+            var turning = moves.Turn(ref heading, up, moves.Faces(up, heading, level), null, Frame) / Frame;
             moves.Frame(
                 surface, new CreatureMotion(up, heading, isGliding ? 0 : double3.Dot(level, heading), turning) { Slides = isGliding ? velocity : default }, new FootPlace(place, body.GroundNormal, true), 0, false, Frame, Slide.Of(body));
             if (seen.Count == 0 || seen[^1] != moves.State)
@@ -274,15 +271,38 @@ public sealed class TravellerMovesTests
                 stood = frame;
             }
 
-            steps += seen.Count == 3 && moves.Feet.ToArray().Any(static foot => !foot.IsDown) ? 1 : 0;
-            if (what == "runs and stops" && seen.Count == 3 && frame == stood + (int)(0.8 / Frame))
+            var now = moves.Pose.Place(0, default, Quaternion.Identity).Position.Length() - Radius;
+            var step = (now - hips) / Frame;
+            jerk = frame > 30 ? Math.Max(jerk, Math.Abs(step - went)) : 0;
+            (hips, went) = (now, step);
+            foreach (var leg in skeleton.Legs)
             {
-                Assert.True(heading.Z > 0.98, $"0.8 s after the slide they still look {Math.Acos(heading.Z) * 180 / Math.PI:F0} degrees to the side.");
+                var sole = moves.Pose.Place(leg.Foot, leg.Sole - skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position.Length() - Radius;
+                off = moves.IsSliding && frame > stood + 24 ? Math.Max(off, Math.Abs(sole)) : off;
+            }
+
+            if (what == "runs, stops and is put elsewhere" && seen.Count == 3 && frame == stood + 3)
+            {
+                body.Teleport(new UniversePosition(default, middle + new double3(8, 0.02, 0)));
+            }
+
+            steps += seen.Count == 3 && moves.Feet.ToArray().Any(static foot => !foot.IsDown) ? 1 : 0;
+            if (what == "runs and stops" && seen.Count == 3 && frame == stood + (int)(0.6 / Frame))
+            {
+                Assert.True(heading.Z > 0.98, $"0.6 s after the slide they still look {Math.Acos(heading.Z) * 180 / Math.PI:F0} degrees to the side.");
                 Assert.True(steps > 10, "They turned without a step.");
             }
         }
 
         Assert.Equal(expected, string.Join(" ", seen));
+        Assert.True(jerk < 0.8 || what == "runs, stops and is put elsewhere", $"The hips go by {jerk:F2} m/s faster or slower at once.");
+        Assert.True(off < 0.01, $"A sole is {off * 100:F1} cm off the ice.");
+        if (what == "runs, stops and is put elsewhere")
+        {
+            Assert.True(heading.Z < 0.8, $"They turn to where they slid at another place: {heading}.");
+            return;
+        }
+
         Assert.True(Math.Abs(what switch { "runs and turns round" => -heading.Z, "runs and turns aside" => heading.X, _ => heading.Z }) > 0.95, $"In the end they face {heading}.");
     }
 
@@ -329,10 +349,9 @@ public sealed class TravellerMovesTests
             var up = place / place.Length();
             var swims = Swim.Of(ground, place, velocity, body.Footing == Footing.Liquid);
             var level = swims.Through - (up * double3.Dot(swims.Through, up));
-            heading += (moves.Faces(up, heading, level) - heading) * (4 * Frame);
-            heading /= heading.Length();
+            var turning = moves.Turn(ref heading, up, moves.Faces(up, heading, level), null, Frame) / Frame;
             moves.Frame(
-                ground, new CreatureMotion(up, heading, double3.Dot(level, heading)), new FootPlace(place, body.GroundNormal, body.Footing == Footing.Ground), double3.Dot(velocity, up), isInAir, Frame,
+                ground, new CreatureMotion(up, heading, double3.Dot(level, heading), turning), new FootPlace(place, body.GroundNormal, body.Footing == Footing.Ground), double3.Dot(velocity, up), isInAir, Frame,
                 Slide.Of(body), swims);
             if (seen.Count == 0 || seen[^1] != moves.State)
             {
