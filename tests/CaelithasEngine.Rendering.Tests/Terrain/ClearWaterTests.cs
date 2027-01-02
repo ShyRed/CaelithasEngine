@@ -229,14 +229,15 @@ public sealed class ClearWaterTests : IDisposable
 
         Assert.Equal(before.Samples, Shoot(host, terrain, folder, "after", ClearWater.Bent).Samples);
 
-        // Milk 20 cm deep over a bed with plates above it, whose contact shadows and occlusion the View has: a centimetre down nothing of them shows, and the milk takes none for its
-        // own. Shallow, as the occlusion counts only for what is nearly as far away as the pixel it was made for.
+        // Milk over a floor 20 cm down with plates close above it, whose contact shadows and occlusion the View has: a centimetre down nothing of them shows, and the milk takes none for
+        // its own. So near, as the occlusion counts only for what is nearly as far away as the pixel it was made for; and a Mesh, as the milk's own bed is too deep to be drawn.
         terrain.Visible = false;
         renderer.RemoveView(view);
-        var pool = new BedSurface(Radius, Up, East, static (_, north) => north < -7 ? 0.5 : -0.2, new HeightRange(-0.2, 0.5), Milk);
+        var pool = new BedSurface(Radius, Up, East, static (_, north) => north < -7 ? 0.5 : -0.5, new HeightRange(-0.5, 0.5), Milk);
         var above = new GroundCamera(pool, high.Centre, Up, North) { EyeHeight = 14, Pitch = -1.5707 };
         renderer.AddView(above.Camera);
         terrain = renderer.AddTerrain(pool, high.Centre, options);
+        Plate(renderer, root, 0, 1, -0.2, isWhite: true, half: 6);
         foreach (var (east, north) in ((double, double)[])[(-4, 0), (0, 2), (4, 0), (0, -2)])
         {
             Plate(renderer, root, east, north, -0.05, isWhite: true);
@@ -258,7 +259,7 @@ public sealed class ClearWaterTests : IDisposable
             }
         }
 
-        Assert.True(off <= 1, $"Milk takes the occlusion or the contact shadows of its bed for its own: {off} of 255.");
+        Assert.True(off <= 1, $"Milk takes the occlusion or the contact shadows of what lies in it for its own: {off} of 255.");
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
@@ -331,11 +332,10 @@ public sealed class ClearWaterTests : IDisposable
         return (sum / (3.0 * a.Width * a.Height), most, where);
     }
 
-    // A level square of 2.4 m, its middle so many metres to the east and north of the place and so high.
-    private static MeshInstance Plate(Renderer renderer, FrameId root, double east, double north, double height, bool isWhite)
+    // A level square, of 2.4 m unless half says otherwise, its middle so many metres to the east and north of the place and so high.
+    private static MeshInstance Plate(Renderer renderer, FrameId root, double east, double north, double height, bool isWhite, float half = 1.2f)
     {
-        const float Half = 1.2f;
-        var (e, n, up) = (ToFloat(East) * Half, ToFloat(North) * Half, ToFloat(Up));
+        var (e, n, up) = (ToFloat(East) * half, ToFloat(North) * half, ToFloat(Up));
         var mesh = renderer.CreateMesh([new MeshVertex(-e - n, up), new MeshVertex(e - n, up), new MeshVertex(e + n, up), new MeshVertex(-e + n, up)], [0, 1, 2, 0, 2, 3]);
         var instance = renderer.AddMesh(mesh, new UniversePosition(root, (Unit((Up * Radius) + (East * east) + (North * north)) * (Radius + height))));
         instance.Albedo = isWhite ? new float3(0.8f, 0.8f, 0.8f) : new float3(0.05f, 0.05f, 0.05f);
