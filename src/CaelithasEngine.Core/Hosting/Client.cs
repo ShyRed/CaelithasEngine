@@ -38,7 +38,7 @@ public sealed partial class Client : IDisposable
     private AssetLibrary? _assets;
     private Authority? _authority;
     private bool _wasStepping;
-    private bool _assetsLookedUp;
+    private bool _servicesLookedUp;
     private long _start;
     private TimeSpan _lastTime;
     private int _state;
@@ -189,28 +189,38 @@ public sealed partial class Client : IDisposable
     {
         var step = _game.RunLog.Frame;
         step.Begin(FramesRun);
-        _game.Clock.BeginFrame();
-        if (!_assetsLookedUp)
+        var isFirst = !_servicesLookedUp;
+        if (isFirst)
         {
-            _assetsLookedUp = true;
+            _servicesLookedUp = true;
             _game.Services.TryGet(out _assets);
             _game.Services.TryGet(out _authority);
+        }
+
+        var steps = _game.Clock.Step > TimeSpan.Zero;
+        if (steps && !_wasStepping)
+        {
+            // Ticks count from the first step on, so that every recording shows the same ones. Before the clock moves, or the
+            // Authority thread could run a Tick for the step, then count anew and run it again.
+            _authority?.RestartFrom(_game.Clock.GetTimestamp());
+        }
+
+        _wasStepping = steps;
+        _game.Clock.BeginFrame();
+        if (isFirst)
+        {
             _start = _game.Clock.FrameStart;
         }
-
-        if (_game.Clock.Step > TimeSpan.Zero)
-        {
-            // A stepped clock moves only here: the Ticks it makes due run now, counted from the first step on, so that every
-            // recording shows the same ones.
-            step.Enter("Ticks");
-            _authority?.CatchUp(_game.Clock.FrameStart, isFirst: !_wasStepping);
-        }
-
-        _wasStepping = _game.Clock.Step > TimeSpan.Zero;
 
         var time = _game.Clock.GetElapsedTime(_start, _game.Clock.FrameStart);
         var delta = FramesRun == 0 ? TimeSpan.Zero : time - _lastTime;
         _lastTime = time;
+        if (steps)
+        {
+            // A stepped clock moves only in BeginFrame: the Ticks it made due run now.
+            step.Enter("Ticks");
+            _authority?.CatchUp(_game.Clock.FrameStart);
+        }
 
         step.Enter("Scripted Run");
         _game.ScriptedRun.Advance();

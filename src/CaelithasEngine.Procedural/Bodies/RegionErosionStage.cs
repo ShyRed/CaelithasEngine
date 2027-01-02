@@ -58,7 +58,7 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
 
     public override string Id => "region-erosion";
 
-    public override int Version => 4;
+    public override int Version => 5;
 
     protected override RegionErosionParameters Read(BodyInput body) => new(body.Recipe.Seed, HeightLimits.Of(body), ErosionStage.Low * HeightStage.ScaleOf(body), body.Recipe.Lakes.Evaporation);
 
@@ -189,6 +189,54 @@ internal sealed class RegionErosionStage : RegionStage<RegionErosionParameters>
                     flow[cell] = balance is null ? _drainage.Drained.Span[cell] : balance.Water[cell];
                 }
             });
+            FitToLargeRivers(receivers.Span, flow);
+        }
+
+        // Fine ground drains some land another way than the coarse map, which says what large rivers carry. So more may come to one than it has, and it would
+        // go on narrower. Then all rivers that come in there have so much less, each by the same share from its springs on: so they still add up.
+        private void FitToLargeRivers(ReadOnlySpan<int> receiver, float[] flow)
+        {
+            var waters = _coarse.BodyWaters;
+            var share = _context.Rent<double>(_grid.Count).Span;
+            var way = _context.Rent<int>(_grid.Count).Span;
+            share.Clear();
+            for (var cell = 0; cell < flow.Length; cell++)
+            {
+                if (receiver[cell] >= 0 && float.IsNaN(_held.Span[cell]))
+                {
+                    share[receiver[cell]] += float.IsNaN(_held.Span[receiver[cell]]) ? 0 : flow[cell];
+                }
+            }
+
+            for (var cell = 0; cell < flow.Length; cell++)
+            {
+                if (receiver[cell] < 0)
+                {
+                    var river = share[cell] > 0 ? waters.Held.IndexOf(_grid.BodyCell(cell)) : -1;
+                    share[cell] = river >= 0 && share[cell] > waters.LargeWater[river] ? waters.LargeWater[river] / share[cell] : 1;
+                }
+                else
+                {
+                    share[cell] = -1;
+                }
+            }
+
+            for (var start = 0; start < flow.Length; start++)
+            {
+                var (cell, steps) = (start, 0);
+                for (; share[cell] < 0; cell = receiver[cell])
+                {
+                    way[steps++] = cell;
+                }
+
+                var found = share[cell];
+                while (steps > 0)
+                {
+                    cell = way[--steps];
+                    share[cell] = found;
+                    flow[cell] = (float)(flow[cell] * found);
+                }
+            }
         }
 
         private Memory<long> LossesOf(OpenWater water)

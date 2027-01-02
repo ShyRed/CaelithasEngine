@@ -165,6 +165,25 @@ public sealed class LongBodyTests : IDisposable
         Assert.True(double3.Dot(body.Heading, double3.Normalize(new double3(-1, 0, -1))) > 0.99, $"It faces {body.Heading}.");
     }
 
+    // Nose first in a dead end, too narrow for it to turn round, and told to go back out: without a will it stays there until somebody backs it, with one it steps back by itself until it can turn, and goes.
+    [Theory]
+    [InlineData("horse", 0.7f)]
+    [InlineData("horse", 0)]
+    [InlineData("cart", 0.7f)]
+    public void InADeadEnd_ToldToTurnRound_StepsBackByItsWill(string kind, float will)
+    {
+        using var scene = Hall();
+        foreach (var (at, size) in ((Vector3, Vector3)[])[(new(-1.3f, 1, 0), new(0.5f, 1, 2)), (new(1.3f, 1, 0), new(0.5f, 1, 2)), (new(0, 1, 2.5f), new(3, 1, 0.5f))])
+        {
+            scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(at, Quaternion.Identity, size)]), At(default));
+        }
+
+        var body = scene.AddLongBody(At(new double3(0, 0, 0.3)), North, Of(kind) with { Will = will });
+        body.Input = new LongBodyInput { Way = North * -1, Speed = 1.5f };
+        Run(scene, 25);
+        Assert.Equal(will > 0, body.Position.Offset.Z < -6);
+    }
+
     // Over the crest between two slopes and through the hollow between two, straight and slantwise: the ground under its fore end is up to 0.6 m above or below that under its middle, more than it steps over. Both ends stay on
     // it, and it neither stops nor hops there.
     [Theory]
@@ -387,6 +406,16 @@ public sealed class LongBodyTests : IDisposable
         Post(scene, new double3(10, 0, 1));
         Assert.False(scene.HasRoom(At(new double3(10, 0, 0)), North));
         Assert.True(scene.HasRoom(At(new double3(10, 0, 0)), new double3(1, 0, 0)));
+
+        // Somebody gets off where the post is: they stand beside it. With a wall on the one side they come down on the other, and where all is full nowhere.
+        var (post, sits) = (At(new double3(10, 0, 1)), At(new double3(10, 1.5, 0)));
+        Assert.Null(scene.RoomNear(post, sits, 0));
+        var beside = scene.RoomNear(post, sits, 1.25)!.Value.Offset;
+        Assert.InRange(double3.Distance(beside, post.Offset), 0.4, 0.8);
+        scene.AddStatic(wall, At(new double3(20, 0, 0)));
+        Assert.True(scene.RoomNear(At(new double3(20.1, 0, 0)), At(new double3(19, 1.5, 0)), 1.25)!.Value.Offset.X < 19.55);
+        scene.AddStatic(new PhysicsDescription(0, default, boxes: [new BoxCollider(new Vector3(0, 2, 0), Quaternion.Identity, new Vector3(3, 2, 3))]), At(new double3(30, 0, 0)));
+        Assert.Null(scene.RoomNear(At(new double3(30, 0, 0)), At(new double3(30, 5, 0)), 1.25));
         Assert.True(scene.Remove(horse));
         Assert.False(scene.Remove(horse));
         Assert.Empty(scene.LongBodies.ToArray());

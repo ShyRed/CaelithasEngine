@@ -84,6 +84,9 @@ public sealed partial class SwingingChains
     private readonly Quaternion[] _turns;
     private readonly Quaternion[] _restTurns;
 
+    // The same as they hang on what has tilted (ChainJoint.Hangs); the very same array if none does.
+    private readonly Quaternion[] _hung;
+
     // How each bone was turned when it was drawn last. A pose that still has it so was posed by nobody since.
     private readonly Quaternion[] _drawn;
 
@@ -187,6 +190,7 @@ public sealed partial class SwingingChains
         _points = new Point[_links.Length];
         (_lineOf, _holds) = ([.. lineOf], new Hold[_lines.Length]);
         (_turns, _restTurns, _drawn) = (new Quaternion[bones.Length], new Quaternion[bones.Length], new Quaternion[bones.Length]);
+        _hung = _lines.Any(static line => line.Hangs) ? new Quaternion[bones.Length] : _turns;
         var most = _lines.Length == 0 ? 0 : _lines.Max(static line => line.Count);
         (_ways, _shares, _pulls) = (new Vector3[most], new float[most], new float[most]);
         _noise = NoiseKey.From(seed.Derive("swinging chains"));
@@ -316,7 +320,7 @@ public sealed partial class SwingingChains
             }
 
             var on = bones[links[first].Bone].Parent;
-            lines.Add(new Line { First = first, Count = count, On = on, Root = bones[links[first].Bone].Position - bones[on].Position, Span = span, HasPullBack = hasPullBack });
+            lines.Add(new Line { First = first, Count = count, On = on, Root = bones[links[first].Bone].Position - bones[on].Position, Span = span, HasPullBack = hasPullBack, Hangs = links.Skip(first).Any(static link => link.Joint.Hangs > 0) });
         }
 
         ChainShape Fitting(ChainShape shape)
@@ -329,9 +333,9 @@ public sealed partial class SwingingChains
         static ChainJoint Checked(ChainJoint joint, string bone)
         {
             var isRight = joint.PullBack is >= 0 and <= ChainJoint.MaxPullBack && joint.Drag >= 0 && float.IsFinite(joint.Weight) && joint.Mass > 0 && float.IsFinite(joint.Mass)
-                && joint.Air >= 0 && float.IsFinite(joint.Air) && joint.Flutter >= 0 && float.IsFinite(joint.Flutter) && joint.Radius >= 0 && float.IsFinite(joint.Radius);
+                && joint.Air >= 0 && float.IsFinite(joint.Air) && joint.Flutter >= 0 && float.IsFinite(joint.Flutter) && joint.Radius >= 0 && float.IsFinite(joint.Radius) && joint.Hangs is >= 0 and <= 1;
             return isRight ? joint : throw new ArgumentException(
-                $"'{bone}' has {joint}. Its mass is above 0, its pull back from 0 to {ChainJoint.MaxPullBack}, and nothing but its weight is below 0.", nameof(plan));
+                $"'{bone}' has {joint}. Its mass is above 0, its pull back from 0 to {ChainJoint.MaxPullBack}, it hangs by 0 to 1, and nothing but its weight is below 0.", nameof(plan));
         }
     }
 
@@ -427,12 +431,22 @@ public sealed partial class SwingingChains
                 KeepHolds(pose, seconds);
             }
 
+            if (_hung != _turns)
+            {
+                KeepHanging(pose.Writable, Single(pose.Axes), fall);
+            }
+
             return;
         }
 
         var bones = pose.Writable;
         TakeTurns(bones);
         var axes = Single(pose.Axes);
+        if (_hung != _turns)
+        {
+            Level(bones, axes, fall);
+        }
+
         var moved = Single(pose.Origin - _origin);
         var isJump = Hang(bones, axes, moved);
         Place(bones, pose.Origin, axes, moved, isNew: isJump || !_hasPose);
@@ -492,6 +506,53 @@ public sealed partial class SwingingChains
             if (bones[bone].Rotation != _drawn[bone])
             {
                 _turns[bone] = Quaternion.Conjugate(bones[_skeleton.Bones[bone].Parent].Rotation) * bones[bone].Rotation;
+            }
+        }
+    }
+
+    // How each chain's bones are turned in the pose once they hang downwards on what has tilted, by as much as each of them does.
+    [HotPath]
+    private void Level(ReadOnlySpan<BoneTransform> bones, Quaternion axes, Vector3 pull)
+    {
+        var size = pull.Length();
+        var down = size > 1e-4f ? Vector3.Transform(pull / size, Quaternion.Conjugate(axes)) : default;
+        foreach (ref readonly var line in _lines.AsSpan())
+        {
+            // At rest down is down, for a body at rest stands.
+            var on = bones[line.On].Rotation;
+            var tilt = size > 1e-4f ? Between(Vector3.Transform(-Vector3.UnitY, on), down) : Quaternion.Identity;
+            var (stiff, above) = (on, on);
+            foreach (ref readonly var link in _links.AsSpan(line.First, line.Count))
+            {
+                stiff *= _turns[link.Bone];
+                var hangs = link.Joint.Hangs > 0 ? Quaternion.Normalize(Quaternion.Slerp(Quaternion.Identity, tilt, link.Joint.Hangs) * stiff) : stiff;
+                _hung[link.Bone] = Quaternion.Normalize(Quaternion.Conjugate(above) * hangs);
+                above = hangs;
+            }
+        }
+    }
+
+    // A body too small on the screen to swing: its hair hangs all the same, or a far horse that grazes would have its mane stand off its neck.
+    [HotPath]
+    private void KeepHanging(Span<BoneTransform> bones, Quaternion axes, Vector3 pull)
+    {
+        TakeTurns(bones);
+        Level(bones, axes, pull);
+        foreach (ref readonly var line in _lines.AsSpan())
+        {
+            if (!line.Hangs)
+            {
+                continue;
+            }
+
+            var on = bones[line.On];
+            var (place, turn) = (on.Position + Vector3.Transform(line.Root, on.Rotation), on.Rotation);
+            foreach (ref readonly var link in _links.AsSpan(line.First, line.Count))
+            {
+                turn = Quaternion.Normalize(turn * _hung[link.Bone]);
+                bones[link.Bone] = new BoneTransform(place, turn);
+                _drawn[link.Bone] = turn;
+                place += Vector3.Transform(link.Rest, turn);
             }
         }
     }
@@ -569,7 +630,7 @@ public sealed partial class SwingingChains
         var (turn, offset) = (Quaternion.Identity, Vector3.Zero);
         for (var i = line.First; i < line.First + line.Count; i++)
         {
-            turn *= _turns[_links[i].Bone];
+            turn *= _hung[_links[i].Bone];
             offset += Vector3.Transform(_links[i].Rest, turn);
             _points[i].Aim = offset;
         }
@@ -620,7 +681,7 @@ public sealed partial class SwingingChains
         }
 
         (_pull, _wind) = (pull, wind);
-        _turns.CopyTo(_restTurns, 0);
+        _hung.CopyTo(_restTurns, 0);
         foreach (ref readonly var line in _lines.AsSpan())
         {
             if (line.HasPullBack)
@@ -694,7 +755,7 @@ public sealed partial class SwingingChains
 
         foreach (ref readonly var link in _links.AsSpan())
         {
-            isSame &= _turns[link.Bone] == _restTurns[link.Bone];
+            isSame &= _hung[link.Bone] == _restTurns[link.Bone];
         }
 
         foreach (ref readonly var shape in _shapes.AsSpan())
@@ -1087,13 +1148,13 @@ public sealed partial class SwingingChains
             ref readonly var link = ref _links[i];
             var way = Vector3.Transform(_ways[i - line.First], toBody);
             var length = way.Length();
-            turn *= _turns[link.Bone];
+            turn *= _hung[link.Bone];
             var aim = Vector3.Transform(link.Rest, turn) / link.Length;
             turn = Quaternion.Normalize((length > 1e-6f ? Between(aim, way / length) : Quaternion.Identity) * turn);
             var drawn = turn;
             if (shown < 1 && !isHeld)
             {
-                posed = Quaternion.Normalize(posed * _turns[link.Bone]);
+                posed = Quaternion.Normalize(posed * _hung[link.Bone]);
                 drawn = shown > 0 ? Quaternion.Slerp(posed, turn, shown) : posed;
             }
 
@@ -1132,6 +1193,9 @@ public sealed partial class SwingingChains
         public Vector3 Root;
         public float Span;
         public bool HasPullBack;
+
+        // Whether one of its joints hangs on what tilts.
+        public bool Hangs;
 
         // Where it hangs and how that is turned: now, and a Frame ago.
         public Vector3 Place;

@@ -15,7 +15,7 @@ public sealed class StoneBuildingGeneratorTests
     [Fact]
     public void Ruin_FixedSeed_CollidersArePinnedAndMeshesArePure()
     {
-        GoldenTest.Check(new StoneBuildingGenerator(), Ruined(StoneBuildings.Watchtower(Seed.From(7))), version: 1, "771dcfa056fbcec23c80437fe1966e75", (building, golden) =>
+        GoldenTest.Check(new StoneBuildingGenerator(), Ruined(StoneBuildings.Watchtower(Seed.From(7))), version: 2, "50d39c4ca21e7461f21bb2861c522130", (building, golden) =>
         {
             foreach (var panel in building.Panels)
             {
@@ -142,27 +142,34 @@ public sealed class StoneBuildingGeneratorTests
         Assert.Contains(grown.Panels, p => p.Mesh.Levels[0].Submeshes.ToArray().Any(s => s.Material == StoneBuildingSlots.Turf));
     }
 
-    // A wall that has come down to an opening's height leaves it open: no lime, sod or stone lies across a door or a window,
-    // whichever Seed broke it.
+    // A wall that has come down over or beside an opening leaves it open, whichever Seed broke it and however much of it still lies
+    // there: no lime, sod or stone lies across a door or a window, and a person walks in and out through every door.
     [Theory]
-    [InlineData("tower", 1.4f)]
-    [InlineData("cottage", 0.6f)]
-    [InlineData("cottage", 1.4f)]
-    public void Ruin_LeavesOpeningsOpen(string kind, float left)
+    [InlineData("tower", 4, 1.4f, 1, 1)]
+    [InlineData("tower", 4, 1.4f, 0.3f, 2)]
+    [InlineData("tower", 4, 1.4f, 0.3f, 3)]
+    [InlineData("cottage", 4, 0.6f, 1, 1)]
+    [InlineData("cottage", 4, 0.6f, 0.3f, 2)]
+    [InlineData("cottage", 4, 0.6f, 0.3f, 3)]
+    [InlineData("cottage", 4, 1.4f, 1, 1)]
+    [InlineData("cottage", 4, 1.4f, 0.3f, 2)]
+    [InlineData("cottage", 4, 1.4f, 0.3f, 3)]
+    [InlineData("tower", 6, 0, 0.5f, 1)]
+    [InlineData("cottage", 6.5f, 0, 1, 1)]
+    public void Ruin_LeavesOpeningsOpen(string kind, float along, float left, float rubble, ulong seed)
     {
-        for (var seed = 1ul; seed <= 3; seed++)
+        var whole = kind == "tower" ? StoneBuildings.Watchtower(Seed.From(seed)) : StoneBuildings.Cottage(Seed.From(seed));
+        var recipe = whole with { Ruin = new StoneRuin([new StoneBreach(0, along, 9, left)]) { Rubble = rubble }, Growth = new StoneGrowth(Turf: 1) };
+        var building = Generate(recipe);
+        foreach (var opening in recipe.Openings.Where(o => o.Depth == 0 && o.Height > 0.5f))
         {
-            var whole = kind == "tower" ? StoneBuildings.Watchtower(Seed.From(seed)) : StoneBuildings.Cottage(Seed.From(seed));
-            var recipe = whole with { Ruin = new StoneRuin([new StoneBreach(0, 4, 9, left)]) { Rubble = 0 }, Growth = new StoneGrowth(Turf: 1) };
-            var building = Generate(recipe);
-            foreach (var opening in recipe.Openings.Where(o => o.Depth == 0 && o.Height > 0.5f))
-            {
-                var middle = Outside(recipe, opening.Wall, opening.Along, recipe.Thickness * 0.4f);
-                Assert.DoesNotContain(
-                    (uint[])[StoneBuildingSlots.Stone, StoneBuildingSlots.Core, StoneBuildingSlots.Turf],
-                    slot => Triangles(building, slot).Any(t => Over(t, middle) && Math.Min(t.A.Y, Math.Min(t.B.Y, t.C.Y)) > opening.Sill + 0.15f && Math.Max(t.A.Y, Math.Max(t.B.Y, t.C.Y)) < opening.Sill + opening.Height - 0.12f));
-            }
+            var middle = Outside(recipe, opening.Wall, opening.Along, recipe.Thickness * 0.4f);
+            Assert.DoesNotContain(
+                (uint[])[StoneBuildingSlots.Stone, StoneBuildingSlots.Core, StoneBuildingSlots.Turf],
+                slot => Triangles(building, slot).Any(t => Over(t, middle) && Math.Min(t.A.Y, Math.Min(t.B.Y, t.C.Y)) > opening.Sill + 0.15f && Math.Max(t.A.Y, Math.Max(t.B.Y, t.C.Y)) < opening.Sill + opening.Height - 0.12f));
         }
+
+        Assert.All(recipe.Openings.Where(o => o.Depth == 0 && o.Sill == 0), door => Assert.Null(DoorwayWalk.Blocked(recipe, building, door)));
     }
 
     // The ends of what a Recipe may ask for, dry and in the shape of an L among them: every mesh keeps its budgets, its unit

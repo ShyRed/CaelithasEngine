@@ -27,7 +27,7 @@ public readonly record struct StoneRuin(ImmutableArray<StoneBreach> Breaches) : 
     /// <summary>How much the tops have lost everywhere, in metres at the most, 0 to 3; it differs from place to place.</summary>
     public float Wear { get; init; } = 0.8f;
 
-    /// <summary>The share of what fell that still lies there, 0 to 1. Most ruins were robbed of their stone.</summary>
+    /// <summary>The share of what fell that still lies there, 0 to 1. Most ruins were robbed of their stone. None lies in the way through a doorway that still stands.</summary>
     public float Rubble { get; init; } = 0.15f;
 
     /// <summary>The share of the joints the rain has washed out, 0 to 1.</summary>

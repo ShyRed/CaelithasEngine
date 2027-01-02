@@ -417,7 +417,7 @@ internal sealed unsafe class GpuScatter : IDisposable
                 Counts = _deviceCounts.Address + (ulong)(placement.Region * CountWords * sizeof(uint)),
                 Probe = layer.Probing ? EnsureProbe(placement) : _gpu.Scratch,
                 Rows = device.Address + (ulong)rowsAt,
-                Base = BaseOf(input.East, input.Up),
+                Base = Base(input),
             };
             offset = pointsAt + Align16(input.Points.Length * 3L * sizeof(float));
             table.vkCmdFillBuffer.Invoke(commands, _deviceCounts.Handle, (Brutal.ByteSize64)(placement.Region * CountWords * sizeof(uint)), (Brutal.ByteSize64)(CountWords * sizeof(uint)), 0);
@@ -595,37 +595,10 @@ internal sealed unsafe class GpuScatter : IDisposable
         Align16(input.Words.Length * sizeof(uint)) + Align16(input.Variants * sizeof(uint)) + Align16(input.Heights.Length * sizeof(float))
         + Align16(input.Points.Length * 3L * sizeof(float));
 
-    // The turn from a mesh's axes into the body's: x east, y up, z east × up, as a unit quaternion (x, y, z, w).
-    internal static float4 BaseOf(double3 east, double3 up)
+    private static float4 Base(ScatterGpuInput input)
     {
-        var z = double3.Cross(east, up);
-        double m00 = east.X, m10 = east.Y, m20 = east.Z;
-        double m01 = up.X, m11 = up.Y, m21 = up.Z;
-        double m02 = z.X, m12 = z.Y, m22 = z.Z;
-        var trace = m00 + m11 + m22;
-        double4 q;
-        if (trace > 0)
-        {
-            var s = Math.Sqrt(trace + 1) * 2;
-            q = new double4((m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4);
-        }
-        else if (m00 > m11 && m00 > m22)
-        {
-            var s = Math.Sqrt(1 + m00 - m11 - m22) * 2;
-            q = new double4(s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s);
-        }
-        else if (m11 > m22)
-        {
-            var s = Math.Sqrt(1 + m11 - m00 - m22) * 2;
-            q = new double4((m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s);
-        }
-        else
-        {
-            var s = Math.Sqrt(1 + m22 - m00 - m11) * 2;
-            q = new double4((m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s);
-        }
-
-        return new float4((float)q.X, (float)q.Y, (float)q.Z, (float)q.W);
+        var stand = ScatterChunk.StandOf(input.East, input.Up);
+        return new float4((float)stand.X, (float)stand.Y, (float)stand.Z, (float)stand.W);
     }
 
     private static long Align16(long bytes) => (bytes + 15) & ~15L;

@@ -5,7 +5,8 @@ namespace CaelithasEngine.Procedural.Scatter;
 
 /// <summary>
 /// One placed instance, 16 bytes as the renderer uploads it: its point from its <see cref="ScatterChunk"/>'s
-/// origin, its variant, its turn about the chunk's up axis and its uniform scale.
+/// origin, its variant, its turn about its axis and its uniform scale. How it stands as a whole is
+/// <see cref="ScatterChunk.TurnOf"/>.
 /// </summary>
 /// <remarks>
 /// <see cref="Packed"/> holds the variant in bits 0 to 5, the turn in 1,024 steps in bits 6 to 15, and the scale as a
@@ -31,7 +32,7 @@ public readonly struct ScatterInstance
     /// <summary>Which of the layer's <see cref="ScatterLayer.Weights"/> it is, such as a species.</summary>
     public int Variant => (int)(Packed & 0x3F);
 
-    /// <summary>Its turn about <see cref="ScatterChunk.Up"/>, from <see cref="ScatterChunk.East"/> towards north, as a
+    /// <summary>Its turn about <see cref="ScatterChunk.Up"/>, or the axis it leans to, from <see cref="ScatterChunk.East"/> towards north, as a
     /// fraction of a full turn in [0, 1).</summary>
     public float Turn => ((Packed >> 6) & 0x3FF) * (1f / 1024);
 

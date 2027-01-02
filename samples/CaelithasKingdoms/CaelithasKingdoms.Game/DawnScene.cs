@@ -6,12 +6,14 @@ using CaelithasEngine.Core.Assets;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
 using CaelithasEngine.Core.Settings;
+using CaelithasEngine.Gameplay.Movement;
+using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Climate;
 using CaelithasEngine.Procedural.Effects;
-using CaelithasEngine.Procedural.Wood;
 using CaelithasEngine.Procedural.Lookouts;
 using CaelithasEngine.Procedural.Weather;
+using CaelithasEngine.Procedural.Wood;
 using CaelithasEngine.Rendering;
 using CaelithasEngine.Rendering.Atmospheres;
 using CaelithasEngine.Rendering.Bodies;
@@ -51,6 +53,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private const double ModelSink = 0.1;
 
     private const double Degree = Math.PI / 180;
+    private const string Soil = "terrain/brown-mud/brown_mud";
+    private const string StonyGrass = "terrain/aerial-grass-rock/aerial_grass_rock";
+    private const string Rock = "terrain/rock-face/rock_face";
 
     // The morning's exposure in Anime: the Landscape's, but held near the open light's while a cloud's shadow darkens the
     // land, as Anime's tone curve has almost no shoulder and would show the sunlit clouds as flat white.
@@ -84,6 +89,13 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // How far the eyes come down as the player sits on the bench, in metres: as far as their hips.
     private const double SitsLower = 0.5;
+
+    // How much farther behind a rider the camera stands than behind somebody on foot: 5 m for 3.5.
+    private const double FartherOnHorse = 1.5;
+
+    // How far round to the right it stands there, in degrees. Straight behind, by the maintainer's choice: to a side one sees more of the horse, but steers worse. A run that looks for faults asks for an angle (--behind 3.5:18).
+    private const double RoundOnHorse = 0;
+
     private const long Minute = 60_000_000;
 
     // The sun at the home, as an Atmosphere has it unless set.
@@ -122,7 +134,11 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private WalkMark _athome;
     private Trip? _trip;
     private TerrainOptions? _groundOptions;
-    private TerrainMaterial? _groundMaterial;
+
+    // The ground's material as High has it, and as Low does (GroundOf).
+    private TerrainMaterial? _fullGround;
+    private TerrainMaterial? _evenGround;
+    private bool _groundComes;
     private DirectionalLight _menuLight;
     private Wind _menuWind;
     private Wind _wind;
@@ -163,6 +179,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     private HomeGuard? _guardPlace;
     private TowerGuard? _guard;
     private BenchSeat? _bench;
+    private SaddledHorse? _saddled;
+    private SaddleSeat? _saddle;
+    private FlatMap? _map;
 
     // Whether the player is to use what is near in their next step, without the key.
     private bool _uses;
@@ -232,6 +251,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // How far behind the player a Scripted Run looks from, in metres (--behind): it has the player's eyes unless it asks, whatever the settings say.
     public double? RunBehind { get; set; }
 
+    // And how far round to the right behind a horse, in degrees, in place of what one has who plays.
+    public double? RunRound { get; set; }
+
     // A horse that goes by itself, in a run that asked for one (--ride); else null.
     public HorseRide? Ride { get; set; }
 
@@ -239,6 +261,50 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     // What people's clothes, and a horse's tack, are made of.
     public PersonClothes Clothes => _clothes;
+
+    // The horse that waits saddled by the tower, and can be ridden: there while somebody plays, and in a run that asks for it (--ride). Null without a tower.
+    public SaddledHorse? Saddled => _saddled;
+
+    // Puts it there. Once; then it is the same.
+    public SaddledHorse? Saddle()
+    {
+        if (_saddled is null && _world is { } world && _towerPlace is { } tower)
+        {
+            // Beside the door towards the fallen corner, its side to whoever comes from the start: off the way in, and clear of guard, bench and fire.
+            var (site, ground) = (tower.Site, world.Ground);
+            var at = site.Origin + (site.X * -5.2) - (site.Z * 7.5);
+            at *= 1 / at.Length();
+            _saddled = new SaddledHorse(_game, Horses.Ridden, _clothes, at * (ground.Radius + ground.Sample(at).Height), site.X);
+            _saddle = new SaddleSeat(_saddled, _player, ground);
+        }
+
+        return _saddled;
+    }
+
+    // Where the player is: on the saddle, on the bench, on their feet, or null on the way.
+    public string? SitsOn => _player.IsRiding ? "saddle" : _bench is { IsSitting: true } ? "bench" : _saddle is { IsBusy: true } || _bench is { IsBusy: true } ? null : "feet";
+
+    // A step from the horse's left side, on the map around the start.
+    public double2? BesideHorse
+    {
+        get
+        {
+            if (_saddled is not { } horse || _world is not { } world)
+            {
+                return null;
+            }
+
+            _map ??= new FlatMap(world.Point, world.Ground.Radius);
+            var beside = horse.Place + (double3.Cross(horse.Place / horse.Place.Length(), horse.Heading) * 1.3);
+            return _map.PlaceAt(beside / beside.Length());
+        }
+    }
+
+    // Puts the horse where a run's ride begins.
+    public void BeginRide() => Ride!.Begin(_saddled!, _world!.Point, _world.Ground);
+
+    // Where a tour sends the player on foot, on the map around the start; null for where they want.
+    public double2? WalksTo { get; set; }
 
     // The home's horses, for all that show one. Made when somebody first wants them.
     public HomeHorses Horses => _horses ??= new HomeHorses(_game);
@@ -439,17 +505,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var scale = Math.Max(1, renderer.OutputExtent.Y) / 2.0 / Math.Tan(FieldOfView / 2);
         var pixelError = Math.Min(8, scale / 60);
         var options = new TerrainOptions { PoolSlots = 2048, PixelError = pixelError, HighReach = 2, CanChange = SwingSeconds is not null, ChangeSeconds = SwingSeconds ?? 2 };
-        var material = new TerrainMaterial
-        {
-            Shore = Layer("terrain/brown-mud/brown_mud"),
-            Flat = Layer("terrain/aerial-grass-rock/aerial_grass_rock"),
-            Steep = Layer("terrain/rock-face/rock_face"),
-
-            // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
-            // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
-            Sward = Meadow,
-        };
-        (_groundOptions, _groundMaterial) = (options, material);
+        (_groundOptions, _fullGround, _evenGround) = (options, null, null);
+        var material = GroundOf(QualityLevel.Of(DrawnGraphics));
 
         // At home nothing of the other worlds is drawn: from there the moon is a disc in the sky.
         _game.BodyDrawing.IsOn = IsOnBody;
@@ -491,6 +548,10 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             // Their body goes on standing before the bench while they sit: it holds the place they get up to, however near the fire lies.
             _bench = new BenchSeat(_towerPlace.Bench, world.Ground, (at, _) => _player.HasRoom(at) || (at - _player.Feet.Position).Length() < 0.2);
             _guard = _guardPlace is { } place ? new TowerGuard(_game, _clothes, _body, place, world.Ground) : null;
+            if (!_game.ScriptedRun.IsActive)
+            {
+                Saddle();
+            }
         }
 
         if (!IsOnBody)
@@ -697,6 +758,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         // Under a Screen too: the ground goes on changing there, and the eye must stay over it.
         FollowGround();
+        ChangeGround();
         if (playing && !_game.ScriptedRun.IsActive)
         {
             // Never in a run: it would take the mouse of whoever works at the machine. A Screen and Alt+Tab let go of it by themselves.
@@ -747,7 +809,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         if (!ReferenceEquals(_dustOf, _away))
         {
             _dustOf = _away;
-            Effects.Arrive(_away, _away is { } there && _groundMaterial is { } home ? WorldGrounds.Of(there.Kind, home) : null);
+            Effects.Arrive(_away, _away is { } there && _groundOptions is not null ? WorldGrounds.Of(there.Kind, GroundOf(QualityLevel.Of(DrawnGraphics))) : null);
         }
 
         if (Effects.IsShowing)
@@ -808,12 +870,84 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 renderer, _game.Assets.Cache, _game.Generation, _placedOn!, centre, ForestRecipe.Sample, quality, FieldOfView, _game.Time,
                 _game.Logging.CreateLogger("CaelithasKingdoms.Forest"), _wallPlace is null || _towerPlace is null ? [] : [.. _wallPlace.Strips, .. _towerPlace.Strips, .. _guardPlace?.Strips ?? []]);
             PlacedQuality = quality;
-            if (_terrain is { Material: { } material } terrain)
+            // The far forest starts where this Quality's trees end.
+            _terrain?.Material = GroundOf(quality) with { FarField = FarField(quality) };
+        }
+    }
+
+    // The ground with its layers. A Quality without hexagons takes the even copies, whose repeat draws no grid (assets/cook.settings.json); mud's relief
+    // draws none. Each is loaded with the first Quality that asks. Until it is there in full the ground wears what it wore (ChangeGround), as ground
+    // without its textures is one plain colour.
+    private TerrainMaterial GroundOf(in QualityLevel quality)
+    {
+        var (wanted, other) = quality.HexTiling ? (_fullGround ??= Layered(isEven: false), _evenGround) : (_evenGround ??= Layered(isEven: true), _fullGround);
+        _groundComes = other is not null && !IsThere(wanted);
+        return _groundComes ? other! : wanted;
+
+        TerrainMaterial Layered(bool isEven) => new()
+        {
+            Shore = Layer(Soil, isEven),
+            Flat = Layer(StonyGrass, isEven, hasEvenRelief: isEven),
+            Steep = Layer(Rock, isEven, hasEvenRelief: isEven),
+
+            // The meadow grass's colour seen from far, the Grass Field's meadow kind (grass.slang's KindColors): the
+            // ground under and past the blades, and to the horizon past the Grass Fields (N6c).
+            Sward = Meadow,
+        };
+    }
+
+    // After a change of Quality while playing: the ground takes its new layers once they are there. Nothing that is drawn asks for them until then.
+    private void ChangeGround()
+    {
+        if (!_groundComes)
+        {
+            return;
+        }
+
+        var quality = QualityLevel.Of(DrawnGraphics);
+        var coming = quality.HexTiling ? _fullGround! : _evenGround!;
+        foreach (var layer in (ReadOnlySpan<TerrainLayer>)[coming.Shore, coming.Flat, coming.Steep])
+        {
+            Want(layer.Colour);
+            Want(layer.Normal);
+        }
+
+        if (!IsThere(coming))
+        {
+            return;
+        }
+
+        if (IsAtHome)
+        {
+            _terrain?.Material = GroundOf(quality) with { FarField = FarField(quality) };
+        }
+        else if (_away is { } away && Terrain is { } ground)
+        {
+            ground.Material = MaterialOf(away, quality);
+        }
+
+        _groundComes = false;
+
+        void Want(Handle<Texture> texture)
+        {
+            if (texture.IsReady)
             {
-                // The far forest starts where this Quality's trees end.
-                terrain.Material = material with { FarField = FarField(quality) };
+                _game.Rendering.Streaming.Want(texture.Value, float.MaxValue);
             }
         }
+    }
+
+    private static bool IsThere(TerrainMaterial material)
+    {
+        foreach (var layer in (ReadOnlySpan<TerrainLayer>)[material.Shore, material.Flat, material.Steep])
+        {
+            if (!Settled(layer.Colour) || !Settled(layer.Normal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // Another world's ground. Nothing grows there that would hide its textures' repeat, so they are read through hexagons where the Quality
@@ -835,7 +969,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         _grounds!.Want(world.Body.Recipe, world.Kind, fine: quality.HexTiling);
-        return _groundMaterial! with { Classes = _patterns!.On(_grounds.On(WorldGrounds.Of(world.Kind, _groundMaterial!))), FarField = far, HexTiled = true };
+        var ground = GroundOf(quality);
+        return ground with { Classes = _patterns!.On(_grounds.On(WorldGrounds.Of(world.Kind, ground))), FarField = far, HexTiled = true };
     }
 
     // Another world's stones (WorldStones). The same list while neither world nor Quality changes, as another is placed anew.
@@ -1517,16 +1652,42 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         }
 
         var move = input.Value(KingdomsActions.Move);
-        var goes = Bench?.Frame(_player.Feet.Position, _figure.Heading, input.Pressed(KingdomsActions.Interact) || _uses, (move.X * move.X) + (move.Y * move.Y) > 0.04, seconds);
+        var (uses, wants) = (input.Pressed(KingdomsActions.Interact) || _uses, (move.X * move.X) + (move.Y * move.Y) > 0.04);
         _uses = false;
-        if (IsAtHome)
+        var saddle = IsAtHome ? _saddle : null;
+        if (saddle is not null)
         {
-            Ride?.Steer(_player, _world!.Point, _world.Ground);
+            _saddled!.Prepare(_player, _world!.Ground);
+            saddle.HasOneHand = _figure.HoldsTorch;
         }
 
+        var word = saddle is null ? default : Ride?.Word(_saddled!) ?? default;
+        if (_player.IsRiding && saddle is not null)
+        {
+            if (WalkOnHorse(saddle, input, move, uses, word, seconds))
+            {
+                return true;
+            }
+
+            saddle.LetGo();
+            _player.Follow(walker);
+            return true;
+        }
+
+        var goes = Bench?.Frame(_player.Feet.Position, _figure.Heading, uses, wants, seconds);
+        goes ??= saddle?.Frame(_player.Feet.Position, _figure.Heading, uses, wants, seconds);
+        if (_player.IsRiding && saddle is not null)
+        {
+            // They are up, and their own body is out of the scene from now on.
+            return WalkOnHorse(saddle, input, move, uses: false, word, seconds);
+        }
+
+        saddle?.Wait(word);
+        goes ??= WayToWalk();
+        var carries = saddle is { Share: > 0 } ? saddle.Carries(_player.Feet.Position) : walker.Direction * (-SitsLower * (Bench?.Share ?? 0));
         _player.Frame(
             walker, move, input.Held(KingdomsActions.Sprint), input.Pressed(KingdomsActions.Jump),
-            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds, goes, SitsLower * (Bench?.Share ?? 0));
+            input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look), TurnDegrees * Degree * seconds, Look, BehindMetres, seconds, goes, carries);
         (_velocity, _turn, _ground) = (_player.Velocity, default, walker.StandHeight);
         if (_player.Stepped > 0)
         {
@@ -1535,6 +1696,49 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
         UpdateMist(seconds);
         return true;
+    }
+
+    // A Frame on the saddled horse. word: what a run tells it, no speed for what the keys say. False once they don't ride any more, as somebody put the player elsewhere.
+    private bool WalkOnHorse(SaddleSeat saddle, PlayerInput input, float2 move, bool uses, LongBodyInput word, double seconds)
+    {
+        var walker = _walker!;
+        // On its way back the view isn't to be held up.
+        var (mouse, look) = saddle.Sight.ComesBack ? (default, default) : (input.Value(KingdomsActions.MouseLook), input.Value(KingdomsActions.Look));
+        if (!_player.LookFromMount(walker, mouse, look, TurnDegrees * Degree * seconds, Look, seconds))
+        {
+            return false;
+        }
+
+        // Ahead and aside is where to. Back is slower, and together with ahead the two keys are nothing: it goes on then.
+        var (stick, slower) = (input.Value(KingdomsActions.Gait), input.Held(KingdomsActions.Slower));
+        var tilt = Math.Sqrt((stick.X * stick.X) + (stick.Y * stick.Y));
+        var way = _player.WayOf(tilt > 0.1 ? stick : new float2(move.X, slower && move.Y == 0 ? 1 : Math.Max(move.Y, 0)), saddle.Sight, input.Held(KingdomsActions.LookFreely));
+        var pace = tilt > 0.1 ? saddle.PaceOf(tilt) : (int?)null;
+        if (word.Speed > 0)
+        {
+            (way, pace) = (word.Way, saddle.PaceFor(word.Speed));
+        }
+
+        saddle.Steer(way, input.Pressed(KingdomsActions.Faster), input.Pressed(KingdomsActions.Slower), pace, uses);
+        _player.GoOnMount(walker, saddle, BehindMetres * FartherOnHorse, (RunRound ?? RoundOnHorse) * Degree, seconds);
+        (_velocity, _turn, _ground) = (_player.Velocity, default, walker.StandHeight);
+        UpdateMist(seconds);
+        return true;
+    }
+
+    private double3? WayToWalk()
+    {
+        if (WalksTo is not { } to || !IsAtHome)
+        {
+            return null;
+        }
+
+        _map ??= new FlatMap(_world!.Point, _world.Ground.Radius);
+        var feet = _player.Feet.Position;
+        var way = (_map.DirectionAt(to) * feet.Length()) - feet;
+        // A doorway is hardly wider than they are.
+        WalksTo = way.Length() < 0.12 ? null : to;
+        return way * (Math.Min(1, way.Length()) / Math.Max(way.Length(), 1e-6));
     }
 
     // As if the key for using things went down, for a tour while a clip is recorded: between two clips time would go on unseen.
@@ -1566,16 +1770,25 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var walker = _walker!;
         var behind = IsOnFoot ? _player.Behind : null;
         _view!.Camera = behind?.Camera ?? walker.Camera;
-        if (Ride is { } ride && IsOnFoot && IsAtHome)
+        var horse = IsAtHome ? _saddled : null;
+        horse?.Advance(_world!.Ground, seconds);
+        if (Ride is { Watch: not null } ride && horse is not null)
         {
-            ride.Show(_view.Camera.Position.Frame, _world!.Ground, walker.Camera.VerticalFieldOfView, seconds);
-            _view.Camera = ride.Watch is null ? _view.Camera : ride.Camera;
+            ride.Look(horse, walker.Camera.Position.Frame, walker.Camera.VerticalFieldOfView, seconds);
+            _view.Camera = ride.Camera;
         }
 
-        var bench = IsOnFoot && Bench is { } near && (near.IsBusy || near.IsNear(_player.Feet.Position)) ? near : null;
-        if (behind is { HidesBody: false } || bench is not null)
+        PlayerSeat? seat = null;
+        if (IsOnFoot)
         {
-            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds, bench, isSeen: behind is { HidesBody: false });
+            seat = _saddle is { } saddle && horse is not null && (saddle.IsBusy || saddle.IsNear(_player.Feet.Position)) ? saddle
+                : Bench is { } bench && (bench.IsBusy || bench.IsNear(_player.Feet.Position)) ? bench : null;
+        }
+
+        var isSeen = behind is { HidesBody: false } || (Ride?.Watch is not null && behind is not null);
+        if (isSeen || seat is not null)
+        {
+            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds, seat, isSeen);
         }
         else
         {
@@ -1585,12 +1798,17 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
                 _figure.Make();
             }
         }
+
+        // After who sits on it, whose hands have its reins.
+        horse?.Show(_view.Camera.Position.Frame, _player.PullAt(horse.Place), seconds);
     }
 
     private void EndRide()
     {
-        Ride?.Dispose();
         Ride = null;
+        WalksTo = null;
+        _saddled?.Dispose();
+        (_saddled, _saddle) = (null, null);
     }
 
     // At home what is drawn is exact. The same object as long as the world is, as feet take another for ground that changed.
@@ -1859,6 +2077,12 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     // walk is.
     private void PressGrass(bool walks)
     {
+        // By the camera, where the player has no body of their own; while they sit, ride or get on it is somewhere else than their feet, which press for themselves, as a horse's do.
+        if (_player.IsRiding || _saddle is { Share: > 0 } || _bench is { Share: > 0 })
+        {
+            return;
+        }
+
         var walker = _walker!;
         var feet = walker.Direction * (walker.Surface.Radius + walker.StandHeight);
         var velocity = walks ? (walker.Heading * _velocity.Y) + (Cross(walker.Heading, walker.Direction) * _velocity.X) : default;
@@ -1981,13 +2205,9 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private bool IsResident()
     {
-        var material = Terrain!.Material!;
-        foreach (var layer in (ReadOnlySpan<TerrainLayer>)[material.Shore, material.Flat, material.Steep])
+        if (_groundComes || !IsThere(Terrain!.Material!))
         {
-            if (!Settled(layer.Colour) || !Settled(layer.Normal))
-            {
-                return false;
-            }
+            return false;
         }
 
         if (!IsAtHome && (_patterns is { IsAwaited: true } || _grounds is { IsAwaited: true }))
@@ -2001,8 +2221,8 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
 
     private static bool Settled(Handle<Texture> texture) => texture.HasFailed || (texture.IsReady && texture.Value.ResidentLevel == 0);
 
-    private TerrainLayer Layer(string stem) =>
-        new(_game.Assets.Load<Texture>(stem + "_diff_1k.jpg.ktx2"), _game.Assets.Load<Texture>(stem + "_nor_gl_1k.jpg.ktx2"));
+    private TerrainLayer Layer(string stem, bool isEven, bool hasEvenRelief = false) =>
+        new(_game.Assets.Load<Texture>(stem + (isEven ? "_diff_1k.jpg.even.ktx2" : "_diff_1k.jpg.ktx2")), _game.Assets.Load<Texture>(stem + (hasEvenRelief ? "_nor_gl_1k.jpg.even.ktx2" : "_nor_gl_1k.jpg.ktx2")));
 
     // A direction at an altitude and azimuth from a point, in the body-fixed frame: HomeSky's east and north there.
     private static double3 Horizontal(double3 point, double altitude, double azimuth)

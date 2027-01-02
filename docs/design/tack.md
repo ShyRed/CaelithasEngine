@@ -1,20 +1,18 @@
 # Tack
 
-Status: built (piece 6 of [m4-horse.md](../plans/m4-horse.md), M4 slice B9) · Packages: `CaelithasEngine.Procedural` (`Creatures/`: `TackPlan`, `TackGenerator`), `CaelithasEngine.Animation` (`ChainPlan.Of`, `Seat.Of`) · Research: [horse-and-riding.md](../research/horse-and-riding.md#6-saddle-bridle-reins-2027-01-01)
+Status: built (piece 6 of [m4-horse.md](../plans/m4-horse.md), M4 slice B9) · Packages: `CaelithasEngine.Procedural` (`Creatures/`: `TackPlan`, `TackGenerator`), `CaelithasEngine.Animation` (`ChainPlan.Of`, `Seat.Of`) · Research: [horse-and-riding.md](../research/riding.md#2-saddle-bridle-reins-2027-01-01)
 
 **Tack** is what a body wears to be ridden, led or loaded: saddle, bridle, reins, a pack, a halter. A `TackPlan` says what there is and where it lies, and a Generator lays it on the body's own skin. It knows no horse: a goat's light saddle and a dragon's for two are the same building blocks with other numbers.
 
 ```csharp
 var tack = new TackGenerator().Generate(new TackRecipe(horse, TackPlan.Riding) { Hair = hair }, context);
 var (pose, lines) = (new Pose(tack.Skeleton), new SwingingChains(tack.Skeleton, tack.Names, ChainPlan.Of(tack)!));
-var seated = new Seated(rider.Skeleton, rider.Names, Seat.Of(tack));
-var saddle = horse.Names.IndexOf(tack.Seats[0].Bone);
+var rider = new Rider(human.Skeleton, human.Names, tack);
 
 // Each Frame, in this order, or a rein lags behind its hand:
 driver.Advance(ground, motion, seconds);                 // the animal
-seated.Apply(rider.Pose, driver.Pose, saddle, seconds);  // who sits on it, and a Reach of their arms, if any
+rider.Apply(walker.Pose, driver.Pose, lines, seconds);   // who sits on it, with reins and irons (seats.md)
 pose.Follow(driver.Pose, horse.Skeleton.Bones.Length);   // the tack has the animal's bones first
-lines.HoldAt(0, leftPalm);                               // in the order of tack.Lines: reins by the palms, irons by the soles
 lines.Apply(pose, gravity, wind, seconds);
 tackMesh.SetPose(pose.Bones);
 ```
@@ -58,13 +56,12 @@ One mesh in three draws: 4,500 triangles near by on a horse, then 2,100, 600 and
 
 ## Tests
 
-`TackTests` (`Slow`): a horse, a donkey, a goat and a dragon with two riders in riding tack, and the donkey with a pack saddle and a halter, standing and in every gait they have, in turns and with the head turned, the real tack against the real bent skin. No upper side is under the skin by more than 3 thousandths of the animal's height (4.5 mm on the horse), and fewer than one place in 1,000 at all: a rein in a bend. Hips, soles and palms of each rider are within 1 cm of saddle, irons and reins, and so are the ends they hold; measured 0.0 mm. `TackGeneratorTests`: the same bits twice, lighter from level to level, the same on both sides, only what the plan has; what can't be laid is refused.
+`TackTests` (`Slow`): a horse, a donkey, a goat and a dragon with two riders in riding tack, and the donkey with a pack saddle and a halter, standing and in every gait they have, in turns and with the head turned, the real tack against the real bent skin. No upper side is under the skin by more than 3 thousandths of the animal's height (4.5 mm on the horse), and fewer than one place in 1,000 at all: a rein in a bend. Each rider's hips and feet are within 1 cm of saddle and irons, and the reins end in their fists or, taken up, just behind them. `TackGeneratorTests`: the same bits twice, lighter from level to level, the same on both sides, only what the plan has; what can't be laid is refused.
 
 ## Limits
 
 - **What runs along the body** isn't there: a crupper, a breast strap, breeching. A strap's line may already run along a side; what is missing is one that crosses over at the front of a chest or behind a rump.
 - **Behind the hands** no loop of rein hangs.
-- **A shoulder bumps a slack rein** in a rider's hands once a stride, by up to 10 cm: hands that stay put can't take the slack up. Hands that go along with the head could hold it shorter.
 - **Hair doesn't know of it:** reins lie over a mane by how far off the skin each is, and press nothing down.
 - **A grazing head is out of reach** for reins that lie before the saddle: they go straight and stay short ([held-chains.md](held-chains.md)). Let go of them, or take them off.
 - **A back steeper than about 20 degrees** isn't tried: a saddle stands level.

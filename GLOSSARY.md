@@ -984,6 +984,10 @@ _Avoid_: vehicle controller, long character, horse body
 How much a Long Body looks out for itself, from 0 to 1: how far it leaves the way it is told, to get round something, and whether it brakes in time before what it can't cross. 0 does as it is told.
 _Avoid_: obedience, AI, autopilot
 
+**Paces**:
+The speeds that whoever steers a Long Body picks from: a horse's walk, trot and canter, a cart's one. They are no Gaits, which are how legs take turns at a speed.
+_Avoid_: gears, speed levels
+
 **Moving Body**:
 What goes where the game says in a Physics Scene and pushes Characters out of its way: a Creature's trunk, a gate, a cart. Nothing pushes it back.
 _Avoid_: kinematic (Jolt's word), mover, platform
@@ -996,6 +1000,10 @@ A machine that a character can control: a cart, boat, plane or ship.
 
 **Seat**:
 A place that a character can occupy, on a Mount, a Vehicle or a thing such as a bench. On a Mount or Vehicle it can have controls and a camera of its own.
+
+**Rider**:
+Somebody on a saddle with its reins and stirrups, of whatever wears it: a person on a horse, a second one behind them on a dragon. Where the Mount goes, and who may ride it, is no part of it.
+_Avoid_: jockey, driver (that is who controls a Vehicle), passenger
 
 **Dialogue**:
 A branching conversation with a non-player character, whether written or generated.

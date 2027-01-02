@@ -12,7 +12,7 @@ internal static class TestTack
     {
         Straps = [new("girth", [new("trunk", 0.52f, 1), new("trunk", 0.53f, 0.42f)]) { Width = 0.07f, Thickness = 0.006f }, .. Bridle(0.22f, 0.4f)],
         Saddles = [new("saddle", new("trunk", 0.55f)) { Rider = 1.4f, Pad = new() { Down = 0.34f } }],
-        Lines = [new("rein", Mouth, 0.9f) { To = new("trunk", 0.86f), HeldBy = "saddle" }],
+        Lines = [new("rein", Mouth, 0.95f) { To = new("trunk", 0.86f), HeldBy = "saddle" }],
     };
 
     /// <summary>A pack saddle that nobody sits on, and a halter without a bit, with a rope to lead it by.</summary>
