@@ -46,11 +46,11 @@ internal sealed class Figures : IDisposable
     private bool _asked;
     private int _meshes;
 
-    // metres: how far from the player each begins.
-    public Figures(GameContext game, ImmutableArray<WalkerBody> bodies, Func<int, double> metres)
+    // priority: of each body's shape, by its number.
+    public Figures(GameContext game, ImmutableArray<WalkerBody> bodies, Func<int, float> priority)
     {
         (_game, _bodies) = (game, bodies);
-        _priorities = [.. bodies.Select((_, i) => NearContent.Priority(metres(i)))];
+        _priorities = [.. bodies.Select((_, i) => priority(i))];
         _scheduler = new GenerationScheduler(
             new GenerationOptions { Band = NearContent.Band, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Walkers"), pool: game.Generation);
         _requests = _scheduler.Add(new StoneGenerator(), new Sink<RockRecipe, MeshBundle>((key, stone) => _made[key] = stone));
@@ -73,15 +73,18 @@ internal sealed class Figures : IDisposable
         if (!_asked)
         {
             _asked = true;
+
+            // What all of them wear first: it takes longest, and none is seen without it.
+            var shared = _priorities.Max() / 4;
             if (_bodies.Any(static body => body.Stone is not null))
             {
-                _materialRequests.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, Seed.From(61), TextureSize), _priorities.Max(), out _);
+                _materialRequests.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, Seed.From(61), TextureSize), shared, out _);
             }
 
             if (_bodies.Any(static body => body.Animal is not null))
             {
                 _furKey = _materialRequests.Generator.Key(FurRecipe);
-                _materialRequests.Request(FurRecipe, _priorities.Max(), out _);
+                _materialRequests.Request(FurRecipe, shared, out _);
             }
 
             for (var i = 0; i < _bodies.Length; i++)

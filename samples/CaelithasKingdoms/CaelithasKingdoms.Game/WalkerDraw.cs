@@ -159,7 +159,7 @@ internal sealed class WalkerDraw : IFrameSystem, IDisposable
 
         // Two Ticks ago, so that there is a newer state to blend towards even when a Tick starts late.
         _delay = 2 * game.Time.TimestampFrequency / game.Authority.TicksPerSecond;
-        _walkers = new Figures(game, rules.Bodies[..(rules.StoneCount + rules.HindCount)], id => id < rules.StoneCount ? StoneMetres : rules.HindsAt.Metres);
+        _walkers = new Figures(game, rules.Bodies[..(rules.StoneCount + rules.HindCount)], id => id < rules.StoneCount ? NearContent.Priority(StoneMetres, NearContent.Person) : NearContent.Priority(rules.HindsAt.Metres));
         _map = new FlatMap(rules.World.Point, rules.World.Ground.Radius);
     }
 
