@@ -607,10 +607,15 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
     float beforeGap = -p.z - farAt(pixel, int2(size));
     float beforeWay = 0.0;
     // A step goes past a surface by its own length at most, and seen flat what lies that much higher is many times as far before it.
-    float thick = BehindThickness + (whole * (abs(ray.z) + (down / max(-dot(straight, up), 0.02))) / float(BendSteps));
+    float past = abs(ray.z) + (down / max(-dot(straight, up), 0.02));
+    float last = 0.0;
     for (uint n = 1; n <= BendSteps; n++)
     {
-        float way = whole * (float(n) / float(BendSteps));
+        // Short steps first: an arm just under the surface is thin, and seen best.
+        float share = float(n) / float(BendSteps);
+        float way = whole * share * share;
+        float thick = BehindThickness + ((way - last) * past);
+        last = way;
         float3 q = p + (ray * way);
         if (-q.z <= projection.z)
         {
@@ -628,13 +633,15 @@ Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, 
                 continue;
             }
 
-            if (dot(p - (q * (far / -q.z)), up) < -AboveLevel)
+            float deep = dot(p - (q * (far / -q.z)), up);
+            if (deep < -AboveLevel)
             {
                 break;
             }
 
-            // Between this step and the one before, by how far each was from it.
-            q = p + (ray * lerp(beforeWay, way, saturate(beforeGap / min(beforeGap - gap, -1e-6))));
+            // Between this step and the one before, by how far each was from it. If that one saw something else far behind, where the ray is as deep as what is seen.
+            float between = saturate(beforeGap / min(beforeGap - gap, -1e-6));
+            q = p + (ray * (beforeGap < -2.0 * thick ? clamp(deep / down, beforeWay, way) : lerp(beforeWay, way, between)));
             at = clamp(float2(q.x * projection.x, -q.y * projection.y) / -q.z, -inside, inside);
             spot = pixel + ((at - ndc) * half);
             break;
