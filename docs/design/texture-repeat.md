@@ -17,6 +17,16 @@ A ground texture of 4 m comes back 250 times in a kilometre. Under grass nobody 
 - **Medium, High and Ultra read through hexagons, Low doesn't** (`QualityLevel`). Low lets the far field's patches begin at 14 to 40 m instead of 128 and take the tint's place there, 70 to 90 m wide instead of 220: broad variation without a repeat, for less detail in the middle distance. In a desert a few faint rays stay there, from normals that haven't faded yet.
 - **A ground asks for it** (`TerrainMaterial.HexTiled`), and ground that doesn't pays nothing, as the shader has a pipeline of its own for it. The home doesn't ask: its grass hides the repeat.
 
+**A tile larger than 4 m** was weighed for long cracks in ice, which break off after some 2 m, where two hexagons meet ([photographs](../research/walking-on-ice.md#what-it-looks-like)), and left. For one ground with all its maps, counted from their bytes:
+
+| Tile | High | Low |
+| --- | --- | --- |
+| 4 m | 5.3 MiB at 1,024² | 0.7 MiB at 512² |
+| 16 m, half as sharp | 21.3 MiB at 2,048² | 2.7 MiB at 1,024² |
+| 16 m, as sharp as now | some 85 MiB at 4,096² [calc] | 11 MiB at 2,048² [calc] |
+
+It also takes some four times as long to make, and the ground comes in after the player. The gain is cracks that go on some metres farther.
+
 ## Even copies
 
 Without hexagons it is mostly the colour's broad places that draw the grid: seen from so far that a 4 m repeat is 11 pixels wide, the sample's rock varied by 11.3 % in its colour, most of it in three regular lines, and by 2.8 % in the light on its normals [calc, on the files].

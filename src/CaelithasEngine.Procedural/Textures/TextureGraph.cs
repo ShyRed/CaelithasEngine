@@ -146,6 +146,40 @@ public sealed record PackOptions
     public SplatOutput Output { get; init; }
 }
 
+/// <summary>What a Fractures op lays: cracks, one after another, each a line that wanders, branches and runs out. Lengths are in tile widths.</summary>
+/// <example>
+/// <code>
+/// var net = graph.Fractures(new FractureOptions { Spacing = 0.06, Length = 0.2, Wander = 0.7, Branches = 1.5, Crossing = 0.2, Faint = 0.8 });   // uneven, in every direction
+/// var large = graph.Fractures(new FractureOptions { Spacing = 0.5, Length = 1.5, Width = 0.006, Wander = 0, Crossing = 1 });                     // straight on over all others
+/// </code>
+/// </example>
+public sealed record FractureOptions
+{
+    /// <summary>How far apart they lie on average, from 0.01 to 4: a line across the tile meets one after so much.</summary>
+    public double Spacing { get; init; } = 0.2;
+
+    /// <summary>How long most are without their branches, from 0.02 to 4. One longer than the tile goes on over its edge.</summary>
+    public double Length { get; init; } = 0.5;
+
+    /// <summary>How wide the strongest are in their middle, from 0.0005 to 0.05. They run out to both ends.</summary>
+    public double Width { get; init; } = 0.004;
+
+    /// <summary>How much they wander, from 0, straight, to 1, by which one may turn back on itself.</summary>
+    public double Wander { get; init; } = 0.3;
+
+    /// <summary>How many branches each has on average, from 0 to 6. They leave at a sharp angle and are shorter and weaker.</summary>
+    public double Branches { get; init; }
+
+    /// <summary>How many cross those that are there already, from 0, where every one ends at the first it meets, as in drying mud, to 1, as in ice.</summary>
+    public double Crossing { get; init; } = 1;
+
+    /// <summary>How much weaker the weakest is than the strongest, from 0, all alike, to 1. A weak one is narrower as well.</summary>
+    public double Faint { get; init; } = 0.5;
+
+    /// <summary>Which child of the Recipe's Seed lays them.</summary>
+    public uint Seed { get; init; }
+}
+
 /// <summary>How a Blend op combines its inputs.</summary>
 public enum BlendMode
 {
@@ -525,6 +559,7 @@ internal enum TextureOp : byte
     Waves,
     Ripples,
     Pack,
+    Fractures,
 }
 
 /// <summary>One op with its inputs (A, B, C: node indices or −1) and parameters, as the graph stores it.</summary>

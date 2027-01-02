@@ -41,7 +41,7 @@ var two = SurfaceClasses.Default.Before("water ice", new SurfaceClass("sea ice")
 | **About as steep on both sides of the line** | With one side steeper it lies at the points of that side, and teeth come back |
 | **Who walks off it** wades down the slope and floats, and comes back up the same way | Else nobody who fell off could get back: out of deep water nobody climbs higher than a step |
 
-**By a shore** the ice comes down to the water's line, and how far it still stands over that tells how deep the water is below, up to some decimetres. Where the next point lies farther out, seen from higher up, the land's slope says it. So the line between ice and land is known between the grid's points too, and the class of a point near it is a mix of both (`PlaceClasses`). With one class at each point snow and ice met in steps of 1.2 m.
+**By a shore** the ice comes down to the water's line, and how far it still stands over that tells how deep the water is below, up to some decimetres. Where the next point lies farther out, seen from higher up, the land's slope says it. So the line between ice and land is known between the grid's points too, and the class of a point near it is a mix of both (`PlaceClasses`). With one class at each point snow and ice met in steps of 1.2 m. How slippery the ground is goes by both classes of a point, so within one point of a shore it lies between the two.
 
 **A frozen sea has no beach:** `beach` and `dry shore` ask for ground below the sea's level close by, and under ice there is none. What else covers the land goes on down to the ice. On Ice World that is its white, where sand lay.
 

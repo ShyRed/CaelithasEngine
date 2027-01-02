@@ -20,7 +20,7 @@ namespace CaelithasEngine.Procedural.Textures;
 /// which is how the tiling test checks every op (<c>MaterialGeneratorTests</c>).
 /// </remarks>
 [Deterministic]
-internal sealed class TextureGraphRunner : IDisposable
+internal sealed partial class TextureGraphRunner : IDisposable
 {
     private const int AODirections = 8;
     private const int AOSteps = 8;
@@ -140,6 +140,9 @@ internal sealed class TextureGraphRunner : IDisposable
                     break;
                 case TextureOp.Pack:
                     Pack(node, output);
+                    break;
+                case TextureOp.Fractures:
+                    Fractures(node, output, context);
                     break;
                 case TextureOp.Gradient:
                     Gradient(node, output);
