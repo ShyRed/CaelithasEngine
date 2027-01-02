@@ -6,7 +6,8 @@ namespace CaelithasEngine.Procedural.Scatter;
 
 /// <summary>
 /// The ground one Node's Scatter reads: the Node's Surface Chunk and the eight around it at the same level, across face
-/// edges too. A caller owns it and reuses it for many Nodes, so building allocates nothing.
+/// edges too. A caller owns it and reuses it for many Nodes, so building allocates nothing. Where many Nodes are placed side by side, a
+/// <see cref="SharedGround"/> saves building each chunk for every Node around it.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,7 +24,10 @@ public sealed class ScatterGround
 {
     private const int Slots = 9;
 
-    private readonly SurfaceChunk[] _chunks = new SurfaceChunk[Slots];
+    // Its own, or what it uses of the shared ground.
+    private readonly SurfaceChunk?[] _chunks = new SurfaceChunk?[Slots];
+    private readonly SharedGround? _shared;
+    private readonly SharedGround.Entry?[] _taken = new SharedGround.Entry?[Slots];
     private readonly bool[] _built = new bool[Slots];
     private readonly bool[] _present = new bool[Slots];
     private readonly NodeId[] _wanted = new NodeId[Slots];
@@ -35,10 +39,12 @@ public sealed class ScatterGround
     // Made at the first Scatter that looks uphill.
     private UphillGround? _uphill;
 
-    /// <summary>Creates the buffers for nine Surface Chunks, about 1.3 MB.</summary>
-    public ScatterGround()
+    /// <summary>Creates it with buffers of its own for nine Surface Chunks, about 1.3 MB, or to use <paramref name="shared"/>'s.</summary>
+    /// <param name="shared">The ground to share with the other Nodes being placed; null to build every chunk itself.</param>
+    public ScatterGround(SharedGround? shared = null)
     {
-        for (var i = 0; i < Slots; i++)
+        _shared = shared;
+        for (var i = 0; i < Slots && shared is null; i++)
         {
             _chunks[i] = new SurfaceChunk();
         }
@@ -109,6 +115,7 @@ public sealed class ScatterGround
     {
         ArgumentNullException.ThrowIfNull(ground);
         ArgumentOutOfRangeException.ThrowIfZero(node.Level, nameof(node));
+        Release();
         Surface = null;
         _uphill?.Release();
         for (var slot = 0; slot < Slots; slot++)
@@ -130,8 +137,53 @@ public sealed class ScatterGround
         return true;
     }
 
+    /// <summary>Gives its chunks back to the <see cref="SharedGround"/> it was made with: call it once what was placed from them has been read, as
+    /// chunks in use can't serve other Nodes. Without one it does nothing. Afterwards there is no ground to read until the next <see cref="Build"/>.</summary>
+    public void Release()
+    {
+        if (_shared is null)
+        {
+            return;
+        }
+
+        Surface = null;
+        for (var slot = 0; slot < Slots; slot++)
+        {
+            if (_taken[slot] is { } taken)
+            {
+                _shared.Return(taken);
+                (_taken[slot], _chunks[slot]) = (null, null);
+            }
+        }
+    }
+
+    // First what is there or nobody builds, then what others were building meanwhile: so little is waited for.
+    private void TakeWanted(SharedGround shared, object source, ISurface centre, NodeId node)
+    {
+        Release();
+        _source = source;
+        for (var round = 0; round < 2; round++)
+        {
+            for (var slot = 0; slot < Slots; slot++)
+            {
+                if (_present[slot] && _taken[slot] is null && shared.Take(source, _surfaces[slot]!, _wanted[slot], waits: round > 0) is { } taken)
+                {
+                    (_taken[slot], _chunks[slot]) = (taken, taken.Chunk);
+                }
+            }
+        }
+
+        (Surface, Node) = (centre, node);
+    }
+
     private void BuildWanted(object source, ISurface centre, NodeId node)
     {
+        if (_shared is not null)
+        {
+            TakeWanted(_shared, source, centre, node);
+            return;
+        }
+
         if (!ReferenceEquals(source, _source))
         {
             Array.Clear(_built);
@@ -143,14 +195,14 @@ public sealed class ScatterGround
         // Move every chunk already built for a wanted Node into its slot; what is left builds afresh.
         for (var slot = 0; slot < Slots; slot++)
         {
-            if (!_present[slot] || (_built[slot] && _chunks[slot].Node == _wanted[slot]))
+            if (!_present[slot] || (_built[slot] && _chunks[slot]!.Node == _wanted[slot]))
             {
                 continue;
             }
 
             for (var other = 0; other < Slots; other++)
             {
-                if (other != slot && _built[other] && _chunks[other].Node == _wanted[slot] && !(_present[other] && _chunks[other].Node == _wanted[other]))
+                if (other != slot && _built[other] && _chunks[other]!.Node == _wanted[slot] && !(_present[other] && _chunks[other]!.Node == _wanted[other]))
                 {
                     (_chunks[slot], _chunks[other]) = (_chunks[other], _chunks[slot]);
                     (_built[slot], _built[other]) = (_built[other], _built[slot]);
@@ -161,10 +213,10 @@ public sealed class ScatterGround
 
         for (var slot = 0; slot < Slots; slot++)
         {
-            if (_present[slot] && !(_built[slot] && _chunks[slot].Node == _wanted[slot]))
+            if (_present[slot] && !(_built[slot] && _chunks[slot]!.Node == _wanted[slot]))
             {
                 _built[slot] = false;
-                _surfaces[slot]!.Build(_wanted[slot], _chunks[slot]);
+                _surfaces[slot]!.Build(_wanted[slot], _chunks[slot]!);
                 _built[slot] = true;
             }
         }

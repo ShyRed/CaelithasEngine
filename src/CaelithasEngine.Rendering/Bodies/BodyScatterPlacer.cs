@@ -21,11 +21,19 @@ internal sealed class BodyScatterPlacer : IDisposable
     // Frames between looks for Nodes whose exact ground has come.
     private const int WaitFrames = 15;
 
+    // Surface Chunks of 145 KB that Nodes share: many while many Nodes wait, and as few as a walk needs once none was placed for this many Frames.
+    private const int MostChunks = 384;
+    private const int ChunksAtRest = 64;
+    private const int ManyNodes = 100;
+    private const int RestFrames = 300;
+
     private readonly Renderer _renderer;
     private readonly GenerationLane _lane;
     private readonly List<Mesh> _meshes = [];
     private readonly List<Layer> _layers = [];
+    private readonly SharedGround _shared = new(ChunksAtRest);
     private int _shapesToCome;
+    private int _restedFrames;
 
     public BodyScatterPlacer(Renderer renderer, GenerationPool pool, IExactGround ground, UniversePosition centre, ImmutableArray<BodyScatter> scatters)
     {
@@ -45,7 +53,7 @@ internal sealed class BodyScatterPlacer : IDisposable
                     variants[v] = new ScatterVariant(shape.Species, shape.Kind);
                 }
 
-                _layers.Add(new Layer(ground, made, renderer.AddScatter(made, centre, variants), scatter));
+                _layers.Add(new Layer(ground, made, renderer.AddScatter(made, centre, variants), scatter, _shared));
             }
 
             foreach (var shape in scatters.SelectMany(scatter => scatter.Shapes).Distinct(ReferenceEqualityComparer.Instance).Cast<BodyScatterShape>())
@@ -115,6 +123,24 @@ internal sealed class BodyScatterPlacer : IDisposable
         {
             layer.Advance(eye, drawn, _lane);
         }
+
+        var (waiting, isResting) = (0, true);
+        foreach (var layer in _layers)
+        {
+            waiting += layer.Waiting;
+            isResting &= layer.IsResting;
+        }
+
+        // Not while many wait for ground that is still being made: it comes in parts, and each would bring the chunks back.
+        _restedFrames = isResting && waiting <= ManyNodes ? _restedFrames + 1 : 0;
+        if (_restedFrames == RestFrames)
+        {
+            _shared.Chunks = ChunksAtRest;
+        }
+        else if (!isResting && waiting > ManyNodes)
+        {
+            _shared.Chunks = MostChunks;
+        }
     }
 
     public void Dispose()
@@ -181,10 +207,10 @@ internal sealed class BodyScatterPlacer : IDisposable
         }
     }
 
-    // One Node being placed. Pooled, as its ground holds 1.3 MB.
-    private sealed class Item(Layer owner, SurfaceScatter scatter) : IStreamingWork
+    // One Node being placed.
+    private sealed class Item(Layer owner, SurfaceScatter scatter, SharedGround shared) : IStreamingWork
     {
-        private readonly ScatterGround _ground = new();
+        private readonly ScatterGround _ground = new(shared);
         public readonly ScatterChunk Chunk = new(scatter);
         public NodeId Node;
         public bool IsPlaced;
@@ -211,6 +237,8 @@ internal sealed class BodyScatterPlacer : IDisposable
             {
                 scatter.Place(_ground, Chunk);
             }
+
+            _ground.Release();
         }
 
         public void Cancelled()
@@ -247,12 +275,12 @@ internal sealed class BodyScatterPlacer : IDisposable
         private bool _isChosen;
         private int _frames;
 
-        public Layer(IExactGround ground, SurfaceScatter placed, CpuScatterLayers drawn, BodyScatter scatter)
+        public Layer(IExactGround ground, SurfaceScatter placed, CpuScatterLayers drawn, BodyScatter scatter, SharedGround shared)
         {
             (Ground, _placed, Drawn, Scatter, _reach) = (ground, placed, drawn, scatter, scatter.Reach);
             for (var i = 0; i < Items; i++)
             {
-                _items[i] = new Item(this, placed);
+                _items[i] = new Item(this, placed, shared);
                 _free.Push(_items[i]);
             }
         }
@@ -262,6 +290,12 @@ internal sealed class BodyScatterPlacer : IDisposable
         public CpuScatterLayers Drawn { get; }
 
         public BodyScatter Scatter { get; }
+
+        // Nodes to place, also those whose ground isn't there yet.
+        public int Waiting => _waiting.Count;
+
+        // Whether none of its Nodes is being placed.
+        public bool IsResting => _free.Count == Items;
 
         public bool IsSettled(bool isGroundAsked) =>
             _isChosen && (_waiting.Count == 0 || !isGroundAsked) && _free.Count == Items && Drawn.Drawn == Drawn.Nodes;
