@@ -39,6 +39,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Creatures that stand are in the player's way, and not in their own: they have a body of another kind for that.
     private static LayerMask Creatures => Layers.Custom(0);
 
+    // The sea's ice is as slippery as a lake's.
+    private static readonly GroundFriction s_onWorlds = GroundFriction.Default.With(Planets.SeaIce, GroundFriction.Default["water ice"]);
+
     private static readonly CharacterSettings s_person = new() { CollidesWith = Layers.Default | Creatures };
 
     private PhysicsScene? _scene;
@@ -139,7 +142,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         var radius = ground.Radius;
         Enter(what, radius, () =>
         {
-            var options = new GroundColliderOptions { Sources = stones.IsEmpty ? [] : Stones(radius, stones, WorldStones.On(kind, recipe.Seed)) };
+            var options = new GroundColliderOptions { Friction = s_onWorlds, Sources = stones.IsEmpty ? [] : Stones(radius, stones, WorldStones.On(kind, recipe.Seed)) };
             var scene = Scene(frame, radius, pull ?? recipe.Check().Gravity);
             return new Made(scene, scene.AddGround(ground, game.Generation, options));
         });

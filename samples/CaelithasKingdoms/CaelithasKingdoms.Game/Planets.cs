@@ -19,8 +19,14 @@ internal static class Planets
     // Places along it; the first is the body's own.
     public const int Places = 8;
 
+    // The class of ice on the sea.
+    public const string SeaIce = "sea ice";
+
+    // The sea's ice apart from that of lakes, which is bluer. It stands out of the water by 0.33 m at most.
+    private static SurfaceClasses TwoIces { get; } = SurfaceClasses.Default.Before("water ice", new SurfaceClass(SeaIce) { Liquid = SurfaceLiquid.Ice, OverSea = (null, 3) });
+
     // Half of Ice World's land gets next to no snow, and by its Climate would be bare. Here even the little there is stays, as none ever melts.
-    private static SurfaceClasses WhiteAllOver { get; } = SurfaceClasses.Default.Before("polar desert", new SurfaceClass("frost") { Warmest = (null, 263) });
+    private static SurfaceClasses WhiteAllOver { get; } = TwoIces.Before("polar desert", new SurfaceClass("frost") { Warmest = (null, 263) });
 
     // Gravel as the default table had it before its rock went by the Climate, where a planet's look is to stay as it is.
     private static SurfaceClass PlainScree { get; } = new("plain scree") { Below = (40, 30), Slope = (12, 40), Snow = (null, 1) };
@@ -59,7 +65,7 @@ internal static class Planets
             About = "Warm, 22 °C, and nearly all sea. Its shallows are full of islands.",
             Tag = new PlanetTag(LookoutWishes.ManyIslands),
         },
-        new("One Continent", BodyRecipe.Temperate with { Seed = Seed.From(7), OceanShare = 0.65, Ice = LastingIce.Natural, Tectonics = new Tectonics { Drift = 0, Scatter = 0 } })
+        new("One Continent", BodyRecipe.Temperate with { Seed = Seed.From(7), OceanShare = 0.65, Ice = LastingIce.Natural, SurfaceClasses = TwoIces, Tectonics = new Tectonics { Drift = 0, Scatter = 0 } })
         {
             About = "Mild, 15 °C. Nearly all land in one piece, and an ocean round it.",
             // Less for the sea than a coast by itself asks for, so that mountains behind it still count, and on green ground: its shores reach from ice to

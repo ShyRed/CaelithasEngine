@@ -130,8 +130,8 @@ internal sealed class PlaceClasses
     // Whether its water may be under ice, which only the liquid itself says.
     private readonly bool _hasIce;
 
-    // The row that is for it; below 0 without one.
-    private readonly int _iceRow = -1;
+    // The rows that are for it: more than one where the ice of the sea and of lakes differ.
+    private readonly int[] _iceRows = [];
 
     private PlaceClasses(in BodyRecipe recipe, BodyMap map, SteepGround? steep)
     {
@@ -155,9 +155,9 @@ internal sealed class PlaceClasses
         _fading = Enumerable.Range(0, _table.Count).Where(row => _table[row].Fades).Aggregate(0UL, (bits, row) => bits | (1UL << row));
         _edges = [.. _table.SelectMany(row => (double?[])[row.Slope.From, row.Slope.To]).OfType<double>().Distinct().Order()];
         _hasIce = recipe.Ice.Growth > 0;
-        for (var row = 0; row < _table.Count && _hasIce && _iceRow < 0; row++)
+        if (_hasIce)
         {
-            _iceRow = _table[row].Liquid == SurfaceLiquid.Ice ? row : -1;
+            _iceRows = [.. Enumerable.Range(0, _table.Count).Where(row => _table[row].Liquid == SurfaceLiquid.Ice)];
         }
 
         _asksForBeds = _table.Any(row => row.LakeBed is not (null, null));
@@ -339,6 +339,12 @@ internal sealed class PlaceClasses
                 // Ice has no banks: it is no river any more.
                 var water = levels.IsEmpty || levels[at].Ice > 0 ? double.NegativeInfinity : levels[at].Level;
                 var rise = spacing * Math.Sqrt(Math.Max(0, 1 - (cosine * cosine))) / Math.Max(cosine, 0.1);
+                if (_iceRows.Length > 1 && !levels.IsEmpty && levels[at].Ice > 0)
+                {
+                    // Its height tells whose ice it is, and ice is level whatever rises beside it: else the sea's would be a lake's under a steep shore.
+                    rise = 0;
+                }
+
                 isDry &= !(water > sea.Level);
 
                 // At the foot of a steep wall in the water the next point drawn stands high over it, and the sea's floor would climb the wall half the way.
@@ -450,9 +456,9 @@ internal sealed class PlaceClasses
             }
         }
 
-        if (_iceRow >= 0 && !levels.IsEmpty)
+        if (_iceRows.Length > 0 && !levels.IsEmpty)
         {
-            DrawIcyShores(heights, levels, classes);
+            DrawIcyShores(heights, levels, sea.Level, classes);
         }
 
         near?.Release();
@@ -468,7 +474,7 @@ internal sealed class PlaceClasses
     // By a shore each point is of ice or of land, and the line between them ran in steps along the grid. But it is known where between two points the water's depth is 0: there the two are to be
     // alike. So the one that is nearer to it, by less than half the way, is of the other too. Each keeps its own class as the first.
     [HotPath]
-    private void DrawIcyShores(ReadOnlySpan<float> heights, ReadOnlySpan<LiquidSample> levels, Span<ushort> classes)
+    private void DrawIcyShores(ReadOnlySpan<float> heights, ReadOnlySpan<LiquidSample> levels, double sea, Span<ushort> classes)
     {
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
@@ -499,7 +505,7 @@ internal sealed class PlaceClasses
 
                     var way = (isIce ? depth : rise) / (depth + rise);
                     var share = way < 0.5 ? (0.5 - way) / (1 - way) : 0;
-                    (most, other) = share > most ? (share, isIce ? SurfaceChunk.UnpackClasses(classes[beside]).First : _iceRow) : (most, other);
+                    (most, other) = share > most ? (share, isIce ? SurfaceChunk.UnpackClasses(classes[beside]).First : IceRowAt(heights[ice] - sea)) : (most, other);
                 }
 
                 var own = SurfaceChunk.UnpackClasses(classes[at]).First;
@@ -509,6 +515,20 @@ internal sealed class PlaceClasses
                 }
             }
         }
+    }
+
+    // The row of ice so high over the sea, which alone tells the sea's from a lake's here: the first, where none asks for that.
+    private int IceRowAt(double overSea)
+    {
+        foreach (var row in _iceRows)
+        {
+            if (!(overSea < _table[row].OverSea.From) && !(overSea >= _table[row].OverSea.To))
+            {
+                return row;
+            }
+        }
+
+        return _iceRows[0];
     }
 
     // Whether hollows are all that is asked of the ground nearby, and a place lies so deep in each or so far out that no noise changes what covers it.
