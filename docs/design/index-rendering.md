@@ -10,7 +10,7 @@ The Vulkan renderer: the device and the Frame, what is drawn, light and sky, and
 | [water.md](water.md) | The liquid layer, the drawn sea, rivers too fine for the grid and lakes (built); waves, flowing water and underwater (not built) |
 | [effects.md](effects.md) | Effects such as fire, sparks and dust: the Effect Recipe and its parts, particles as a formula of their age, the memory of path and wind, shares, what a look never does; being built |
 | [particles.md](particles.md) | GPU particles: closed-form rain and snow, the stateful pool, the Gameplay boundary, fixed modules, lighting and order, rain occlusion, budgets, the slice order; not built |
-| [clear-water.md](clear-water.md) | Liquid one sees into: why it draws late, how brightness and image fade, blended or bent (built, off) |
+| [clear-water.md](clear-water.md) | Liquid one sees into: why it draws late, how brightness and image fade, blended or bent (built; off unless a game sets it) |
 | [depth-prepass.md](depth-prepass.md) | The depth pre-pass: the thin G-buffer, `EQUAL` shading, cut-outs and MSAA, position invariance, its known limits |
 | [gpu-culling.md](gpu-culling.md) | Instance records and cull phases, the pass order per View, visibility bits, the Hi-Z pyramid and occlusion test, the Fade Band |
 | [sun-shadows.md](sun-shadows.md) | The sun's Shadow Cascades: fit and snap, Shadow Quality, casters per cascade, refresh, receivers' filter and bias |

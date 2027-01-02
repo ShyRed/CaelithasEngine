@@ -28,7 +28,8 @@ internal readonly record struct ClearWaterRules(double Reach, float Flattest, fl
     // be there. Bent, the copy says so, and the reckoned floor stands in.
     public double AllBedsWithin { get; init; }
 
-    // How near in metres any liquid lets a View see into it, however deep: what swims or stands there shows by its own depth. Farther off only liquid with a bed one sees does.
+    // How near in metres any liquid lets a View see into it, however deep: what swims or stands there shows by its own depth. Farther off only liquid with a bed one sees does, and
+    // blended everywhere, as all that is in it fades by the bed's depth: 0.
     public double AnyWithin { get; init; }
 
     // How far above the level an eye still meets it with its near plane, in metres: the liquid is cut open there, and all ground under it shows.
@@ -41,7 +42,7 @@ internal readonly record struct ClearWaterRules(double Reach, float Flattest, fl
 
     public static ClearWaterRules Of(ClearWater water) => water switch
     {
-        ClearWater.Blended => new(150, 0.12f, 0.30f) { AllBedsWithin = 200, AnyWithin = 150 },
+        ClearWater.Blended => new(150, 0.12f, 0.30f) { AllBedsWithin = 200 },
         ClearWater.Bent => new(1_500, 0.04f, 0.10f) { AnyWithin = 200 },
         _ => default,
     };
