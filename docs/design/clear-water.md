@@ -37,7 +37,7 @@ Scattering is some 50 to 200 times back-scattering, so an image goes long before
 
 **The bend** follows the ray that the rippled surface refracts through the copied depth, in 8 steps, to the first thing it meets. Where that lies above the level or before the water, the pixel itself is taken, which is always behind it. Where the ray would leave the picture, mostly at its lower edge, it bends by less, down to not at all at the edge, over three times the way it would go: the bed is stretched there by half at most. Depth is read evenly between pixels, which is exact on a plane: by whole pixels the shore broke into dots.
 
-**Nothing behind** (depth 0: no bed drawn there) means the reckoned floor. So do rivers drawn by their line, which lie on dry ground.
+**Nothing behind** (`Bent`, depth 0: no bed drawn there) means the reckoned floor. `Blended` can't tell, and a straight look through shallow liquid may go on past a ledge, so there every bed within 200 m is drawn, however deep. So do rivers drawn by their line, which lie on dry ground.
 
 ## What a game sets
 
@@ -53,4 +53,4 @@ Scattering is some 50 to 200 times back-scattering, so an image goes long before
 
 ## Tests
 
-`ClearWaterTests`: what is left of the contrast of plates on a bed of four depths, for each channel, in water and acid, against the formula on the CPU; a beach of the reckoned colour looks as with opaque liquid; no changed bit and no copy where there is nothing to see into; a View over another one sees only its own.
+`ClearWaterTests`: what is left of the contrast of plates on a bed of four depths, for each channel, in water and acid, against the formula on the CPU; plates just under the surface over a deep bed; a beach of the reckoned colour looks as with opaque liquid, also where it breaks off; a steady Frame allocates nothing; no changed bit and no copy where there is nothing to see into; a View over another one sees only its own.
