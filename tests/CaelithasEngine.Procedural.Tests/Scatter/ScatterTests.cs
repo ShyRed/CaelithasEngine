@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using Brutal.Numerics;
@@ -111,6 +112,113 @@ public sealed class ScatterTests
                     Assert.True(Closest([point], around, same: false) < 1e-3, $"{layers[a].Name} at {point}, {Edge(centre, point):0.0} m from the Node, is not around it.");
                 }
             }
+        }
+    }
+
+    // Nodes placed side by side on several threads build the ground between them once, and place what each places alone, to the bit. So do they with room for
+    // far fewer chunks than they need, building some again. Given back and with no room left, nothing of it is held.
+    [Theory]
+    [InlineData("interior", 512)]
+    [InlineData("edge", 512)]
+    [InlineData("corner", 512)]
+    [InlineData("interior", 4)]
+    [InlineData("interior", 512, true)]
+    public void Place_NodesThatShareTheirGround_AsEachAlone_BuildingItOnce(string patch, int chunks, bool looksUphill = false)
+    {
+        // A layer that looks uphill reads ground farther off, which each Node still builds for itself.
+        var scatter = looksUphill
+            ? new ScatterGenerator().Generate(Forest with { Layers = [new ScatterLayer("scree", 1.5) { PerSquareMetre = 0.05, Below = new ScatterBelow(12, 60) }] }, new GenContext(new GenScratch(0)))
+            : Generate();
+        var nodes = Patch(patch);
+        foreach (var node in nodes.ToArray())
+        {
+            // And the Nodes around those, for more that is shared.
+            nodes.AddRange(Enumerable.Range(0, 9).Where(k => ScatterGround.TryGetNeighbour(node, (k % 3) - 1, (k / 3) - 1, out _)).Select(k => ScatterGround.TryGetNeighbour(node, (k % 3) - 1, (k / 3) - 1, out var next) ? next : node));
+        }
+
+        nodes = [.. nodes.Distinct()];
+        var (own, output) = (new ScatterGround(), new ScatterChunk(scatter));
+        var alone = nodes.ToDictionary(static node => node, node => Bits(own, output, Ground, node));
+
+        var ground = new CountingSurface(Ground);
+        var shared = new SharedGround(chunks);
+        var together = new uint[nodes.Count][];
+        Parallel.For(0, nodes.Count, new ParallelOptions { MaxDegreeOfParallelism = 4 }, () => (Around: new ScatterGround(shared), Output: new ScatterChunk(scatter)), (i, _, mine) =>
+        {
+            together[i] = Bits(mine.Around, mine.Output, ground, nodes[i]);
+            mine.Around.Release();
+            return mine;
+        }, static _ => { });
+
+        Assert.All(nodes.Zip(together), pair => Assert.Equal(alone[pair.First], pair.Second));
+        Assert.Contains(together, static bits => bits.Length > 0);
+        if (chunks > 4 && !looksUphill)
+        {
+            Assert.All(ground.Builds, static built => Assert.Equal(1, built.Value));
+            Assert.Equal(ground.Builds.Count, shared.Held);
+        }
+
+        Assert.InRange(shared.Held, 1, chunks);
+        shared.Chunks = 0;
+        Assert.Equal(0, shared.Held);
+
+        uint[] Bits(ScatterGround around, ScatterChunk output, ISurface surface, NodeId node)
+        {
+            around.Build(surface, node);
+            scatter.Place(around, output);
+            return MemoryMarshal.Cast<ScatterInstance, uint>(output.Instances).ToArray();
+        }
+    }
+
+    // A chunk whose build throws is nobody's: the next who asks builds it, and what was taken before is given back.
+    [Fact]
+    public void Build_SharedGroundWhoseSurfaceThrows_CanBeBuiltAgain()
+    {
+        var ground = new CountingSurface(Ground) { ThrowsAt = 5 };
+        var shared = new SharedGround(chunks: 9);
+        var around = new ScatterGround(shared);
+
+        Assert.Throws<InvalidOperationException>(() => around.Build(ground, Centre("interior")));
+        Assert.Throws<InvalidOperationException>(() => around.TryGetChunk(0, 0, out _));
+        around.Build(ground, Centre("interior"));
+        around.Release();
+
+        Assert.Equal(9, shared.Held);
+        Assert.Equal(10, ground.Builds.Values.Sum());
+        shared.Chunks = 0;
+        Assert.Equal(0, shared.Held);
+    }
+
+    // Counts how often each Node's chunk is built, and throws once, at the build with this number.
+    private sealed class CountingSurface(ISurface ground) : ISurface
+    {
+        private int _all;
+
+        public ConcurrentDictionary<NodeId, int> Builds { get; } = [];
+
+        public int ThrowsAt { get; init; }
+
+        public double Radius => ground.Radius;
+
+        public bool IsForLookingOnly => false;
+
+        public HeightRange Bounds(NodeId node) => ground.Bounds(node);
+
+        public double LevelError(int level) => ground.LevelError(level);
+
+        public SurfaceEstimate Estimate(NodeId node) => ground.Estimate(node);
+
+        public SurfaceSample Sample(double3 direction) => ground.Sample(direction);
+
+        public void Build(NodeId node, SurfaceChunk chunk)
+        {
+            Builds.AddOrUpdate(node, 1, static (_, before) => before + 1);
+            if (Interlocked.Increment(ref _all) == ThrowsAt)
+            {
+                throw new InvalidOperationException("A broken Surface.");
+            }
+
+            ground.Build(node, chunk);
         }
     }
 

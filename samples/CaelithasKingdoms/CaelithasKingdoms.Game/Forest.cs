@@ -62,7 +62,7 @@ internal sealed class Forest : IDisposable
         _fields = new GrassFieldGenerator().Generate(recipe.GrassField, new GenContext(new GenScratch(0))).Around(strips);
         _margin = _scatter.WithMargin(_fields.MarginFor(_scatter));
         _treeScale = _scatter.Recipe.Layers[ForestRecipe.TreeLayer].MaxScale;
-        _nodeSlack = NodeSide(ground, _scatter) * 0.75;
+        _nodeSlack = ForestStreamer.NodeSide(ground, _scatter) * 0.75;
         _layers = renderer.AddScatter(_scatter, centre, Variants(recipe));
         _assets = new ForestAssets(renderer, cache, pool, recipe, _layers, ScatterReach(ground, _scatter, quality.Grass), time, logger);
         _canopy = renderer.AddCanopy(centre, _assets.Canopy);
@@ -227,9 +227,6 @@ internal sealed class Forest : IDisposable
             ScatterQuality.Ultra => 130,
             _ => 100,
         };
-        return far + (NodeSide(ground, scatter) * 1.5);
+        return far + (ForestStreamer.NodeSide(ground, scatter) * 1.5);
     }
-
-    // A Scatter Node's side at the equator of a cube face, in metres.
-    private static double NodeSide(ISurface ground, SurfaceScatter scatter) => 2 * ground.Radius * Math.PI / (4 << scatter.Level);
 }
