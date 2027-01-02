@@ -104,6 +104,10 @@ public readonly record struct BodyRecipe : IRecipe
     /// <summary>How full its lakes are: every hollow to its sill unless asked for something else, such as <see cref="Lakes.Natural"/>.</summary>
     public Lakes Lakes { get; init; } = new();
 
+    /// <summary>The ice on its sea, lakes and rivers that no summer melts, and that is ground to stand on: none unless asked for, such as by
+    /// <see cref="LastingIce.Natural"/>.</summary>
+    public LastingIce Ice { get; init; } = new();
+
     /// <summary>How its rivers look: as on Earth unless asked for something else.</summary>
     public Rivers Rivers { get; init; } = new();
 
@@ -163,6 +167,12 @@ public readonly record struct BodyRecipe : IRecipe
             Lakes.Write(ref writer);
         }
 
+        if (Ice != new LastingIce())
+        {
+            writer.Write("ice");
+            Ice.Write(ref writer);
+        }
+
         if (Rivers != new Rivers())
         {
             writer.Write("rivers");
@@ -186,8 +196,9 @@ public readonly record struct BodyRecipe : IRecipe
     /// <summary>All sea.</summary>
     public static BodyRecipe Ocean { get; } = new() { MeanTemperature = 290, OceanShare = 1, Pressure = 1 };
 
-    /// <summary>Ice from pole to pole in every month: −60 °C in the mean, and never far from it.</summary>
-    public static BodyRecipe Frozen { get; } = new() { MeanTemperature = 213, OceanShare = 0.7, Pressure = 1, TemperatureContrast = 0.5, SeasonSwing = 0.3 };
+    /// <summary>Ice from pole to pole in every month: −60 °C in the mean, and never far from it. One walks on
+    /// its sea.</summary>
+    public static BodyRecipe Frozen { get; } = new() { MeanTemperature = 213, OceanShare = 0.7, Pressure = 1, TemperatureContrast = 0.5, SeasonSwing = 0.3, Ice = LastingIce.Natural };
 
     /// <summary>Bare rock, without air or sea.</summary>
     public static BodyRecipe Rocky { get; } = new() { OceanShare = 0, Pressure = 0 };
@@ -233,6 +244,7 @@ public readonly record struct BodyRecipe : IRecipe
             SmallestValley = Within(name, nameof(SmallestValley), SmallestValley, 1, 100_000),
             Valleys = Within(name, nameof(Valleys), Valleys, 0, 1),
             Lakes = Lakes.Nearest(name),
+            Ice = Ice.Nearest(name),
             Rivers = Rivers.Nearest(name),
             Tectonics = Tectonics.Nearest(name),
             Landforms = Landforms.Nearest(name, Within(name, nameof(Radius), Radius, MinRadius, MaxRadius)),

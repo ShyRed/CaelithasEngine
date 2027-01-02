@@ -956,6 +956,17 @@ internal readonly record struct RiverWater(double Level, float Across, float Wid
     /// <param name="sea">The sea's.</param>
     public double Highest(double sea) => Lake ?? Math.Max(Level, Sea ?? sea);
 
+    /// <summary>As <see cref="LiquidSample.Ice"/>.</summary>
+    public float Ice { get; init; }
+
+    /// <summary>The same under ice, or beside it: no river is drawn there, neither by its level nor by its line.</summary>
+    /// <param name="thickness">The ice's.</param>
+    /// <param name="isOn">Whether the place is on it, and not beside it.</param>
+    public RiverWater Under(float thickness, bool isOn) => new(isOn ? Level : RiverField.Dry, 0, 0)
+    {
+        Lake = Lake, LakeFrozen = LakeFrozen, IsInLake = IsInLake, LakeBed = LakeBed, Sea = Sea, Ice = isOn ? thickness : 0,
+    };
+
     /// <summary>No river is near.</summary>
     public static RiverWater None => new(RiverField.Dry, 0, 0);
 }

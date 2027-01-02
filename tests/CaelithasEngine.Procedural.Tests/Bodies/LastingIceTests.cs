@@ -1,0 +1,220 @@
+using Brutal.Numerics;
+using CaelithasEngine.Core.Generation;
+using CaelithasEngine.Physics;
+using CaelithasEngine.Procedural.Bodies;
+using CaelithasEngine.Procedural.Terrain;
+using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Surfaces;
+
+namespace CaelithasEngine.Procedural.Tests.Bodies;
+
+/// <summary>Ice on a body's water (<see cref="LastingIce"/>): where it lies, and who it carries.</summary>
+public sealed class LastingIceTests
+{
+    // By the Climate alone: all of a frozen world's sea, the poles of a mild one, none of a hot one's. Thicker where it is colder, and nowhere thinner than asked for.
+    [Theory]
+    [InlineData("frozen", 1, 1)]
+    [InlineData("mild", 0.02, 0.3)]
+    [InlineData("hot", 0, 0)]
+    public void Sea_IsIce_WhereNoSummerMeltsIt(string world, double least, double most)
+    {
+        var recipe = (world switch { "frozen" => BodyRecipe.Frozen, "mild" => BodyRecipe.Temperate, _ => BodyRecipe.Ocean with { MeanTemperature = 310 } }) with { Seed = 1, Ice = LastingIce.Natural };
+        var (natural, warmer, none) = (ShareOf(recipe, 0.3), ShareOf(recipe with { Ice = recipe.Ice with { Melt = 3, Thinnest = 1 } }, 1), ShareOf(recipe with { Ice = new() }, 0));
+
+        Assert.InRange(natural, least, most);
+        Assert.Equal(0, none);
+        Assert.True(world == "mild" ? warmer < natural : warmer == natural, $"{natural} of the sea is ice, and {warmer} where more melts.");
+
+        static double ShareOf(BodyRecipe recipe, double thinnest)
+        {
+            var ground = new CoarseSurface(recipe, SharedBodies.Bake(recipe));
+            var (sea, ice) = (0, 0);
+            for (var k = 0; k < 3_000; k++)
+            {
+                var direction = Spread(k, 3_000);
+                var (height, liquid) = (ground.Sample(direction).Height, ground.SampleLiquid(direction));
+                if (liquid.Ice is > 0 and var thick)
+                {
+                    // It floats: a little of it stands out of the water.
+                    Assert.InRange(thick, thinnest - 1e-6, recipe.Ice.Thickest);
+                    Assert.Equal("water ice", ground.SampleClass(direction)?.Name);
+                    Assert.InRange(height, -12, 0.33);
+                    (sea, ice) = (sea + 1, ice + (height > 0 ? 1 : 0));
+                }
+                else
+                {
+                    sea += liquid.DepthAt(height) > 0 ? 1 : 0;
+                }
+            }
+
+            return ice / (double)sea;
+        }
+    }
+
+    // Where a mild world's sea ice ends its top goes down through the water's line as a slope, never by a step: a grid's line between ice and water would run in teeth.
+    [Fact]
+    public void Edge_OfTheIce_GoesDownIntoTheWaterAsASlope()
+    {
+        var recipe = BodyRecipe.Temperate with { Seed = 1, Ice = LastingIce.Natural };
+        var (ground, crossed) = (new CoarseSurface(recipe, SharedBodies.Bake(recipe)), 0);
+        for (var longitude = 0; longitude < 120; longitude++)
+        {
+            var (from, to) = (At(longitude, 89), At(longitude, 50));
+            if (!(Top(from) > 0) || Top(to) > -50)
+            {
+                continue;
+            }
+
+            while ((to - from).Length() * ground.Radius > 0.5)
+            {
+                var middle = double3.Normalize(from + to);
+                (from, to) = Top(middle) > 0 ? (middle, to) : (from, middle);
+            }
+
+            if (ground.SampleLiquid(from).Ice > 0)
+            {
+                crossed++;
+                Assert.True(Top(from) - Top(to) < 0.4, $"At {longitude} degrees it falls from {Top(from):F2} to {Top(to):F2} m in half a metre.");
+            }
+        }
+
+        Assert.InRange(crossed, 20, 120);
+
+        double Top(double3 direction) => ground.Sample(direction).Height;
+
+        static double3 At(double longitude, double latitude)
+        {
+            var (around, up) = (longitude * 3 * Math.PI / 180, latitude * Math.PI / 180);
+            return new double3(Math.Cos(around) * Math.Cos(up), Math.Sin(around) * Math.Cos(up), Math.Sin(up));
+        }
+    }
+
+    // A whole Node by a shore says the same as its places do, and lies within what it says of itself. Of a sea and of a lake, with rivers in the ground and without.
+    [Theory]
+    [InlineData("sea", null)]
+    [InlineData("sea", 0.0)]
+    [InlineData("lake", null)]
+    public void Node_AtAFrozenShore_IsLevelIceAndLand(string water, double? valleys)
+    {
+        var recipe = BodyRecipe.Frozen with { Seed = 1, Valleys = valleys, Lakes = water == "lake" ? Lakes.Natural : new Lakes() };
+        using var launch = new BodyRegionsTests.Launch();
+        var ground = launch.Regions.Of(recipe, SharedBodies.Bake(recipe), 1);
+        var (surface, node) = ShoreOf(launch, ground, water == "lake");
+
+        var chunk = new SurfaceChunk();
+        surface.Build(node, chunk);
+        chunk.BuildLiquid(surface);
+        chunk.BuildClasses(surface);
+        var (bounds, ice, land) = (surface.Bounds(node), 0, 0);
+        for (var k = 0; k < 65 * 65; k += 7)
+        {
+            var at = SurfaceChunk.IndexOf(k % 65, k / 65);
+            var direction = CubeSphere.LatticeDirection(node, k % 65, k / 65, SurfaceChunk.Quads);
+            var (height, liquid) = (surface.Sample(direction).Height, surface.SampleLiquid(direction));
+            Assert.Equal((float)height, chunk.Heights[at]);
+            Assert.InRange(height, bounds.Min, bounds.Max);
+            Assert.Equal(0, liquid.DepthAt(height));
+            var isIce = liquid.Ice > 0;
+            Assert.Equal(isIce, surface.SampleClass(direction)?.Name == "water ice");
+            Assert.Equal(isIce, surface.Classes[SurfaceChunk.UnpackClasses(chunk.Classes[at]).First].Name == "water ice");
+            (ice, land) = (ice + (isIce ? 1 : 0), land + (isIce ? 0 : 1));
+        }
+
+        Assert.Null(chunk.Liquid);
+        Assert.True(ice > 10 && land > 10, $"{ice} places of ice and {land} of land.");
+    }
+
+    // On the same place of the same body, with ice and without: ice carries a person and a horse, and lets them slide some metres before they stop, where a game's firm ground
+    // doesn't. Open water carries neither.
+    [Theory]
+    [InlineData("person", true, false, 4.2)]
+    [InlineData("person", true, true, 0.5)]
+    [InlineData("horse", true, false, 6.9)]
+    [InlineData("horse", true, true, 4.05)]
+    [InlineData("person", false, false, 0)]
+    [InlineData("horse", false, false, 0)]
+    public void Sea_CarriesAPersonAndAHorse_OnlyWhereItIsIce(string who, bool hasIce, bool isFirm, double metres)
+    {
+        var recipe = BodyRecipe.Frozen with { Seed = 1, Ice = hasIce ? LastingIce.Natural : new() };
+        using var launch = new BodyRegionsTests.Launch();
+        var ground = launch.Regions.Of(recipe, SharedBodies.Bake(recipe), 1);
+        var place = OnTheSea(recipe);
+        launch.UntilExact(ground, CubeSphere.NodeAt(place, ground.CoarsestLevel));
+        var (top, east) = (place * recipe.Radius, double3.Normalize(double3.Cross(new double3(0, 0, 1), place)));
+
+        using var scene = new PhysicsScene(At(top), Gravity.OnSurface(recipe.Radius, 9.81));
+        var colliders = scene.AddGround(ground, launch.Pool, new GroundColliderOptions { Friction = isFirm ? GroundFriction.Firm : GroundFriction.Default });
+        var person = who == "person" ? scene.AddCharacter(At(top + (place * 0.3))) : null;
+        var horse = person is null ? scene.AddLongBody(At(top + (place * 0.3)), east) : null;
+        Go(person is null ? 4.5 : 3.5, 8);
+        var (from, over) = (Where(), Where().Length() - recipe.Radius);
+        if (!hasIce)
+        {
+            Assert.True(over < -1, $"Its feet are {over:F2} m over the sea.");
+            return;
+        }
+
+        Assert.InRange(over, 0.1, 0.33);
+        Assert.Equal(0, person?.LiquidDepth ?? horse!.LiquidDepth);
+        Go(0, 8);
+        Assert.Equal(metres, (Where() - from).Length(), 0.05 * metres + 0.03);
+
+        double3 Where() => (person?.Position ?? horse!.Position).Offset;
+
+        void Go(double speed, double seconds)
+        {
+            for (var i = 0; i < seconds * PhysicsScene.StepsPerSecond; i++)
+            {
+                launch.Until(() => { scene.Advance(TimeSpan.Zero); return colliders.Readiness == Readiness.Placed; }, "the ground around them");
+                person?.Input = new CharacterInput { Move = east * speed, Run = speed > 0 };
+                horse?.Input = new LongBodyInput { Way = speed > 0 ? east : horse.Heading, Speed = (float)speed };
+                scene.Step();
+            }
+        }
+    }
+
+    private static UniversePosition At(double3 place) => new(default, place);
+
+    // A place with a kilometre of water below the sea's level, for some kilometres around.
+    private static double3 OnTheSea(BodyRecipe recipe)
+    {
+        var ground = new CoarseSurface(recipe with { Ice = new() }, SharedBodies.Bake(recipe with { Ice = new() }));
+        return Enumerable.Range(0, 1_000).Select(k => Spread(k, 1_000)).First(place => Math.Abs(place.Z) < 0.5 && ground.Sample(place).Height < -1_000);
+    }
+
+    private static double3 Spread(int k, int count)
+    {
+        var z = 1 - (2 * (k + 0.5) / count);
+        var (across, angle) = (Math.Sqrt(1 - (z * z)), k * 2.399963229728653);
+        return new double3(across * Math.Cos(angle), across * Math.Sin(angle), z);
+    }
+
+    // A Node of 10 km across a shore, found by going over the exact ground of some places near one.
+    private static (ISurface Surface, NodeId Node) ShoreOf(BodyRegionsTests.Launch launch, BodyGround ground, bool isLake)
+    {
+        for (var k = 0; k < 400; k++)
+        {
+            var region = CubeSphere.NodeAt(Spread(k, 400), ground.CoarsestLevel);
+            launch.UntilExact(ground, region);
+            Assert.True(ground.TryGround(region, out var surface));
+            for (var place = 0; place < 64; place++)
+            {
+                var node = CubeSphere.NodeAt(CubeSphere.LatticeDirection(region, (place % 8 * 2) + 1, (place / 8 * 2) + 1, 16), 11);
+                var ice = 0;
+                for (var at = 0; at < 25; at++)
+                {
+                    var direction = CubeSphere.LatticeDirection(node, at % 5, at / 5, 4);
+                    var liquid = surface.SampleLiquid(direction);
+                    ice += liquid.IsLake == isLake && liquid.Ice > 0 ? 1 : 0;
+                }
+
+                if (ice is > 5 and < 20)
+                {
+                    return (surface, node);
+                }
+            }
+        }
+
+        throw new InvalidOperationException("No shore found.");
+    }
+}

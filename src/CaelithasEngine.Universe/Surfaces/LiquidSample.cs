@@ -80,6 +80,14 @@ public readonly record struct LiquidSample
     /// <remarks>It says nothing of today: who draws or walks on ice asks the body's Climate for the season.</remarks>
     public float FrozenShare { get; init; }
 
+    /// <summary>How thick the ice is that lies on the liquid there all year and carries, in metres; 0 for open liquid and on land.</summary>
+    /// <remarks>
+    /// The ice's top is the ground there (<see cref="ISurface.Sample"/>). It stands a little over the <see cref="Level"/>, as ice floats, so the place counts as dry. At its edge it goes down into
+    /// the liquid, and is the ground below that. Who walks, collides or draws needs none of this: to them it is ground like any other, with a <see cref="SurfaceClass"/> of its own. Ice
+    /// too thin to carry isn't there at all.
+    /// </remarks>
+    public float Ice { get; init; }
+
     /// <summary>How far inside a lake's bed the place lies: 0 at its edge, 1 from some 15 km inside on (less on a small body), below 0 outside. A dry
     /// basin's bed reaches as far as water once did, also where none is today; another lake's is the ground under its water. Null where none is near.</summary>
     public float? LakeBed { get; init; }
@@ -112,4 +120,9 @@ public readonly record struct LiquidSample
     /// <summary>How deep a height lies under the liquid's surface, in metres; 0 above it and without liquid.</summary>
     /// <param name="height">Metres above the Surface's radius: the ground's, or a hull's or a swimmer's.</param>
     public double DepthAt(double height) => Math.Max(0, Level - height);
+
+    /// <summary>The most that ice of a thickness carries, in kilograms, with care: Gold's formula at its low end, 3.5 kg/cm² times the thickness squared.</summary>
+    /// <remarks>For clear ice on fresh water and a load that keeps moving. For a game's own rule, such as a loaded sledge that breaks in.</remarks>
+    /// <param name="thickness">In metres.</param>
+    public static double LoadOn(double thickness) => 35_000 * thickness * thickness;
 }

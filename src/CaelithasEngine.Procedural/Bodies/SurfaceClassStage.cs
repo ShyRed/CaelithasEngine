@@ -10,13 +10,15 @@ namespace CaelithasEngine.Procedural.Bodies;
 /// <param name="Lapse">Colder by this with each metre of height.</param>
 /// <param name="Pressure">In bar.</param>
 /// <param name="Beds">How far over a dry basin's water its flat bed reaches, in metres; 0 where the ground has no beds.</param>
-internal readonly record struct SurfaceClassParameters(SurfaceClasses Table, double Lapse, double Pressure, double Beds) : IRecipe
+/// <param name="Ice">The ice on its water that is ground.</param>
+internal readonly record struct SurfaceClassParameters(SurfaceClasses Table, double Lapse, double Pressure, double Beds, LastingIce Ice) : IRecipe
 {
     public void Write(ref RecipeWriter writer)
     {
         writer.Write(Lapse);
         writer.Write(Pressure);
         writer.Write(Beds);
+        Ice.Write(ref writer);
         Table.Write(ref writer);
     }
 }
@@ -43,10 +45,10 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
     public override string Id => "body-surface-classes";
 
     // Bump it when what a row is asked changes, and with every change of the default table: a Recipe that names none doesn't show it.
-    public override int Version => 13;
+    public override int Version => 14;
 
     protected override SurfaceClassParameters Read(BodyInput body) => new(
-        body.Recipe.SurfaceClasses, body.Nature.Lapse, body.Nature.Pressure, body.Recipe.Lakes is { HaveWater: true, WetTimes: > 1 } ? DryBasins.Filled * HeightLimits.Of(body).Scale : 0);
+        body.Recipe.SurfaceClasses, body.Nature.Lapse, body.Nature.Pressure, body.Recipe.Lakes is { HaveWater: true, WetTimes: > 1 } ? DryBasins.Filled * HeightLimits.Of(body).Scale : 0, body.Recipe.Ice);
 
     protected override BodyMap Run(SurfaceClassParameters parameters, BodyStageInput input, GenContext context)
     {
@@ -72,14 +74,18 @@ internal sealed class SurfaceClassStage : BodyStage<SurfaceClassParameters>
                 var isWet = isIn && !(level is not null && ground > level[cell]);
                 var isBed = isWet || (isIn && ground < level![cell] + parameters.Beds);
                 var (c, s) = ((double)cosine[cell], (double)sine[cell]);
+                var swing = Math.Sqrt((c * c) + (s * s));
+                var isSea = ground < 0 && !isWet && !isBed;
+                var stands = isSea ? 0 : level is not null && isWet ? level[cell] : ground;
+                var isIce = (isWet || isSea) && parameters.Ice.Growth > 0 && parameters.Ice.ThicknessAt(mean[cell] - LiquidKind.Water.FreezingPoint - (parameters.Lapse * Math.Max(0, stands)), swing) >= parameters.Ice.Thinnest;
                 var row = parameters.Table.At(new SurfacePlace(
                     Math.Max(BodyClimate.Least, mean[cell] - (parameters.Lapse * Math.Max(0, ground))),
-                    Math.Sqrt((c * c) + (s * s)),
+                    swing,
                     rain[cell],
                     ground,
                     parameters.Pressure,
                     young is null ? 0 : young[cell] / 255.0,
-                    isWet ? SurfaceLiquid.Lake : ground < 0 && !isBed ? SurfaceLiquid.Sea : SurfaceLiquid.None,
+                    isIce ? SurfaceLiquid.Ice : isWet ? SurfaceLiquid.Lake : isSea ? SurfaceLiquid.Sea : SurfaceLiquid.None,
                     lakeBed: isBed ? 1 : double.NaN));
                 rows[cell] = row < 0 ? NoClass : (byte)row;
             }

@@ -89,7 +89,7 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
 
     /// <summary>Earth's Biomes where there is air and rain, and ice, lava and regolith for other worlds.</summary>
     /// <remarks>
-    /// "shallows", "sea", "lake", "river bed", "lava scree", "volcano scree", "scree", "wet scree", "ochre scree", "dry scree", "cold scree", "lava rock", "volcano rock", "rock", "wet rock", "ochre rock", "dry rock", "cold rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "mud flat", "salt flat", "river bank", "regolith", "polar desert", "tundra", "sand", "hot desert", "cold desert", "savanna", "tropical seasonal
+    /// "water ice", "shallows", "sea", "lake", "river bed", "lava scree", "volcano scree", "scree", "wet scree", "ochre scree", "dry scree", "cold scree", "lava rock", "volcano rock", "rock", "wet rock", "ochre rock", "dry rock", "cold rock", "ice", "snow", "beach", "dry shore", "lava", "old lava", "ash", "mud flat", "salt flat", "river bank", "regolith", "polar desert", "tundra", "sand", "hot desert", "cold desert", "savanna", "tropical seasonal
     /// forest", "tropical rain forest", "boreal forest", "steppe", "woodland", "temperate rain forest", "temperate forest".
     /// Rock and its scree go by the Climate, "cold" where no other fits: without air too. "rock" and "scree" are the first of their five, so a row put
     /// before one of them goes before all five.
@@ -98,6 +98,9 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
     /// </remarks>
     public static SurfaceClasses Default { get; } = Of(
     [
+        // What lies on a frozen sea or lake. Glaciers, and ice on land, are "ice" below.
+        new("water ice") { Liquid = SurfaceLiquid.Ice },
+
         // The sand of a beach goes on under the water.
         new("shallows") { Liquid = SurfaceLiquid.Sea, OverSea = (-6, null) },
         new("sea") { Liquid = SurfaceLiquid.Sea },
@@ -157,9 +160,10 @@ public sealed class SurfaceClasses : IReadOnlyList<SurfaceClass>, IEquatable<Sur
         new("temperate forest"),
     ]);
 
-    /// <summary>A world where nothing grows, whatever its Climate: "sea", "lake", "rock", "ice", "lava" and "regolith".</summary>
+    /// <summary>A world where nothing grows, whatever its Climate: "water ice", "sea", "lake", "rock", "ice", "lava" and "regolith".</summary>
     public static SurfaceClasses Lifeless { get; } = Of(
     [
+        new("water ice") { Liquid = SurfaceLiquid.Ice },
         new("sea") { Liquid = SurfaceLiquid.Sea },
         new("lake") { Liquid = SurfaceLiquid.Lake },
         new("rock") { Slope = (Steep, null) },

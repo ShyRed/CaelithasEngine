@@ -124,6 +124,18 @@ internal static class RockyGround
         samples[..SurfaceChunk.TileLength].Fill(sea);
     }
 
+    /// <summary>The same with the ice on it, where a body has any.</summary>
+    /// <param name="ground">The ground without it.</param>
+    /// <param name="ice">The body's; null for none.</param>
+    /// <param name="sea">Its sea.</param>
+    /// <param name="node">The Node.</param>
+    /// <param name="samples">As for the sea alone.</param>
+    public static void FillLiquid(IHeightField ground, IceField? ice, in LiquidSample sea, NodeId node, Span<LiquidSample> samples)
+    {
+        FillLiquid(sea, samples);
+        ice?.FillSea(ground, node, samples);
+    }
+
     /// <summary>Half the squared radius of the circle around a triangle of a level's lattice, in face coordinates: Taylor's
     /// factor for a second derivative. The diagonal, a lattice step times the square root of 2, is the circle's
     /// diameter.</summary>

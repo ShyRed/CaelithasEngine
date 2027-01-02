@@ -239,6 +239,7 @@ internal static class RiverGround
             RiverWidth = water.Width,
             IsRiver = water.Level > (water.Sea ?? sea.Level) && !water.IsInLake,
             FrozenShare = water.Lake is not null ? water.LakeFrozen : 0,
+            Ice = water.Ice,
             IsLake = water.Lake is not null && (water.IsInLake || !(water.Level > (water.Sea ?? sea.Level))),
             LakeBed = water.LakeBed,
             IsJoining = water.IsJoining,
