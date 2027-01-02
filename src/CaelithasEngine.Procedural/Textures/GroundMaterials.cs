@@ -171,6 +171,25 @@ public readonly record struct SandGround()
     public double Trough { get; init; } = 0.65;
 }
 
+/// <summary>Cracks in a <see cref="CrustGround"/> that are lines and no borders of plates (<see cref="TextureGraphBuilder.Fractures"/>). Lengths are in metres.</summary>
+/// <param name="Spacing">How far apart they lie on average.</param>
+/// <param name="Length">How long most are. Past the tile's width one goes on over its edge.</param>
+/// <param name="Width">How wide the strongest are.</param>
+public readonly record struct CrustFractures(double Spacing, double Length, double Width)
+{
+    /// <summary><see cref="FractureOptions.Wander"/>: 0 for straight ones.</summary>
+    public double Wander { get; init; } = 0.3;
+
+    /// <summary><see cref="FractureOptions.Branches"/>.</summary>
+    public double Branches { get; init; }
+
+    /// <summary><see cref="FractureOptions.Crossing"/>: 1 where they cross, as in ice, 0 where each ends at the first it meets, as in mud.</summary>
+    public double Crossing { get; init; } = 1;
+
+    /// <summary><see cref="FractureOptions.Faint"/>.</summary>
+    public double Faint { get; init; } = 0.5;
+}
+
 /// <summary>Ground that water left and the sun dried: a skin of salt or mud, broken by cracks, with what is beneath showing where it is gone.</summary>
 /// <remarks>Lengths are in metres, colours linear, each part from 0 to 1. <see cref="GroundMaterials.Of(in CrustGround, Seed, int, bool)"/> makes its maps.</remarks>
 /// <example>
@@ -202,7 +221,9 @@ public readonly record struct CrustGround()
     /// <summary>A lake's bare ice after a long frost: nearly smooth and blue, with fine white cracks that come and go. The sea's is greyer.</summary>
     public static CrustGround WaterIce { get; } = new()
     {
-        Plate = 1, Crack = 0.014, Open = 0.5, Nested = 0.5, Ragged = 0.25, Lump = 0.09, Lumpy = 0.22, DepthMetres = 0.004, Roughness = 0.2, Crust = new float3(0.15f, 0.34f, 0.46f), Beneath = new float3(0.46f, 0.58f, 0.64f),
+        Plate = 1, Crack = 0, Milky = 0.5, Lump = 0.09,
+        Fine = new CrustFractures(0.18, 1.2, 0.014) { Wander = 0.25, Branches = 2, Crossing = 0.5, Faint = 0.6 }, Large = new CrustFractures(3.2, 9, 0.036) { Wander = 0.05, Branches = 3 },
+        Lumpy = 0.22, DepthMetres = 0.004, Roughness = 0.2, Crust = new float3(0.15f, 0.34f, 0.46f), Beneath = new float3(0.46f, 0.58f, 0.64f),
     };
 
     /// <summary>How much ground a tile covers, from 0.25 to 32: 4 by default, a terrain's.</summary>
@@ -228,6 +249,15 @@ public readonly record struct CrustGround()
 
     /// <summary>How lumpy it is, from 0, smooth, to 1.</summary>
     public double Lumpy { get; init; } = 0.4;
+
+    /// <summary>Cracks as lines, beside those between the plates or, with a <see cref="Crack"/> of 0, in their place: many fine ones; null, the default, for none.</summary>
+    public CrustFractures? Fine { get; init; }
+
+    /// <summary>And a few large ones across them; null, the default, for none.</summary>
+    public CrustFractures? Large { get; init; }
+
+    /// <summary>How much the crust around such lines takes of what shows in them, as ice does that is full of tiny cracks, from 0, the default, to 1.</summary>
+    public double Milky { get; init; }
 
     /// <summary>How wide a raised edge runs along the cracks, both sides together: 0 for none, up to half a plate.</summary>
     public double Edge { get; init; }
@@ -383,6 +413,7 @@ public static class GroundMaterials
         Range(ground.Lumpy, 0, 1, nameof(ground.Lumpy));
         Range(ground.Nested, 0, 1, nameof(ground.Nested));
         Range(ground.Edge, 0, ground.Plate / 2, nameof(ground.Edge));
+        Range(ground.Milky, 0, 1, nameof(ground.Milky));
         Range(ground.Rise, 0, 1, nameof(ground.Rise));
         Range(ground.DepthMetres, 0, ground.TileMetres / 4, nameof(ground.DepthMetres));
         Range(ground.BeneathShare, 0, 1, nameof(ground.BeneathShare));
@@ -424,6 +455,30 @@ public static class GroundMaterials
             }
         }
 
+        // Lines: many fine ones, fainter, and a few large ones, a little jagged. Around them the crust is full of what is too small to see.
+        var milk = g.Constant(0);
+        if (ground.Fine is not null || ground.Large is not null)
+        {
+            var lines = g.Constant(0);
+            foreach (var (fractures, strength, number) in (ReadOnlySpan<(CrustFractures?, double, uint)>)[(ground.Fine, 0.8, 40), (ground.Large, 1, 41)])
+            {
+                if (fractures is { } some)
+                {
+                    lines = g.Blend(BlendMode.Max, lines, g.Levels(g.Fractures(new FractureOptions
+                    {
+                        Spacing = some.Spacing / tile, Length = some.Length / tile, Width = some.Width / tile, Wander = some.Wander, Branches = some.Branches, Crossing = some.Crossing, Faint = some.Faint, Seed = number,
+                    }), 0, 1, 0, strength));
+                }
+            }
+
+            lines = g.Warp(lines, g.Noise(NoiseKind.Fbm, Cells(0.25), 2, 42), 0.0035 / (tile * tile));
+            crack = g.Blend(BlendMode.Max, crack, lines);
+            if (ground.Milky > 0)
+            {
+                milk = Sum(g, (g.Levels(g.Blur(lines, 0.048 / tile), 0, 0.4), 0.9 * ground.Milky), (g.Levels(g.Blur(lines, 0.2 / tile), 0.02, 0.2), 0.5 * ground.Milky));
+            }
+        }
+
         // Round lumps, close together, on lumps twice and five times as wide, all pushed about so that they aren't of one size.
         var grain = g.Noise(NoiseKind.Fbm, Cells(0.5 * ground.Lump), 3, 5);
         var push = g.Noise(NoiseKind.Fbm, Cells(3 * ground.Lump), 3, 11);
@@ -442,7 +497,7 @@ public static class GroundMaterials
         colour = Shade(g, colour, g.Levels(g.Noise(NoiseKind.Fbm, Cells(0.9), 4, 10), 0.3, 0.7), 0.9, 1.1);
         colour = Shade(g, colour, g.Levels(grain, 0.25, 0.75), 0.9, 1.1);
         var beneath = g.Map(g.Levels(grain, 0.25, 0.75), [Stop(0, ground.Beneath * 0.75f), Stop(1, ground.Beneath * 1.25f)]);
-        colour = g.Blend(BlendMode.Lerp, colour, beneath, g.Blend(BlendMode.Max, gone, crack));
+        colour = g.Blend(BlendMode.Lerp, colour, beneath, g.Blend(BlendMode.Max, gone, g.Blend(BlendMode.Max, crack, milk)));
         if (ground.Edge > 0 && ground.EdgeColour is { } pale)
         {
             colour = g.Blend(BlendMode.Lerp, colour, g.Map(lumps, [Stop(0.1, pale * 0.8f), Stop(0.7, pale * 1.1f)]), g.Levels(edge, 0.08, 0.45));

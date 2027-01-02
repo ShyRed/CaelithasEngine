@@ -129,6 +129,23 @@ public sealed class TextureGraphBuilder
             options.Seed, options.Largest, options.Smallest, options.Cover, options.Falloff, options.Stretch));
     }
 
+    /// <summary>Cracks laid one by one as lines: an uneven net where they are short, wander and end at each other, long ones across everything where they don't. 1 in the middle of the
+    /// strongest, falling to 0 at its sides.</summary>
+    /// <remarks>The borders of <see cref="Worley"/>'s cells make a net of closed plates, in which no crack runs on.</remarks>
+    public TextureNode Fractures(FractureOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        Within(options.Spacing, 0.01, 4, "Spacing");
+        Within(options.Length, 0.02, 4, "Length");
+        Within(options.Width, 0.0005, 0.05, "Width");
+        Within(options.Wander, 0, 1, "Wander");
+        Within(options.Branches, 0, 6, "Branches");
+        Within(options.Crossing, 0, 1, "Crossing");
+        Within(options.Faint, 0, 1, "Faint");
+        return Add(new GraphNode(
+            TextureOp.Fractures, 1, -1, -1, -1, (int)Math.Round(options.Crossing * 255), (int)Math.Round(options.Faint * 255), 0, options.Seed, options.Spacing, options.Length, options.Width, options.Wander, options.Branches));
+    }
+
     private static void Within(double value, double least, double most, string name)
     {
         if (!(value >= least && value <= most))
