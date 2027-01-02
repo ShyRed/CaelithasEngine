@@ -104,6 +104,57 @@ public sealed class GeneratorTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new GenScratch(int.MaxValue - 8));
     }
 
+    // Memory comes as far as it is asked for. Whether takes fit the budget never depends on where its blocks end: these leave a good part of some
+    // unused and still fit to the last byte. After a Reset it is there for the same again, and for other sizes.
+    [Fact]
+    public void Scratch_OfSeveralBlocks_GivesTheWholeBudget_AndAllocatesOnlyUntilItHasGrown()
+    {
+        int[] sizes = [700_000, 900_000, 2_000_000, 16, 5_000_000, (16 << 20) - 8_600_016];
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var scratch = new GenScratch(16 << 20);
+        scratch.Take<byte>(10_000).Fill(0xCD);
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 2 << 20);
+        scratch.Reset();
+
+        FillAll(scratch, sizes);
+        Assert.Equal(16 << 20, scratch.UsedBytes);
+        Assert.Throws<InvalidOperationException>(() => scratch.Take<byte>(1));
+        scratch.Reset();
+        FillAll(scratch, sizes);
+        scratch.Reset();
+
+        before = GC.GetAllocatedBytesForCurrentThread();
+        scratch.Take<byte>(12_000_000).Fill(0xCD);
+        scratch.Reset();
+        scratch.Take<byte>(16 << 20).Fill(0xCD);
+        scratch.Reset();
+        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        // Each clean and where no other is: what one holds is still there when the last is full.
+        static void FillAll(GenScratch scratch, int[] sizes)
+        {
+            var a = scratch.Take<byte>(sizes[0]);
+            var b = scratch.Take<byte>(sizes[1]);
+            var c = scratch.Take<byte>(sizes[2]);
+            var d = scratch.Take<byte>(sizes[3]);
+            var e = scratch.Take<byte>(sizes[4]);
+            var f = scratch.Take<byte>(sizes[5]);
+            Fill(a, 1);
+            Fill(b, 2);
+            Fill(c, 3);
+            Fill(d, 4);
+            Fill(e, 5);
+            Fill(f, 6);
+            Assert.False(a.ContainsAnyExcept((byte)1) || b.ContainsAnyExcept((byte)2) || c.ContainsAnyExcept((byte)3) || d.ContainsAnyExcept((byte)4) || e.ContainsAnyExcept((byte)5) || f.ContainsAnyExcept((byte)6));
+        }
+
+        static void Fill(Span<byte> span, byte value)
+        {
+            Assert.False(span.ContainsAnyExcept((byte)0), "It wasn't clean.");
+            span.Fill(value);
+        }
+    }
+
     private readonly record struct CraterRecipe(Seed Seed, int Count, double MaxRadius, string Name, double? PinnedDepth = null) : IRecipe
     {
         public void Write(ref RecipeWriter writer)

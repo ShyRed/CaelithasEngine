@@ -128,31 +128,48 @@ public readonly struct GenContext(GenScratch scratch, CancellationToken cancella
     }
 }
 
-/// <summary>Scratch memory for Generator calls: a bump allocator over one block, whose size is the memory budget.</summary>
+/// <summary>Scratch memory for Generator calls: a bump allocator whose budget is the most a call may take.</summary>
 /// <remarks>
 /// <see cref="Take{T}"/> hands out zeroed, 16-byte aligned spans, so nothing a previous call left behind can reach
 /// the output. <see cref="Reset"/> reclaims everything at once; spans taken before it must not be used after it.
-/// Owned by one thread, such as one Generation worker, and reused for every call it runs. Allocates only in its
-/// constructor.
+/// Owned by one thread, such as one Generation worker, and reused for every call it runs. The budget is a limit and costs
+/// nothing by itself: memory comes in blocks, as far as calls ask, so a caller that takes the same again after a
+/// <see cref="Reset"/> or two allocates nothing. Its blocks stay until it is collected; those of a
+/// <see cref="GenerationScheduler"/>'s runs go back to the <see cref="GenerationPool"/> when the run ends.
 /// </remarks>
 public sealed class GenScratch
 {
     private const int Alignment = 16;
+    private const int LeastBlock = 1 << 20;
 
-    private readonly byte[] _block;
-    private readonly int _start;
+    // Blocks double up to here, so that a run that takes little more than a full one doesn't hold twice as much.
+    private const int LargestDoubled = 16 << 20;
+
+    private readonly GenBlockPool? _lender;
+    private readonly List<byte[]> _blocks = [];
+
+    // Of the last block, where spans come from: its first aligned byte, and what is taken from there on.
+    private int _start;
+    private int _taken;
     private int _used;
 
-    /// <summary>Creates scratch memory of <paramref name="budgetBytes"/> bytes.</summary>
+    // What the blocks had together before the last Reset merged them: the next one has room for all of it.
+    private int _merged;
+
+    /// <summary>Creates scratch memory of at most <paramref name="budgetBytes"/> bytes.</summary>
     /// <param name="budgetBytes">The most bytes the calls using it may take, such as 4 MiB.</param>
-    public unsafe GenScratch(int budgetBytes)
+    public GenScratch(int budgetBytes)
+        : this(budgetBytes, lender: null)
+    {
+    }
+
+    // With blocks of lender's, which get them back at Release.
+    internal GenScratch(int budgetBytes, GenBlockPool? lender)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(budgetBytes);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(budgetBytes, Array.MaxLength - Alignment);
-        _block = GC.AllocateUninitializedArray<byte>(budgetBytes + Alignment, pinned: true);
-        var address = (nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(_block));
-        _start = (int)((Alignment - (address % Alignment)) % Alignment);
         BudgetBytes = budgetBytes;
+        _lender = lender;
     }
 
     /// <summary>The most bytes that can be taken between resets.</summary>
@@ -167,6 +184,8 @@ public sealed class GenScratch
         where T : unmanaged
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
+
+        // Counted as if it were all one block, so whether a call fits its budget never depends on where the blocks end.
         var offset = (_used + (Alignment - 1)) & ~(Alignment - 1);
         var bytes = (long)count * Unsafe.SizeOf<T>();
         if (bytes > BudgetBytes - (long)offset)
@@ -175,12 +194,76 @@ public sealed class GenScratch
                 $"The Generator scratch budget of {BudgetBytes} bytes is used up: {bytes} more bytes asked for, {_used} in use. Give the GenScratch a larger budget, or take less.");
         }
 
-        var span = _block.AsSpan(_start + offset, (int)bytes);
+        var span = Room((int)bytes);
         span.Clear();
         _used = offset + (int)bytes;
         return MemoryMarshal.Cast<byte, T>(span);
     }
 
     /// <summary>Reclaims everything taken, for the next call.</summary>
-    public void Reset() => _used = 0;
+    public void Reset()
+    {
+        _used = 0;
+        if (_blocks.Count > 1)
+        {
+            // One for all of it from now on: calls that take other sizes would pass over blocks too small for them, and more would pile up.
+            long whole = 0;
+            foreach (var block in _blocks)
+            {
+                whole += block.Length;
+            }
+
+            GiveBack();
+            _merged = (int)Math.Min(whole, BudgetBytes);
+        }
+
+        _taken = 0;
+    }
+
+    // The run that used it ended by any path: nothing of it is held.
+    internal void Release()
+    {
+        GiveBack();
+        (_used, _merged, _taken) = (0, 0, 0);
+    }
+
+    private void GiveBack()
+    {
+        foreach (var block in _blocks)
+        {
+            _lender?.Give(block);
+        }
+
+        _blocks.Clear();
+    }
+
+    private Span<byte> Room(int bytes)
+    {
+        if (bytes == 0)
+        {
+            return [];
+        }
+
+        var at = (_taken + (Alignment - 1)) & ~(Alignment - 1);
+        if (_blocks.Count == 0 || bytes > _blocks[^1].Length - _start - at)
+        {
+            // As much again as there is, and never less than asked, whatever the blocks before left unused.
+            long held = 0;
+            foreach (var block in _blocks)
+            {
+                held += block.Length;
+            }
+
+            var size = Math.Max(bytes, Math.Min(Math.Max(_merged, Math.Clamp(held, LeastBlock, LargestDoubled)), BudgetBytes)) + Alignment;
+            var made = _lender?.Take((int)size) ?? GenBlockPool.New((int)size);
+            _blocks.Add(made);
+            (_start, _merged, at) = (Start(made), 0, 0);
+        }
+
+        _taken = at + bytes;
+        return _blocks[^1].AsSpan(_start + at, bytes);
+    }
+
+    private static unsafe int Start(byte[] block) =>
+        (int)((Alignment - ((nint)Unsafe.AsPointer(ref MemoryMarshal.GetArrayDataReference(block)) % Alignment)) % Alignment);
 }

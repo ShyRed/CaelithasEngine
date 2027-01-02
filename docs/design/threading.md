@@ -51,7 +51,7 @@ A Bake's stage takes seconds, too long for one thread and too long to stand in a
 - **One such run goes at a time** over the whole pool, the most urgent. In play it has at most half of the threads that aren't kept, 1 to 4 (`GenerationPoolOptions.TeamThreads`), and in menus all that aren't kept. A more urgent one takes over at the next chunk, unless ground waits; the other sleeps and goes on afterwards. Two can sleep like this; a third takeover waits for the running one to end.
 - **Its further threads give way at every chunk edge.** One leaves when a waiting request that ranks ahead can't start without it, by the rule that starts every request, so no second rule can disagree. When a menu closes, threads above play's share leave the same way.
 - **Its own thread goes ahead of all but the ground,** at the start of each stage too, so a Bake goes on beside a whole forest. For ground that waits it leaves as well, and is back once that has its threads. (When it queued like any other request, a Bake of 9 s took 41 s.) Where only one thread isn't kept, a new run waits its turn by band.
-- **Its working arrays are lent** (`GenContext.Rent`) from a pool that the scheduler keeps, at most 64 MB, and taken back when the run ends, so a Bake makes little garbage. Memory kept past the run throws when it is read ([#398](https://github.com/ShyRed/CaelithasEngine/issues/398)).
+- **Its working arrays are lent** (`GenContext.Rent`) and taken back when the run ends, so a Bake makes little garbage. Memory kept past the run throws when it is read ([#398](https://github.com/ShyRed/CaelithasEngine/issues/398)).
 - **The bits don't depend on it.** Chunks follow from the count and the grain alone, and each writes only its own cells.
 - **A held pool** starts no chunk, and a cancel ends a run at its next chunk edge, asleep or not. A loop ends only once no thread is inside a chunk.
 
@@ -60,6 +60,16 @@ Measured with the W0a spike's Bake ([results](../plans/worlds-results-runtime.md
 The host creates `Simulation` and `Frame` and splits the cores between them, so an Authority and a client in one process don't oversubscribe. Workers run below normal priority in games and at normal priority in tests ([app-host.md](app-host.md#worker-schedulers-and-the-core-split)).
 
 Rules: no `async`/`await` or `Task` in the frame or tick. Workers receive immutable inputs and return results through queues that the owner drains. `Task` is fine at the edges: file dialogs, HTTP to AI endpoints, process start-up.
+
+### The memory of runs
+
+`GenContext.Rent` and the `GenScratch` of every run take blocks from one place, the pool's `GenBlockPool`, shared by all its schedulers.
+
+- **Who owns a block:** the run that took it, until it ends by any path, also while it sleeps. Otherwise the pool.
+- **How much a run gets:** what its Generator asks for. `GenerationOptions.ScratchBytes` is a limit that costs nothing. Blocks double from 1 to 16 MB, and a larger take gets one of its own, so a run may hold up to about twice what it uses. Whether a take fits the budget never depends on that.
+- **What stays:** at most 128 MB that lie unused, and none of it longer than 10 s. Blocks that runs hold come on top. Letting go means that nothing holds it any more: the next full collection frees it.
+- **Used again means dirty.** `Take` and `Rent` clear what they hand out, so no Generator sees what another left.
+- **Why not native memory,** which would be free at once: a span that outlives its run would read freed memory. Now it reads stale bytes of a live array.
 
 ## The frame and the tick
 
