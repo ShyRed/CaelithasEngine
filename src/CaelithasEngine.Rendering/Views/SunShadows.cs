@@ -15,9 +15,11 @@ namespace CaelithasEngine.Rendering.Views;
 // whether the nearest cascade's casters stand still too, so that it is cached like the rest and casts what they cast, and
 // how many texels a cached cascade scrolls by at once: each scroll draws every caster over the strips it brings in,
 // however narrow they are, so a few wide ones cost less than one a texel wide every Frame. The cascades take their steps
-// out of phase (SunShadows.Snap), and the map is that much wider than a slice needs.
+// out of phase (SunShadows.Snap), and the map is that much wider than a slice needs. And how much of a cached cascade's map
+// ground that came or went may make dirty in one Frame, as a share of its cells, before the cascade redraws whole in its turn
+// instead (WholeShare; SunShadows.InvalidateGround).
 internal readonly record struct ShadowSettings(
-    int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0, bool PlainImpostors = false, bool StillNear = false, int ScrollStep = 1)
+    int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0, bool PlainImpostors = false, bool StillNear = false, int ScrollStep = 1, double WholeShare = 0.6)
 {
     // Where the first cascade starts, metres from the camera, and the practical split's weight of the logarithmic split.
     public const double Near = 0.5;
@@ -196,9 +198,16 @@ internal sealed class SunShadows
     // A cascade that froze waiting for its whole redraw lost that Frame's invalidations, so it redraws whole even if
     // what made it stale goes away first (a zoom held for a Frame).
     private readonly bool[] _mustRedraw = new bool[ShadowSettings.MaxCascades];
+
+    // Since which of its Frames a cascade is due for a whole redraw that can wait, as its grid still holds: ground changed over
+    // much of it. 0: not due. It goes on scrolling and is read as it is until no other redraws whole in a Frame.
+    private readonly long[] _due = new long[ShadowSettings.MaxCascades];
     private readonly int[] _refreshRow = new int[ShadowSettings.MaxCascades];
     private readonly CellRect[] _pending = new CellRect[ShadowSettings.MaxCascades * MaxRects];
     private readonly int[] _pendingCount = new int[ShadowSettings.MaxCascades];
+    private readonly CellRect[] _ground = new CellRect[ShadowSettings.MaxCascades * MaxRects];
+    private readonly int[] _groundCount = new int[ShadowSettings.MaxCascades];
+    private readonly long[] _groundCells = new long[ShadowSettings.MaxCascades];
     private readonly CascadeUpdate[] _updates = new CascadeUpdate[ShadowSettings.MaxCascades];
     private readonly CellRect[] _rects = new CellRect[ShadowSettings.MaxCascades * (MaxRects + 4)];
 
@@ -301,6 +310,8 @@ internal sealed class SunShadows
         _full.AsSpan().Clear();
         _frozen.AsSpan().Clear();
         _pendingCount.AsSpan().Clear();
+        _groundCount.AsSpan().Clear();
+        _groundCells.AsSpan().Clear();
         _updates.AsSpan().Clear();
         _overCount.AsSpan().Clear();
         (_overlaidCount, Copied) = (0, -1);
@@ -316,6 +327,7 @@ internal sealed class SunShadows
         {
             Array.Clear(_cascades);
             Array.Clear(_mustRedraw);
+            Array.Clear(_due);
             Array.Clear(_split);
             Array.Clear(_movedAt);
             _settings = settings;
@@ -356,6 +368,7 @@ internal sealed class SunShadows
         var start = _nextFull;
         var firstCached = settings.FirstCached;
         var cachedCount = settings.Cascades - firstCached;
+        Span<(double3 Centre, double Texel, double Slack)> fits = stackalloc (double3, double, double)[ShadowSettings.MaxCascades];
         for (var k = 0; k < settings.Cascades; k++)
         {
             var c = k < firstCached ? k : firstCached + ((start + k - firstCached) % cachedCount);
@@ -393,19 +406,11 @@ internal sealed class SunShadows
                 }
 
                 fullTaken = true;
-                _mustRedraw[c] = false;
-                FrameFullRedraws = 1;
-                _nextFull = (c - firstCached + 1) % cachedCount;
-                _full[c] = true;
-                // The shared axes lag the sun by up to 0.05°: one that holds longer takes the sun's own, so its
-                // hold runs from where the sun is.
-                var axes = settings.HoldDegrees(texel) > HoldDegrees ? Basis(direction) : (_axisX, _axisY, _axisZ);
-                Place(ref cascade, centre, anchor, texel, axes, slack, step, (phaseX, phaseY));
-                cascade.PhaseX = Wrap(-cascade.FirstX(size), size);
-                cascade.PhaseY = Wrap(-cascade.FirstY(size), size);
-                FullRedraws++;
+                RedrawWhole(c, centre, anchor, texel, slack, direction);
                 continue;
             }
+
+            fits[c] = (centre, texel, slack);
 
             // Scrolled: the cells that came into the box are dirty; the rest keep their texels.
             var before = cascade.Box(size);
@@ -432,6 +437,42 @@ internal sealed class SunShadows
                 AddRect(c, after with { Y1 = Math.Min(before.Y0, after.Y1) });
             }
         }
+
+        // A Frame in which no grid had to be made anew draws the one that has been due the longest.
+        if (!fullTaken)
+        {
+            var oldest = -1;
+            for (var c = firstCached; c < settings.Cascades; c++)
+            {
+                oldest = _due[c] > 0 && (oldest < 0 || _due[c] < _due[oldest]) ? c : oldest;
+            }
+
+            if (oldest >= 0)
+            {
+                RedrawWhole(oldest, fits[oldest].Centre, anchor, fits[oldest].Texel, fits[oldest].Slack, direction);
+            }
+        }
+    }
+
+    // The one whole redraw this Frame: the cascade's box around a point, on axes of its own or the shared ones, its wrap as at the start.
+    private void RedrawWhole(int c, double3 centre, double3 anchor, double texel, double slack, double3 direction)
+    {
+        ref var cascade = ref _cascades[c];
+        var size = _settings.Size;
+        var (firstCached, cachedCount) = (_settings.FirstCached, _settings.Cascades - _settings.FirstCached);
+        _mustRedraw[c] = false;
+        _due[c] = 0;
+        FrameFullRedraws = 1;
+        _nextFull = (c - firstCached + 1) % cachedCount;
+        _full[c] = true;
+
+        // The shared axes lag the sun by up to 0.05°: one that holds longer takes the sun's own, so its hold runs from where
+        // the sun is.
+        var axes = _settings.HoldDegrees(texel) > HoldDegrees ? Basis(direction) : (_axisX, _axisY, _axisZ);
+        Place(ref cascade, centre, anchor, texel, axes, slack, _settings.ScrollStep, Phases(c - firstCached, cachedCount, _settings.ScrollStep));
+        cascade.PhaseX = Wrap(-cascade.FirstX(size), size);
+        cascade.PhaseY = Wrap(-cascade.FirstY(size), size);
+        FullRedraws++;
     }
 
     // Before Prepare: what casts inside a sphere goes on moving from Frame to Frame. Every cached cascade it reached redraws
@@ -544,6 +585,51 @@ internal sealed class SunShadows
         }
     }
 
+    // As Invalidate, for ground that came or went inside a sphere, such as a terrain's Nodes that split or merged. Many do so in
+    // one Frame, and their rects overlap: drawn as rects, in every cascade at once, they cost more than redrawing each whole. So
+    // a cascade they make dirty over more than WholeShare of its cells is due for a whole redraw instead, one such a Frame, and
+    // until then holds the ground as it was. That fits what is drawn: a Node that splits begins as its parent's shape.
+    [HotPath]
+    public void InvalidateGround(double3 centre, double radius, bool inTurn = false)
+    {
+        for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
+        {
+            ref readonly var cascade = ref _cascades[c];
+            if (_full[c] || !cascade.Drawn || !Reaches(cascade, centre, radius, out var inside))
+            {
+                continue;
+            }
+
+            if (_frozen[c] || inTurn)
+            {
+                _mustRedraw[c] = true;
+            }
+            else
+            {
+                _groundCells[c] += inside.Area;
+                AddTo(_ground, c, ref _groundCount[c], inside);
+            }
+        }
+    }
+
+    // In Finish: each cascade's changed ground becomes dirty rects, or the cascade is due for a whole redraw.
+    private void FinishGround()
+    {
+        for (var c = _settings.FirstCached; c < _settings.Cascades; c++)
+        {
+            if (_groundCells[c] > _settings.WholeShare * _settings.Size * _settings.Size)
+            {
+                _due[c] = _due[c] > 0 ? _due[c] : _frames;
+            }
+
+            // One that is due draws it with everything else.
+            for (var r = 0; r < _groundCount[c] && _due[c] == 0; r++)
+            {
+                AddRect(c, _ground[(c * MaxRects) + r]);
+            }
+        }
+    }
+
     // Whether a sphere casts into a cascade, and its cells there.
     private bool Reaches(in ShadowCascade cascade, double3 centre, double radius, out CellRect inside)
     {
@@ -573,6 +659,7 @@ internal sealed class SunShadows
         var cascades = _settings.Cascades;
         var size = _settings.Size;
         var firstCached = _settings.FirstCached;
+        FinishGround();
         if (cascades > firstCached)
         {
             // One cached cascade a Frame takes its band, in turn, so each comes round every RefreshFrames of its Frames.
