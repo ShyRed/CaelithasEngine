@@ -28,6 +28,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     // The same while they slide: who braces themself doesn't spin round.
     private const double SlidingTurnPull = 6;
 
+    // And while they come round to the front after that: half a second, in a few steps.
+    private const double ComesRoundPull = 7.5;
+
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
 
@@ -127,9 +130,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
 
     // walker: where the player is. ground: exact, for the feet. feet: where their body stands or flies, and on what. velocity: how they move, in m/s, with a leap or a fall in it. isInAir: whether nothing carries them.
     // seat: where they sit down, ride, or walk to do so; null for nowhere. isSeen: false while one looks from their own eyes. glides: whether they slide on where they no longer want to, without a step.
-    // isSteep: whether they slide down what is too steep to stand on. under: how far below their feet what carries them is, in metres.
+    // slides: how their feet slide, if they do, down a slope too.
     [HotPath]
-    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true, bool glides = false, bool isSteep = false, double under = 0)
+    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true, bool glides = false, Slide slides = default)
     {
         Make();
         if (_moves is not { } moves)
@@ -147,19 +150,19 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         // Only its level part says where to: what is left of a leap on the spot is rounding, and points anywhere.
         var along = velocity - (up * double3.Dot(velocity, up));
         var speed = along.Length();
-        var wanted = seat?.Faces ?? (moves.IsSliding ? moves.Faces(up, _heading, along) : speed > 0.1 ? along * (1 / speed) : _heading);
+        var wanted = seat?.Faces ?? moves.Faces(up, _heading, along);
         _heading -= up * double3.Dot(_heading, up);
         _heading = _heading.Length() > 0.1 ? _heading * (1 / _heading.Length()) : walker.Heading;
         var left = wanted == default ? 0 : Math.Atan2(double3.Dot(double3.Cross(_heading, wanted), up), double3.Dot(_heading, wanted));
 
         // A spring that doesn't swing past. A long Frame counts as a short one, or it would.
         var step = Math.Min(seconds, 0.05);
-        var pull = seat?.TurnPull ?? (moves.IsSliding ? SlidingTurnPull : TurnPull);
+        var pull = seat?.TurnPull ?? (moves.IsSliding ? SlidingTurnPull : moves.ComesRound ? ComesRoundPull : TurnPull);
         _turning += ((pull * pull * left) - (2 * pull * _turning)) * step;
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
-        moves.Frame(ground, new CreatureMotion(up, _heading, glides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = glides ? along : default }, stands, double3.Dot(velocity, up), isInAir, seconds, isSteep || glides ? new Slide(velocity, under, isSteep) : default);
+        moves.Frame(ground, new CreatureMotion(up, _heading, glides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = glides ? along : default }, stands, double3.Dot(velocity, up), isInAir, seconds, slides);
         if (seat is { IsBusy: true })
         {
             var (often, pose) = (seat.AtEase, moves.Pose);

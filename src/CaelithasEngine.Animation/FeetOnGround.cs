@@ -154,6 +154,37 @@ public sealed class FeetOnGround
         }
     }
 
+    /// <summary>Puts one foot somewhere else than on the ground, as on a hold of a wall, a rung or a pedal; its leg bends after it, as far as it reaches.</summary>
+    /// <remarks>It needs no <see cref="Apply"/>. The knee goes on pointing where the thigh has it, and the body stays where it is.</remarks>
+    /// <param name="pose">A pose of this skeleton.</param>
+    /// <param name="leg">Which of <see cref="Skeleton.Legs"/>.</param>
+    /// <param name="sole">Where the middle of its sole is to be, in the creature's axes.</param>
+    /// <param name="turn">How the foot is turned from rest, in the same axes.</param>
+    /// <exception cref="ArgumentException">The pose is another skeleton's.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">There is no such leg.</exception>
+    [HotPath]
+    public void Put(Pose pose, int leg, Vector3 sole, Quaternion turn)
+    {
+        ArgumentNullException.ThrowIfNull(pose);
+        if (!ReferenceEquals(pose.Skeleton, _skeleton))
+        {
+            throw new ArgumentException("The pose is another skeleton's.", nameof(pose));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(leg);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(leg, _feet.Length);
+        var bones = pose.Writable;
+        var limb = _skeleton.Legs[leg];
+        if (limb.Hoof >= 0)
+        {
+            bones[limb.Hoof] = bones[limb.Hoof] with { Rotation = turn };
+        }
+
+        var knee = Vector3.Transform(limb.Pole, bones[limb.Upper].Rotation);
+        _legs.BendOn(leg, bones, new BoneTransform(sole + Vector3.Transform(_skeleton.Bones[limb.Foot].Position - limb.Sole, turn), turn), knee);
+        _legs.CarryToes(bones);
+    }
+
     // How far a foot's heel comes up at most: hooves and stones have none.
     private float MostHeel(int leg) => _skeleton.Legs[leg] is { Toe: > 0, Cannon: < 0 } && _shapes[leg].Toes >= 0 ? Lowering.MostHeel * _legs.Length(leg) : 0;
 

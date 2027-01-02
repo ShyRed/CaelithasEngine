@@ -1815,7 +1815,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var isSeen = behind is { HidesBody: false } || (Ride?.Watch is not null && behind is not null);
         if (isSeen || seat is not null)
         {
-            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds, seat, isSeen, _player.IsGliding, _player.IsOnSteep, _player.Under);
+            _figure.Frame(walker, FeetGround(walker), _player.Feet, _player.WayVelocity, _player.IsInAir, _view.Camera.Position.Frame, seconds, seat, isSeen, _player.IsGliding, _player.Slides);
         }
         else
         {

@@ -17,7 +17,7 @@ namespace CaelithasEngine.Animation;
 /// <example>
 /// <code>
 /// var slide = new SlideStance(human.Skeleton, human.Names, SlidePlan.OnTwoLegs);
-/// var slides = states.AddPosed("slides", standsOnGround: true);
+/// var slides = states.AddPosed("slides", isCarried: true);
 /// goes.To(slides, static (in Walker now) =&gt; now.IsSliding, fade: 0.3);
 /// slides.To(goes, static (in Walker now) =&gt; !now.IsSliding, fade: 0.35);
 ///

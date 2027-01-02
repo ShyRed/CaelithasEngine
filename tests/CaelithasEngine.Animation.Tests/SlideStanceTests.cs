@@ -26,7 +26,7 @@ public sealed class SlideStanceTests
         var (skeleton, names, gait, plan) = Body(body);
         var (ground, driver, slide) = (new SlopeSurface(Radius, degrees, 200), new GaitDriver(skeleton, gait), new SlideStance(skeleton, names, plan));
         var states = new BodyStates<double>(skeleton, names);
-        var (goes, slides) = (states.Add("goes"), states.AddPosed("slides", standsOnGround: true));
+        var (goes, slides) = (states.Add("goes"), states.AddPosed("slides", isCarried: true));
 
         // How fast it slides, or below 0 for how long it stands.
         goes.To(slides, static (in double slid) => slid > 0.5, 0.3);

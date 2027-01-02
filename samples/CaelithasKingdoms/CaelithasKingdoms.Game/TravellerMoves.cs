@@ -3,6 +3,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Creatures;
 using CaelithasEngine.Universe.Surfaces;
 
@@ -48,6 +49,10 @@ internal sealed class TravellerMoves
     // How steep a rock is at most that they slide down with their feet on it, by how far it faces up: 72 degrees. What is steeper is a wall they touch, and while they stand, so is what is steeper than RaisedGround has it.
     public const double LeastUp = 0.31;
 
+    // Slower than that they stand, in m/s; and for how long after a slide they may still come round, in seconds.
+    private const double Still = 0.1;
+    private const double ComesRoundWithin = 1.5;
+
     // How quickly the way down to what carries them changes, a second.
     private const double Settles = 12;
 
@@ -70,6 +75,9 @@ internal sealed class TravellerMoves
     // For how long their feet slide, above 0, or have stood since, below.
     private double _slid;
 
+    // Which way they slid, until they have come round to it.
+    private double3 _slidTo;
+
     // How they slide along the level, or did last, in m/s in the body-fixed frame.
     private double3 _way;
 
@@ -87,7 +95,7 @@ internal sealed class TravellerMoves
         _states = new BodyStates<Now>(skeleton, names);
         _slide = new SlideStance(skeleton, names, SlidePlan.OnTwoLegs with { Arms = ArmsOut() });
         var goes = _goes = _states.Add("goes");
-        var slides = _slides = _states.AddPosed("slides", standsOnGround: true);
+        var slides = _slides = _states.AddPosed("slides", isCarried: true);
         if (leap is null || fall is null || land is null)
         {
             Slides(goes);
@@ -140,8 +148,26 @@ internal sealed class TravellerMoves
     // Whether they brace themselves, as their feet slide.
     public bool IsSliding => _states.Now == _slides;
 
-    // Which way they face then. up: of length 1. velocity: in m/s, in the body-fixed frame.
-    public double3 Faces(double3 up, double3 heading, double3 velocity) => _slide.Faces(up, heading, velocity);
+    // Whether they stand again after that and turn to where they slid.
+    public bool ComesRound => _slidTo != default && !IsSliding;
+
+    // Which way they want to face: where they go; to the side of it while they slide; and who stands still after that looks where they slid, or they would stand side-on for good. up: of length 1. along: how they go along the level, in m/s in
+    // the body-fixed frame.
+    [HotPath]
+    public double3 Faces(double3 up, double3 heading, double3 along)
+    {
+        var speed = along.Length();
+        var way = speed > Still ? along * (1 / speed) : default;
+        if (IsSliding)
+        {
+            _slidTo = way == default ? _slidTo : way;
+            return _slide.Faces(up, heading, along);
+        }
+
+        // They creep on for a moment after they stand up.
+        _slidTo = _slidTo == default || _slid < -ComesRoundWithin ? default : way != default ? way : _slidTo;
+        return way != default ? way : _slidTo != default ? _slidTo : heading;
+    }
 
     // What they do now, for tests and the log.
     public string State => _states.Now.Name;
@@ -268,4 +294,17 @@ internal sealed class TravellerMoves
 }
 
 // How somebody's feet slide. Velocity: of their body, in m/s in the body-fixed frame. Below: how far below their feet what carries them is, in metres. IsSteep: down what is too steep to stand on, and not on over level ground.
-internal readonly record struct Slide(double3 Velocity, double Below, bool IsSteep);
+internal readonly record struct Slide(double3 Velocity, double Below, bool IsSteep)
+{
+    // Whether somebody slides on where they no longer want to, as on ice.
+    public static bool IsGliding(Character body) => body.IsSlipping && double3.Dot(body.Input.Move, body.Velocity) <= 0;
+
+    // None for who walks. Their body is round below and touches a slope beside them: so far below their feet the slope is. Of a wall they only touch, nothing is.
+    [HotPath]
+    public static Slide Of(Character body)
+    {
+        var isSteep = body.Footing == Footing.Steep;
+        var level = double3.Dot(body.GroundNormal, body.Up);
+        return isSteep || IsGliding(body) ? new Slide(body.Velocity, level > TravellerMoves.LeastUp ? body.Settings.Radius * ((1 / level) - 1) : 0, isSteep) : default;
+    }
+}

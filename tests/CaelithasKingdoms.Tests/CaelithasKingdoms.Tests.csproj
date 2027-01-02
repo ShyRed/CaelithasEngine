@@ -11,6 +11,7 @@
     <Compile Include="../CaelithasEngine.Rendering.Tests/Screenshots/Goldens.cs" Link="Goldens.cs" />
     <Compile Include="../CaelithasEngine.Animation.Tests/HillySurface.cs" Link="HillySurface.cs" />
     <Compile Include="../CaelithasEngine.Animation.Tests/SlopeSurface.cs" Link="SlopeSurface.cs" />
+    <Compile Include="../CaelithasEngine.Physics.Tests/TestGround.cs" Link="TestGround.cs" />
     <Compile Include="../CaelithasEngine.Procedural.Tests/Structures/DoorwayWalk.cs" Link="DoorwayWalk.cs" />
     <!-- The three clips of the sample's jump, as Cook makes them of samples/CaelithasKingdoms/assets/people/jump.clips. -->
     <None Include="Assets/leap/*.clip" CopyToOutputDirectory="PreserveNewest" />

@@ -18,7 +18,7 @@ public delegate bool StateRule<T>(in T now);
 /// they were added, and the first that holds changes it. A game that would rather say so itself calls <see cref="Go"/>.
 /// </para>
 /// <para>
-/// No change jumps. Hips, bones and feet go on from where they are and how fast they move, and the difference dies out; feet as places, so that they come down on the ground and not into it. The body's height is
+/// No change jumps, but for which way the body faces: that is the game's to ease. Hips, bones and feet go on from where they are and how fast they move, and the difference dies out; feet as places, so that they come down on the ground and not into it. The body's height is
 /// carried over, too, where the gait has it on the ground and the game had it in the air. A clip that is a loop begins where its feet are most like the body's.
 /// </para>
 /// <para>
@@ -172,7 +172,7 @@ public sealed class BodyStates<T>
     private Clip? Shows => _played ?? _now?.Clip;
 
     // Whether it shows a clip whose feet stand on nothing.
-    private bool Flies => _played is not null ? !_playedStands : _now is { IsGaits: false, StandsOnGround: false };
+    private bool Flies => _played is not null ? !_playedStands : _now is { IsGaits: false, IsCarried: false };
 
     /// <summary>Adds a state. The body is in the first one.</summary>
     /// <param name="name">What to call it.</param>
@@ -193,11 +193,11 @@ public sealed class BodyStates<T>
     /// <remarks>While it is the one the body is in, whoever makes its pose writes all the bones and where the body is, and then <see cref="Apply"/> only carries a change over into it. A gait's own state has no clip either, but goes from one Frame to
     /// the next by itself (<see cref="Add"/>).</remarks>
     /// <param name="name">What to call it.</param>
-    /// <param name="standsOnGround">Whether its feet stand, as of somebody who slides: whoever makes the pose puts them on the ground. Not of somebody who swims.</param>
-    public BodyState<T> AddPosed(string name, bool standsOnGround = false)
+    /// <param name="isCarried">Whether ground, a wall or a board carries the body, whatever it touches that with: a fall ends there. Not in a leap or a liquid. Whoever makes the pose puts feet and hands where they belong.</param>
+    public BodyState<T> AddPosed(string name, bool isCarried = false)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        var state = new BodyState<T>(this, name, null, standsOnGround && !_skeleton.Legs.IsEmpty, new int[_skeleton.Bones.Length], isPosed: true);
+        var state = new BodyState<T>(this, name, null, standsOnGround: false, new int[_skeleton.Bones.Length], isPosed: true) { IsCarried = isCarried };
         _now ??= state;
         return state;
     }
@@ -287,7 +287,7 @@ public sealed class BodyStates<T>
     }
 
     /// <summary>Poses the body as its state has it.</summary>
-    /// <param name="pose">With <see cref="TakesPose"/> as this Frame's gait left it. Else all its bones are written, and the game says where the body is (<see cref="Pose.PutAt"/>).</param>
+    /// <param name="pose">With <see cref="TakesPose"/> as this Frame's gait left it, and in a state that is posed as its maker did. Else all its bones are written, and the game says where the body is (<see cref="Pose.PutAt"/>).</param>
     /// <param name="ground">The ground, exact, for a state whose feet stand; null for a level floor.</param>
     /// <exception cref="ArgumentException">The pose is another skeleton's.</exception>
     [HotPath]
@@ -530,8 +530,11 @@ public sealed class BodyState<T>
     /// <summary>Whether its pose is worked out each Frame (<see cref="BodyStates{T}.AddPosed"/>).</summary>
     public bool IsPosed { get; }
 
-    /// <summary>Whether its feet are put on the ground.</summary>
+    /// <summary>Whether its feet are put on the ground (<see cref="FeetOnGround"/>).</summary>
     public bool StandsOnGround { get; }
+
+    /// <summary>Whether something carries the body in it: then a fall ends there.</summary>
+    public bool IsCarried { get => field || StandsOnGround; internal init; }
 
     internal bool IsGaits => Clip is null && !IsPosed;
 
