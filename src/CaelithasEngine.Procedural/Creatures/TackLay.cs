@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using CaelithasEngine.Core.Analysis;
+using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Meshes;
 
@@ -32,11 +33,12 @@ internal sealed class TackLay
     private readonly List<Saddled> _saddles = [];
     private readonly List<Rope> _ropes = [];
 
-    public TackLay(TackPlan tack, TackWearer wearer, bool hasHair)
+    public TackLay(TackPlan tack, TackWearer wearer, bool hasHair, in GenContext context)
     {
         (_tack, _on, _hasHair) = (tack, wearer, hasHair);
         foreach (var strap in tack.Straps)
         {
+            context.PausePoint();
             _straps.Add(Way(strap));
         }
 
@@ -44,17 +46,18 @@ internal sealed class TackLay
         {
             var saddle = plan.Fitted();
             var down = Math.Max(Math.Max(saddle.Pad?.Down ?? 0, saddle.Flaps?.Down ?? 0), Math.Max((saddle.Boards?.Aside + saddle.Boards?.Width) ?? 0, (saddle.Seat?.Width / 2) ?? 0));
-            var back = new Back(this, saddle, (saddle.Length / 2) + (saddle.Pad?.Over ?? 0) + 0.01f, down);
+            var back = new Back(this, saddle, (saddle.Length / 2) + (saddle.Pad?.Over ?? 0) + 0.01f, down, context);
             var bone = Holder(back.Skin(0, back.Middle).At);
             _saddles.Add(new Saddled(saddle, back, bone, BoneWeights.On(bone), saddle.Seat is null ? -1 : _saddles.Count(static one => one.Plan.Seat is not null)));
         }
     }
 
     // The bones of all that hangs, after the body's.
-    public ImmutableArray<TackHanging> Hang(ImmutableArray<Bone>.Builder bones, ImmutableArray<string>.Builder names)
+    public ImmutableArray<TackHanging> Hang(ImmutableArray<Bone>.Builder bones, ImmutableArray<string>.Builder names, in GenContext context)
     {
         foreach (var line in _tack.Lines)
         {
+            context.PausePoint();
             var isMiddle = IsOutline(line.From);
             var (from, out_) = isMiddle ? Middle(line.From) : Side(line.From);
             from += out_ * line.Off;
@@ -88,6 +91,7 @@ internal sealed class TackLay
 
         foreach (var (saddle, back, bone, _, seat) in _saddles)
         {
+            context.PausePoint();
             if (saddle.Stirrups is { } irons)
             {
                 // Over pad and flap, and where the iron hangs turned out as far off as half of it is wide.
@@ -121,6 +125,7 @@ internal sealed class TackLay
             }
         }
 
+        context.PausePoint();
         var (body, at2) = (Body(bones), 0);
         foreach (var rope in _ropes)
         {
@@ -863,12 +868,13 @@ internal sealed class TackLay
         private readonly float _each;
         private readonly float _step;
 
-        public Back(TackLay lay, TackSaddle saddle, float half, float down)
+        public Back(TackLay lay, TackSaddle saddle, float half, float down, in GenContext context)
         {
             Middle = lay._on.At(saddle.Middle).Z;
             (_from, _each, _step) = (Middle - half, 2 * half / Slices, (down + 0.02f) / Rows);
             for (var s = 0; s <= Slices; s++)
             {
+                context.PausePoint();
                 var (inside, raw) = (lay.Inside(saddle.Middle.Part, _from + (s * _each)), new List<Vector3>());
                 var length = 0f;
                 for (var k = 0; k <= 90 && length < down + 0.05f; k++)

@@ -41,7 +41,44 @@ public sealed partial class LongBody
     // The best with all of its gap, for when less doesn't open any either.
     private (double Aside, double Open, double Worth) _wide;
 
-    private void ForgetWay() => (_aside, _open, _look, _squeezes, _best, _wide) = (0, 0, 0, false, default, default);
+    // For how long it may not get round before it steps back, or back before it gives that up, in seconds. Turning slower than this, in radians a second, is no turning.
+    private const double Blocked = 0.5;
+    private const double Creeps = 0.15;
+
+    // How far it still steps back, in metres, for how many steps it couldn't turn or step back, and which way it faced when it last went ahead: out of a lane it backs as it came in.
+    private double _back;
+    private int _blocked;
+    private double3 _came;
+
+    private void ForgetWay() => (_aside, _open, _look, _squeezes, _best, _wide, _back, _blocked) = (0, 0, 0, false, default, default, 0, 0);
+
+    // Between two walls the way out may be behind it, where it never looks: told to go round and held from turning, it steps back by half its length, and tries again.
+    private void SeeWhetherItTurns(double3 from, double3 faced)
+    {
+        _came = _speed > Stands || _came == default ? _heading : _came;
+        if (_settings.Will <= 0 || _settings.BackSpeed <= 0 || _input.Speed <= 0)
+        {
+            return;
+        }
+
+        if (_back > 0)
+        {
+            var went = double3.Dot(from - Place, _heading);
+            _blocked = went < 1e-4 ? _blocked + 1 : 0;
+            _back -= Math.Max(went, 0);
+        }
+        else
+        {
+            var turned = double3.Cross(faced, _heading).Length();
+            var isHeld = Math.Abs(_speed) < Stands && turned < Creeps * StepSeconds && Math.Abs(Off(Level(_input.Way) ?? _heading)) > FarOff;
+            _blocked = isHeld ? _blocked + 1 : 0;
+        }
+
+        if (_blocked * StepSeconds >= Blocked)
+        {
+            (_back, _blocked) = (_back > 0 ? 0 : _settings.Length / 2, 0);
+        }
+    }
 
     // Which way to go, and how fast at most, so that it can stop where that ends.
     private (double3 Way, double Most) Choose()
@@ -55,8 +92,11 @@ public sealed partial class LongBody
 
         _open -= Math.Abs(_speed) * StepSeconds;
         Look(told);
-        return (_aside == 0 ? told : Turned(told, _aside), Math.Sqrt(2 * Counts * _settings.Braking * Math.Max(_open, 0)));
+        return (_aside == 0 ? told : Turned(told, _aside), Math.Sqrt(2 * Counts * Brakes * Math.Max(_open, 0)));
     }
+
+    // How quickly it can stop here: farther ahead on slippery ground.
+    private double Brakes => _slip > 0 ? Math.Min(_settings.Braking, Holds) : _settings.Braking;
 
     private void Look(double3 told)
     {
@@ -64,7 +104,7 @@ public sealed partial class LongBody
         var steps = (int)Math.Ceiling(most / Apart);
         var aside = _look == 0 ? 0 : most * ((_look + 1) / 2) / steps * (_look % 2 == 1 ? _side : -_side);
         var gap = (_squeezes ? Squeezes * _settings.Gap : _settings.Gap) + (_look == 0 && _aside != 0 ? Surely : 0);
-        var far = Math.Max(LooksAhead, Math.Max(LooksSeconds * _speed, LooksStops * _speed * _speed / (2 * _settings.Braking)));
+        var far = Math.Max(LooksAhead, Math.Max(LooksSeconds * _speed, LooksStops * _speed * _speed / (2 * Brakes)));
         var open = OpenAlong(aside == 0 ? told : Turned(told, aside), far, gap);
         if (open >= far)
         {

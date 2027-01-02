@@ -127,7 +127,8 @@ internal sealed class RiverSums
         return sums;
     }
 
-    private static BodyMap Solve(BodyRecipe recipe, BodyMap map, MapShape shape, CoarseWear wear, BodyGrid grid, int region, GenContext context)
+    /// <summary>A region's solve, with the layers its rivers need.</summary>
+    internal static BodyMap Solve(BodyRecipe recipe, BodyMap map, MapShape shape, CoarseWear wear, BodyGrid grid, int region, GenContext context)
     {
         var body = new BodyInput(recipe);
         var input = new RegionStageInput(grid, region, map, shape, wear, new BodyMap(grid));

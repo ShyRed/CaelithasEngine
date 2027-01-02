@@ -167,6 +167,7 @@ internal static class SurfaceMesher
         var least = Math.Max(0, LeastVolume * Volume(source).Volume);
         for (var step = 0; step < steps; step++)
         {
+            context.PausePoint();
             var tenths = 10 - (step % 7);
             var result = source.Simplify(ref destination, budget * tenths / 10, maxError);
             destination.DropFolds();

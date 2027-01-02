@@ -21,7 +21,7 @@ namespace CaelithasEngine.Animation;
 /// </para>
 /// <para>
 /// Ground that changes is another Surface (<see cref="ISurface"/> is pure), and the feet that are down then go straight up or
-/// down onto it, at once. That is the one time a foot moves while it is down.
+/// down onto it, at once. That and a slide (<see cref="CreatureMotion.Slides"/>) are the only times a foot moves while it is down.
 /// </para>
 /// <para>
 /// The body rides on the feet: at their mean height, tilted as the ground under them is, sinking as a foot takes weight and
@@ -298,6 +298,11 @@ public sealed partial class GaitDriver
             }
         }
 
+        if (motion.Slides != default)
+        {
+            Slide(ground, motion.Slides * seconds);
+        }
+
         Drift(body, motion.TurnRate, seconds);
         _ground = ground;
         _place = body.Place;
@@ -322,6 +327,20 @@ public sealed partial class GaitDriver
 
         Ride(motion, body, rate, seconds);
         Write(motion, body, rate, seconds);
+    }
+
+    // Takes the feet along, those in the air too, or they would be behind when they land.
+    private void Slide(ISurface ground, double3 way)
+    {
+        for (var i = 0; i < _feet.Length; i++)
+        {
+            ref var foot = ref _feet[i];
+            (foot.From, foot.FromNormal) = OnGround(ground, foot.From + way);
+            if (foot.IsDown)
+            {
+                (foot.Place, foot.Normal) = OnGround(ground, foot.Place + way);
+            }
+        }
     }
 
     private static bool LeansAtAll(ReadOnlySpan<Gait> gaits)

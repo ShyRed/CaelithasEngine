@@ -104,6 +104,15 @@ internal readonly record struct CameraStop(
     private const string AtPlace = "at:";
     private const string Way = "way:";
 
+    // Metres from which on down a descent's view tips from the ground below to where it ends.
+    public const double LowestPlaceToTip = 2_000;
+
+    // A place for --descend to end at: lower than where its view tips.
+    public static CameraStop ParseLanding(string value) =>
+        value.StartsWith(AtPlace, StringComparison.Ordinal) && ParsePlace(value) is { Height: > 0 and < LowestPlaceToTip } place
+            ? place
+            : throw new ArgumentException($"--descend takes a place after its seconds, less than {LowestPlaceToTip} m up, such as --descend 20,{AtPlace}-12.5,40,270,500,-30, not '{value}'.", nameof(value));
+
     // way:<azimuth>,<metres>[,<look>[,<height>[,<pitch>[,<minutes>]]]], in degrees, metres and minutes after sunrise: so far from the home's start, for what stands there.
     private static CameraStop ParseWay(string value)
     {

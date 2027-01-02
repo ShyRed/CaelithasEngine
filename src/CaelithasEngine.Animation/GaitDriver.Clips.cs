@@ -70,6 +70,14 @@ public sealed partial class GaitDriver
     // By how much roll that has set in, from flat on.
     private const float HeelIsUp = 0.2f;
 
+    // A hoof that carries lies flat under the body: until its leg is so far behind, and then it is up on its tip by a radian for each so much, as shares of the leg's length. The pastern on it leans over by that and no more than so many radians. Behind goes by where the body will be in so many seconds.
+    // How soon a hoof that landed on its tip comes down, in shares a second.
+    private const float HoofTipsOver = 0.1f;
+    private const float HoofIsFlat = 0.03f;
+    private const float PasternLeans = 0.1f;
+    private const double HoofFeelsAhead = 0.065;
+    private const double HoofComesDown = 30;
+
     // How much of a stride a foot may be out of turn: one that lifts late still goes by the clip's own foot in the air for that long.
     private const double OutOfTurn = 0.04;
 
@@ -121,6 +129,9 @@ public sealed partial class GaitDriver
         public Vector3 LiftedSpeed;
         public float LiftedRoll;
         public float LiftedToes;
+
+        // How far a hoof may still be up on its tip from how it landed.
+        public float Tips;
         public Vector3 LiftedKnee;
         public double LiftedAt;
 
@@ -354,6 +365,14 @@ public sealed partial class GaitDriver
             now = ClipLeg(leg, moment).Down;
             now = since > late ? LegMoment.Mix(now, ClipLeg(leg, 0).Down, (float)Smooth(Math.Min(1, (since - late) / (0.9 - late)))) : now;
             now = now with { Roll = _shapes[leg].Rolls(now.Roll + FollowsLeg(leg, place, sole, now)) };
+            if (_shapes[leg].IsHoof)
+            {
+                // The clip's stride goes on as the body stops or turns on the spot, and by its time alone a hoof that carries would go up on its tip.
+                var most = (_skeleton.Legs[leg].Sole.Z - place.Z + (float)(motion.Speed * HoofFeelsAhead)) / (HoofTipsOver * _legs.Length(leg));
+                now = now with { Roll = MathF.Min(now.Roll, PasternLeans + MathF.Max(0, most)), Toes = MathF.Min(now.Toes, MathF.Max(by.Tips, most - (HoofIsFlat / HoofTipsOver))) };
+                by.Tips *= (float)Math.Exp(-HoofComesDown * seconds);
+            }
+
             at = Standing(leg, place, sole, now.Partly(share));
             var off = at - now.Ankle;
             by.OffSpeed = !by.Stood ? default : seconds > 0 ? (off - by.Off) / (float)seconds : by.OffSpeed;
@@ -408,6 +427,7 @@ public sealed partial class GaitDriver
                 Toes = now.Toes + ((by.LiftedToes - lifted.Toes) * fades),
                 Knee = now.Knee + ((by.LiftedKnee - lifted.Knee) * fades),
             };
+            by.Tips = MathF.Max(0, now.Toes);
         }
 
         // While it isn't all the clips' yet, a foot rolls less, but about the same points of its sole.

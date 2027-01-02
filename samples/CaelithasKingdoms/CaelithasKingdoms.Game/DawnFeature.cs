@@ -43,7 +43,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--face", value => new FaceStep(scene, value), example: "255");
         game.ScriptedRun.AddStep("--advance", value => new AdvanceStep(scene, value), example: "150");
         game.ScriptedRun.AddStep("--stop", value => new StopStep(scene, CameraStop.Parse(value, isOnBody: body is not null)), example: "edge");
-        game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value)), example: "20");
+        game.ScriptedRun.AddStep("--descend", value => new DescendStep(scene, DescendSeconds(value.Split(',', 2)[0]), value.Contains(',', StringComparison.Ordinal) ? CameraStop.ParseLanding(value.Split(',', 2)[1]) : null), example: "20");
         game.ScriptedRun.AddStep("--world", value => HashedWorldStep.Reads(value) ? new HashedWorldStep(scene, value, logger) : Planets.Named(value) is { } planet ? new PlanetStep(scene, planet) : new WorldStep(scene, WorldChoice.Parse(value)), example: "5:frozen");
         game.ScriptedRun.AddStep("--light", value => new LightStep(scene, value), example: "torch");
         game.ScriptedRun.AddStep("--firewood", value => new FirewoodStep(scene, value), example: "3");
@@ -57,6 +57,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
         game.ScriptedRun.AddStep("--on-foot", () => new OnFootStep(scene));
         game.ScriptedRun.AddStep("--behind", value => new BehindStep(scene, value), example: "3.5");
         game.ScriptedRun.AddStep("--ride", value => new RideStep(scene, value), example: "80:12,60:30:3.3,45:50:4.5");
+        game.ScriptedRun.AddStep("--use", value => new SeatStep(scene, value), example: "saddle");
+        game.ScriptedRun.AddStep("--walk", value => new WalkStep(scene, value), example: "52:72");
         game.ScriptedRun.AddStep("--watch", value => new WatchStep(scene, value), example: "40:6:1.8");
         game.ScriptedRun.AddStep("--ground", value => new GroundStep(scene, value), example: "hold");
         game.ScriptedRun.AddStep("--wind", value => new WindStep(scene, WindSpeed(value)), example: "7");
@@ -503,13 +505,17 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     {
         private readonly DawnScene _scene;
         private readonly double? _metres;
+        private readonly double? _round;
 
         public BehindStep(DawnScene scene, string value)
         {
             _scene = scene;
+            var (parts, degrees) = (value.Split(':'), 0.0);
             _metres = value == "off" ? null
-                : double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && metres is >= 1.5 and <= 6 ? metres
-                : throw new ArgumentException($"--behind needs metres from 1.5 to 6, such as --behind 3.5, or off, not '{value}'.", nameof(value));
+                : double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var metres) && metres is >= 1.5 and <= 6
+                    && (parts.Length == 1 || (parts.Length == 2 && double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out degrees) && degrees is >= -90 and <= 90)) ? metres
+                : throw new ArgumentException($"--behind needs metres from 1.5 to 6, such as --behind 3.5, and if wanted how many degrees round it stands behind a horse, such as 3.5:12, or off, not '{value}'.", nameof(value));
+            _round = parts.Length == 2 ? degrees : null;
         }
 
         public StepStatus Advance()
@@ -519,7 +525,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
                 return status;
             }
 
-            (_scene.RunBehind, _scene.HasBody) = (_metres, true);
+            (_scene.RunBehind, _scene.RunRound, _scene.HasBody) = (_metres, _round, true);
             return _metres is null || _scene.IsFigureMade ? StepStatus.Done : StepStatus.Waiting;
         }
     }
@@ -724,7 +730,8 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     internal static partial void LogFailed(ILogger logger, string failure);
 
     // --descend 20: starts the way down from the orbit stop to the coast stop, that many seconds long, and goes on to the
-    // next step, so a --record or --measure after it takes it in (DawnScene.Descend).
+    // next step, so a --record or --measure after it takes it in (DawnScene.Descend). --descend 20,at:33.5,-128,0,500,-30 goes
+    // down to that place instead, as --stop takes it.
     internal static double DescendSeconds(string value) =>
         double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds is >= 1 and <= 600
             ? seconds
@@ -778,7 +785,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
     [LoggerMessage(6, LogLevel.Information, "The ground changed with the eye {Height:F1} km up, by up to {Metres:F0} m: places in view move by {Middle:F2} pixels in the middle, 95% under {Most95:F1}, all under {Most:F1}")]
     internal static partial void LogGroundChanged(ILogger logger, double height, double metres, double middle, double most95, double most);
 
-    private sealed class DescendStep(DawnScene scene, double seconds) : IScriptedStep
+    private sealed class DescendStep(DawnScene scene, double seconds, CameraStop? place) : IScriptedStep
     {
         public StepStatus Advance()
         {
@@ -787,7 +794,7 @@ internal sealed partial class DawnFeature(RunSettings run, BodyOption? body, boo
                 return status;
             }
 
-            scene.Descend(seconds);
+            scene.Descend(seconds, place);
             return StepStatus.Done;
         }
     }

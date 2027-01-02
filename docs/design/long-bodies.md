@@ -23,7 +23,7 @@ Show(horse.ViewPosition, horse.ViewRotation);
 | Ground | Four feet are let down, fore and hind, left and right. They give height, tilt and steepness | A hull that lay on the ground itself would catch on every bump |
 | Turning | Jolt is asked first, in parts of at most 10 cm at its ends | `CharacterVirtual.SetRotation` tests nothing |
 | Steering | Data: which way, how fast (`LongBodyInput`) | A rider, an AI, a script and somebody who pushes a cart all say the same |
-| Gaits | Not here: whoever steers names the speed | A cart has none, and a horse's come with its clips |
+| Gaits | Not here: whoever steers names the speed. `Paces` in Gameplay picks one from a list (`PacePlan`), by taps, by a key that is held or by a stick's tilt, slows down for a sharp bend, and has the body stand while somebody gets on | A cart has one, and a horse's come with its clips |
 | Will | A number, 0 to 1, and 0 at first | How much a mount thinks for itself is a game's taste |
 | Exactness | As exact as the rest of the Physics Scene: the Authority corrects | Jolt isn't exact between machines ([physics.md](physics.md#decisions-at-a-glance)) |
 
@@ -33,6 +33,7 @@ Show(horse.ViewPosition, horse.ViewRotation);
 
 - **Only the way it faces.** It gains and loses speed by `Acceleration` and `Braking`. What it rubs along pushes it aside, no faster than `Give`: head on into a trunk it stops and doesn't step round it.
 - **Bends** have a radius of `LeastBend` at least, and of the speed's square over `SideGrip`: 2.5 m at a walk, 7 m at 4.5 m/s, 28 m at 9. It turns on the spot by `SpotTurn`, which fades until 1 m/s; with 0 it must roll to turn. From standing it turns first and then goes, if its way is more than about 30 degrees off.
+- **On slippery ground** braking, gaining speed and bends have only what the ground holds ([ground-friction.md](ground-friction.md)), and a will looks as much farther ahead.
 - **It turns about its `Pivot`:** a horse about its middle, a cart about its axle, a boat about a place ahead of its middle.
 - **An end that would swing into a wall** pushes the whole body off that wall, as fast as `Give` allows. Without that, whoever stands along a wall could never leave it.
 - **The hull tilts with the ground** under fore and hind feet, again only where there is room. On 30 degrees the ground at its front is more than half a metre above that under its middle. Beyond the feet its underside rises (`Rake`), or its nose would run into the far side of a hollow before its feet get there. So its front reaches over a low wall, as a horse's head does.
@@ -47,7 +48,8 @@ With a `Will` it looks ahead: at least 2.5 m, for 1.5 s, and half as far again a
 - **It takes the open way nearest to the one it is told,** up to `Will` times 90 degrees off to either side, rather on the side it went round last. Once the way it is told is open again, it goes there.
 - **Where none is open** it makes do with a fifth of its `Gap`. If that doesn't help, it goes as far as it can and stops softly before the end.
 - **One way a step,** so a step costs the same in a thicket as in a meadow, and a decision takes at most half a second. Meanwhile it goes no faster than it can stop in what it knows is open.
-- **It is no path search:** a dead end holds it, and so does a fence. Backing off it doesn't look.
+- **It is no path search:** a dead end holds it, and so does a fence, until it is told another way.
+- **Told to go round where it can't turn,** it steps back after half a second, by half its length and the way it came in, and tries again, until it is out of the lane. Backing off it doesn't look, it only stops at what it meets. Without a will, or with a `BackSpeed` of 0, it waits to be backed.
 - **A very small will** (0.001) brakes in time and never leaves its way.
 
 `Steering` in Gameplay ([herds.md](herds.md#steering)) does the like for many that walk without a Physics Scene, on a map of how much room there is, with exact arithmetic. It has no length, and turns on the spot.
@@ -72,6 +74,8 @@ A step of a sixtieth of a second, on one desktop processor, ten at a time at up 
 | A Character, for comparison | 3.7 µs | none |
 | A Long Body without a will | 10 µs | none |
 | With a will | 32 µs | none |
+
+On 2027-01-02, since it steps back, the same took 14 and 39 µs. Not all of that is stepping back: the body without a will does nothing new and took longer too.
 
 Most of a will's part is the balls it sends ahead, about ten pairs in each step. A herd of ten under riders would take 0.3 ms.
 

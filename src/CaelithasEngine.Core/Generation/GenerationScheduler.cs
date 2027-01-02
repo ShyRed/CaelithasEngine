@@ -29,8 +29,8 @@ public interface IGenerationSink<TRecipe, TOutput>
 /// <summary>How one run of a Generator went, for reports and budgets.</summary>
 /// <param name="IsFromCache">The output was read from the Asset Cache.</param>
 /// <param name="Time">From its start on a thread to its end, waiting for others included.</param>
-/// <param name="LongestStretch">The longest it went without letting other work in: between two chunks of
-/// <see cref="GenContext.For"/> or pause points. Zero for a run that takes one thread only.</param>
+/// <param name="LongestStretch">The longest the Generator went without letting more urgent work in: between two chunks of
+/// <see cref="GenContext.For"/> or pause points (<see cref="GenContext.PausePoint"/>).</param>
 public readonly record struct GenerationRun(bool IsFromCache, TimeSpan Time, TimeSpan LongestStretch);
 
 /// <summary>Turns a Generator's output into bytes for the Asset Cache and back.</summary>
@@ -355,7 +355,7 @@ public sealed partial class GenerationScheduler : IDisposable
 internal sealed record GenWorkspace(GenScratch Scratch, ArrayBufferWriter<byte> Bytes, GenWorkingMemory Memory);
 
 /// <summary>One request's run, owned by its Generator's requests and reused once it ends.</summary>
-internal abstract class GenerationJob : ITeamWork
+internal abstract class GenerationJob : IPausableWork
 {
     /// <summary>What the scheduler needs of a Generator's requests it does not know the types of.</summary>
     internal interface IRequests
@@ -363,12 +363,12 @@ internal abstract class GenerationJob : ITeamWork
         void WithdrawAll();
     }
 
-    // The threads a team run may take; null on a scheduler without teams.
-    protected TeamRun? Team { get; private set; }
+    // The run on a thread of the pool; null while none does, as inline.
+    protected PoolRun? Run { get; private set; }
 
-    public void Join(TeamRun run) => Team = run;
+    public void Join(PoolRun run) => Run = run;
 
-    protected void Leave() => Team = null;
+    protected void Leave() => Run = null;
 
     public abstract void Read();
 

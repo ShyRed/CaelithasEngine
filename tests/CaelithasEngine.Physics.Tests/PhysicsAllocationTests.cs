@@ -13,7 +13,8 @@ public sealed class PhysicsAllocationTests
     public void Steps_WithWalkersOnGroundAndAgainstAWall_AllocateNothing()
     {
         const double Radius = 6_371_000;
-        var body = TestGround.Rolling(Radius, 0.2);
+        // Slippery, so that all of them slide as well.
+        var body = TestGround.Rolling(Radius, 0.2, of: "mud flat");
         var spawn = new double3(0, Radius + 3, 0);
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 2, Priority = ThreadPriority.Normal });
         using var scene = new PhysicsScene(new UniversePosition(default, spawn), Gravity.OnSurface(Radius, 9.81));

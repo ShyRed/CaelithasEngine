@@ -1,6 +1,6 @@
 # B9: a horse, a Seat and riding
 
-Status: **accepted** on 2026-12-31; the trial, the body (piece 1, [animals.md](../design/animals.md#a-horse-and-what-it-brought)), the clips (piece 2) and the long body (piece 4, [long-bodies.md](../design/long-bodies.md)) built · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
+Status: **accepted** on 2026-12-31; the trial, the body (piece 1, [animals.md](../design/animals.md#a-horse-and-what-it-brought)), the clips (piece 2) the long body (piece 4, [long-bodies.md](../design/long-bodies.md)), the Seat, the tack and riding built and measured · Slice B9 of [M4](m4-bodies-in-motion.md). Research, sources, photographs: [horse-and-riding.md](../research/horse-and-riding.md). [M] measured, [calc] reckoned, [A] judgement.
 
 **At the end:** a sturdy chestnut horse with a light mane grazes by the tower. You get on, walk, trot and canter over the meadow, get off, and sit down on the bench by the fire.
 
@@ -69,7 +69,7 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 | 4 | **A long body,** steered | Never a trunk inside it; the same at 30 and 240 Frames a second | 2 |
 | 5 | **Seat,** proven on the bench; the engine's part built ([seats.md](../design/seats.md)) | Hips within 1 cm of the seat; off beside a wall | 2.5 |
 | 6 | **Saddle, bridle, reins** that fit any plan, a goat's and a dragon's too ([tack.md](../design/tack.md)); chains held at both ends ([held-chains.md](../design/held-chains.md)); built | On horse, donkey, goat and dragon nothing cuts in, and riders are within 1 cm of saddle, irons and reins | 1.5 |
-| 7 | **Riding in the sample,** camera, Low | `LocalGpu` smoke run with a ride | 2 |
+| 7 | **Riding in the sample,** camera, Low; built and measured ([sample-player.md](../design/sample-player.md#on-the-horse)) | `LocalGpu` smoke run with a ride | 2 |
 
 **Piece 2 also takes from the trial:** the head's nod in the walk (one lowering of 16 cm on the plate; the film of the led horse shows what is usual), sway and roll from plate 575, seen from front and rear, and the walk's hock, 17 degrees too bent. Built so, with the hock 10 degrees too bent and the trot shortened to an easy one: [what the clips are and aren't](../design/clip-import.md#in-the-sample).
 
@@ -77,11 +77,19 @@ seated.Apply(rider.Pose, horse.Pose, seconds);      // after the horse's own pos
 
 ## Budget
 
-Horse and rider together: at Low on the AMD integrated GPU 0.5 ms [calc], where one plain body took 0.19 [M]; at Ultra on the RTX 5090 under 0.25 ms [calc]; main thread 0.08 ms [A], for the own work of both, without the 0.06 ms that is paid once a Frame as soon as anything moves. The horse takes 0.046 of it: gait 0.011, hair that swings 0.035 [M, 2027-01-01]. Measured again in piece 7. The first number, 0.05, was from before anything was built. Near by 10,000 triangles at Low and 30,000 at Ultra, hair and saddle included.
+**What horse, tack and rider cost together** [M, 2027-01-02, at de363412; Low 2027-01-01, at dc17f60e, before the detail bias of #770]. On the GPU with the same view empty, in still air, 1080p at Ultra and 720p at Low, two launches each by turns:
 
-**Open: the triangles' sum.** Near by the horse's body has 20,480, hair 7,540, eyes 2,900 and tack 4,500: 35,400 before a rider, where 30,000 were guessed before any of them was made. Milliseconds count, not triangles (orchestrator, 2027-01-01): piece 7 measures horse, tack and rider together and sets the sum, at Low with the coarser levels from nearer by.
+| | Planned | Measured |
+| --- | --- | --- |
+| RTX 5090, Ultra, from 2.6 m | under 0.25 ms [calc] | **at most 0.01 ms.** The horse 0.004 to 0.007 more; the rider 0.002 to 0.005 less, as they hide what costs more than they do. The passes she touches take 0.02 ms more |
+| AMD integrated GPU (RDNA 2), Low, from 4 m, no rider | 0.5 ms with the rider [calc] | **0.3 ms.** At a canter with the rider the Frame takes 25.6 ms against 25.8 on foot, and 28.6 at p95 at the most, of 33.3 |
+| Main thread, a Frame of 1/60 s | 0.08 ms [A] | **0.13 ms:** gait 0.008, hair 0.052, rider with reins and stirrups 0.028, the Long Body with its will 0.039 |
 
-**The world may cost more than the horse.** At 12 m/s instead of 3 the p95 Frame went from 11.5 to 16 ms on a laptop RTX 3070 [M] ([source](worlds-results-runtime.md#smooth-play)). On the integrated GPU nobody has measured it, as that chip is off for now; until it is, the gallop waits there.
+The main thread's parts are by `Animation.HorseByClips`, `HorseHair`, `RiderInSaddle` and `Physics.LongBodyWithWillInForest`, with a wind of 7 m/s, which never lets the hair rest. The guess left out the Long Body, and the mane has grown since: its chains took 0.035 before #769, by counts in the game. The rider's cloak is paid on foot too. Riding against walking, with her in the scene both times, nothing is left to see: 2.25 and 2.26 ms against 2.27 and 2.21.
+
+**The triangles' sum is settled by that:** she keeps what she has near by, 20,480 for the body, 8,600 of hair, 2,900 for the eyes and 4,500 of tack, some 36,500, and the rider's 20,000 on top. The first guess of 30,000 with everything falls: at 0.02 ms on the one GPU there is nothing to save, and Low has the coarser levels from nearer by. What a next horse should watch is the main thread: ten with riders would take 1.3 ms, 0.5 of it hair, which is why hair far off stops to swing.
+
+**The world may cost more than the horse.** At 12 m/s instead of 3 the p95 Frame went from 11.5 to 16 ms on a laptop RTX 3070 [M] ([source](worlds-results-runtime.md#smooth-play)). On the integrated GPU a canter at 4.5 m/s costs no more than a run on foot [M]; the gallop waits there until somebody measures it.
 
 **On the RTX 5090 it hardly costs more** [M]: the camera alone at the forest's edge, Ultra at 1080p, two windows of 12 s each by turns, over ground it had been over once before (2027-01-01).
 

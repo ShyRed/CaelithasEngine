@@ -25,12 +25,16 @@ public sealed class HairTests
     [InlineData(4.28, 0)]
     [InlineData(0, 0, 0, true)]
     [InlineData(0, 7, 0, true)]
-    public void Of_AHorsesHair_StaysOutsideHerAndTakesTheWind(double speed, double wind, double behind = 0, bool grazes = false)
+    [InlineData(0, 7, 0, true, true)]
+    public void Of_AHorsesHair_StaysOutsideHerAndTakesTheWind(double speed, double wind, double behind = 0, bool grazes = false, bool toTheLeft = false)
     {
         var recipe = AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(1)) with { Variety = 0, GirthVariety = 0 };
         var horse = new AnimalGenerator().Generate(recipe, Fresh());
-        var hair = new HairGenerator().Generate(new HairRecipe(recipe, HairPlan.BlackForestHorse), Fresh());
-        var body = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe) { Hair = HairPlan.BlackForestHorse }, Fresh()).Levels[0];
+        var mane = toTheLeft ? HairPlan.BlackForestHorse.Mirrored() : HairPlan.BlackForestHorse;
+        var hair = new HairGenerator().Generate(new HairRecipe(recipe, mane), Fresh());
+        var body = new AnimalMeshGenerator().Generate(new AnimalMeshRecipe(recipe) { Hair = mane }, Fresh()).Levels[0];
+        var side = Math.Sign(hair.Mesh.Levels[1].Vertices.ToArray().Where(static vertex => vertex.Position is { Y: < 1.4f, Z: > 0.6f and < 1f }).Sum(static vertex => vertex.Position.X));
+        Assert.Equal(toTheLeft ? 1 : -1, side);
         Assert.Equal(horse.Skeleton.Bones, hair.Skeleton.Bones[..horse.Skeleton.Bones.Length]);
 
         var strides = new StrideClips(hair.Skeleton, hair.Names);

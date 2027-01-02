@@ -38,7 +38,7 @@ What the nature foundation's shadow and light sessions built and measured, from 
 
 **Misses and follow-ups:**
 
-- A camera turn dirties the out-of-view terrain Nodes' ground ([#229](https://github.com/ShyRed/CaelithasEngine/issues/229)).
+- A camera turn dirties the out-of-view terrain Nodes' ground ([#229](https://github.com/ShyRed/CaelithasEngine/issues/229)). **Counted on 2027-01-01:** it did not at four places of the home body; what a turn redraws are the boxes' own strips ([results](nature-results-igpu-final.md#a-turn-on-the-spot)).
 - A single-leaf tree's Caster Level casts as dense as its uncut cards ([#231](https://github.com/ShyRed/CaelithasEngine/issues/231)).
 - Arrivals still swap halfway in the cascades rather than fading ([#213](https://github.com/ShyRed/CaelithasEngine/issues/213)).
 
@@ -60,6 +60,23 @@ What the nature foundation's shadow and light sessions built and measured, from 
 - **High saves 0.6 ms of main thread,** 26% at p50 and 28 to 29% at p95. The GPU's time does not change: its cull already dropped those groups.
 - **Low shows no clear change:** five of its six pairs went down, by 0.04 to 0.15 ms, and one up by 0.1, while two runs of one build differ by up to 0.17.
 - **`shadows`' p95 while standing** jumps between 0.7 and 1.4 ms by chance: about 5% of the Frames redraw a cascade whole, 4.8% in the run that read 0.73.
+
+## Nodes under a rider
+
+Now and then many terrain Nodes split or merge in one Frame as somebody rides on. Their rects overlap, so they covered 170 to 320% of a map, in every cached cascade at once, and cost more than the whole redraws the sun asks for. Since 2027-01-02 a cascade whose Nodes cover more than 60% of its map in a Frame (`ShadowSettings.WholeShare`) redraws whole instead, one such a Frame, the one that waits longest first and after those whose grid went stale. Meanwhile it goes on scrolling, so no slice leaves its box, and holds the ground as it was: a Node that splits begins as its parent's shape.
+
+Shadow triangles a Frame, thousands, p50 / p95 / p99 / worst. Counted on an RTX 5090 at a fixed clock step of 1/30 s, 360 Frames a window, the same poses for each, at `interior`, with the steps out of phase on both sides. **Counts, not times.**
+
+| Quality, state | Before | After |
+| --- | --- | --- |
+| Low, 4.5 m/s and turning 40° a second | 218 / 635 / 1,034 / 2,257 | 218 / 639 / 837 / **1,928** |
+| Low, straight on at 4.5 m/s | 62 / 241 / 416 / 636 | 60 / 237 / 356 / **410** |
+| High, 4.5 m/s and turning | 3,247 / 5,524 / 6,932 / 9,463 | 3,261 / 5,379 / 6,834 / **7,689** |
+| High, straight on | 1,120 / 2,585 / 3,150 / 6,073 | 1,176 / 2,397 / 2,776 / **2,966** |
+
+- **Two to five Frames of 360** drew more than half of two maps before, none does now.
+- **What is left are single whole redraws,** most of them because the sun turned: of High's 61 while riding and turning, 57 were there before. Low's worst Frame is one that meets two strips of the other cascades.
+- **Tried and dropped:** letting such a redraw wait up to 8 Frames for one in which no other cascade scrolls. It missed the worst Frame, which is the sun's, and p99 was no better.
 
 ## N9b. Contact shadows
 

@@ -67,6 +67,11 @@ public sealed partial class PhysicsScene
             ? above - (hit.Fraction * (above + below))
             : null;
 
+    // Whether that is the ground's own, and not something that stands on it.
+    [HotPath]
+    internal bool IsGroundBelow(double3 place, double3 up, double above, double below, float radius, DefaultObjectLayerFilter filter) =>
+        Cast(ToLocal(place + (up * (above + radius))), Axes.ToFloat(up * -(above + below)), radius, filter, out var hit) && IsGround(hit.BodyID2);
+
     // The share of its way that a ball comes, or null for all of it.
     [HotPath]
     internal double? MeetsBall(double3 from, double3 way, double radius, DefaultObjectLayerFilter filter) =>

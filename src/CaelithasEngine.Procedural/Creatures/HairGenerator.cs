@@ -66,6 +66,7 @@ public sealed class HairGenerator : Generator<HairRecipe, HairBundle>
     {
         var lay = new HairLay(recipe, animal);
         var (bones, names) = (animal.Skeleton.Bones.ToBuilder(), animal.Names.All.ToBuilder());
+        context.PausePoint();
         var chains = lay.Hang(bones, names);
         var body = lay.Body(bones);
         chains = [.. chains.Select(chain => chain with { Radii = lay.Clear(chain, bones, names, body) })];
@@ -76,7 +77,8 @@ public sealed class HairGenerator : Generator<HairRecipe, HairBundle>
         {
             context.ThrowIfCancelled();
             var fineness = level == 0 ? recipe.Fineness : 1;
-            var (points, triangles) = lay.Lay(Share[level] * fineness, Wider[level] / fineness, Rows[level]);
+            var (points, triangles) = lay.Lay(Share[level] * fineness, Wider[level] / fineness, Rows[level], context);
+            context.PausePoint();
             loose = level == 0 ? lay.Loose(animal, points, body) : loose;
 
             // Tangents may part a vertex in two.
