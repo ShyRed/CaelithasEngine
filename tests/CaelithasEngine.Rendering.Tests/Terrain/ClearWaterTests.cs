@@ -229,16 +229,17 @@ public sealed class ClearWaterTests : IDisposable
 
         Assert.Equal(before.Samples, Shoot(host, terrain, folder, "after", ClearWater.Bent).Samples);
 
-        // Milk over a bed with plates just above it, whose contact shadows and occlusion the View has: a centimetre down nothing of them shows, and the milk takes none for its own.
+        // Milk 20 cm deep over a bed with plates above it, whose contact shadows and occlusion the View has: a centimetre down nothing of them shows, and the milk takes none for its
+        // own. Shallow, as the occlusion counts only for what is nearly as far away as the pixel it was made for.
         terrain.Visible = false;
         renderer.RemoveView(view);
-        var pool = new BedSurface(Radius, Up, East, static (_, north) => north < -7 ? 0.5 : -1.5, new HeightRange(-1.5, 0.5), Milk);
+        var pool = new BedSurface(Radius, Up, East, static (_, north) => north < -7 ? 0.5 : -0.2, new HeightRange(-0.2, 0.5), Milk);
         var above = new GroundCamera(pool, high.Centre, Up, North) { EyeHeight = 14, Pitch = -1.5707 };
         renderer.AddView(above.Camera);
         terrain = renderer.AddTerrain(pool, high.Centre, options);
         foreach (var (east, north) in ((double, double)[])[(-4, 0), (0, 2), (4, 0), (0, -2)])
         {
-            Plate(renderer, root, east, north, -1.25, isWhite: true);
+            Plate(renderer, root, east, north, -0.05, isWhite: true);
         }
 
         renderer.Light = new DirectionalLight(default, (Up * 0.5) + (East * 0.85), new float3(0.9f), 0.15f);
