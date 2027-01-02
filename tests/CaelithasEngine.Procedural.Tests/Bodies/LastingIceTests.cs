@@ -159,6 +159,56 @@ public sealed class LastingIceTests
         Assert.True(ice > 10 && land > 10, $"{ice} places of ice and {land} of land.");
     }
 
+    // From space a river is a line that its Node is told of, whatever its samples find. Where its water is ice none is drawn: all of a frozen world's, and some of a cool one's, the same as a place by such a river finds from close by.
+    [Theory]
+    [InlineData("frozen", 0)]
+    [InlineData("cool", 50)]
+    public void FarNode_ShowsNoRiver_WhereItIsIce(string world, int least)
+    {
+        var recipe = (world == "frozen" ? BodyRecipe.Frozen : BodyRecipe.Temperate with { MeanTemperature = 274, TemperatureContrast = 3 }) with { Seed = 1, Radius = 0.0625 * 6_371_000, Ice = LastingIce.Natural };
+        var (icy, open) = (SightOf(recipe), SightOf(recipe with { Ice = new() }));
+        var (with, without) = (new LiquidSample[SurfaceChunk.TileLength], new LiquidSample[SurfaceChunk.TileLength]);
+        var (kept, hidden, near, other) = (0, 0, 0, 0);
+        foreach (var place in open.Places(new Random(3)).Take(60))
+        {
+            var node = CubeSphere.NodeAt(place, 5);
+            icy.Ground.BuildLiquid(node, with);
+            open.Ground.BuildLiquid(node, without);
+            for (var k = 0; k < SurfaceChunk.Samples * SurfaceChunk.Samples; k++)
+            {
+                var at = SurfaceChunk.IndexOf(k % SurfaceChunk.Samples, k / SurfaceChunk.Samples);
+                if (!(without[at].RiverWidth > 0))
+                {
+                    // None, or one that is known and not drawn yet.
+                    Assert.False(with[at].RiverWidth > 0);
+                    continue;
+                }
+
+                var direction = CubeSphere.LatticeDirection(node, k % SurfaceChunk.Samples, k / SurfaceChunk.Samples, SurfaceChunk.Quads);
+                var isDrawn = with[at].RiverWidth > 0;
+                if (open.Ground.SampleLiquid(direction).RiverWidth > 0)
+                {
+                    (near, other) = (near + 1, other + (icy.Ground.SampleLiquid(direction).RiverWidth > 0 == isDrawn ? 0 : 1));
+                }
+
+                if (isDrawn)
+                {
+                    Assert.Equal((without[at].RiverWidth, without[at].Across), (with[at].RiverWidth, with[at].Across));
+                    kept++;
+                }
+                else
+                {
+                    hidden++;
+                }
+            }
+        }
+
+        Assert.True(hidden > 50 && (least == 0 ? kept == 0 : kept > least), $"{hidden} samples by rivers are under ice, and {kept} aren't.");
+        Assert.True(near > 100 && other * 100 < near, $"Of {near} places by a river {other} say otherwise from close by.");
+
+        static RiverSight SightOf(BodyRecipe recipe) => RiverSight.Of(recipe, SharedBodies.Bake(recipe), [], 0, threads: 1);
+    }
+
     // On the same place of the same body, with ice and without: ice carries a person and a horse, and lets them slide some metres before they stop, where a game's firm ground
     // doesn't. Open water carries neither.
     [Theory]

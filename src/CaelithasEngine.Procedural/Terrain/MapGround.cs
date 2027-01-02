@@ -48,9 +48,11 @@ internal sealed class MapGround : IHeightField
     /// <param name="smoothErrors">With rivers the Level Errors of the smooth ground they take: the map, the noise's first
     /// <see cref="SmoothOctaves"/> octaves and all changes.</param>
     /// <param name="ice">The ice on its water that is ground; null for none. Ground that isn't for a Surface, such as what the Bake lays rivers on, has none.</param>
-    public MapGround(MapShape shape, RiverField? rivers = null, double[]? smoothErrors = null, IceField? ice = null)
+    /// <param name="leastFar">As <see cref="BodyList.LeastFarRiver"/>.</param>
+    public MapGround(MapShape shape, RiverField? rivers = null, double[]? smoothErrors = null, IceField? ice = null, double leastFar = RiverLines.UsualLeast)
     {
         Ice = ice;
+        Lines = rivers?.Large is { } large ? new RiverLines(rivers, large, shape.Radius, leastFar) : null;
         _smoothErrors = smoothErrors ?? [];
         Rivers = rivers;
         _map = shape.Map;
@@ -69,6 +71,9 @@ internal sealed class MapGround : IHeightField
     /// <summary>The ice that <see cref="Height(double3, double, RiverCells?, LakeField?, bool, double, out RiverWater)"/> counts in. Without rivers a Surface lays it
     /// over its changes itself (<see cref="IceField.Over(IHeightField)"/>).</summary>
     public IceField? Ice { get; }
+
+    /// <summary>What far Nodes are told of their rivers; null on a body without any.</summary>
+    public RiverLines? Lines { get; }
 
     /// <summary>As <see cref="ISurface.FitsGrid"/>: where steep volcanoes stand, for their gullies, and where there are craters.</summary>
     public bool FitsGrid => _steep is not null || _craters is not null;

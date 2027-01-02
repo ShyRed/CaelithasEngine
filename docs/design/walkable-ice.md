@@ -48,4 +48,4 @@ var world = BodyRecipe.Temperate with { Seed = Seed.From(7), Ice = LastingIce.Na
 
 ## Tests
 
-`LastingIceTests`: how much of a frozen, a mild and a hot world's sea is ice; how it ends; a Node by a frozen shore against its own places, for sea and lake, with rivers and without; a person and a horse on ice and on open water of generated ground.
+`LastingIceTests`: how much of a frozen, a mild and a hot world's sea is ice; how it ends; a Node by a frozen shore against its own places, for sea and lake, with rivers and without; that no far Node shows a river where it is ice, and still shows the others; a person and a horse on ice and on open water of generated ground.

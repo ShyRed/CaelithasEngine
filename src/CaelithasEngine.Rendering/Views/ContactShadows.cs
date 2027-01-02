@@ -35,6 +35,12 @@ internal sealed partial class ContactShadows
     // The share a hit at the ray's far end leaves of a hit at its start: later hits fade a little, so a tuft's shade lightens away from it.
     public const float FarHit = 0.8f;
 
+    // How thick what hides the ray surely is, in metres, where neither it nor the shaded surface sways: farther
+    // behind it, up to the thickness above, the shade fades out. Taken for 30 cm in full, a leg of 12 cm threw a patch with
+    // hard edges on bare ground beside its own shadow (#451). And over which last share of the march it fades out, so that it doesn't end in a line.
+    public const float SolidBase = 0.1f;
+    public const float ReachFade = 0.3f;
+
     // Contact shadows fade out between these distances, in metres: a crease or a tuft's shade is a few pixels there,
     // and the grass thins out.
     public const float FadeStart = 35f;
@@ -68,7 +74,7 @@ internal sealed partial class ContactShadows
     // toLight are unit, in view axes; projection is CameraView.Projection (x = f / aspect, y = f, z = near); jitter is
     // this Frame's in NDC units, which the depth was drawn with. A surface facing away from the light reads 1: it takes
     // no direct light, and what it passes through from behind (foliage transmission) keeps its glow. materials are the
-    // pre-pass's material bytes; without them nothing is thin.
+    // pre-pass's material bytes; without them nothing is thin and nothing sways.
     public static float March(
         ReadOnlySpan<float> depth, int2 size, int2 pixel, float3 normal, float4 projection, float2 jitter, float3 toLight, int steps, float noise,
         ReadOnlySpan<byte> materials = default)
@@ -97,6 +103,7 @@ internal sealed partial class ContactShadows
         var length = LengthAt(d, size.Y, projection.Y);
         var light = 1f;
         var stepDepth = ThicknessSteps * MathF.Abs(toLight.Z) * length / steps;
+        var sways = !materials.IsEmpty && (materials[(pixel.Y * size.X) + pixel.X] & ThinGBuffer.SwaysBit) != 0;
         for (var i = 0; i < steps; i++)
         {
             var t = (i + noise) / steps * length;
@@ -122,13 +129,24 @@ internal sealed partial class ContactShadows
 
             var ds = near / sz;
             var behind = dr - ds;
-            if (behind > Bias * ds && behind < MathF.Max(ThicknessBase + (ThicknessPerMetre * ds), stepDepth))
+            var thickness = MathF.Max(ThicknessBase + (ThicknessPerMetre * ds), stepDepth);
+            if (behind > Bias * ds && behind < thickness)
             {
                 var occlusion = 1 - ((1 - FarHit) * i / steps);
                 var fade = Math.Clamp((FadeEnd - d) / (FadeEnd - FadeStart), 0f, 1f);
-                if (materials.IsEmpty || (materials[(sy * size.X) + sx] & ThinGBuffer.ThinBit) == 0)
+                var hit = materials.IsEmpty ? (byte)0 : materials[(sy * size.X) + sx];
+                if ((hit & ThinGBuffer.ThinBit) == 0)
                 {
-                    return Math.Min(light, 1 - (occlusion * fade));
+                    if (sways || (hit & ThinGBuffer.SwaysBit) != 0)
+                    {
+                        return Math.Min(light, 1 - (occlusion * fade));
+                    }
+
+                    var solid = MathF.Max(SolidBase, stepDepth);
+                    var sure = thickness > solid ? 1 - Math.Clamp((behind - solid) / (thickness - solid), 0f, 1f) : 1;
+                    var last = 1 - Math.Clamp((((i + noise) / steps) - (1 - ReachFade)) / ReachFade, 0f, 1f);
+                    light = Math.Min(light, 1 - (occlusion * fade * sure * last));
+                    continue;
                 }
 
                 if (behind < MathF.Max(ThinBase + (ThicknessPerMetre * ds), stepDepth))

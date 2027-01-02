@@ -75,6 +75,8 @@ A step of a sixtieth of a second, on one desktop processor, ten at a time at up 
 | A Long Body without a will | 10 µs | none |
 | With a will | 32 µs | none |
 
+On 2027-01-02, since it steps back, the same took 14 and 39 µs. Not all of that is stepping back: the body without a will does nothing new and took longer too.
+
 Most of a will's part is the balls it sends ahead, about ten pairs in each step. A herd of ten under riders would take 0.3 ms.
 
 ## Tests

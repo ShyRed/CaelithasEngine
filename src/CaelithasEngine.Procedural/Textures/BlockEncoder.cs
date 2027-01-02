@@ -1,4 +1,5 @@
 using CaelithasEngine.Core.Assets;
+using CaelithasEngine.Core.Generation;
 
 namespace CaelithasEngine.Procedural.Textures;
 
@@ -43,6 +44,23 @@ public static unsafe class BlockEncoder
             EncodeRow(format, width, height, rgba, by, across, output);
         }
 
+        return output;
+    }
+
+    // Inside a Generator: others get in between rows of blocks (GenContext.For).
+    internal static byte[] Encode(Ktx2Format format, int width, int height, byte[] rgba, in GenContext context)
+    {
+        const int Blocks = 256;
+        Texenc.EnsureReady();
+        var (across, down) = ((width + 3) / 4, (height + 3) / 4);
+        var output = new byte[across * down * 16];
+        context.For(down, Math.Max(1, Blocks / across), (from, to) =>
+        {
+            for (var by = from; by < to; by++)
+            {
+                EncodeRow(format, width, height, rgba, by, across, output);
+            }
+        });
         return output;
     }
 

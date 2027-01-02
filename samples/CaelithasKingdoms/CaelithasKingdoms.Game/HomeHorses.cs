@@ -12,14 +12,18 @@ namespace CaelithasKingdoms.Game;
 // What makes one horse: its body, its coat and its hair.
 internal sealed record HorseKind(AnimalRecipe Recipe, AnimalCoat Coat, HairPlan Hair)
 {
-    // A sturdy horse as the maintainer chose it from the stills (2027-01-01), without what makes one differ from the next.
-    public static HorseKind Ridden { get; } = new(
-        AnimalRecipe.From(AnimalPlan.BlackForestHorse, 1.5f, Seed.From(5)) with { Variety = 0, GirthVariety = 0 },
-        AnimalCoat.ChestnutPaleLegs with { Variety = 0, Other = System.Numerics.Vector3.One },
-        HairPlan.BlackForestHorse);
+    // The one that waits saddled by the tower.
+    public static HorseKind Ridden { get; } = new(HomeHorse.Ridden, Itself(AnimalCoat.ChestnutPaleLegs), HairPlan.BlackForestHorse);
+
+    // The one that grazes in the meadow, of the same breed.
+    // Nearly black, with a mane that falls to the left and dark hair on its forelegs.
+    public static HorseKind Grazing { get; } = new(
+        HomeHorse.Grazing, Itself(AnimalCoat.DarkChestnut), HairPlan.BlackForestHorse.Mirrored().Coloured("foreleg", root: new(0.03f, 0.017f, 0.012f), tip: new(0.1f, 0.06f, 0.038f)));
 
     // At its withers, in metres.
     public float Height => Recipe.Height;
+
+    private static AnimalCoat Itself(AnimalCoat coat) => coat with { Variety = 0, Other = System.Numerics.Vector3.One };
 }
 
 // The scene's horses, each made when somebody first wants it, and what they share: their hair's and coat's textures, and the clips they go by. Owned by the main thread.
@@ -39,6 +43,7 @@ internal sealed class HomeHorses : IDisposable
     private MaterialTextures? _fur;
     private MaterialTextures? _strands;
     private WholeHorse? _ridden;
+    private WholeHorse? _grazing;
 
     public HomeHorses(GameContext game)
     {
@@ -57,6 +62,8 @@ internal sealed class HomeHorses : IDisposable
 
     // The one that waits saddled to be ridden.
     public WholeHorse Ridden => _ridden ??= new WholeHorse(_game, this, HorseKind.Ridden);
+
+    public WholeHorse Grazing => _grazing ??= new WholeHorse(_game, this, HorseKind.Grazing);
 
     // What a coat is made of, and long hair. Null until their textures are made.
     public Material? Coat { get; private set; }
@@ -114,6 +121,7 @@ internal sealed class HomeHorses : IDisposable
     public void Dispose()
     {
         _ridden?.Dispose();
+        _grazing?.Dispose();
         _scheduler.Dispose();
     }
 

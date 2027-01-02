@@ -84,6 +84,9 @@ public sealed partial class BodyRegions : IDisposable
     /// <remarks>It keeps the solves of the regions a body holds and of their neighbours, 0.2 MB each.</remarks>
     public bool IsDrawn { get; init; }
 
+    /// <summary>As <see cref="BodyList.LeastFarRiver"/>.</summary>
+    internal double LeastFarRiver { get; set; } = RiverLines.UsualLeast;
+
     internal AssetCache? Cache { get; }
 
     internal TimeProvider Time { get; }

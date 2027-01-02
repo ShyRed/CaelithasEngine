@@ -2,7 +2,7 @@ using CaelithasEngine.Gameplay.Movement;
 
 namespace CaelithasKingdoms;
 
-/// <summary>The sample's herds as data: hinds that graze, and stone walkers that keep each other company.</summary>
+/// <summary>The sample's herds as data: hinds and horses that graze, and stone walkers that keep each other company.</summary>
 /// <remarks>Hinds after what is published of red deer (docs/design/herds.md): they go by the nearest two, and about one in seven has her head up.
 /// Times and distances nobody published are set by eye.</remarks>
 public static class WalkerHerds
@@ -42,6 +42,21 @@ public static class WalkerHerds
                 Notices = 25, Noticing = LookUp, Leaves = 15, Leaving = "walk off", Flees = 8, Fleeing = "trot off", Fast = 2.2, FleesFromFast = 20, Safe = 32, Calm = (6, 12),
             },
         ],
+    };
+
+    /// <summary>Horses on their own meadow: they know people, look up at who comes near, and go on eating. Times nobody published are set by eye.</summary>
+    public static HerdPlan Horses { get; } = new()
+    {
+        Near = 4,
+        Far = 14,
+        Habits =
+        [
+            new Habit(Graze) { Seconds = (8, 20), Weight = 1 },
+            new Habit(StepOn) { Seconds = (4, 8), Weight = 0.9, Pace = 0.3, Metres = (0.7, 1.8) },
+            new Habit(LookUp) { Seconds = (4, 10), Weight = 0.14, Catching = 0.3 },
+            new Habit("walk on") { Seconds = (10, 25), Weight = 0.02, Catching = 8, Pace = 0.7, Metres = (5, 11) },
+        ],
+        Shy = [new Shyness(Player) { Notices = 7, Noticing = LookUp, Calm = (3, 7) }],
     };
 
     /// <summary>Stone walkers that keep together: they stand face to face for a long while, then plod on side by side.</summary>

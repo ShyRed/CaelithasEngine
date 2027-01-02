@@ -11,7 +11,7 @@ using CaelithasEngine.Procedural.Grass;
 
 namespace CaelithasKingdoms;
 
-/// <summary>A walker in the World, of stone or a hind: which one it is, where it stands on the home body and how it goes.</summary>
+/// <summary>A walker in the World, of stone, a hind or a horse: which one it is, where it stands on the home body and how it goes.</summary>
 /// <param name="Id">Its number, which is also its place in <see cref="WalkerRules.Bodies"/>.</param>
 /// <param name="Direction">Where it is: a unit direction from the body's centre, in the body-fixed frame.</param>
 /// <param name="Heading">Which way it faces, at right angles to <paramref name="Direction"/>.</param>
@@ -53,7 +53,7 @@ public readonly record struct WalkerState(Walker Walker, double Age, double3 Loo
 /// <param name="Morning">Which morning is on, counted from 1, or 0 in the main menu. The walkers begin anew with each, and tell of
 /// it by their snapshots' epoch.</param>
 /// <param name="IsHeld">Whether time stands still for them: paused, on another world, or a run that settles.</param>
-/// <param name="Scare">Something else that frightens the hinds instead of the player, from the home body's centre: for a run that looks at them from the side. All 0 is nothing.</param>
+/// <param name="Scare">Something else that the animals shy from or look up at instead of the player, from the home body's centre: for a run that looks at them from the side. All 0 is nothing.</param>
 public readonly record struct PlayerState(double3 Place, int Morning, bool IsHeld, double3 Scare = default);
 
 /// <summary>Something that stands on the ground and is gone round.</summary>
@@ -96,7 +96,7 @@ public sealed record WalkerBody(Seed Seed, Skeleton Skeleton, Gait Gait, Physics
     }
 }
 
-/// <summary>Where the hinds' herd belongs.</summary>
+/// <summary>Where a herd belongs.</summary>
 /// <param name="Bearing">Which way from the start, in degrees from north over east.</param>
 /// <param name="Metres">How far that way.</param>
 /// <param name="Within">How far from there they go, in metres.</param>
@@ -104,6 +104,9 @@ public readonly record struct HindPlace(double Bearing, double Metres, double Wi
 {
     /// <summary>In the open meadow, where the grass is short.</summary>
     public static HindPlace Usual { get; } = new(165, 24);
+
+    /// <summary>Where the horse grazes: in sight of the tower, and some 40 m from the one that waits there.</summary>
+    public static HindPlace Horses { get; } = new(25, 44, 11);
 }
 
 /// <summary>The walkers' rules, shared by all who host them: who they are and where they begin.</summary>
@@ -115,25 +118,34 @@ public sealed class WalkerRules
     /// <summary>The most hinds.</summary>
     public const int MostHinds = 12;
 
-    /// <summary>The rules for <paramref name="count"/> Stone Walkers and <paramref name="hinds"/> red deer hinds on a morning's home body, with its field wall and tower or without. The tower stands past their reach.</summary>
-    /// <exception cref="ArgumentOutOfRangeException">There is none, or more than <see cref="Most"/> of stone or <see cref="MostHinds"/> hinds.</exception>
-    public WalkerRules(DawnWorld world, int count, bool hasStructures = false, bool stopsForPlayer = true, int hinds = 0, HindPlace? hindsAt = null, bool keepsTogether = false)
+    /// <summary>The most horses.</summary>
+    public const int MostHorses = 4;
+
+    /// <summary>The rules for <paramref name="count"/> Stone Walkers and <paramref name="hinds"/> red deer hinds and <paramref name="horses"/> horses on a morning's home body, with its field wall and tower or without. The tower stands past their reach.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">There is none, or more than <see cref="Most"/> of stone, <see cref="MostHinds"/> hinds or <see cref="MostHorses"/> horses.</exception>
+    public WalkerRules(DawnWorld world, int count, bool hasStructures = false, bool stopsForPlayer = true, int hinds = 0, HindPlace? hindsAt = null, bool keepsTogether = false, int horses = 0, HindPlace? horsesAt = null)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfNegative(hinds);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count + hinds, nameof(count));
+        ArgumentOutOfRangeException.ThrowIfNegative(horses);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(horses, MostHorses);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count + hinds + horses, nameof(count));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, Most);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(hinds, MostHinds);
-        (World, StopsForPlayer, KeepsTogether, HindsAt, StoneCount) = (world, stopsForPlayer, keepsTogether, hindsAt ?? HindPlace.Usual, count);
+        (World, StopsForPlayer, KeepsTogether, HindsAt, HorsesAt) = (world, stopsForPlayer, keepsTogether, hindsAt ?? HindPlace.Usual, horsesAt ?? HindPlace.Horses);
+        (StoneCount, HindCount, HorseCount) = (count, hinds, horses);
         Wall = hasStructures ? HomeWall.Sample.On(world.Ground, world.Point * (1 / world.Point.Length())).Strips : [];
         Obstacles = [new Obstacle(world.ModelDirection, 0.6)];
         var seed = Seed.From(61);
         var context = new GenContext(new GenScratch(0));
-        Bodies = [.. Enumerable.Range(0, count + hinds).Select(i => i < count
+        Bodies = [.. Enumerable.Range(0, count + hinds + horses).Select(i => i < count
             ? WalkerBody.Of(StoneWalkerRecipe.From((i % 3) switch { 0 => 4, 1 => 2, _ => 6 }, seed.At((ulong)i)), context)
-            : WalkerBody.Of(AnimalRecipe.From(AnimalPlan.RedDeerHind, height: 1.05f, seed.At((ulong)i)), context))];
-        Walkers = new Snapshots<WalkerState>(count + hinds);
+            : i < count + hinds ? WalkerBody.Of(AnimalRecipe.From(AnimalPlan.RedDeerHind, height: 1.05f, seed.At((ulong)i)), context)
+
+            // All of one body, but each with a mind of its own.
+            : WalkerBody.Of(HomeHorse.Grazing, context) with { Seed = seed.At((ulong)i) })];
+        Walkers = new Snapshots<WalkerState>(count + hinds + horses);
         Player = new Snapshots<PlayerState>(1);
     }
 
@@ -156,10 +168,23 @@ public sealed class WalkerRules
     /// <summary>Where the hinds belong. They are a herd in any case (<see cref="WalkerHerds.Hinds"/>).</summary>
     public HindPlace HindsAt { get; }
 
+    /// <summary>Where the horses belong: a herd too (<see cref="WalkerHerds.Horses"/>), even if it is one.</summary>
+    public HindPlace HorsesAt { get; }
+
     /// <summary>How many of the <see cref="Bodies"/> are of stone.</summary>
     public int StoneCount { get; }
 
-    /// <summary>The walkers' bodies: first those of stone, then the hinds.</summary>
+    /// <summary>How many are hinds.</summary>
+    public int HindCount { get; }
+
+    /// <summary>How many are horses.</summary>
+    public int HorseCount { get; }
+
+    /// <summary>Whether one of the <see cref="Bodies"/> is a horse.</summary>
+    /// <param name="id">Its number.</param>
+    public bool IsHorse(int id) => id >= StoneCount + HindCount;
+
+    /// <summary>The walkers' bodies: first those of stone, then the hinds, then the horses.</summary>
     public ImmutableArray<WalkerBody> Bodies { get; }
 
     /// <summary>From the Authority to the client.</summary>

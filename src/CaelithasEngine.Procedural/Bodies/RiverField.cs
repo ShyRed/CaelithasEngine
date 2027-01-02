@@ -130,6 +130,12 @@ internal sealed class RiverField
     /// <summary>The body's lakes with water in the ground; null for none.</summary>
     public LakeField? Lakes { get; }
 
+    /// <summary>The body's large rivers; null on a body without any.</summary>
+    public RiverCells? Large => _large;
+
+    /// <summary>Whether a sea says how high water stands where nothing else does.</summary>
+    public bool HasSea => !double.IsNegativeInfinity(_sea);
+
     /// <summary>The body's fine cells along a face.</summary>
     public int FineSize { get; }
 

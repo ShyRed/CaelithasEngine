@@ -109,6 +109,25 @@ internal sealed class IceField
         return Math.Max(top, height);
     }
 
+    /// <summary>Whether water at a level freezes so thick that no river is drawn there.</summary>
+    /// <param name="direction">A unit direction.</param>
+    /// <param name="level">The water's, in metres.</param>
+    [HotPath]
+    public bool IsOver(double3 direction, double level) => ThicknessAt(direction, level) >= _ice.Thinnest;
+
+    /// <summary>Takes away the line of a river that is under ice, or beside it, where a far Node was told of one.</summary>
+    /// <param name="direction">A unit direction.</param>
+    /// <param name="height">The ground's there. So far apart no sample knows how high the river itself lies, so it counts as being as high.</param>
+    /// <param name="water">The water, with the river.</param>
+    [HotPath]
+    public void Hide(double3 direction, double height, ref RiverWater water)
+    {
+        if ((water.Width != 0 || water.OtherWidth != 0) && (water.Ice > 0 || IsOver(direction, Math.Max(height, Sea))))
+        {
+            water = water.Under(water.Ice, water.Ice > 0, water.Sunk);
+        }
+    }
+
     /// <summary>The same where the sea is the only water.</summary>
     public IHeightField Over(IHeightField ground) => new SeaIce(ground, this);
 

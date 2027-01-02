@@ -99,6 +99,45 @@ public sealed class ContactShadowsTests
         Assert.Equal(Shade(neck, ledge), Shade(neck, ledge, new Box(low with { Y = 1.25f }, high with { Y = 1.29f }, IsThin: true)), 0.15f);
     }
 
+    // A lifted leg, 12 cm thick, shades the bare ground beside it in full only as far behind as it surely reaches, and out to
+    // nothing beyond and towards the march's end: about half the shade that what sways takes, or throws, where a blade stands
+    // in for those it hides, and a third less hard edge (#451). What is left of that is where the leg's shade begins.
+    [Fact]
+    public void A_leg_shades_bare_ground_softer_than_what_sways()
+    {
+        var leg = new Box(new float3(-0.06f, 0.2f, -5.06f), new float3(0.06f, 1.1f, -4.94f));
+        var (bare, grass) = (Of(new Scene(1.8f, 14f, Sun(40f, 60f), [leg], 1280, 720)), Of(new Scene(1.8f, 14f, Sun(40f, 60f), [leg], 1280, 720, groundSways: true)));
+        Assert.Equal(grass, Of(new Scene(1.8f, 14f, Sun(40f, 60f), [leg], 1280, 720, boxesSway: true)));
+        TestContext.Current.TestOutputHelper?.WriteLine($"Bare ground: shade {bare.Sum:F0}, hard edge {bare.Hard} pixels. What sways: {grass.Sum:F0}, {grass.Hard}.");
+        Assert.True(bare.Hard < 0.8 * grass.Hard, $"The shade on bare ground has {bare.Hard} pixels of hard edge, on what sways {grass.Hard}.");
+        Assert.InRange(bare.Sum, 0.2f * grass.Sum, 0.7f * grass.Sum);
+
+        // The ground beside the leg, averaged over the phases: all its shade, and how many pixels of
+        // it change by more than a third to the one four on, beside or below.
+        static (float Sum, int Hard) Of(Scene scene)
+        {
+            var (light, steps) = (new float[240 * 200], ContactShadows.StepsFor(ShadowQuality.High));
+            for (var i = 0; i < light.Length; i++)
+            {
+                var pixel = new int2(500 + (i % 240), 380 + (i / 240));
+                var isGround = scene.Normals[(pixel.Y * scene.Width) + pixel.X].Y > 0.9f;
+                for (var phase = 0; phase < Phases; phase++)
+                {
+                    light[i] += isGround ? scene.March(pixel, steps, phase) / Phases : float.NaN;
+                }
+            }
+
+            var (sum, hard) = (0f, 0);
+            for (var i = 0; i < light.Length; i++)
+            {
+                sum += float.IsNaN(light[i]) ? 0 : 1 - light[i];
+                hard += (i % 240 < 236 && MathF.Abs(light[i] - light[i + 4]) > 0.33f) || (i + 960 < light.Length && MathF.Abs(light[i] - light[i + 960]) > 0.33f) ? 1 : 0;
+            }
+
+            return (sum, hard);
+        }
+    }
+
     // A surface facing away from the sun reads lit, so a backlit blade keeps the light it passes from behind.
     [Fact]
     public void A_surface_facing_away_from_the_sun_reads_lit()
@@ -151,7 +190,7 @@ public sealed class ContactShadowsTests
         private readonly float4 _projection;
         private readonly float2 _jitter;
 
-        public Scene(float eye, float pitch, float3 sun, Box[] boxes, int width = ContactShadowsTests.Width, int height = ContactShadowsTests.Height, float2 jitter = default)
+        public Scene(float eye, float pitch, float3 sun, Box[] boxes, int width = ContactShadowsTests.Width, int height = ContactShadowsTests.Height, float2 jitter = default, bool groundSways = false, bool boxesSway = false)
         {
             (_w, _h, _jitter) = (width, height, jitter);
             _projection = new float4(Focal * height / width, Focal, Near, 0);
@@ -172,7 +211,7 @@ public sealed class ContactShadowsTests
                     var ray = ToWorld(new float3(ndc.X / _projection.X, -ndc.Y / _projection.Y, -1));
                     var origin = new float3(0, eye, 0);
                     var best = float.PositiveInfinity;
-                    var (normal, isThin) = (default(float3), false);
+                    var (normal, isThin, isBox) = (default(float3), false, false);
                     if (ray.Y < 0)
                     {
                         best = -eye / ray.Y;
@@ -183,7 +222,7 @@ public sealed class ContactShadowsTests
                     {
                         if (Hit(origin, ray, box, out var t, out var n) && t < best)
                         {
-                            (best, normal, isThin) = (t, n, box.IsThin);
+                            (best, normal, isThin, isBox) = (t, n, box.IsThin, true);
                         }
                     }
 
@@ -191,7 +230,7 @@ public sealed class ContactShadowsTests
                     var i = (y * _w) + x;
                     Depth[i] = float.IsPositiveInfinity(best) ? 0 : Near / best;
                     Normals[i] = ToView(normal);
-                    Materials[i] = (byte)(isThin ? ThinGBuffer.ThinBit : 0);
+                    Materials[i] = (byte)(isThin ? ThinGBuffer.ThinBit : (isBox ? boxesSway : groundSways) ? ThinGBuffer.SwaysBit : 0);
                 }
             }
         }

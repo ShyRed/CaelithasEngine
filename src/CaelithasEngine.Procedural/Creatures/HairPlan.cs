@@ -39,6 +39,15 @@ public sealed partial record HairPlan
         return core;
     }
 
+    /// <summary>The same hair with another colour on one part, such as dark fetlocks on dark legs.</summary>
+    /// <param name="part">The part's name in the <see cref="AnimalPlan"/>.</param>
+    /// <param name="root">Its colour at the root, as a linear albedo.</param>
+    /// <param name="tip">Its colour at the tips.</param>
+    public HairPlan Coloured(string part, Vector3 root, Vector3 tip) => this with { Tufts = [.. Tufts.Select(tuft => tuft.Part == part ? tuft with { Root = root, Tip = tip } : tuft)] };
+
+    /// <summary>The same hair to the other side: a mane that falls to the right then falls to the left.</summary>
+    public HairPlan Mirrored() => this with { Tufts = [.. Tufts.Select(static tuft => tuft with { Side = -tuft.Side, Around = tuft.Side == 0 ? tuft.Around : -tuft.Around })] };
+
     internal void Validate(AnimalPlan plan)
     {
         if (Tufts.IsDefaultOrEmpty || Tufts.Length > MaxTufts)

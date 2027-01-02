@@ -53,11 +53,54 @@ Tags: [V] read at the cited source this session, [S] a secondary source, [M] mem
 - [calc] Then the count below coverage c is `floor(cN)` or `floor(cN)+1`. The share passing is within 1/N of c, for every pixel, whatever `a` is. N = 8 gives at most 12.5% error in a uniform 8-frame average, against binomial noise with independent thresholds.
 - [calc] The bound holds for a uniform average over the N phases. An exponential history weights recent frames more, so the bound is only approximate there. A phase order whose every prefix is spread (bit-reversed 0,4,2,6,1,5,3,7) keeps it closer than the plain 0..7 order, which sweeps the threshold as a saw-tooth.
 
+## 7. Occlusion on pixels without a history (#645)
+
+What others do where a surface has just been uncovered and there is nothing to average its noise with:
+
+- [V] **Temporal SSAO** (Mattausch, Scherzer and Wimmer 2010, in Scherzer et al.'s survey, section 5.5.1): 32 samples a pixel at first, 8 once converged, and a blur whose reach shrinks with the share of the samples a pixel has. A history is void after a disocclusion, where the pixel lay outside the frame, and where what lies around it moved, as that changes its occlusion (https://www.cse.ust.hk/~psander/docs/tempcoj.pdf).
+- [V] **NVIDIA's NRD**: another surface is one whose distance differs by more than 1% (`disocclusionThreshold`, 1 to 2% advised, scaled by the slope). The first 3 Frames after a reset are filled in with a wide 5 x 5 kernel (`historyFixFrameNum`), and the blur's radius falls from 30 pixels to 1 as the history grows (https://github.com/NVIDIA-RTX/NRD/blob/master/Include/NRDSettings.h).
+- [S] **SVGF** (Schied et al. 2017) takes its variance from the neighbours, not from the history, for a pixel's first 4 Frames (https://cwyman.org/papers/hpg17_svgf.pdf).
+- [S] **AMD's FidelityFX denoiser** compares the depth with the last Frame's by a threshold that follows the surface's slant, and widens its blur for a pixel with fewer than 16 samples (https://gpuopen.com/manuals/fidelityfx_sdk/techniques/denoiser/).
+- [A] All four keep a count per pixel and do more while it is small: more samples, a wider blur, or both. More samples keep detail that a blur loses, so samples come first here.
+- [A] TAA's own test ([temporal-aa.md](../design/temporal-aa.md#disocclusion)) can't serve. It counts a surface as uncovered only from 10% of the distance on, and an arm passes 10 cm before a body 3 m away. A plug-in upscaler shows its history to nobody, either.
+
+Two ways were built and measured on the RTX 5090:
+
+- **Counting:** a pass says for each texel for how many Frames its surface has shown, and by eight taps whether something nearer moves past. Those texels take 12 slices, all together at most what 15% of the View would take. Grass and foliage are left out, or a meadow takes it all.
+- **Plain:** more slices for every texel.
+
+The error is against the same Frames with 64 slices: on a walking person's cloth, in levels of 255, and beside the arm alone, less what the calm cloth has anyway. Times are the occlusion's p50 in the meadow at 2560 x 1440, standing and in a turn of 240 degrees a second; each difference is to main in the same round of launches by turns, two each. High and Medium draw at a Render Scale of 67% and Ultra at 100%. At 1920 x 1080 and the same scales, 8 slices add 12.3 µs at High in the turn and 16.7 at Ultra ([nature-tripwires.md](nature-tripwires.md#pass-shares-of-highs-23-ms)).
+
+| High | Cloth | Beside the arm | Test: behind an arm / before it | Standing | Turning |
+| --- | --- | --- | --- | --- | --- |
+| 2 slices, before | 0.68 | 0.52 | 4.5% / 7.7% | 29.4 to 30.1 µs | 28.1 to 28.7 µs |
+| 3 | 0.50 | 0.53 | 3.3% / 5.0% | +3.1 | +3.8 |
+| 4 | 0.43 | 0.47 | 3.0% / 3.1% | +4.8 | +6.2 |
+| 6 | 0.34 | 0.38 | 2.2% / 4.0% | +8.8 | +11.2 |
+| **8** | **0.27** | **0.30** | **1.6% / 1.9%** | **+13.1** | **+15.3** |
+| Counting | 0.31 | 0.26 | 1.6% / 3.4% | +14.9 | +29.3 |
+
+| Other qualities | Cloth | Beside the arm | Standing | Turning |
+| --- | --- | --- | --- | --- |
+| Ultra, 2 slices, before | 0.71 | 0.55 | 54.2 µs | 52.3 µs |
+| Ultra, 6 | 0.36 | 0.36 | +12.3 | +16.7 |
+| **Ultra, 8** | **0.28** | **0.29** | **+18.2** | **+25.8** |
+| Ultra, 12 | 0.22 | 0.22 | not measured | not measured |
+| Medium, 1 slice, before | 1.22 | 0.93 | 58.7 µs | 26.0 µs |
+| **Medium, 2** | **0.62** | **0.48** | **+3.1** | **+2.0** |
+| Medium, 3 | 0.44 | 0.39 | not measured | not measured |
+| Medium, 4 | 0.39 | 0.37 | not measured | not measured |
+
+- **Few slices are off in brightness, too,** not only noisy. Against 64 slices, in levels of 255: cloth at High is 1.3 too dark with 2 slices and 0.3 with 8, grass 1.7 and 0.3 too light; cloth at Medium 4.1 too dark with 1 and 0.8 with 2, while grass stays 1.2 too light. The tree of TAA's goldens is 1.3 too dark with 1 slice and 0.1 too light with 2. Which curve makes an offset of the noise isn't known.
+- **Plain it is:** 8 slices cost less than counting, need no memory and no rule of what counts, and calm everything. Counting is better only right beside the arm.
+- **A wider blur was worse:** one that kept to the normals made the uncovered surface look unlike what it turns into.
+- **If occlusion ever gets dearer a slice,** as on a weaker GPU, counting may win. What it needs: a depth limit of 0.3%, as with 1% a hand 2 cm off a coat counts as the coat; the occlusion that changes, which is half of the fault; and the mask for what sways.
+
 ## Decisions for N2b
 
 - [A] Under TAA, offset the per-pixel cut-out threshold (IGN) and the Detail Level fade dither (R2 in 7-bit fixed point) by a stratified offset per jitter phase, period 8 to match TAA's 8 Halton phases. A still pixel then cycles through 8 stratified thresholds and TAA's history average approaches the coverage. Without TAA the offset is 0 and the dither is unchanged, bit for bit; only the fade-band depth nudge below applies there too.
 - [calc] Orders, from a search over all 8! permutations scored by the worst steady-state ripple of a 1/16 exponential history and by the joint spread against the Halton jitter and each other: the cut-out takes bit-reversed eighths (0,4,2,6,1,5,3,7, Halton base 2 at the phase), the fade sixteenths 3k mod 8 (0,3,6,1,4,7,2,5), the least ripple of all orders, as a fade covers whole surfaces. The joint pass of a cut-out edge inside a fade can still miss the product by up to 2.7 of 8 phases; only the two marginals carry the 1/8 bound.
-- [A] GTAO's noise follows XeGTAO's spatio-temporal noise, indexed by the jitter phase. Under TAA each preset drops one slice (none under one) and the blur shrinks from 5x5 to 3x3; TAA's history does the accumulation. Keep the Hilbert + R2 form; no blue-noise texture.
+- [A] GTAO's noise follows XeGTAO's spatio-temporal noise, indexed by the jitter phase. Under TAA each preset drops one slice (none under one) and the blur shrinks from 5x5 to 3x3; TAA's history does the accumulation. (Since #645 Medium keeps its 2 slices and High takes 8, section 7.) Keep the Hilbert + R2 form; no blue-noise texture.
 - [A] Shadow casters keep the static dither: cascades have no jitter and no history to average, and their offsets are 0.
 - [A] The fade band's double shading (both levels pass depth `EQUAL` where their triangles coincide) goes: the coarser level's clip depth is scaled by 1 - 2^-15 in the one placement function both passes share, so coincident triangles differ by about 256 float steps and only the level the pre-pass kept passes. It costs nothing, and moves the coarser level 3 mm at 100 m.
 

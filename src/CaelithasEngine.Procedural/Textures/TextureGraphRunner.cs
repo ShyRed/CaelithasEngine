@@ -127,7 +127,7 @@ internal sealed class TextureGraphRunner : IDisposable
                     output.Fill((float)node.P0);
                     break;
                 case TextureOp.Noise:
-                    Noise(node, output);
+                    Noise(node, output, context);
                     break;
                 case TextureOp.Worley:
                     Worley(node, output);
@@ -181,7 +181,7 @@ internal sealed class TextureGraphRunner : IDisposable
                     Twig(node, output, context);
                     break;
                 default:
-                    HeightToAO(node, output);
+                    HeightToAO(node, output, context);
                     break;
             }
 
@@ -207,7 +207,7 @@ internal sealed class TextureGraphRunner : IDisposable
 
     // Octave k reads its own field (seed.At(k)) at 2^k times the cells, each axis repeating every 2^k times its cells,
     // moved by less than a cell (as Fbm does), so the sum repeats once per tile along each axis.
-    private void Noise(in GraphNode node, Span<float> output)
+    private void Noise(in GraphNode node, Span<float> output, in GenContext context)
     {
         var seed = _seed.At((ulong)node.P0);
         var ridged = (NoiseKind)node.I0 == NoiseKind.Ridged;
@@ -216,6 +216,7 @@ internal sealed class TextureGraphRunner : IDisposable
         var sum = 0.0;
         for (var k = 0; k < octaves; k++)
         {
+            context.PausePoint();
             var octave = seed.At((ulong)k);
             var key = NoiseKey.From(octave);
             var across = (uint)node.I1 << k;
@@ -1284,7 +1285,7 @@ internal sealed class TextureGraphRunner : IDisposable
         }
     }
 
-    private void HeightToAO(in GraphNode node, Span<float> output)
+    private void HeightToAO(in GraphNode node, Span<float> output, in GenContext context)
     {
         var h = Input(node.A);
         var reach = Math.Max(1.0, node.P0 * _size);
@@ -1300,6 +1301,7 @@ internal sealed class TextureGraphRunner : IDisposable
         var diagonal = Math.Sqrt(2);
         for (var y = 0; y < _size; y++)
         {
+            context.PausePoint();
             for (var x = 0; x < _size; x++)
             {
                 double centre = h[(y * _size) + x];

@@ -71,14 +71,19 @@ internal static class BarkRaster
 
         context.ThrowIfCancelled();
         var edge = EdgeDistance(open, n, crownRadius / texel);
+        context.PausePoint();
         var fibres = r.FibreDepth > 0 ? Fibres(r, seed.At(4)) : null;
         var wrinkles = r.Wrinkles > 0
             ? BarkField.Noise(seed.At(5), n, Cells(tile / (6 * r.WrinkleSpacing)), Cells(tile / r.WrinkleSpacing), 2, ridged: true)
             : null;
+        context.PausePoint();
         var grain = BarkField.Noise(seed.At(6), n, Cells(tile / 0.004), Cells(tile / 0.004), 2);
         var crust = r.Crust * fractured;
+        context.PausePoint();
         var lumps = crust > 0 ? BarkField.Noise(seed.At(18), n, Cells(tile / r.CrustSize), Cells(tile / r.CrustSize), 3) : null;
+        context.PausePoint();
         var net = crust > 0 ? BarkField.Noise(seed.At(19), n, Cells(tile / (1.5 * r.CrustSize)), Cells(tile / (2 * r.CrustSize)), 2, ridged: true) : null;
+        context.PausePoint();
         var wrinkleMask = BarkField.Noise(seed.At(15), Coarse, Cells(tile / 0.25), Cells(tile / 0.25), 2);
         var mottle = BarkField.Noise(seed.At(9), Coarse, Cells(tile / 0.15), Cells(tile / 0.15), 4);
         var agedField = BarkField.Noise(seed.At(10), Coarse, Cells(tile / (2.5 * r.FurrowSpacing.Old)), Cells(tile / (3.5 * r.FurrowSpacing.Old)), 4);
@@ -115,6 +120,7 @@ internal static class BarkRaster
         var tone = new float[texels];
         for (var y = 0; y < n; y++)
         {
+            context.PausePoint();
             var v = (y + 0.5) / n;
             for (var x = 0; x < n; x++)
             {

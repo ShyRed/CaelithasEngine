@@ -30,9 +30,12 @@ static const float ThicknessSteps = 1.5;
 static const float ThinBase = 0.03;
 static const float ThinShade = 0.35;
 static const uint ThinSurfaceBit = 1u << 7;
+static const uint SwaysBit = 1u << 5;
 static const float NormalOffset = 1.5;
 static const float Bias = 0.001;
 static const float FarHit = 0.8;
+static const float SolidBase = 0.1;
+static const float ReachFade = 0.3;
 static const float FadeStart = 35.0;
 static const float FadeEnd = 50.0;
 
@@ -125,13 +128,28 @@ float march(int2 pixel)
 
         float ds = near / sz;
         float behind = dr - ds;
-        if (behind > Bias * ds && behind < max(ThicknessBase + (ThicknessPerMetre * ds), stepDepth))
+        float thickness = max(ThicknessBase + (ThicknessPerMetre * ds), stepDepth);
+        if (behind > Bias * ds && behind < thickness)
         {
             float occlusion = 1.0 - ((1.0 - FarHit) * float(i) / float(steps));
             float fade = saturate((FadeEnd - d) / (FadeEnd - FadeStart));
-            if ((materials.Load(int3(s + area.xy, 0)).y & ThinSurfaceBit) == 0)
+            uint hit = materials.Load(int3(s + area.xy, 0)).y;
+            if ((hit & ThinSurfaceBit) == 0)
             {
-                return min(light, 1.0 - (occlusion * fade));
+                // In grass the blades that shade a blade or the ground hide behind nearer ones, which stand in for them at their
+                // full thickness.
+                if (((hit | materials.Load(int3(pixel, 0)).y) & SwaysBit) != 0)
+                {
+                    return min(light, 1.0 - (occlusion * fade));
+                }
+
+                // Elsewhere a thing is surely as thick as SolidBase, and ever less surely more, and the shade fades towards
+                // the march's end. The ray goes on: something nearer before it may follow.
+                float solid = max(SolidBase, stepDepth);
+                float sure = thickness > solid ? 1.0 - saturate((behind - solid) / (thickness - solid)) : 1.0;
+                float last = 1.0 - saturate((((float(i) + noise) / float(steps)) - (1.0 - ReachFade)) / ReachFade);
+                light = min(light, 1.0 - (occlusion * fade * sure * last));
+                continue;
             }
 
             // A thin thing shades a part of what is close behind it, and the ray goes on: something solid may follow.
