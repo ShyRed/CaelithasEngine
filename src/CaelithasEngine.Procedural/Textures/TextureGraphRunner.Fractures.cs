@@ -63,7 +63,7 @@ internal sealed partial class TextureGraphRunner
                 bend = (0.75 * bend) + (0.66 * Signed(draw.At(0)));
                 way += wander * bend * 6 * Math.Sqrt(step);
                 var (nextX, nextY) = (x + (step * DetMath.Cos(way)), y + (step * DetMath.Sin(way)));
-                if (k > 0 && crossing < 1 && Meets(x, y, nextX, nextY, crack, start.Parent) is < 1 and var part && !(draw.At(1).ToUnitDouble() < crossing))
+                if ((k > 0 || start.Parent < 0) && crossing < 1 && Meets(x, y, nextX, nextY, crack, start.Parent) is < 1 and var part && !(draw.At(1).ToUnitDouble() < crossing))
                 {
                     // It ends there, and not in a point.
                     (nextX, nextY, isStopped) = (x + ((nextX - x) * part), y + ((nextY - y) * part), true);

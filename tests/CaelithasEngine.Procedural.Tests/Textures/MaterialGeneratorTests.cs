@@ -173,6 +173,62 @@ public sealed class MaterialGeneratorTests
         Assert.Equal(textures.OcclusionRoughnessMetallic.Levels, cached.OcclusionRoughnessMetallic.Levels);
     }
 
+    // Cracks laid as lines: a straight way across meets one after as much as is asked for, over the tile's edge too. Where they meet they cross or the later one ends, as asked: then it is the
+    // letter T and not an X.
+    [Theory]
+    [InlineData("an uneven net", 0.1, 0.4, 0.3, 0.0)]
+    [InlineData("long, straight and across everything", 0.12, 2.5, 0.0, 1.0)]
+    public void Fractures_LieAsFarApartAsAsked_AndCrossOrEnd(string what, double spacing, double length, double wander, double crossing)
+    {
+        const int Size = 1024;
+        var (met, edge, crosses, ends) = (0.0, 0, 0, 0);
+        for (var seed = 0UL; seed < 4; seed++)
+        {
+            var graph = new TextureGraphBuilder();
+            var lines = graph.Fractures(new FractureOptions { Spacing = spacing, Length = length, Width = 0.006, Wander = wander, Crossing = crossing, Faint = 0 });
+            var plain = graph.Constant(0.5);
+            var height = new MaterialGenerator().Generate(
+                new MaterialRecipe(Seed.From(seed), graph.Build(new MaterialChannels(graph.Map(plain, [new ColourStop(0, 1, 1, 1), new ColourStop(1, 1, 1, 1)]), graph.HeightToNormal(plain, 0.01), lines, plain, plain, plain)), Size), Context).Height;
+            bool IsIn(int x, int y) => height[((y & (Size - 1)) * Size) + (x & (Size - 1))] > 0.25f;
+            for (var line = 0; line < Size; line += 16)
+            {
+                for (var at = 0; at < Size; at++)
+                {
+                    met += (IsIn(at, line) && !IsIn(at - 1, line) ? 1 : 0) + (IsIn(line, at) && !IsIn(line, at - 1) ? 1 : 0);
+                }
+
+                edge += IsIn(0, line) != IsIn(Size - 1, line) ? 1 : 0;
+            }
+
+            // Around a place in the middle of a crack: two arms on a line, three where one ends at it or two cross at a narrow angle, four where they cross.
+            for (var y = 0; y < Size; y += 2)
+            {
+                for (var x = 0; x < Size; x += 2)
+                {
+                    if (height[(y * Size) + x] < 0.9f)
+                    {
+                        continue;
+                    }
+
+                    var arms = 0;
+                    for (var k = 0; k < 64; k++)
+                    {
+                        arms += Arm(k) && !Arm(k - 1) ? 1 : 0;
+                    }
+
+                    (crosses, ends) = (crosses + (arms == 4 ? 1 : 0), ends + (arms == 3 ? 1 : 0));
+
+                    bool Arm(int k) => IsIn(x + (int)Math.Round(10 * Math.Cos(k * Math.PI / 32)), y + (int)Math.Round(10 * Math.Sin(k * Math.PI / 32)));
+                }
+            }
+        }
+
+        var apart = 4 * 2 * (Size / 16) / met;
+        Assert.True(Math.Abs((apart / spacing) - 1) < 0.35, $"{what}: one every {apart:0.000} of the tile.");
+        Assert.True(edge < 0.1 * 4 * (Size / 16), $"{what}: {edge} places of its edges don't go on.");
+        Assert.True(crossing > 0 ? crosses > 0.5 * ends : crosses < 0.2 * ends, $"{what}: {crosses} places where two cross and {ends} where one ends.");
+    }
+
     // What a kind of ground asks for is what its maps show, whatever its Seed: its colour, how large its stones are, how much lichen is on it, and how much
     // its brightness varies, which photographs have far more of than paint (docs/research/volcanic-ground.md). Broken lava, cinder and a river's gravel
     // come from one Recipe, and so do the plains of a hot and a cold desert, as bright as satellites see stony desert; dunes and a beach come from another, and
