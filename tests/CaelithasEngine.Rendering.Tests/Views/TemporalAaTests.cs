@@ -436,6 +436,76 @@ public sealed class TemporalAaTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessages.Length == 0, ValidationMessages);
     }
 
+    // Light that moves over what stands still, as a moving shadow's edge does, has no motion to follow, so its history is
+    // clipped to what the Frame shows. While upscaling, up to four pixels take the same 3 x 3 samples; clipped to one box they
+    // came out in blocks (#666). A lamp slides along a plain wall, 6 px a Frame: at 67% the light
+    // changes 6 times as unevenly from pixel to pixel as drawn at 100% on the RTX 5090, and 18 times with one box for all of them.
+    [Fact]
+    public void Light_that_moves_over_a_still_wall_changes_evenly_from_pixel_to_pixel_while_upscaling()
+    {
+        using var folder = new TemporaryFolder();
+        using var host = Start(folder);
+        var renderer = host.Game.Rendering;
+        renderer.Settings = renderer.Settings with
+        {
+            TemporalAa = true,
+            Sharpness = 0,
+            Shadows = ShadowQuality.Off,
+            LocalShadows = LocalShadowQuality.Off,
+            ContactShadows = false,
+            AmbientOcclusion = OcclusionQuality.Off,
+        };
+        var frame = new ReferenceFrames().Root;
+        renderer.Light = new DirectionalLight(frame, new double3(0, 0, 1), default, 0.01f);
+        var wall = renderer.AddMesh(renderer.CreateMesh(Checkers(0), CheckerIndices()), new UniversePosition(frame, new double3(0, 0, -10)));
+        var rest = renderer.AddMesh(renderer.CreateMesh(Checkers(1), CheckerIndices()), new UniversePosition(frame, new double3(0, 0, -10)));
+        (wall.Albedo, rest.Albedo) = (new float3(0.5f, 0.5f, 0.5f), new float3(0.5f, 0.5f, 0.5f));
+        var view = renderer.AddView(new Camera { Position = new UniversePosition(frame, default), VerticalFieldOfView = 1.0 });
+        var lamp = renderer.AddLight(new UniversePosition(frame, new double3(0, 0, -8)));
+        (lamp.Candela, lamp.Reach) = (2_000, 12);
+        using var readback = new TargetReadback(renderer.Gpu, Size, 4 * sizeof(ushort), VkImageAspectFlags.ColorBit, onArm: true);
+        renderer.Graph.AddPass("post readback", RenderPhase.Capture, TargetReadback.Record, readback)
+            .Use(renderer.PostTarget, ResourceAccess.TransferSource)
+            .KeepAlive();
+
+        var (whole, upscaled) = (Uneven(1f), Uneven(0.67f));
+        TestContext.Current.TestOutputHelper?.WriteLine($"Unevenness of the light: {whole:F5} at 100%, {upscaled:F5} at 67%");
+        Assert.True(upscaled < 9 * whole, $"At 67% the light changes {upscaled / whole:F2} times as unevenly from pixel to pixel as at 100%.");
+        Assert.True(renderer.Gpu.ValidationErrorCount == 0 && ValidationMessages.Length == 0, ValidationMessages);
+
+        // The mean second difference from pixel to pixel over the middle of the wall, of its mean brightness, after 24 Frames.
+        double Uneven(float scale)
+        {
+            renderer.Settings = renderer.Settings with { RenderScale = scale };
+            host.Client.RunFrame();
+            view.Cut();
+            for (var f = 0; f < 24; f++)
+            {
+                lamp.Position = new UniversePosition(frame, new double3((f - 24) * 0.34, 0.2, -8));
+                host.Client.RunFrame();
+            }
+
+            lamp.Position = new UniversePosition(frame, new double3(0, 0.2, -8));
+            readback.Arm();
+            host.Client.RunFrame();
+            renderer.Gpu.WaitIdle();
+            var halves = readback.Read<ushort>();
+            var (sum, bends, count) = (0.0, 0.0, 0);
+            for (var y = 24; y < Size.Y - 24; y++)
+            {
+                for (var x = 24; x < Size.X - 24; x++, count++)
+                {
+                    sum += At(x, y);
+                    bends += Math.Abs(At(x - 1, y) - (2 * At(x, y)) + At(x + 1, y)) + Math.Abs(At(x, y - 1) - (2 * At(x, y)) + At(x, y + 1));
+                }
+            }
+
+            return bends / sum;
+
+            double At(int x, int y) => Half(halves[(4 * ((y * Size.X) + x)) + 1]);
+        }
+    }
+
     // What has no motion of its own, such as a spark (FleetingMask): before the checkered wall at half the Render Scale, by blocks
     // and by pixels, a bar one texel wide shows for one Frame in every third. Each row of the output shows it, though a Frame's
     // samples miss half of them, and ten Frames after the last the wall is as it was in that phase before. Without anything

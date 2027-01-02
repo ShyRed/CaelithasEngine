@@ -69,6 +69,12 @@ static const float LeastSamples = 1.0 / MostSamples;
 // to 0 at Reach: the pixel's box with a shoulder, so every pixel sees a sample most Frames.
 static const float Reach = 0.75;
 
+// While upscaling, how far from a pixel's own place a sample still counts in the box its history is clipped to, in texels of the
+// Scene Target: fully at 0, falling to nothing. Up to four pixels of the output take the same 3 x 3, and with one box for
+// all of them a history clipped to it came out in blocks, as at the edge of a moving shadow (#666). Weighted, the box changes
+// from pixel to pixel (FSR 2 does so; docs/research/nature-render-scale.md). Less than 2 makes a still twig flicker more.
+static const float BoxReach = 2.0;
+
 // RCAS's most negative lobe (FSR 1): 1/4 less 1/16, so the sharpened pixel's weights stay positive.
 static const float SharpenLimit = 0.1875;
 
@@ -280,12 +286,15 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
     float3 gathered = float3(0.0);
     float gatheredWeight = 0.0;
 
-    // The 3 x 3's moments in YCoCg, and its front-most surface (reversed-Z: the greatest depth), whose motion the pixel
+    // The 3 x 3's moments in YCoCg, while upscaling each sample weighted by how near it lies to the pixel's own place
+    // (BoxReach), but not at 50%, where resolveHalfMain works out one box for a block. And its front-most surface (reversed-Z: the greatest depth), whose motion the pixel
     // takes, so an edge follows the nearer surface (Karis).
     float3 sum = float3(0.0);
     float3 squares = float3(0.0);
     float3 low = float3(1e30);
     float3 high = float3(-1e30);
+    float shares = 0.0;
+    bool weighs = upscaling && any(input.zw * 2 != size);
     float nearest = 0.0;
     int2 front = picked;
     [unroll]
@@ -306,8 +315,17 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
             }
 
             float3 c = toYCoCg(t);
-            sum += c;
-            squares += c * c;
+            float share = 1.0;
+            if (weighs)
+            {
+                float2 off = float2(q - input.xy) + 0.5 - jitter.xy - centre;
+                float inside = max(1.0 - (dot(off, off) / (BoxReach * BoxReach)), 0.0);
+                share = inside * inside;
+            }
+
+            shares += share;
+            sum += c * share;
+            squares += c * c * share;
             low = min(low, c);
             high = max(high, c);
             float d = depthTarget.Load(int3(q, 0));
@@ -370,8 +388,8 @@ void resolveMain(uint3 id : SV_DispatchThreadID)
         {
             // The last Frame's history at this Frame's exposure.
             float3 old = toYCoCg(tonemapped(sanitised(historyAt(at) * previous.z)));
-            float3 mean = sum / 9.0;
-            float3 deviation = sqrt(max((squares / 9.0) - (mean * mean), float3(0.0)));
+            float3 mean = sum / shares;
+            float3 deviation = sqrt(max((squares / shares) - (mean * mean), float3(0.0)));
             float2 pixels = motion * float2(size);
             float moving = min(sqrt(dot(pixels, pixels)), 1.0);
             uint surface = (materialTarget.Load(int3(picked, 0)).y >> 2) & 7u;
