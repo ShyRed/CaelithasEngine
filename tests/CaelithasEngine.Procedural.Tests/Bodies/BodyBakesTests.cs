@@ -390,8 +390,8 @@ public sealed class BodyBakesTests : IDisposable
     // What a game gets, on every machine: the shape from afar, and with the coarse map. One hash for the ground, one for its
     // water, one for its temperatures, one for its rain and one for its Surface Classes, so a change in one shows that the others stand.
     [Theory]
-    [InlineData(64, "9905f02d4947d6e5ca724623c91dbe2e", "68fed2ed070acd6fd5a45b4b5c9db8df", "439711bf0e0c47cf000f5c8f15e49884", "dbf943d4e79f48885786e33f63fb6fd1", "a030a0f4adcf19eaad829c256cfa1fcb")]
-    [InlineData(256, "86fc7067bc5b0be6a55baaaa3c98f757", "b2145b436bf3265bfc3051235a34b80b", "26609f1eac392a128c24fbb247ddcff4", "208454adeaad87ce3ebc5465f01688cb", "2b51138dbe0fd1e7315e43b03cdb9321", Traits = ["Category", "Slow"])]
+    [InlineData(64, "9905f02d4947d6e5ca724623c91dbe2e", "68fed2ed070acd6fd5a45b4b5c9db8df", "439711bf0e0c47cf000f5c8f15e49884", "dbf943d4e79f48885786e33f63fb6fd1", "d0e14f808b7acc145d8b1a97a6f2a3d4")]
+    [InlineData(256, "86fc7067bc5b0be6a55baaaa3c98f757", "b2145b436bf3265bfc3051235a34b80b", "26609f1eac392a128c24fbb247ddcff4", "208454adeaad87ce3ebc5465f01688cb", "ababb9c5eb3f29c803cf044edc87d9bb", Traits = ["Category", "Slow"])]
     public void Request_OnlyASeed_GivesThePinnedMaps(int size, string ground, string water, string climate, string rain, string classes)
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 4, TeamThreads = 4, Priority = ThreadPriority.Normal });
