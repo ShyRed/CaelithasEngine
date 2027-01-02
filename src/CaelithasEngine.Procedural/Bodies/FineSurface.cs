@@ -159,9 +159,9 @@ internal sealed class FineSurface : ISurface
 
     private sealed class Changed(MapGround coarse, BodyField change, RiverCells? small) : IHeightField, IRiverGround
     {
-        public MapGround Coarse => coarse;
-
         public RiverField? Rivers => coarse.Rivers;
+
+        public MapGround Coarse => coarse;
 
         public double3 Grain(double3 direction) => coarse.Grain(direction);
 

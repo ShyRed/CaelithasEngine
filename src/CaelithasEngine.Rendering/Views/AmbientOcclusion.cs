@@ -146,6 +146,9 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         Create(new int2(1, 1));
     }
 
+    // Slices every texel takes in place of its quality's, or null (the default): tests hold many, for a picture without noise to compare with.
+    internal uint? HeldSlices { get; set; }
+
     // The half-resolution images' size.
     public int2 Size { get; private set; }
 
@@ -229,7 +232,7 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         table.vkCmdBindDescriptorSets.Invoke(commands, VkPipelineBindPoint.Compute, _layout, 0, 1, &set, 0, null);
 
         var (slices, steps) = SlicesAndSteps(quality, view.Phase >= 0);
-        var push = PushFor(view, slices, steps);
+        var push = PushFor(view, HeldSlices ?? slices, steps);
         table.vkCmdPushConstants.Invoke(commands, _layout, VkShaderStageFlags.ComputeBit, 0, sizeof(Push), &push);
         table.vkCmdBindPipeline.Invoke(commands, VkPipelineBindPoint.Compute, _depthPipeline);
         var first = view.Area.X / 8;
@@ -273,18 +276,16 @@ internal sealed unsafe class AmbientOcclusion : IDisposable
         _device.PInvoke.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
     }
 
-    // XeGTAO's presets: Low one slice of two steps a side, Medium two, High three of three. Under TAA one slice fewer
-    // (none under one), as each jitter phase turns the slices and TAA's history averages the eight phases' noise.
-    public static (uint Slices, uint Steps) SlicesAndSteps(OcclusionQuality quality, bool temporal)
+    // XeGTAO's presets: Low one slice of two steps a side, Medium two, High three of three. Under TAA each jitter phase turns the
+    // slices and the history averages the phases' noise, so Low and Medium need no more there, with a smaller blur. But beside a swinging
+    // arm the history holds nothing of a surface just uncovered, and the wrong thing of one about to be hidden: High takes eight, by
+    // which the grain is gone to the eye (issue 645; docs/research/nature-temporal-dither.md, section 7).
+    public static (uint Slices, uint Steps) SlicesAndSteps(OcclusionQuality quality, bool temporal) => quality switch
     {
-        var (slices, steps) = quality switch
-        {
-            OcclusionQuality.Low => (1u, 2u),
-            OcclusionQuality.High => (3u, 3u),
-            _ => (2u, 2u),
-        };
-        return (temporal ? Math.Max(slices - 1, 1u) : slices, steps);
-    }
+        OcclusionQuality.Low => (1u, 2u),
+        OcclusionQuality.High => (temporal ? 8u : 3u, 3u),
+        _ => (2u, 2u),
+    };
 
     private Push PushFor(in OcclusionView view, uint slices, uint steps) => new()
     {

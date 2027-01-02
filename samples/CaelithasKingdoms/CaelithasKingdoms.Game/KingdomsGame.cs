@@ -46,7 +46,7 @@ public static class KingdomsGame
             .UseClient(KingdomsActions.OnFoot)
             .UseBodies(new BodiesOptions { IsGroundCached = body is not { IsFresh: true } })
             .Use(dawn)
-            .UseWalkers(walkers, hasStructures, WalkerFeature.ReadHinds(args))
+            .UseWalkers(walkers, hasStructures, WalkerFeature.ReadHinds(args), WalkerFeature.ReadHorses(args))
             .UseRendering(new RenderingOptions { MainWindow = MainWindow(args) })
             .UseBodyDrawing()
             .UseGameDefaults()

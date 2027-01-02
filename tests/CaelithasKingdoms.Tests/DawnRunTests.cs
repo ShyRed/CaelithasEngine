@@ -237,7 +237,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.Equal(0, renderer.Gpu.ValidationErrorCount);
     }
 
-    // Three stone walkers beside the field wall: an Authority on its own thread moves them while Frames draw them, without a
+    // Three stone walkers beside the field wall, and a horse that grazes: an Authority on its own thread moves them while Frames draw them, without a
     // validation error, and a Frame with all their stones in it allocates nothing. Its screenshot is kept for a person. Then the
     // main menu and a second morning: they begin it anew, and don't fly there from where the first one ended. It ends before the
     // guard at the ruined tower, who breathes and looks at the player, for a screenshot and in the Frames that allocate nothing.
@@ -252,7 +252,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         var guard = folder.Combine("out", "guard.png");
         string[] args =
         [
-            "--walkers", "3", "--structures", "--guard",
+            "--walkers", "3", "--horses", "1", "--structures", "--guard",
             "--expect-focus", "Play", "--press", "Key/Enter",
             "--stop", "meadow", "--face", "265", "--settle", "--wait", "60", "--screenshot", walkers,
             "--press", "Key/Escape", "--expect-focus", "Resume", "--press", "Key/Up",
@@ -295,10 +295,61 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         Assert.True(app.Context.Services.TryGet<WalkerDraw>(out var draw) && draw.IsMade, "A walker's stone has no mesh yet.");
         for (var i = 0; i < draw.CountShown; i++)
         {
+            Assert.NotEmpty(draw.StonesOf(i).ToArray());
             Assert.DoesNotContain(null, draw.StonesOf(i).ToArray());
         }
 
         app.Context.Client.RunFrame();
+        Allocations.AssertNone(app.Context.Client.RunFrame, runs: 50);
+        Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
+    }
+
+    // The traveller walks up to the saddled horse by the tower and gets on, rides by the keys and then to a few places at a walk, a trot and a canter, gets off, sits down on the bench by the fire, and goes back to the horse. Each step waits
+    // until it has happened, so one that never does fails the run. Nothing of it is a validation error, and a Frame on the horse allocates nothing. Its screenshots are kept for a person.
+    [Fact]
+    public void The_traveller_rides_the_horse_and_sits_down_by_the_fire()
+    {
+        var pack = Path.Combine(Artifacts(), "packs", "caelithaskingdoms.cpack");
+        Assert.True(File.Exists(pack), $"The ride needs the sample's cooked Pack at {pack}, as the morning does.");
+
+        using var folder = new TemporaryFolder();
+        var (ride, bench) = (folder.Combine("out", "ride.png"), folder.Combine("out", "ride-bench.png"));
+        string[] args =
+        [
+            "--structures", "--guard", "--expect-focus", "Play", "--press", "Key/Enter",
+            "--stop", "way:56.25,65.4,77,1.7,-10,240", "--on-foot", "--behind", "3.5",
+            "--ride", "tower,49.04:65.46:1.5,36.08:61.45:3.3,30.04:40.57:4.5,60.68:37.84:4.5,65.51:55.53:3.3,54.07:67.27:1.5", "--use", "saddle",
+            "--hold", "Key/W", "--wait", "8", "--press", "Key/ShiftLeft", "--wait", "8", "--press", "Key/S", "--wait", "4", "--release", "Key/W", "--wait", "8",
+            "--ride", "go", "--wait", "40", "--screenshot", ride, "--ride", "over", "--use", "feet",
+            "--walk", "51.36:68.23", "--walk", "52.36:72.14", "--walk", "53.01:74.92", "--walk", "53.57:76.26", "--use", "bench", "--wait", "4", "--screenshot", bench,
+            "--use", "feet", "--walk", "53.01:74.92", "--walk", "52.36:72.14", "--walk", "51.36:68.23", "--walk", "horse", "--use", "saddle", "--hold", "Key/W", "--wait", "8",
+            "--quit",
+            "--validation", "--timeout", "400",
+        ];
+        var time = new FakeTimeProvider();
+        using var app = KingdomsGame.Build(args, builder =>
+        {
+            builder.Time = time;
+            builder.SettingsStore = new InMemorySettingsStore { Text = Settings };
+            builder.UseRendering(new RenderingOptions { MainWindow = new WindowOptions { Title = "Ride", Size = new int2(640, 360) } });
+            builder.UseAssets(new AssetOptions
+            {
+                AssetsDirectory = folder.Combine("assets"),
+                PacksDirectory = Path.GetDirectoryName(pack)!,
+                CacheDirectory = cache.Directory,
+            });
+            // At home and without a planet to make: what isn't there by then never comes, and its window shouldn't stand there white for longer.
+            builder.Use(new FixedStep(time, mostWaitingMinutes: 2.5));
+        });
+
+        var exitCode = (ExitCode)KingdomsGame.Run(app);
+
+        Assert.Equal(ExitCode.Passed, exitCode);
+        Keep(ride, "ride");
+        Keep(bench, "ride-bench");
+        Assert.True(app.Context.Services.TryGet<DawnScene>(out var scene));
+        Assert.Equal("saddle", scene.SitsOn);
+        Assert.InRange(scene.Saddled!.Speed, 1, 5);
         Allocations.AssertNone(app.Context.Client.RunFrame, runs: 50);
         Assert.Equal(0, app.Context.Rendering.Gpu.ValidationErrorCount);
     }
@@ -583,8 +634,8 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
     // where it was first seen in one, and the longest way of any from one Frame to the next, in metres.
     private sealed class WalkerWatch : Feature, IFrameSystem
     {
-        private readonly double3?[] _first = new double3?[WalkerRules.Most + WalkerRules.MostHinds];
-        private readonly double3?[] _last = new double3?[WalkerRules.Most + WalkerRules.MostHinds];
+        private readonly double3?[] _first = new double3?[WalkerRules.Most + WalkerRules.MostHinds + WalkerRules.MostHorses];
+        private readonly double3?[] _last = new double3?[WalkerRules.Most + WalkerRules.MostHinds + WalkerRules.MostHorses];
 
         public int Mornings { get; private set; }
 
@@ -605,7 +656,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
             for (var i = 0; i < draw.CountShown; i++)
             {
-                var place = draw.StonesOf(i)[0]?.Position.Offset;
+                var place = draw.StonesOf(i) is [var first, ..] ? first?.Position.Offset : null;
                 if (place is { } at)
                 {
                     Mornings += i == 0 && _last[i] is null ? 1 : 0;
@@ -623,11 +674,11 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
 
     // Moves the fake clock one step at the end of every Frame, after the morning and the renderer have used it, except
     // while a step waits on streaming: those Frames depend on the machine, so they spend none of the --timeout. A wait
-    // longer than MostWaiting of real time is taken as one that never ends: time then moves, so --timeout fails the run
+    // longer than mostWaitingMinutes of real time is taken as one that never ends: time then moves, so --timeout fails the run
     // instead of the test hanging. A guard only: no result depends on it.
-    private sealed class FixedStep(FakeTimeProvider time) : Feature, IFrameSystem
+    private sealed class FixedStep(FakeTimeProvider time, double mostWaitingMinutes = 5) : Feature, IFrameSystem
     {
-        private static readonly TimeSpan MostWaiting = TimeSpan.FromMinutes(5);
+        private readonly TimeSpan _mostWaiting = TimeSpan.FromMinutes(mostWaitingMinutes);
 
         private long? _waitingSince;
 
@@ -638,7 +689,7 @@ public sealed class DawnRunTests(DawnRunTests.SharedCache cache) : IClassFixture
         public void Frame(in FrameContext frame)
         {
             _waitingSince = frame.Game.ScriptedRun.IsWaiting ? _waitingSince ?? TimeProvider.System.GetTimestamp() : null;
-            if (_waitingSince is not { } since || TimeProvider.System.GetElapsedTime(since) > MostWaiting)
+            if (_waitingSince is not { } since || TimeProvider.System.GetElapsedTime(since) > _mostWaiting)
             {
                 time.Advance(Step);
             }

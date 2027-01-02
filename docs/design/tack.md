@@ -1,6 +1,6 @@
 # Tack
 
-Status: built (piece 6 of [m4-horse.md](../plans/m4-horse.md), M4 slice B9) · Packages: `CaelithasEngine.Procedural` (`Creatures/`: `TackPlan`, `TackGenerator`), `CaelithasEngine.Animation` (`ChainPlan.Of`, `Seat.Of`) · Research: [horse-and-riding.md](../research/horse-and-riding.md#6-saddle-bridle-reins-2027-01-01)
+Status: built (piece 6 of [m4-horse.md](../plans/m4-horse.md), M4 slice B9) · Packages: `CaelithasEngine.Procedural` (`Creatures/`: `TackPlan`, `TackGenerator`), `CaelithasEngine.Animation` (`ChainPlan.Of`, `Seat.Of`) · Research: [horse-and-riding.md](../research/riding.md#2-saddle-bridle-reins-2027-01-01)
 
 **Tack** is what a body wears to be ridden, led or loaded: saddle, bridle, reins, a pack, a halter. A `TackPlan` says what there is and where it lies, and a Generator lays it on the body's own skin. It knows no horse: a goat's light saddle and a dragon's for two are the same building blocks with other numbers.
 
@@ -52,7 +52,7 @@ tackMesh.SetPose(pose.Bones);
 
 ## Cost
 
-One mesh in three draws: 4,500 triangles near by on a horse, then 2,100, 600 and 240; on the dragon, with two saddles, 7,900. One to two seconds of a worker, most of it asking the body's Shape how far away it is: about 0.6 s for the back under a saddle, less for a bridle's straps and a girth, and hardly any for the lines. The lines swing by 26 bones that bump against neck and trunk; what that costs, and the sum of horse, tack and rider, is for the ride to measure.
+One mesh in three draws: 4,500 triangles near by on a horse, then 2,100, 600 and 240; on the dragon, with two saddles, 7,900. One to two seconds of a worker, most of it asking the body's Shape how far away it is: about 0.6 s for the back under a saddle, less for a bridle's straps and a girth, and hardly any for the lines. The lines swing by 26 bones that bump against neck and trunk; with who holds them they take 0.028 ms of the main thread in a Frame [M], and horse, tack and rider together hardly anything of a fast GPU ([measured](../plans/m4-horse.md#budget)).
 
 ## Tests
 

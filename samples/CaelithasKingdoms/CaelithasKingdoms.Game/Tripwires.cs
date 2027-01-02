@@ -40,7 +40,7 @@ internal sealed record Tripwire(string Name, bool Tail, double HighMs, string[] 
         new("grass", true, 0.30, ["grass interaction"], [ViewPart.GrassBlades, ViewPart.GrassDraw, ViewPart.GrassShading]),
         new("solid shading", true, 0.20, [], [ViewPart.SolidShading, ViewPart.Finish]),
         new("shadows", true, 0.45, ["shadows"], []),
-        new("GTAO", false, 0.03, [], [ViewPart.Occlusion]),
+        new("GTAO", false, 0.04, [], [ViewPart.Occlusion]),
         new("contact shadows", false, 0.05, [], [ViewPart.ContactShadows]),
         new("TAA", false, 0.20, ["upscaler inputs", "post clear", "taa", "taa sharpen", "scene copy"], []),
         new("sky", false, 0.12, ["atmosphere", "sky", "sky objects"], []),

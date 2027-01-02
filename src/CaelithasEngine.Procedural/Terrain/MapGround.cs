@@ -47,8 +47,10 @@ internal sealed class MapGround : IHeightField
     /// <param name="rivers">The body's rivers and hills; null for noise alone.</param>
     /// <param name="smoothErrors">With rivers the Level Errors of the smooth ground they take: the map, the noise's first
     /// <see cref="SmoothOctaves"/> octaves and all changes.</param>
-    public MapGround(MapShape shape, RiverField? rivers = null, double[]? smoothErrors = null)
+    /// <param name="leastFar">As <see cref="BodyList.LeastFarRiver"/>.</param>
+    public MapGround(MapShape shape, RiverField? rivers = null, double[]? smoothErrors = null, double leastFar = RiverLines.UsualLeast)
     {
+        Lines = rivers?.Large is { } large ? new RiverLines(rivers, large, shape.Radius, leastFar) : null;
         _smoothErrors = smoothErrors ?? [];
         Rivers = rivers;
         _map = shape.Map;
@@ -63,6 +65,9 @@ internal sealed class MapGround : IHeightField
 
     /// <summary>What rivers make of the ground; null for noise alone.</summary>
     public RiverField? Rivers { get; }
+
+    /// <summary>What far Nodes are told of their rivers; null on a body without any.</summary>
+    public RiverLines? Lines { get; }
 
     /// <summary>As <see cref="ISurface.FitsGrid"/>: where steep volcanoes stand, for their gullies, and where there are craters.</summary>
     public bool FitsGrid => _steep is not null || _craters is not null;

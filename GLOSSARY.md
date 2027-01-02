@@ -980,9 +980,17 @@ _Avoid_: character controller, capsule, pawn
 A body with a length and a heading that is steered in a Physics Scene: a Mount, a hand cart, a hull. It is told which way and how fast, goes only the way it faces, and turns only as far as there is room.
 _Avoid_: vehicle controller, long character, horse body
 
+**Grip**:
+How well a Character's soles or a Long Body's hooves and wheels hold on slippery ground, as a factor on that ground's friction. 1 is a boot, spikes have more.
+_Avoid_: traction, friction (that is the ground's)
+
 **Will**:
 How much a Long Body looks out for itself, from 0 to 1: how far it leaves the way it is told, to get round something, and whether it brakes in time before what it can't cross. 0 does as it is told.
 _Avoid_: obedience, AI, autopilot
+
+**Paces**:
+The speeds that whoever steers a Long Body picks from: a horse's walk, trot and canter, a cart's one. They are no Gaits, which are how legs take turns at a speed.
+_Avoid_: gears, speed levels
 
 **Moving Body**:
 What goes where the game says in a Physics Scene and pushes Characters out of its way: a Creature's trunk, a gate, a cart. Nothing pushes it back.

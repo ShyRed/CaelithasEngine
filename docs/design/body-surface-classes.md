@@ -93,4 +93,4 @@ Nothing in the table is final. `SurfaceClasses.Lifeless` has rain and ice and no
 ## Not in the table
 
 - **What the rock is made of.** Its kinds go by climate alone. A planet of red or black stone is a look (`GroundByClass.WithRock`), and stone that changes from range to range would be a layer of its own.
-- **What a row leads to.** Ground layers, density of plants, friction and footsteps join the row with their readers (W7b, W7d, M4).
+- **What a row leads to.** Each reader keeps a table of its own by the rows' names: ground layers (`GroundByClass`), wind (`WeatherRecipe.Roughness`), friction ([`GroundFriction`](ground-friction.md)).

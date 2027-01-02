@@ -4,6 +4,7 @@ using Brutal.Numerics;
 using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Core.Hosting;
+using CaelithasEngine.Gameplay.Movement;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Bodies;
 using CaelithasEngine.Procedural.Rocks;
@@ -35,7 +36,10 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // How far the Ground Camera may be from where the body left it, in metres along the ground: only rounding.
     private const double SamePlace = 0.001;
 
-    private static readonly CharacterSettings s_person = new();
+    // Creatures that stand are in the player's way, and not in their own: they have a body of another kind for that.
+    private static LayerMask Creatures => Layers.Custom(0);
+
+    private static readonly CharacterSettings s_person = new() { CollidesWith = Layers.Default | Creatures };
 
     private PhysicsScene? _scene;
     private GroundColliders? _ground;
@@ -52,13 +56,11 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     private readonly List<StaticBody> _logs = [];
     private int _woodVersion;
     private int _built;
-    private readonly MovingBody?[] _walkers = new MovingBody?[WalkerRules.Most + WalkerRules.MostHinds];
+    private readonly MovingBody?[] _walkers = new MovingBody?[WalkerRules.Most + WalkerRules.MostHinds + WalkerRules.MostHorses];
+    private LongBody? _rides;
     private double3 _direction;
     private double3 _heading;
     private double _pitch;
-
-    // How far their eyes are lower than as they stand, in metres.
-    private double _lower;
 
     // For the log: the steps the scene took for the main thread, the longest of them and which it was, those over a millisecond, how far
     // the player came, and how often their ground wasn't there any more.
@@ -73,7 +75,10 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Whether the player can stand on their own feet where they are: its ground and all that stands on it are made. Until then
     // they walk as a camera does, through everything, rather than wait.
     // Not before the first Follow either, which puts them somewhere.
-    public bool IsReady => _character is { } body && _ground!.StateAt(body.Position) == GroundState.Exact;
+    public bool IsReady => (_rides?.Position ?? _character?.Position) is { } at && _ground!.StateAt(at) == GroundState.Exact;
+
+    // Whether something carries them, and their own body is out of the scene meanwhile.
+    public bool IsRiding => _rides is not null;
 
     public Footing Footing => _character?.Footing ?? Footing.Air;
 
@@ -84,7 +89,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     public FollowCamera? Behind => _behind is { Reach: > 0 } ? _behind : null;
 
     // Where the player's feet are to be seen and what carries them, in the body-fixed frame. Without a body nobody stands anywhere.
-    public FootPlace Feet => _character is { } body ? new FootPlace(body.ViewPosition.Offset, body.GroundNormal, body.Footing is Footing.Ground or Footing.Steep) : default;
+    public FootPlace Feet => _character is { } body ? new FootPlace(body.ViewPosition.Offset, body.GroundNormal, body.Footing is Footing.Ground or Footing.Steep) : _rides is { } mount ? new FootPlace(mount.ViewPosition.Offset, mount.Up, true) : default;
 
     // How the player moves, in m/s, in the body-fixed frame.
     public double3 WayVelocity => _character?.Velocity ?? default;
@@ -149,8 +154,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         _coming?.ContinueWith(static made => made.Result.Scene.Dispose(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
         _scene?.Dispose();
         Array.Clear(_walkers);
+        _rides = null;
         (_scene, _ground, _character, _eyes, _behind, _standsFor, _structures, _built, _coming) = (null, null, null, null, null, null, null, 0, null);
-        (_wood, _woodVersion, _lower) = (null, 0, 0);
+        (_wood, _woodVersion) = (null, 0);
         _logs.Clear();
     }
 
@@ -178,11 +184,50 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Whether somebody has room to stand at a place, in the body-fixed frame.
     public bool HasRoom(double3 place) => _scene is { } scene && scene.HasRoom(new UniversePosition(scene.Origin.Frame, place), s_person);
 
+    // The nearest place to one where they have room, for who is on something now. from: the middle of their body there.
+    public double3? RoomNear(double3 place, double3 from, double reach) =>
+        _scene is { } scene ? scene.RoomNear(new UniversePosition(scene.Origin.Frame, place), new UniversePosition(scene.Origin.Frame, from), reach, s_person)?.Offset : null;
+
     // A horse in the same scene, so that what is in the player's way is in its way. It goes with the scene: a new one needs a new horse.
     public LongBody? AddHorse(double3 place, double3 heading, LongBodySettings settings) =>
         _scene?.AddLongBody(new UniversePosition(_scene.Origin.Frame, place), heading, settings);
 
     public bool Has(LongBody horse) => _scene is { } scene && scene.LongBodies.Contains(horse);
+
+    // Something a creature that stands is for who walks into it: put there, or moved.
+    public MovingBody PutSolid(MovingBody? solid, PhysicsDescription description, in UniversePosition place, doubleQuat turn)
+    {
+        if (solid is null)
+        {
+            return _scene!.AddMoving(description, place, turn, Creatures);
+        }
+
+        solid.MoveTo(place, turn);
+        return solid;
+    }
+
+    public void TakeSolid(MovingBody solid) => _scene?.Remove(solid);
+
+    // How hard everything is pulled at a place, in m/s².
+    public double3 PullAt(double3 place) => _scene?.Gravity.At(place) ?? default;
+
+    // Takes the player's body out of the scene, as they sit on something that goes.
+    public void GetOn(LongBody mount)
+    {
+        if (_character is { } body)
+        {
+            _scene!.Remove(body);
+        }
+
+        (_character, _rides) = (null, mount);
+    }
+
+    // And puts it back. place: where there is room for it.
+    public void GetOff(double3 place)
+    {
+        _character ??= _scene!.AddCharacter(new UniversePosition(_scene.Origin.Frame, place), s_person);
+        _rides = null;
+    }
 
     // None is drawn any more.
     public void TakeWalkers()
@@ -218,8 +263,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     }
 
     // The player's own step. move: x right and y ahead. mouse: in pixels. stick: −1 to 1. turn: to the right, in radians, for a run that pans.
-    // behind: how far behind the player the camera stands, in metres; null for their eyes. goes: where to in place of move, as CharacterInput has it, while something else walks them. lower: how far their eyes are down, in metres, as of who sits.
-    public void Frame(GroundCamera walker, float2 move, bool runs, bool jumps, float2 mouse, float2 stick, double turn, LookSettings look, double? behind, double seconds, double3? goes = null, double lower = 0)
+    // behind: how far behind the player the camera stands, in metres; null for their eyes. goes: where to in place of move, as CharacterInput has it, while something else walks them. carries: how far their eyes are from where they would be as they stand, as of who sits or gets on.
+    public void Frame(GroundCamera walker, float2 move, bool runs, bool jumps, float2 mouse, float2 stick, double turn, LookSettings look, double? behind, double seconds, double3? goes = null, double3 carries = default)
     {
         _wasReady = true;
         GoWhere(walker);
@@ -234,27 +279,68 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         eyes.LookBy(mouse, stick, seconds);
         eyes.Turn(turn, 0);
         body.Input = goes is { } way ? new CharacterInput { Move = way } : new CharacterInput { Move = eyes.WayOf(move), Run = runs, Jump = jumps };
-        if (lower != _lower)
+        Advance(seconds);
+        var feet = body.ViewPosition;
+        eyes.Follow(feet with { Offset = feet.Offset + carries }, body.Up, carries == default && body.Footing == Footing.Ground ? body.GroundNormal : null, seconds);
+        StandBehind(eyes, walker, behind, seconds);
+        var went = See(eyes, walker);
+        Stepped = body.Footing == Footing.Ground && carries == default ? went : 0;
+    }
+
+    // Begins a Frame of somebody who rides: they look round, and the way their keys mean is WayOf. False if somebody moved the Ground Camera elsewhere: then they don't ride any more.
+    public bool LookFromMount(GroundCamera walker, float2 mouse, float2 stick, double turn, LookSettings look, double seconds)
+    {
+        if (_rides is null || _eyes is not { } eyes || (walker.Direction - _direction).Length() * _radius > SamePlace || walker.Heading != _heading)
         {
-            (eyes.EyeHeight, _lower) = (eyes.EyeHeight + _lower - lower, lower);
+            _rides = null;
+            return false;
         }
 
-        Advance(seconds);
-        eyes.Follow(body.ViewPosition, body.Up, body.Footing == Footing.Ground ? body.GroundNormal : null, seconds);
-        StandBehind(eyes, walker, behind, seconds);
+        _wasReady = true;
+        TakeStructure();
+        eyes.Look = ReferenceEquals(eyes.Look, look) ? eyes.Look : look;
+        eyes.LookBy(mouse, stick, seconds);
+        eyes.Turn(turn, 0);
+        return true;
+    }
 
+    // Which way the player means by where they look, or as they went while they look around freely.
+    public double3 WayOf(float2 move, SightSteering sight, bool looksFreely) => _rides is { } mount && _eyes is { } eyes ? sight.WayOf(move, eyes.Heading, mount.ViewHeading, eyes.Up, looksFreely) : default;
+
+    // And ends it. round: how far round to the right the camera stands, in radians: the scene's step, and the view from the saddle, which comes round behind a mount that goes once nobody looks elsewhere.
+    public void GoOnMount(GroundCamera walker, SaddleSeat seat, double? behind, double round, double seconds)
+    {
+        Advance(seconds);
+        if (_rides is { } mount && _eyes is { } eyes)
+        {
+            if (Math.Abs(mount.Speed) > 0.3 || seat.Sight.IsFree)
+            {
+                eyes.ComeRound(mount.ViewHeading, seconds, after: seat.Sight.ComesAfter(1.5), takes: seat.Sight.ComesBack ? 0.5 : 0.8);
+            }
+
+            eyes.Follow(new UniversePosition(mount.Position.Frame, seat.OnSaddle), mount.Up, null, seconds);
+            StandBehind(eyes, walker, behind, seconds, round);
+            See(eyes, walker);
+        }
+
+        Stepped = 0;
+    }
+
+    // Takes the Ground Camera along to the eyes. Returns how far they went.
+    private double See(EyeCamera eyes, GroundCamera walker)
+    {
         var eye = eyes.Camera.Position.Offset;
         walker.StandAt(eye, eyes.Heading);
         var went = (walker.Direction - _direction).Length() * _radius;
         _way += went;
-        Stepped = body.Footing == Footing.Ground ? went : 0;
         walker.Pitch = eyes.Pitch;
         walker.EyeHeight = Math.Max(0.05, eye.Length() - _radius - walker.StandHeight);
         (_direction, _heading, _pitch) = (walker.Direction, walker.Heading, walker.Pitch);
+        return went;
     }
 
     // Asks for nothing in the way while the player looks from their eyes. What is in the way is what stops the player; ground never waits.
-    private void StandBehind(EyeCamera eyes, GroundCamera walker, double? distance, double seconds)
+    private void StandBehind(EyeCamera eyes, GroundCamera walker, double? distance, double seconds, double round = 0)
     {
         eyes.Camera.VerticalFieldOfView = walker.Camera.VerticalFieldOfView;
         var behind = _behind ??= new FollowCamera(eyes)
@@ -263,6 +349,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         };
         behind.IsBehind = distance is not null;
         behind.Distance = distance ?? behind.Distance;
+        behind.Round += (round - behind.Round) * (1 - Math.Exp(-seconds / 0.5));
         behind.Update(seconds);
     }
 
@@ -346,6 +433,12 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Goes where the Ground Camera is, if somebody moved it: at rest, feet on the ground or, in deep water, as deep as it floats.
     private void GoWhere(GroundCamera walker)
     {
+        // Whoever rides is taken along.
+        if (_rides is not null)
+        {
+            return;
+        }
+
         var isThere = _character is not null && (walker.Direction - _direction).Length() * _radius < SamePlace;
         if (isThere && walker.Heading == _heading && walker.Pitch == _pitch)
         {
@@ -371,7 +464,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         }
 
         // Made with the player's next own step: who only follows needs none.
-        (_eyes, _behind, _lower) = (null, null, 0);
+        (_eyes, _behind) = (null, null);
         (_heading, _pitch) = (walker.Heading, walker.Pitch);
     }
 

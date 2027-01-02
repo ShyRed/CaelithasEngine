@@ -75,8 +75,9 @@ internal sealed class WholeHorse : IDisposable
         _bodyMesh = rendering.CreateMesh(body, [coat]);
     }
 
-    // How one of them swings mane, tail and ears; each with another seed, or they flutter in step.
-    public SwingingChains? Swing(Seed seed) => Animal is { } animal && Hair is { } hair && ChainPlan.Of(animal, hair) is { } plan ? new SwingingChains(hair.Skeleton, hair.Names, plan, seed) : null;
+    // How one of them swings mane, tail and ears; each with another seed, or they flutter in step. stops: how small on the screen it no longer does.
+    public SwingingChains? Swing(Seed seed, float stops = 0) => Animal is { } animal && Hair is { } hair && ChainPlan.Of(animal, hair) is { } plan
+        ? new SwingingChains(hair.Skeleton, hair.Names, plan with { SwitchScreenHeight = stops }, seed) : null;
 
     // How one of them goes by the clips. Null until its hair and the clips are there.
     public Task<GaitDriver>? Drive() => Hair is { } hair ? _shared.Drive(hair) : null;
@@ -111,32 +112,41 @@ internal sealed class WholeHorse : IDisposable
 // One whole horse in the picture: its three meshes, which one pose moves. It holds no more than that; whose body it is, a ride's or a herd's, is their own affair.
 internal sealed class HorseShown(Renderer rendering, Mesh body, Mesh hair, Mesh eyes, int bones) : IDisposable
 {
-    private MeshInstance? _body;
-    private MeshInstance? _hair;
-    private MeshInstance? _eyes;
+    private readonly MeshInstance?[] _parts = new MeshInstance?[3];
+
+    // Body, hair and eyes as the renderer has them; null until it is put somewhere.
+    public ReadOnlySpan<MeshInstance?> Parts => _parts;
+
+    // How much later than the rest of the picture it goes over to coarser Detail Levels (MeshInstance.DetailBias): below 0 is later.
+    public float DetailBias { get; set; }
 
     // Where it is and how it stands. The pose is for the hair's skeleton (WholeHorse.Hair), which begins with the animal's bones.
     [HotPath]
     public void Put(UniversePosition at, Pose pose)
     {
-        (_body ??= rendering.AddMesh(body, at)).Position = at;
-        (_hair ??= rendering.AddMesh(hair, at)).Position = at;
-        (_eyes ??= rendering.AddMesh(eyes, at)).Position = at;
-        _body.Rotation = _hair.Rotation = _eyes.Rotation = pose.Axes;
-        _body.SetPose(pose.Bones[..bones]);
-        _hair.SetPose(pose.Bones);
-        _eyes.SetPose(pose.Bones[..bones]);
+        Put(0, body, at, pose, pose.Bones[..bones]);
+        Put(1, hair, at, pose, pose.Bones);
+        Put(2, eyes, at, pose, pose.Bones[..bones]);
     }
 
     public void Dispose()
     {
-        if (_body is { } body && _hair is { } hair && _eyes is { } eyes)
+        foreach (ref var part in _parts.AsSpan())
         {
-            rendering.RemoveMesh(body);
-            rendering.RemoveMesh(hair);
-            rendering.RemoveMesh(eyes);
+            if (part is { } shown)
+            {
+                rendering.RemoveMesh(shown);
+                part = null;
+            }
         }
+    }
 
-        (_body, _hair, _eyes) = (null, null, null);
+    [HotPath]
+    private void Put(int part, Mesh mesh, UniversePosition at, Pose pose, ReadOnlySpan<BoneTransform> posed)
+    {
+        var shown = _parts[part] ??= rendering.AddMesh(mesh, at);
+        (shown.Position, shown.Rotation) = (at, pose.Axes);
+        shown.DetailBias = DetailBias;
+        shown.SetPose(posed);
     }
 }

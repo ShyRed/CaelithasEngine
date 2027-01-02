@@ -92,7 +92,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
     /// until every requester of the failed run has withdrawn.</summary>
     public bool HasFailed(UInt128 key) => _failed.ContainsKey(key);
 
-    /// <summary>Asks for a Recipe's output, or joins the run already asked for, raising its priority if this one is higher.</summary>
+    /// <summary>Asks for a Recipe's output, or joins the run already asked for, raising its priority and band if these are higher.</summary>
     /// <param name="recipe">The Recipe.</param>
     /// <param name="priority">Higher runs sooner, such as the projected size: the content's size over its distance.</param>
     /// <param name="request">This requester's hold on the run, for <see cref="Withdraw(GenerationRequest)"/> and <see cref="SetPriority(GenerationRequest, float)"/>;
@@ -211,9 +211,11 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         if (_requested.TryGetValue(key, out var job))
         {
             request = Hold(job);
-            if (priority > job.Priority)
+            if (priority > job.Priority || band > job.Band)
             {
-                Move(job, priority);
+                // It rises with whoever waits for it, also in the middle of its run, or it would sleep behind what it holds up.
+                job.Band = Math.Max(band, job.Band);
+                Move(job, Math.Max(priority, job.Priority));
             }
 
             return true;
@@ -228,6 +230,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         Reclaim();
         job = Rent();
         job.Start(key, recipe, priority);
+        job.Band = band;
         _requested.Add(key, job);
         request = Hold(job);
         if (_inline)
@@ -312,7 +315,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
         job.Priority = priority;
         if (!_inline)
         {
-            _scheduler.Lane.SetPriority(job.Request, priority);
+            _scheduler.Lane.SetPriority(job.Request, priority, job.Band);
         }
     }
 
@@ -541,6 +544,9 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
 
         public float Priority { get; set; }
 
+        /// <summary>The highest band it was asked for in.</summary>
+        public int Band { get; set; }
+
         /// <summary>The requester slots holding this run.</summary>
         public List<int> Holders { get; } = [];
 
@@ -615,17 +621,18 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
                 try
                 {
                     workspace.Scratch.Reset();
-                    Team?.Begin();
+                    Run?.Begin();
                     try
                     {
-                        Output = owner.Generator.Generate(Recipe, new GenContext(workspace.Scratch, Team, workspace.Memory, _cancellation.Token));
+                        Output = owner.Generator.Generate(Recipe, new GenContext(workspace.Scratch, Run, workspace.Memory, _cancellation.Token));
+                        Run?.End();
                     }
                     finally
                     {
                         workspace.Memory.EndRun();
                     }
 
-                    _run = new GenerationRun(false, owner._scheduler.Time.GetElapsedTime(_started), Team?.LongestStretch ?? TimeSpan.Zero);
+                    _run = new GenerationRun(false, owner._scheduler.Time.GetElapsedTime(_started), Run?.LongestStretch ?? TimeSpan.Zero);
 
                     // Only finished output of a run nobody withdrew; the cache's rename means no reader sees half of it.
                     if (Cache is { IsEnabled: true } cache && !_cancellation.IsCancellationRequested)

@@ -50,6 +50,11 @@ public sealed class Character
     // What a slide over uneven ground knocks into it all the time, in m/s, is no landing.
     private const float Bump = 0.1f;
 
+    // The share of its speed that a step has to get for it to keep all of it, squared. Over the seams of a mesh some steps lose two in a hundred: on ground that holds
+    // the next step gives it back, and on slippery ground that would add up.
+    private const float Kept = 0.998f;
+    private const float KeptSlipping = 0.81f;
+
     // It floats until the water is this much shallower than where it began to.
     private const double StaysAfloat = 0.88;
 
@@ -65,6 +70,9 @@ public sealed class Character
     private int _jump;
     private int _wedged;
     private bool _isFloating;
+
+    // One over the friction of the ground below it; 0 where that holds.
+    private double _slip;
     private WayOut _wayOut;
 
     // Whether it is where it is from before its ground was there.
@@ -154,6 +162,14 @@ public sealed class Character
     /// <summary>The unit normal of the ground it stands or slides on; <see cref="Up"/> without any.</summary>
     public double3 GroundNormal { get; private set; } = new(0, 1, 0);
 
+    /// <summary>The friction of the ground it stands or slides on, its own <see cref="CharacterSettings.Grip"/> counted in; positive infinity where that holds
+    /// whatever it asks (<see cref="GroundFriction"/>).</summary>
+    public double Friction => _slip > 0 ? _settings.Grip / _slip : double.PositiveInfinity;
+
+    /// <summary>Whether the ground holds it less than it asks, so that its soles slide: it stops, starts or turns on mud or ice, or can't keep to a slope.</summary>
+    /// <remarks>Who slides to a stop makes no steps, so a picture of them stands still and glides.</remarks>
+    public bool IsSlipping { get; private set; }
+
     /// <summary>How deep its feet are in liquid, in metres; 0 on dry ground.</summary>
     public double LiquidDepth { get; private set; }
 
@@ -175,7 +191,7 @@ public sealed class Character
     public void Teleport(in UniversePosition position)
     {
         Place = _before = _scene.PlaceOf(position);
-        (_velocity, _wedged, _isFloating, _jump) = (default, 0, false, 0);
+        (_velocity, _wedged, _isFloating, _jump, _slip, IsSlipping) = (default, 0, false, 0, 0, false);
         (Footing, LiquidDepth, _wayOut, _isAhead) = (Footing.Air, 0, default, !_scene.HasGroundAt(Place));
         TurnUp(_scene.Gravity.At(Place));
         _body.SetUp(_up);
@@ -204,7 +220,7 @@ public sealed class Character
     [HotPath]
     internal void Step()
     {
-        _before = Place;
+        (_before, IsSlipping) = (Place, false);
         var wantsUp = _jump > 0;
         _jump = Math.Max(_jump - 1, 0);
         var liquid = LiquidSample.None;
@@ -259,7 +275,7 @@ public sealed class Character
 
         var asked = way switch
         {
-            Way.Walk => Walk(),
+            Way.Walk => Walk(Axes.ToFloat(pull)),
             Way.Slide => Slide(Axes.ToFloat(pull)),
             Way.Float => Float(liquid),
             _ => Fall(Axes.ToFloat(pull)),
@@ -297,14 +313,26 @@ public sealed class Character
 
     // Along the ground's own slope, so uphill and downhill are as fast as level ground, and it doesn't leave the ground where that
     // bends away.
-    private float3 Walk()
+    private float3 Walk(float3 pull)
     {
         var normal = Footing == Footing.Ground ? Axes.ToFloat(GroundNormal) : _up;
         var wanted = Wanted();
         var along = wanted - (_up * (float3.Dot(wanted, normal) / Math.Max(float3.Dot(normal, _up), 0.02f)));
         var length = along.Length();
         var target = length > 0 ? along * (wanted.Length() * WalkingSpeed() / length) : default;
-        _velocity = Axes.Toward(_velocity, target, _settings.Acceleration * StepSeconds);
+        if (Friction is var friction && double.IsPositiveInfinity(friction))
+        {
+            _velocity = Axes.Toward(_velocity, target, _settings.Acceleration * StepSeconds);
+            return _velocity - (normal * Press);
+        }
+
+        // Its soles give what it wants and hold it on the slope, both together no more than the ground takes of its weight.
+        _velocity = Axes.Across(_velocity, normal);
+        var falls = Axes.Across(pull, normal) * StepSeconds;
+        var pushes = Axes.Toward(_velocity, target, _settings.Acceleration * StepSeconds) - _velocity - falls;
+        var held = Axes.Toward(default, pushes, (float)friction * Math.Max(-float3.Dot(pull, normal), 0) * StepSeconds);
+        IsSlipping = held != pushes;
+        _velocity += falls + held;
         return _velocity - (normal * Press);
     }
 
@@ -312,7 +340,7 @@ public sealed class Character
     {
         var normal = Axes.ToFloat(GroundNormal);
         _velocity = Axes.Across(_velocity + (pull * StepSeconds), normal);
-        _velocity = Axes.Toward(_velocity, default, _settings.SlideFriction * Math.Max(-float3.Dot(pull, normal), 0) * StepSeconds);
+        _velocity = Axes.Toward(_velocity, default, (float)Math.Min(_settings.SlideFriction, Friction) * Math.Max(-float3.Dot(pull, normal), 0) * StepSeconds);
         return _velocity - (normal * Press);
     }
 
@@ -464,7 +492,7 @@ public sealed class Character
         // Stopped by something: it doesn't keep the speed it didn't get.
         var level = Axes.Across(_velocity, _up);
         var movedLevel = Axes.Across(moved, _up);
-        var isStopped = movedLevel.LengthSquared() < level.LengthSquared() * 0.998f;
+        var isStopped = movedLevel.LengthSquared() < level.LengthSquared() * (_slip > 0 ? KeptSlipping : Kept);
         level = isStopped ? movedLevel : level;
         if (footing == Footing.Air)
         {
@@ -479,6 +507,21 @@ public sealed class Character
         _velocity = level + (_up * rising);
         GroundNormal = Axes.ToDouble(normal);
         Footing = _isFloating ? Footing.Liquid : footing;
+        _slip = Footing is Footing.Ground or Footing.Steep && _scene.Ground is { } ground && ground.SlipAt(Place) is > 0 and var slip && IsOnGroundItself() ? slip : 0;
+    }
+
+    // Whether the body's own ground carries it, and not a rock or a bridge over that.
+    private bool IsOnGroundItself()
+    {
+        foreach (ref readonly var contact in _body.GetActiveContacts())
+        {
+            if (contact.HadCollision && !contact.WasDiscarded && float3.Dot(contact.SurfaceNormal, _up) >= WallRise && !_scene.IsGround(contact.BodyB))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // How a step goes.

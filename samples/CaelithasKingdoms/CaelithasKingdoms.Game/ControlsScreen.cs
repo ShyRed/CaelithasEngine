@@ -23,6 +23,11 @@ internal sealed class ControlsScreen(GameContext game) : IScreen
         changed |= Row(ui, "Map: keyboard", "Map: pad", KingdomsActions.OpenMap);
         changed |= Row(ui, "Time warp: keyboard", "Time warp: pad", KingdomsActions.TimeWarp);
         changed |= Row(ui, "Look from behind: keyboard", "Look from behind: pad", KingdomsActions.SwitchView);
+        changed |= Row(ui, "Look around while riding: keyboard", "Look around while riding: pad", KingdomsActions.LookFreely);
+
+        // On a pad the stick's tilt picks the gait.
+        changed |= ui.Rebinding("Faster while riding: keyboard", new BindingSlot(KingdomsActions.Faster, DeviceFamily.KeyboardMouse, 0));
+        changed |= ui.Rebinding("Slower while riding: keyboard", new BindingSlot(KingdomsActions.Slower, DeviceFamily.KeyboardMouse, 0));
         if (ui.Button("Reset all controls"))
         {
             ui.Open(Reset);

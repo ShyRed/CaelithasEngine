@@ -125,7 +125,7 @@ internal sealed class HairLay
     }
 
     // All strips of a Detail Level: a share of their number, each so much wider and with so much of its rows.
-    public (List<(MeshFileVertex Vertex, BoneWeights Weights)> Points, List<(int A, int B, int C)> Triangles) Lay(float share, float wider, float rows)
+    public (List<(MeshFileVertex Vertex, BoneWeights Weights)> Points, List<(int A, int B, int C)> Triangles) Lay(float share, float wider, float rows, in GenContext context)
     {
         var (points, triangles) = (new List<(MeshFileVertex, BoneWeights)>(), new List<(int, int, int)>());
         foreach (var patch in _patches)
@@ -141,6 +141,7 @@ internal sealed class HairLay
 
             for (var i = 0; i < count; i++)
             {
+                context.PausePoint();
                 Strip(patch, i, count, locks, wider, rows, points, triangles);
             }
         }

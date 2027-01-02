@@ -42,7 +42,8 @@ public sealed class TemporalAaTests : IDisposable
 
     // The loader's remark on a driver we left out ourselves to run on the other GPU (docs/design/gpu-tests.md): it isn't about our calls.
     private static bool IsLeftOutDriver(string message) =>
-        message.Contains("ignored because not selected by env var", StringComparison.Ordinal) && message.Contains("'VK_LOADER_DRIVERS_SELECT'", StringComparison.Ordinal);
+        (message.Contains("ignored because not selected by env var", StringComparison.Ordinal) && message.Contains("'VK_LOADER_DRIVERS_SELECT'", StringComparison.Ordinal))
+        || (message.Contains("ignored because it was disabled by env var", StringComparison.Ordinal) && message.Contains("'VK_LOADER_DRIVERS_DISABLE'", StringComparison.Ordinal));
 
     public void Dispose() => _log.Dispose();
 

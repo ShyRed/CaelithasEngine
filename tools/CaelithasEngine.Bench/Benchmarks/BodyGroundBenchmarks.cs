@@ -8,10 +8,10 @@ namespace CaelithasEngine.Bench.Benchmarks;
 /// <summary>One Surface Chunk of a generated body's exact ground with its water, 610 m wide, in the valley of the body's largest
 /// river: <c>BodyGround.Chunk</c> with the hills and valleys rivers make, <c>BodyGround.ChunkNoise</c> the same Nodes with hills
 /// of noise (<see cref="BodyRecipe.Valleys"/> 0). Each invoke builds the next of 64 Nodes, a square of 5 km. The first is to take
-/// at most twice as long as the second.</summary>
-internal sealed class BodyGroundChunk(string name, double? valleys) : Benchmark
+/// at most twice as long as the second. <c>BodyGround.FarChunk</c> and <c>BodyGround.FartherChunk</c> are Nodes as High draws them from 90 and from 1,200 km,
+/// 20 and 156 km wide, which are told of their rivers (<see cref="BodyList.LeastFarRiver"/>).</summary>
+internal sealed class BodyGroundChunk(string name, double? valleys, int level = 14) : Benchmark
 {
-    private const int Level = 14;
     private const int Side = 8;
 
     private readonly NodeId[] _nodes = new NodeId[Side * Side];
@@ -22,7 +22,8 @@ internal sealed class BodyGroundChunk(string name, double? valleys) : Benchmark
 
     public override string Name => name;
 
-    public static Benchmark[] All() => [new BodyGroundChunk("BodyGround.Chunk", null), new BodyGroundChunk("BodyGround.ChunkNoise", 0)];
+    public static Benchmark[] All() => [new BodyGroundChunk("BodyGround.Chunk", null), new BodyGroundChunk("BodyGround.ChunkNoise", 0),
+        new BodyGroundChunk("BodyGround.FarChunk", null, 9), new BodyGroundChunk("BodyGround.FartherChunk", null, 6)];
 
     public override void Setup(BenchContext context)
     {
@@ -30,7 +31,7 @@ internal sealed class BodyGroundChunk(string name, double? valleys) : Benchmark
         using var bodies = new BodyList(pool);
         var body = bodies.Add(new BodyRecipe { Seed = 47, Valleys = valleys });
         Wait(() => body.Ground is not null);
-        var square = CubeSphere.NodeAt(LargestRiver(body.Bake!.Coarse!), Level - 3);
+        var square = CubeSphere.NodeAt(LargestRiver(body.Bake!.Coarse!), level - 3);
         Wait(() =>
         {
             body.Ground!.Want([new GroundWant(square, 1)]);

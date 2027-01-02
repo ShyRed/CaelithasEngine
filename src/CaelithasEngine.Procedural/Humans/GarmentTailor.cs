@@ -40,12 +40,19 @@ public sealed class GarmentTailor
     /// <param name="under">The loose Garments it lies on (<see cref="LooseGarment.IsOuter"/>), innermost first. None by default.</param>
     /// <exception cref="ArgumentException">A piece is broken, or names a bone the form doesn't have.</exception>
     public GarmentTailor(LooseGarment garment, GarmentForm form, Seed seed, params ReadOnlySpan<GarmentTailor> under)
+        : this(default, garment, form, seed, under)
+    {
+    }
+
+    // Inside a Generator, which lets others in between the wraps. Without one the context does nothing.
+    internal GarmentTailor(in GenContext context, LooseGarment garment, GarmentForm form, Seed seed, ReadOnlySpan<GarmentTailor> under)
     {
         ArgumentNullException.ThrowIfNull(garment);
         ArgumentNullException.ThrowIfNull(form);
         garment.Check();
         foreach (var tailor in under)
         {
+            context.PausePoint();
             form = Clothed(form, tailor._skins, down: 48, round: 48);
         }
 
@@ -53,6 +60,7 @@ public sealed class GarmentTailor
         _skins = new WrapSkin[garment.Wraps.Length];
         for (var i = 0; i < _skins.Length; i++)
         {
+            context.PausePoint();
             var wrap = garment.Wraps[i];
             _skins[i] = new WrapSkin(garment.Name, wrap, wrap.IsOnTop ? Clothed(form, _skins.AsSpan(0, i)) : form, seed.At((ulong)i));
         }
