@@ -65,13 +65,13 @@ The sample follows the engine's own rules: no allocations in hot paths, everythi
 
 The Settings Screen picks the Shading Preset (Photoreal or Anime) and the Graphics Quality:
 
-| Graphics Quality | Render Scale | Sharpness (the scale's rule) | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach | Terrain Grid | Edge mantle |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Lavapipe (CI) | 100% (TAA off) | – | Minimal | Low, 40 m | Low | Off | 0 | 1 | 35% | 400 m | Full | – |
-| Low | 50% | 0.5 | Low, 3 cascades | Low, 40 m | Off | Off | 8 | 1 | 60% | 1 km | Half | – |
-| Medium | 67% | 0.5 | Medium, 4 cascades | Medium, 60 m | Medium | Off | 16 | 0.5 | 80% | 1.5 km | Full | Yes |
-| High | 67% | 0.5 | High, 4 cascades | High, 100 m | High | Off | 32 | 0 | 100% | 2 km | Full | Yes |
-| Ultra | 100% | 0.25 | High, 4 cascades | Ultra, 130 m | High | 4× | 32 | −0.5 | 100% | 3 km | Full | Yes |
+| Graphics Quality | Render Scale | Sharpness (the scale's rule) | Shadows | Grass | GTAO | MSAA | Parallax steps | Detail Level bias | Density | Reach | Terrain Grid | Edge mantle | Clear water |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lavapipe (CI) | 100% (TAA off) | – | Minimal | Low, 40 m | Low | Off | 0 | 1 | 35% | 400 m | Full | – | – |
+| Low | 50% | 0.5 | Low, 3 cascades | Low, 40 m | Off | Off | 8 | 1 | 60% | 1 km | Half | – | Blended |
+| Medium | 67% | 0.5 | Medium, 4 cascades | Medium, 60 m | Medium | Off | 16 | 0.5 | 80% | 1.5 km | Full | Yes | Bent |
+| High | 67% | 0.5 | High, 4 cascades | High, 100 m | High | Off | 32 | 0 | 100% | 2 km | Full | Yes | Bent |
+| Ultra | 100% | 0.25 | High, 4 cascades | Ultra, 130 m | High | 4× | 32 | −0.5 | 100% | 3 km | Full | Yes | Bent |
 
 **The first start** (#400): while the player has chosen no Quality, `AutomaticQuality` picks one from the GPU the renderer runs on. The setting is then null and is never saved, so the rule runs again at every start and follows a new GPU or `RenderingSettings.Device`. A Quality the player picks in Settings is saved and wins for good; "Automatic" there, which names the Quality it picked, goes back.
 

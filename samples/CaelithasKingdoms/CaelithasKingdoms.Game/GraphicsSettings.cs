@@ -103,6 +103,7 @@ public sealed record KingdomsGraphics
 /// <param name="SwingHeight">How small on the screen, as a share of its height, an animal is whose mane and tail no longer swing (ChainPlan.SwitchScreenHeight): 25 m off for a horse at High, half as far at Low.</param>
 /// <param name="PersonLevel">The finest Detail Level of people on the GPU: 1 at Low and on lavapipe, 8,000 triangles in place of 20,000.</param>
 /// <param name="FigureBias">How much sooner the player's own figure switches to coarser Detail Levels than the rest, below 0 later (<c>MeshInstance.DetailBias</c>): at Low, which else takes its eyes and brows from 3 to 4 m on.</param>
+/// <param name="ClearWater">How one sees into the water: bent by its ripples; at Low straight through, without a copy of the picture; not on lavapipe.</param>
 public readonly record struct QualityLevel(
     ShadowQuality Shadows,
     ScatterQuality Grass,
@@ -130,7 +131,8 @@ public readonly record struct QualityLevel(
     double OrbitReach = 1,
     int PersonLevel = 0,
     float FigureBias = 0,
-    float SwingHeight = 0.05f)
+    float SwingHeight = 0.05f,
+    ClearWater ClearWater = ClearWater.Bent)
 {
     /// <summary>The settings of <paramref name="quality"/>.</summary>
     /// <remarks>
@@ -141,8 +143,8 @@ public readonly record struct QualityLevel(
     /// </remarks>
     public static QualityLevel Of(GraphicsQuality quality) => quality switch
     {
-        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off, Mantle: false, HexTiling: false, FineLight: false, BuildingLevel: 1, Effects: EffectQuality.Low, PersonLevel: 1, SwingHeight: 0.1f),
-        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1, Mantle: false, HexTiling: false, FineLight: false, BuildingLevel: 1, LocalShadows: LocalShadowQuality.Low, Stones: new(300, 0.35, 0.012f), Effects: EffectQuality.Low, PersonLevel: 1, FigureBias: -1, SwingHeight: 0.1f),
+        GraphicsQuality.Lavapipe => new(ShadowQuality.Minimal, ScatterQuality.Low, OcclusionQuality.Low, false, 1f, null, Msaa.Off, 0, 1f, 0.35, 400, CloudQuality.Off, Mantle: false, HexTiling: false, FineLight: false, BuildingLevel: 1, Effects: EffectQuality.Low, PersonLevel: 1, SwingHeight: 0.1f, ClearWater: ClearWater.Off),
+        GraphicsQuality.Low => new(ShadowQuality.Low, ScatterQuality.Low, OcclusionQuality.Off, true, 0.5f, null, Msaa.Off, 8, 1f, 0.6, 1_000, CloudQuality.Flat, TerrainGrid.Half, PlainImpostors: true, FarDetailBias: 1, Mantle: false, HexTiling: false, FineLight: false, BuildingLevel: 1, LocalShadows: LocalShadowQuality.Low, Stones: new(300, 0.35, 0.012f), Effects: EffectQuality.Low, PersonLevel: 1, FigureBias: -1, SwingHeight: 0.1f, ClearWater: ClearWater.Blended),
         GraphicsQuality.Medium => new(ShadowQuality.Medium, ScatterQuality.Medium, OcclusionQuality.Medium, true, 0.67f, null, Msaa.Off, 16, 0.5f, 0.8, 1_500, CloudQuality.Flat, LocalShadows: LocalShadowQuality.Medium, Stones: new(450, 0, 0.007f), Effects: EffectQuality.Medium),
         GraphicsQuality.Ultra => new(ShadowQuality.High, ScatterQuality.Ultra, OcclusionQuality.High, true, 1f, null, Msaa.X4, 32, -0.5f, 1, 3_000, Mist: MistQuality.High, LocalShadows: LocalShadowQuality.Ultra, Stones: new(900, 0, 0.003f), Effects: EffectQuality.Ultra, OrbitReach: 4, SwingHeight: 0.03f),
         _ => new(ShadowQuality.High, ScatterQuality.High, OcclusionQuality.High, true, 0.67f, null, Msaa.Off, 32, 0f, 1, 2_000, Stones: new(600, 0, 0.0045f), OrbitReach: 4),
@@ -175,6 +177,7 @@ public readonly record struct QualityLevel(
         LocalShadows = LocalShadows,
         Scatter = Grass,
         AmbientOcclusion = Occlusion,
+        ClearWater = ClearWater,
         TemporalAa = TemporalAa,
         RenderScale = RenderScale,
         Sharpness = Sharpness,
