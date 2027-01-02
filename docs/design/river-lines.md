@@ -2,7 +2,7 @@
 
 Status: built · Package: `CaelithasEngine.Procedural` (`RiverLines`, `RiverSight`) · Extends [water.md](water.md#rivers-the-grid-is-too-coarse-for)
 
-Where a Node's points lie too far apart to find a river's bed, its water is drawn as a line from what each sample says of the river. A triangle shows a line only if all three of its corners know the river. A place asked by itself knows a river as far as its banks reach, 260 m at most, and from 90 km up the points of an Earth-sized body lie 0.6 to 1.2 km apart, from 1,200 km 5 km. So most of each river was missing ([#635](https://github.com/ShyRed/CaelithasEngine/issues/635)).
+Where a Node's points lie too far apart to find a river's bed, its water is drawn as a line from what each sample says of the river. A triangle shows a line only if all three of its corners know the river. A place asked by itself knows a river as far as its banks reach, 260 m at most, and at High the points of an Earth-sized body lie 0.3 km apart from 90 km up and 2.4 km from 1,200 km. So thin rivers broke into dashes, and from higher up nearly all did ([#635](https://github.com/ShyRed/CaelithasEngine/issues/635)).
 
 | Decision | Why |
 | --- | --- |

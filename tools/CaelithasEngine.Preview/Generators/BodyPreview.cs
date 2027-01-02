@@ -342,6 +342,11 @@ internal sealed class BodyPreview : PreviewGenerator<BodyFile>
 
                 for (var level = 0; level < all.Levels.Length; level++)
                 {
+                    if (all.Nodes[level] > 0)
+                    {
+                        metrics.Add(new($"km{Heights[k]}Level{level}Nodes", Math.Round(all.Nodes[level] / (double)places.Count, 1)));
+                    }
+
                     if (all.Levels[level] > 0)
                     {
                         metrics.Add(new($"km{Heights[k]}Level{level}Percent", Math.Round(100 * all.Levels[level] / all.Length, 1)));

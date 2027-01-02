@@ -89,7 +89,8 @@ public sealed class RiverLinesTests
                 if (own.RiverWidth > 0.75 * spacing && !own.IsJoining && Math.Abs(own.Across) < own.RiverWidth)
                 {
                     beside++;
-                    off.Add(Math.Abs(told.Across - own.Across) / spacing);
+                    // A bed's own pieces are up to two and a half widths long, so it lies off the river's curve by some per cent of its width.
+                    off.Add(Math.Abs(told.Across - own.Across) / own.RiverWidth);
                     wide.Add(Math.Abs((told.RiverWidth / own.RiverWidth) - 1));
                 }
             }
@@ -97,6 +98,6 @@ public sealed class RiverLinesTests
 
         off.Sort();
         wide.Sort();
-        Assert.True(beside > 200 && off[beside * 9 / 10] < 0.15 && wide[beside * 9 / 10] < 0.1, $"Of {beside} places beside rivers a tenth are told of one over {off[beside * 9 / 10]:F2} steps of the grid beside its own place, and over {wide[beside * 9 / 10]:P0} wider or narrower.");
+        Assert.True(beside > 200 && off[beside * 9 / 10] < 0.1 && wide[beside * 9 / 10] < 0.1, $"Of {beside} places beside rivers a tenth are told of one over {off[beside * 9 / 10]:P0} of its width beside its own place, and over {wide[beside * 9 / 10]:P0} wider or narrower.");
     }
 }

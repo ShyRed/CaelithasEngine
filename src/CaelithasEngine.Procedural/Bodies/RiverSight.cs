@@ -16,7 +16,8 @@ internal sealed class RiverSight
 
     private const double Degrees = 65;
 
-    // What the renderer draws High with: TerrainOptions.PixelError, TerrainStreamer.LeastSpacing, RenderingSettings.OrbitReach and the height it is whole from.
+    // What the renderer draws High with: TerrainOptions.PixelError, TerrainStreamer.LeastSpacing, RenderingSettings.OrbitReach and the height it is whole from. And as fine as ground is
+    // for who stands on it (TerrainOptions.ContactLevel), by distance alone.
     private const double PixelError = 8;
     private const double LeastSpacing = 2;
     private const double OrbitReach = 4;
@@ -136,6 +137,9 @@ internal sealed class RiverSight
         /// <summary>By level how many of the metres lie in Nodes of it.</summary>
         public double[] Levels { get; } = new double[NodeId.MaxLevel + 1];
 
+        /// <summary>By level how many Nodes are in the picture, of which each is built on arrival.</summary>
+        public int[] Nodes { get; } = new int[NodeId.MaxLevel + 1];
+
         /// <summary>The share that isn't drawn.</summary>
         public double Lost => Length == 0 ? 0 : Missing.Sum() / Length;
 
@@ -151,6 +155,7 @@ internal sealed class RiverSight
             for (var k = 0; k < Levels.Length; k++)
             {
                 Levels[k] += other.Levels[k];
+                Nodes[k] += other.Nodes[k];
             }
         }
     }
@@ -190,6 +195,7 @@ internal sealed class RiverSight
     {
         var view = new View(_ground, place, height);
         var count = new Count();
+        view.CountNodes(count.Nodes);
         if (pixels is not null)
         {
             view.Draw(pixels);
@@ -300,7 +306,7 @@ internal sealed class RiverSight
             _north = double3.Cross(place, _east);
             Across = 2 * height * TanHalf;
             Pixel = Across / Lines;
-            var detail = new DetailView(_camera, Lines / (2 * TanHalf), PixelError, 18, 0, Math.Max(1, OrbitReach * Math.Min(1, height / OrbitReachFrom))) { LeastSpacing = LeastSpacing };
+            var detail = new DetailView(_camera, Lines / (2 * TanHalf), PixelError, NodeId.MaxLevel, CubeSphere.ContactLevel(ground.Radius), Math.Max(1, OrbitReach * Math.Min(1, height / OrbitReachFrom))) { LeastSpacing = LeastSpacing };
             foreach (var selected in new DetailSelector(32_768).Select(ground, detail))
             {
                 _nodes[selected.Node] = selected;
@@ -377,6 +383,20 @@ internal sealed class RiverSight
             }
 
             throw new InvalidOperationException("No Node is drawn there.");
+        }
+
+        public void CountNodes(int[] levels)
+        {
+            foreach (var node in _nodes.Keys)
+            {
+                var isSeen = false;
+                for (var k = 0; k < 25 && !isSeen; k++)
+                {
+                    isSeen = Sees(CubeSphere.LatticeDirection(node, k % 5, k / 5, 4));
+                }
+
+                levels[node.Level] += isSeen ? 1 : 0;
+            }
         }
 
         public int LevelAt(double3 place) => NodeAt(place).Level;

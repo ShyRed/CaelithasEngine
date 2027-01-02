@@ -317,7 +317,11 @@ internal sealed class RiverLines
         private readonly Near[] _near = new Near[SurfaceChunk.TileLength];
         private readonly List<int> _touched = [];
         private readonly List<int> _dropped = [];
+
+        // Which of _lines say something.
+        private readonly List<int> _told = [];
         private readonly double3[] _directions = new double3[SurfaceChunk.TileLength];
+        private readonly bool[] _hasDirection = new bool[SurfaceChunk.TileLength];
         private double3[] _laid = new double3[256];
         private double3[] _course = new double3[256];
         private double[] _at = new double[256];
@@ -364,14 +368,7 @@ internal sealed class RiverLines
             _out = CubeSphere.Direction(node.Face, 0.5, 0.5);
             _right = (CubeSphere.Direction(node.Face, 1, 0.5) * Math.Sqrt(2)) - _out;
             _up = (CubeSphere.Direction(node.Face, 0.5, 1) * Math.Sqrt(2)) - _out;
-            for (var j = -SurfaceChunk.Border; j < SurfaceChunk.Samples + SurfaceChunk.Border; j++)
-            {
-                for (var i = -SurfaceChunk.Border; i < SurfaceChunk.Samples + SurfaceChunk.Border; i++)
-                {
-                    _directions[SurfaceChunk.IndexOf(i, j)] = RockyGround.Direction(node, i, j);
-                }
-            }
-
+            _hasDirection.AsSpan().Clear();
             _middle = CubeSphere.LatticeDirection(node, 1, 1, 2);
             _half = 0;
             for (var corner = 0; corner < 4; corner++)
@@ -493,6 +490,11 @@ internal sealed class RiverLines
                 for (var column = left; column <= right; column++)
                 {
                     var index = SurfaceChunk.IndexOf(column, row);
+                    if (!_hasDirection[index])
+                    {
+                        (_directions[index], _hasDirection[index]) = (RockyGround.Direction(Node, column, row), true);
+                    }
+
                     var place = _directions[index];
                     var off = place - from;
                     var at = double3.Dot(off, way) / square;
@@ -562,17 +564,12 @@ internal sealed class RiverLines
         internal void DropStrays()
         {
             var step = (int)Math.Round(Grid / _spacing);
-            for (var kind = 0; kind < Kinds; kind++)
+            foreach (var at in _told)
             {
-                for (var j = step; j < SurfaceChunk.Quads; j += step)
+                var (i, j) = ((at % SurfaceChunk.TileLength % SurfaceChunk.Stride) - SurfaceChunk.Border, (at % SurfaceChunk.TileLength / SurfaceChunk.Stride) - SurfaceChunk.Border);
+                if (i > 0 && j > 0 && i < SurfaceChunk.Quads && j < SurfaceChunk.Quads && i % step == 0 && j % step == 0 && IsStray(at, step))
                 {
-                    for (var i = step; i < SurfaceChunk.Quads; i += step)
-                    {
-                        if (IsStray((kind * SurfaceChunk.TileLength) + SurfaceChunk.IndexOf(i, j), step))
-                        {
-                            _dropped.Add((kind * SurfaceChunk.TileLength) + SurfaceChunk.IndexOf(i, j));
-                        }
-                    }
+                    _dropped.Add(at);
                 }
             }
 
@@ -582,6 +579,7 @@ internal sealed class RiverLines
             }
 
             _dropped.Clear();
+            _told.Clear();
         }
 
         private bool IsStray(int at, int step)
@@ -619,6 +617,11 @@ internal sealed class RiverLines
         // In any order the same is left.
         private void Add(int at, in Pick pick, bool isDrawn, double most)
         {
+            if (_lines[at].IsNone)
+            {
+                _told.Add(at);
+            }
+
             if (_lines[at].IsNone || pick.IsBefore(_lines[at], most))
             {
                 _lines[at] = pick;
@@ -636,7 +639,14 @@ internal sealed class RiverLines
         /// <param name="water">What it knows.</param>
         public void Tell(int index, ref RiverWater water)
         {
-            var (through, joining) = (_lines[index], _lines[SurfaceChunk.TileLength + index]);
+            ref readonly var through = ref _lines[index];
+            ref readonly var joining = ref _lines[SurfaceChunk.TileLength + index];
+            if (through.IsNone && joining.IsNone && water.Width == 0)
+            {
+                // No river here, as most places.
+                return;
+            }
+
             water = water with
             {
                 Across = through.Across,
