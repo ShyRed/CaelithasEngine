@@ -50,6 +50,7 @@ The same GPU and driver with main at 7741a3c7, after every shader stage got a mo
 | A horse with mane and tail near by, day | 23.1 / 23.4 | 9.9 | |
 
 - **Two stand out** ([#747](https://github.com/ShyRed/CaelithasEngine/issues/747)): the fast turn, whose `shadows` take 2.5 ms at p50 and 6.7 at p95, and from Frame to Frame 33.4 ms p95; and `orbit`, 1.8 ms slower than a week before.
+- **`orbit` was slower by its water,** which is mended since (#774): 1.64 of the 1.85 ms lay in the water's pre-pass and colour, which read rivers' lines also where no river is. Main and the mend by turns, two launches each on 2027-01-02, GPU Frame p50 / p95: `orbit` 19.8 / 20.3 and 19.5 / 19.8 before, 18.2 / 18.5 twice after; `coast` 14.5 / 15.1 and 14.3 / 14.8, then 13.8 / 14.3 twice; `meadow` 19.3 / 19.7 twice, then 18.9 / 19.2 and 18.9 / 19.3.
 - **Contact shadows that know thin things** (#746) cost nothing at `meadow`: 19.24 / 19.53 ms in both rounds against main's 19.26 / 19.61 and 19.24 / 19.58, in turn.
 - **A long Frame at the start of each window,** 140 to 205 ms, is most likely the switch to uncapped presents, which only a measured run makes. Not looked into.
 - **Not measured:** the walks, Anime, a start inside the forest, and other worlds.
