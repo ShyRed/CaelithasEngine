@@ -77,6 +77,7 @@ internal static class WorldGrounds
             .With("steep forest", new ClassGround(stony, Woods) { IsTinted = true, IsWooded = true })
             .With("ice", Snow())
             .With("snow", Snow())
+            .With("drift", Snow())
             .With("snow on rock", Snow())
             .With("frost", Snow())
             .With("beach", new ClassGround(soil, Mud))

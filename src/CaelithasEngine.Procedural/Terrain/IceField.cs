@@ -20,16 +20,13 @@ internal sealed class IceField
 {
     // How much of its thickness stands out of the water, by the weights of both, and the least where the water is deep, as the rims of ice are pushed up, in metres.
     private const double StandsOut = 0.08;
-    public const double LeastOut = 0.12;
+    private const double LeastOut = 0.12;
 
     // By a shore it comes down to the water, so that nobody steps up from the land. This much is left, more than single precision rounds a height by.
     private const double ByTheShore = 0.01;
 
     // And it rises from there by so much of the water's depth.
     private const double ByDepth = 0.5;
-
-    /// <summary>Up to what depth, in metres, <see cref="DepthBelow"/> says it: from there on even the thinnest ice stands out as far as it ever does.</summary>
-    public const double TellsDepth = 0.2;
 
     // It rises from the water's line to that over so much more thickness, in metres: some 2 m of way, as the edges' noise changes by about 6 mm in each.
     private const double Rises = 0.01;
@@ -85,7 +82,10 @@ internal sealed class IceField
     /// <summary>The most that any of it stands out of the water, in metres.</summary>
     public double Highest => Math.Max(LeastOut, StandsOut * _ice.Thickest);
 
-    /// <summary>How deep the water is under ice by a shore, in metres, told by how far its top stands over that water. Right up to some 20 cm, and less than the truth where it is deeper.</summary>
+    /// <summary>How far ice so thick stands out of deep water, in metres, but for its edge.</summary>
+    public static double StandsOver(double thickness) => Math.Max(LeastOut, StandsOut * thickness);
+
+    /// <summary>How deep the water is under ice by a shore, in metres, told by how far its top stands over that water. Right as long as that is less than <see cref="StandsOver"/>, and less than the truth where it isn't.</summary>
     public static double DepthBelow(double over) => Math.Max(0, (over - ByTheShore) / ByDepth);
 
     /// <summary>The height of ground with a river's water near: the ice's top where there is any.</summary>

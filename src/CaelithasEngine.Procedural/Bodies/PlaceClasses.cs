@@ -534,15 +534,16 @@ internal sealed class PlaceClasses
 
                     var (ice, land) = isIce ? (at, beside) : (beside, at);
                     var level = levels[ice].Level;
-                    var (depth, rise) = (IceField.DepthBelow(heights[ice] - level), heights[land] - level);
-                    if (depth > IceField.TellsDepth)
+                    var (over, stands) = (heights[ice] - level, IceField.StandsOver(levels[ice].Ice));
+                    var (depth, rise) = (IceField.DepthBelow(over), heights[land] - level);
+                    if (over > 0.95 * stands)
                     {
-                        // Its level counts as lower there, and the land's own is the shore's.
-                        rise = heights[land] - (heights[ice] - IceField.LeastOut);
+                        // Its level counts as lower there, so how far it stands out says where that really is.
+                        rise = heights[land] - (heights[ice] - stands);
                         var (up, way) = (SphereWays.Unit(points[land]), points[ice] - points[land]);
                         var normal = SurfaceChunk.DecodeNormal(normals[land]);
                         way -= up * double3.Dot(way, up);
-                        depth = Math.Max(IceField.TellsDepth, (double3.Dot(normal, way) / Math.Max(0.1, double3.Dot(normal, up))) - rise);
+                        depth = Math.Max(IceField.DepthBelow(stands), (double3.Dot(normal, way) / Math.Max(0.1, double3.Dot(normal, up))) - rise);
                     }
 
                     if (depth < 0 || rise < 0 || !(depth + rise > 0))

@@ -41,14 +41,14 @@ var two = SurfaceClasses.Default.Before("water ice", new SurfaceClass("sea ice")
 | **About as steep on both sides of the line** | With one side steeper it lies at the points of that side, and teeth come back |
 | **Who walks off it** wades down the slope and floats, and comes back up the same way | Else nobody who fell off could get back: out of deep water nobody climbs higher than a step |
 
-**By a shore** the ice comes down to the water's line, and how far it still stands over that tells how deep the water is below. So the line between ice and land is known between the grid's points too, and the class of a point near it is a mix of both (`PlaceClasses`). With one class at each point snow and ice met in steps of 1.2 m.
+**By a shore** the ice comes down to the water's line, and how far it still stands over that tells how deep the water is below, up to some decimetres. Where the next point lies farther out, seen from higher up, the land's slope says it. So the line between ice and land is known between the grid's points too, and the class of a point near it is a mix of both (`PlaceClasses`). With one class at each point snow and ice met in steps of 1.2 m.
 
 **A frozen sea has no beach:** `beach` and `dry shore` ask for ground below the sea's level close by, and under ice there is none. What else covers the land goes on down to the ice. On Ice World that is its white, where sand lay.
 
 ## Known limits
 
 - **Ice that comes and goes with the seasons** isn't made: ground doesn't change with time. Nobody can stand on a lake that is frozen for a part of the year.
-- **No floes, leads, ridges or snow lying on it in places,** and no water shows through. Nothing breaks, creaks or splashes.
+- **No floes, leads or ridges,** and no water shows through. Snow lies on it where a table has a row for it ([patches](ground-patches.md)), as the sample's do. Nothing breaks, creaks or splashes.
 - **Brown water by its edge:** the water's shader knows one sea floor for a body, its shore's mud, and draws that under shallow water and not the ice. So the edge has a brown band, and a small bay is brown all over.
 - **Salt** isn't counted: the sea freezes as fresh water does.
 

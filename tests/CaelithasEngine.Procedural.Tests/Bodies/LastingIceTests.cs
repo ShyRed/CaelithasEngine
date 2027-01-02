@@ -187,7 +187,7 @@ public sealed class LastingIceTests
             }
         }
 
-        Assert.True(shores > 20 && right > 0.75 * shores, $"At {right} of {shores} places the shore lies between the points where it is.");
+        Assert.True(shores > 20 && right > 0.85 * shores, $"At {right} of {shores} places the shore lies between the points where it is.");
 
         bool IsIce(double3 direction) => surface.SampleLiquid(direction).Ice > 0;
     }
