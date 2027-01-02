@@ -131,7 +131,8 @@ internal sealed class BodyScatterPlacer : IDisposable
             isResting &= layer.IsResting;
         }
 
-        _restedFrames = isResting ? _restedFrames + 1 : 0;
+        // Not while many wait for ground that is still being made: it comes in parts, and each would bring the chunks back.
+        _restedFrames = isResting && waiting <= ManyNodes ? _restedFrames + 1 : 0;
         if (_restedFrames == RestFrames)
         {
             _shared.Chunks = ChunksAtRest;
