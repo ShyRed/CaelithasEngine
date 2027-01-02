@@ -102,5 +102,5 @@ So old, clear ice of a lake is blue, and young ice of the sea grey. A camera and
 24. [NSIDC, multiyear ice](https://nsidc.org/learn/cryosphere-glossary/multiyear-ice)
 25. [McMurdo Dry Valleys, Lake Bonney](https://mcm.lternet.edu/content/lake-bonney)
 26. [Nordic Skaters, black ice](https://www.nordicskaters.org/black-ice)
-27. [Lake Fryxell](https://commons.wikimedia.org/wiki/File:Fryxellsee.jpg), photograph, public domain by its page (National Science Foundation); the page names Joe Mastroianni, the file Kristan Hutchison
+27. [Lake Fryxell](https://commons.wikimedia.org/wiki/File:Fryxellsee.jpg), photograph, public domain by its page on Commons (National Science Foundation), which names Joe Mastroianni, the file Kristan Hutchison. In doubt: the photo library it comes from seems to list it under CC BY-NC-ND 4.0, so only numbers measured on it are used here
 28. [Flying over Arctic Sea Ice](https://science.nasa.gov/earth/earth-observatory/flying-over-arctic-sea-ice-49932), first photograph, NASA, Digital Mapping System, Operation IceBridge 2011
