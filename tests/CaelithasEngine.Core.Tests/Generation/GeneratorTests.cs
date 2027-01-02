@@ -128,7 +128,8 @@ public sealed class GeneratorTests
         scratch.Reset();
         scratch.Take<byte>(16 << 20).Fill(0xCD);
         scratch.Reset();
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        // Less than any block. Not 0: a collection meanwhile counts the rest of the thread's allocation buffer, up to 8 KB, as allocated.
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 64 << 10);
 
         // Each clean and where no other is: what one holds is still there when the last is full.
         static void FillAll(GenScratch scratch, int[] sizes)
