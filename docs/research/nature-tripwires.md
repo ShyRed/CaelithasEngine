@@ -35,7 +35,7 @@ Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source,
 | foliage | foliage pyramid, cull, draw and shading | p95 | 0.70 ms |
 | solid shading | solid shading, finish | p95 | 0.20 ms |
 | shadows | `shadows` | p95 | 0.45 ms |
-| GTAO | occlusion | p50 | 0.03 ms |
+| GTAO | occlusion | p50 | 0.04 ms (0.03 before #645) |
 | TAA | `upscaler inputs`, `post clear`, `taa`, `taa sharpen`, `scene copy` | p50 | 0.20 ms (FSR's 0.18 fits) |
 | sky | `atmosphere`, `sky`, `sky objects` | p50 | 0.12 ms |
 | post | exposure, glare, bloom, local exposure, output | p50 | 0.10 ms |
@@ -43,6 +43,7 @@ Tags as in [visual-foundation.md](visual-foundation.md): [V] read at the source,
 | contact shadows (N9b) | held | p50 | 0.05 ms |
 | clouds (N10a) | `clouds` | p50 | 0.15 ms |
 
+- [V] GTAO went from 0.03 to 0.04 ms with its 8 slices under TAA (#645): at 1920 × 1080 in a fast turn its p50 is 0.032 ms at High, where it was 0.019, 0.050 at Ultra (0.034) and 0.020 at Medium (0.018), two launches each at the full memory clock. In launches that idle at 810 MHz every pass is over, before and after.
 - [A] Low, Medium and Ultra scale each share by their Frame tripwire against High's (1.0, 1.7 and 3.5 ms against 2.3). A first cut: each look slice that measures records its own group's number at every Quality, and refines its row.
 - [A] The tripwires hold only on the RTX 5090 at 1920 × 1080 output, where they were set; elsewhere `--measure` writes the numbers and flags nothing. The budget proper is the 3060 class's World share (11.5 ms at High), which the laptop measures directly ([nature-calibration.md](nature-calibration.md)).
 
