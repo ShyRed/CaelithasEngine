@@ -25,6 +25,10 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     // How quickly they turn: a quarter turn takes about a third of a second. At once, the feet left behind would pull the body down.
     public const double TurnPull = 10;
 
+    // What of its weight a cloak has in water, and how long it takes to get wet and to hang again, in seconds.
+    private const double WeightInWater = 0.12;
+    private const double Soaks = 0.6;
+
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
 
@@ -57,6 +61,8 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     private Handle<ClipFile> _leap;
     private Handle<ClipFile> _fall;
     private Handle<ClipFile> _land;
+    private Handle<ClipFile> _ahead;
+    private Handle<ClipFile> _still;
     private Human? _human;
 
     // How they go, while another thread fits the clips to their body; null before and after.
@@ -85,6 +91,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     private int _level;
     private bool _isDrawn;
     private double3 _heading;
+    private double _wet;
 
     // Whether they wear their cloak: without it nothing of it is moved or drawn.
     public bool WearsCloak { get; set; } = true;
@@ -123,9 +130,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
 
     // walker: where the player is. ground: exact, for the feet. feet: where their body stands or flies, and on what. velocity: how they move, in m/s, with a leap or a fall in it. isInAir: whether nothing carries them.
     // seat: where they sit down, ride, or walk to do so; null for nowhere. isSeen: false while one looks from their own eyes. glides: whether they slide on where they no longer want to, without a step.
-    // slides: how their feet slide, if they do, down a slope too.
+    // slides: how their feet slide, if they do, down a slope too. isAfloat: whether they float.
     [HotPath]
-    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true, bool glides = false, Slide slides = default)
+    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true, bool glides = false, Slide slides = default, bool isAfloat = false)
     {
         Make();
         if (_moves is not { } moves)
@@ -141,13 +148,15 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         var stands = seat?.StandsOn ?? feet;
         var up = seat?.StandsOn is { } on ? on.Position * (1 / on.Position.Length()) : walker.Direction;
         // Only its level part says where to: what is left of a leap on the spot is rounding, and points anywhere.
-        var along = velocity - (up * double3.Dot(velocity, up));
+        // Who floats goes by how they move through the water: one that carries them turns nobody round.
+        var swims = Swim.Of(ground, stands.Position, velocity, isAfloat);
+        var along = swims.Through - (up * double3.Dot(swims.Through, up));
         var speed = along.Length();
         var wanted = seat?.Faces ?? moves.Faces(up, _heading, along);
         _heading -= up * double3.Dot(_heading, up);
         _heading = _heading.Length() > 0.1 ? _heading * (1 / _heading.Length()) : walker.Heading;
         var turn = moves.Turn(ref _heading, up, wanted, seat?.Faces is null ? null : seat.TurnPull, seconds);
-        moves.Frame(ground, new CreatureMotion(up, _heading, glides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = glides ? along : default }, stands, double3.Dot(velocity, up), isInAir, seconds, slides);
+        moves.Frame(ground, new CreatureMotion(up, _heading, glides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = glides ? along : default }, stands, double3.Dot(velocity, up), isInAir, seconds, slides, swims);
         if (seat is { IsBusy: true })
         {
             var (often, pose) = (seat.AtEase, moves.Pose);
@@ -169,7 +178,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
                 seat.Lay(_hangs!);
             }
 
-            _hangs!.Apply(moves.Pose, up * -Gravity, game.Rendering.WindAt(new UniversePosition(frame, moves.Pose.Origin)) * Sheltered, seconds);
+            // In water it weighs little, and no wind gets at it: what it goes through holds it back instead.
+            _wet = Math.Clamp(_wet + ((moves.IsSwimming ? 1 : -1) * seconds / Soaks), 0, 1);
+            _hangs!.Apply(moves.Pose, up * (-Gravity * (1 - ((1 - WeightInWater) * _wet))), game.Rendering.WindAt(new UniversePosition(frame, moves.Pose.Origin)) * (Sheltered * (1 - _wet)), seconds);
         }
 
         if (isSeen)
@@ -212,6 +223,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
                 new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
             (_walk, _run) = (game.Assets.Load<ClipFile>("people/walk.easy.clip"), game.Assets.Load<ClipFile>("people/run.easy.clip"));
             (_leap, _fall, _land) = (game.Assets.Load<ClipFile>("people/jump.leap.clip"), game.Assets.Load<ClipFile>("people/jump.fall.clip"), game.Assets.Load<ClipFile>("people/jump.land.clip"));
+            (_ahead, _still) = (game.Assets.Load<ClipFile>("people/swim.ahead.clip"), game.Assets.Load<ClipFile>("people/swim.still.clip"));
             var sink = new Sink(this);
             var dressed = new HumanMeshRecipe(Traveller, HumanLook.InHood);
             _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
@@ -340,10 +352,10 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     {
         if (_fitting is null)
         {
-            if (IsDone(_walk) && IsDone(_run) && IsDone(_leap) && IsDone(_fall) && IsDone(_land))
+            if (IsDone(_walk) && IsDone(_run) && IsDone(_leap) && IsDone(_fall) && IsDone(_land) && IsDone(_ahead) && IsDone(_still))
             {
-                var (walk, run, leap, fall, land) = (Read(_walk), Read(_run), Read(_leap), Read(_fall), Read(_land));
-                _fitting = Task.Run(() => new TravellerMoves(cloak.Skeleton, cloak.Names, DriverOf(human, cloak, walk, run), leap, fall, land));
+                var (walk, run, leap, fall, land, ahead, still) = (Read(_walk), Read(_run), Read(_leap), Read(_fall), Read(_land), Read(_ahead), Read(_still));
+                _fitting = Task.Run(() => new TravellerMoves(cloak.Skeleton, cloak.Names, DriverOf(human, cloak, walk, run), leap, fall, land, ahead, still));
             }
         }
         else if (_fitting.IsCompleted)

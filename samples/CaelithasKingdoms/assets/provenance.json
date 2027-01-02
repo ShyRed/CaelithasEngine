@@ -162,6 +162,27 @@
       "modified": false
     },
     {
+      "path": "people/quaternius-swim.glb",
+      "kind": "movement",
+      "title": "A person who swims ahead and treads water, two movements of the library's 43",
+      "author": "Quaternius",
+      "licence": "CC0-1.0",
+      "source": "https://quaternius.itch.io/universal-animation-library",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "version": "Universal Animation Library, Standard",
+      "sha256": "c0b63211445cd28223526c0b5a2440715e4069054ff311ec50a85f4fe4288597",
+      "modified": true
+    },
+    {
+      "path": "people/swim.clips",
+      "kind": "movement",
+      "title": "Which clips are cooked of the swimming",
+      "author": "CaelithasEngine",
+      "licence": "MIT",
+      "sha256": "f96d2c3db1d6a5cfc37c577e01e973fc88f3c707433715bc4ecab1f7273770c6",
+      "modified": false
+    },
+    {
       "path": "animals/horse-walk.bvh",
       "kind": "movement",
       "title": "A heavy horse walks, one stride, traced from a plate of 1887",

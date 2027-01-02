@@ -5,18 +5,18 @@
       "path": "animals/horse-canter.bvh",
       "sha256": "7949cc85872b4d039d6bdd1e5a28c169413e7e0154f59d5e1df3f17741e805cf",
       "importer": "clip",
-      "importerVersion": 2,
+      "importerVersion": 3,
       "settings": "movements",
-      "key": "900f83ebad00bf513490d1e96eb25f70",
+      "key": "08a6bbd7dad371a7a77013791f54fcac",
       "outputs": []
     },
     {
       "path": "animals/horse-canter.clips",
       "sha256": "abb2f8fefd073e94cac702a2680eb532771fd2aa3bf28c51a1090e37bcc45012",
       "importer": "clip",
-      "importerVersion": 2,
+      "importerVersion": 3,
       "settings": "clips",
-      "key": "82b6827dc9901747fac372e073cb8d99",
+      "key": "a75155f4f4950b4ca061e7f33cb90052",
       "outputs": [
         {
           "name": "animals/horse-canter.easy.clip",
@@ -34,18 +34,18 @@
       "path": "animals/horse-trot.bvh",
       "sha256": "004c99d927bb17bb5700ff141a1abb9ea115d27c5c550299776f8c788cd1f518",
       "importer": "clip",
-      "importerVersion": 2,
+      "importerVersion": 3,
       "settings": "movements",
-      "key": "8417f4b86fabe25bea2fa24d1793dd8d",
+      "key": "c3a2bf64bc7a0d9002756b2203f7db4b",
       "outputs": []
     },
     {
       "path": "animals/horse-trot.clips",
       "sha256": "1043161d4db893f46841efba680d500a6ac43fd35a7a1eab64c5b9ae7689b3d0",
       "importer": "clip",
-      "importerVersion": 2,
+      "importerVersion": 3,
       "settings": "clips",
-      "key": "0f115de01af813cf0d7eff88f38f24c6",
+      "key": "41cf72b39372116eba3dc2c31045ff71",
       "outputs": [
         {
           "name": "animals/horse-trot.easy.clip",
@@ -63,18 +63,18 @@
       "path": "animals/horse-walk.bvh",
       "sha256": "22ea9666cf818ca5731b29bf2c16702fff2f6e759db214ee1f6c97223c6b4e8e",
       "importer": "clip",
-      "importerVersion": 2,
+      "importerVersion": 3,
       "settings": "movements",
-      "key": "271e9801ef04a636e8b30d7e90310ee1",
+      "key": "2d456cb70ac80e258857ef908b33db4f",
       "outputs": []
     },
     {
       "path": "animals/horse-walk.clips",
       "sha256": "69aa50e7050462db0d8edd60af0d56d47dd7d50ccdb5cba459bc7f12861f5752",
       "importer": "clip",
-      "importerVersion": 2,
+      "importerVersion": 3,
       "settings": "clips",
-      "key": "b0f9d040fd6636dfca3485019f959359",
+      "key": "a29d067e7352f6d1d1721cb84fb62c0c",
       "outputs": [
         {
           "name": "animals/horse-walk.easy.clip",
@@ -109,9 +109,9 @@
       "path": "people/jump.clips",
       "sha256": "fda32476faa77674858507b40150d43914ac43e7f0c73a378445e605a2ddae25",
       "importer": "clip",
-      "importerVersion": 2,
+      "importerVersion": 3,
       "settings": "clips",
-      "key": "720a6283dcfeed64d5325497138236d0",
+      "key": "190d1df33f1f009c32cdf9ca33f1bad8",
       "outputs": [
         {
           "name": "people/jump.fall.clip",
@@ -152,6 +152,15 @@
       "outputs": []
     },
     {
+      "path": "people/quaternius-swim.glb",
+      "sha256": "c0b63211445cd28223526c0b5a2440715e4069054ff311ec50a85f4fe4288597",
+      "importer": "gltf",
+      "importerVersion": 2,
+      "settings": "movements",
+      "key": "10f7772b4fd7d13e6c4bef44404af286",
+      "outputs": []
+    },
+    {
       "path": "people/riglet-run.glb",
       "sha256": "6ff21c7f9fc7430278fca9e5205d5843fab349252bd160ea21d8131e107413b6",
       "importer": "gltf",
@@ -173,9 +182,9 @@
       "path": "people/run.clips",
       "sha256": "b959bb3616bfef1ddf5bc4b4f09c241f5dcb0d35670543a9c5980fb42e41df6f",
       "importer": "clip",
-      "importerVersion": 2,
+      "importerVersion": 3,
       "settings": "clips",
-      "key": "de17bc49666ac3c5425576f4d15c89b7",
+      "key": "560cc9a39d60f265baf18d947de0e81a",
       "outputs": [
         {
           "name": "people/run.easy.clip",
@@ -193,12 +202,42 @@
       }
     },
     {
+      "path": "people/swim.clips",
+      "sha256": "f96d2c3db1d6a5cfc37c577e01e973fc88f3c707433715bc4ecab1f7273770c6",
+      "importer": "clip",
+      "importerVersion": 3,
+      "settings": "clips",
+      "key": "b8dcaf4a77ca1700542627152cfe3232",
+      "outputs": [
+        {
+          "name": "people/swim.ahead.clip",
+          "compression": "zstandard",
+          "length": 14739,
+          "hash": "26798008f782645f77251bd4200e6cc0",
+          "info": "40 bones, 1.33 s loop, 0.39 m/s, 1 footfalls"
+        },
+        {
+          "name": "people/swim.still.clip",
+          "compression": "zstandard",
+          "length": 35391,
+          "hash": "c6cfed4fd65aa612e97b9a7952732591",
+          "info": "40 bones, 3.33 s loop, 0.62 m/s, 2 footfalls"
+        }
+      ],
+      "dependencies": [
+        "people/quaternius-swim.glb"
+      ],
+      "options": {
+        "people/quaternius-swim.glb": "movements"
+      }
+    },
+    {
       "path": "people/walk.clips",
       "sha256": "ebcec35ec81b7eba7c7eb68d095ad7887306b3b013cfc4ff97e180ec231b187e",
       "importer": "clip",
-      "importerVersion": 2,
+      "importerVersion": 3,
       "settings": "clips",
-      "key": "6a6e7abc21b9ddfc161df5c6d4b20ab3",
+      "key": "cb075ef838730b2b4da575971e0c6a4e",
       "outputs": [
         {
           "name": "people/walk.easy.clip",

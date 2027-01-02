@@ -45,6 +45,9 @@ internal static class ClipCooker
     // How far to the side of its way a body may face and still be said to go straight ahead, in radians.
     private const double Ahead = 0.35;
 
+    // From how steep on hips face down or up, and not ahead: some 50 degrees, further than anybody bends who stands or falls.
+    private const double Lies = 0.77;
+
     // Most that is left between a loop's end and its start, as half a turn's sine: 50 degrees for a bone. More is no loop.
     private const double Gap = 0.42;
 
@@ -419,7 +422,9 @@ internal static class ClipCooker
             var hips = body.Hips;
             for (var i = 0; i < moments.Length; i++)
             {
+                // Who lies on their belly or back, as a swimmer does, faces down or up: then they go the way their head points, or their feet.
                 var ahead = moments[i].Turns[hips].Apply(new double3(0, 0, 1));
+                ahead = Math.Abs(ahead.Y) > Lies ? moments[i].Turns[hips].Apply(new double3(0, -Math.Sign(ahead.Y), 0)) : ahead;
                 var facing = DetMath.Atan2(ahead.X, ahead.Z);
 
                 // Without jumps from one side of half round to the other.
