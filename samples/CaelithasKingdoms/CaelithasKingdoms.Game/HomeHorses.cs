@@ -53,17 +53,18 @@ internal sealed class HomeHorses : IDisposable
             game.Assets.Load<ClipFile>("animals/horse-walk.easy.clip"), game.Assets.Load<ClipFile>("animals/horse-trot.easy.clip"), game.Assets.Load<ClipFile>("animals/horse-canter.easy.clip"),
         ];
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Horses"), pool: game.Generation);
+            new GenerationOptions { Band = NearContent.Band, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Horses"), pool: game.Generation);
+        var priority = NearContent.Priority(HindPlace.Horses.Metres, NearContent.Horse);
         var textures = _scheduler.Add(new MaterialTextureGenerator(), new Sink(this), MaterialTextures.Codec);
-        textures.Request(MaterialRecipe.From(MaterialTemplate.SleekFur, Seed.From(62), TextureSize), 0, out _);
-        textures.Request(MaterialRecipe.From(MaterialTemplate.Hair, Seed.From(63), TextureSize), 0, out var strands);
+        textures.Request(MaterialRecipe.From(MaterialTemplate.SleekFur, Seed.From(62), TextureSize), priority, out _);
+        textures.Request(MaterialRecipe.From(MaterialTemplate.Hair, Seed.From(63), TextureSize), priority, out var strands);
         _strandsKey = strands.Key;
     }
 
-    // The one that waits saddled to be ridden.
-    public WholeHorse Ridden => _ridden ??= new WholeHorse(_game, this, HorseKind.Ridden);
+    // The one that waits saddled to be ridden. metres: how far from the player it stands when it is first asked for, as for the other.
+    public WholeHorse Ridden(double metres) => _ridden ??= new WholeHorse(_game, this, HorseKind.Ridden, metres);
 
-    public WholeHorse Grazing => _grazing ??= new WholeHorse(_game, this, HorseKind.Grazing);
+    public WholeHorse Grazing(double metres) => _grazing ??= new WholeHorse(_game, this, HorseKind.Grazing, metres);
 
     // What a coat is made of, and long hair. Null until their textures are made.
     public Material? Coat { get; private set; }

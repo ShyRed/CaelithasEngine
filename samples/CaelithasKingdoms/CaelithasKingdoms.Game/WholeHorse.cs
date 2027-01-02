@@ -27,21 +27,25 @@ internal sealed class WholeHorse : IDisposable
     private Mesh? _hairMesh;
     private Mesh? _eyeMesh;
 
-    public WholeHorse(GameContext game, HomeHorses shared, HorseKind kind)
+    public WholeHorse(GameContext game, HomeHorses shared, HorseKind kind, double metres)
     {
-        (_game, _shared, Kind) = (game, shared, kind);
+        (_game, _shared, Kind, Priority) = (game, shared, kind, NearContent.Priority(metres, NearContent.Horse));
+        // On several threads: at this fineness its mesh takes one of them 12 seconds, most of it asking how far each point of a grid is from the body.
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 128 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Horse"), pool: game.Generation);
+            new GenerationOptions { Band = NearContent.Band, Team = true, ScratchBytes = 128 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Horse"), pool: game.Generation);
         var sink = new Sink(this);
-        _scheduler.Add(new AnimalGenerator(), sink).Request(kind.Recipe, 0, out _);
+        _scheduler.Add(new AnimalGenerator(), sink).Request(kind.Recipe, Priority, out _);
 
         // With hair the plan's own tail is only the core of it, and the eyes have their sockets.
-        _scheduler.Add(new AnimalMeshGenerator(), sink).Request(new AnimalMeshRecipe(kind.Recipe, kind.Coat) { Fineness = Fineness, Hair = kind.Hair, Eyes = AnimalEyes.Horse }, 0, out _);
-        _scheduler.Add(new HairGenerator(), sink).Request(new HairRecipe(kind.Recipe, kind.Hair, kind.Coat), 0, out _);
-        _scheduler.Add(new AnimalEyeGenerator(), sink).Request(new AnimalEyeRecipe(kind.Recipe, AnimalEyes.Horse, kind.Coat), 0, out _);
+        _scheduler.Add(new AnimalMeshGenerator(), sink).Request(new AnimalMeshRecipe(kind.Recipe, kind.Coat) { Fineness = Fineness, Hair = kind.Hair, Eyes = AnimalEyes.Horse }, Priority, out _);
+        _scheduler.Add(new HairGenerator(), sink).Request(new HairRecipe(kind.Recipe, kind.Hair, kind.Coat), Priority, out _);
+        _scheduler.Add(new AnimalEyeGenerator(), sink).Request(new AnimalEyeRecipe(kind.Recipe, AnimalEyes.Horse, kind.Coat), Priority, out _);
     }
 
     public HorseKind Kind { get; }
+
+    // In the Generation pool's queue, for what it wears too.
+    public float Priority { get; }
 
     // Null until it is made.
     public Animal? Animal { get; private set; }

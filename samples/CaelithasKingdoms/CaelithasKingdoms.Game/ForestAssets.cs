@@ -21,9 +21,8 @@ namespace CaelithasKingdoms.Game;
 // it. Each material comes at 64², then as named. The coarse rungs and the meshes, each a one-rung Ladder, run in the
 // Ground band beside the Surface Chunks and the nearest Nodes, each by its nearest instance's distance over the near
 // forest's reach, and no later than NearPriority while its mesh is still to be made, at most CoarseRuns rungs at once
-// so the terrain keeps the other threads. The fine maps run in the Placement
-// band beside the other Nodes' builds, at most FineRuns at once, nearest first by that distance alone, so neither waits
-// for the other. A mesh is made on the main thread, one a Frame, as soon as its own output and a rung of each of its materials exist, and fills its variant
+// so the terrain keeps the other threads. The fine maps come after
+// every Node and after what stands near (NearContent), at most FineRuns at once, nearest first by that distance alone. A mesh is made on the main thread, one a Frame, as soon as its own output and a rung of each of its materials exist, and fills its variant
 // in the forest's CPU layers, which draw Stand-ins meanwhile. A fine material swaps in once its textures' tails are
 // resident, so it shows the same 64² first and sharpens as its levels stream. Owned by the main thread.
 internal sealed class ForestAssets : IDisposable
@@ -41,7 +40,7 @@ internal sealed class ForestAssets : IDisposable
     // takes no such floor.
     private const float NearPriority = -0.1f, FarPriority = -4f;
 
-    // The grass's head atlas: in the Placement band behind the tree meshes, which Placed and Visible wait for, and ahead
+    // The grass's head atlas: behind the tree meshes, which Placed and Visible wait for, and ahead
     // of the far materials (critique of N6c-2, item 5); the cards draw flat colours until its coarse rung arrives.
     private const float CardPriority = -1f;
 
@@ -109,8 +108,8 @@ internal sealed class ForestAssets : IDisposable
             new GenerationOptions
             {
                 // The coarse rungs and meshes, cheap and what every placed tree needs to show, beside the Surface Chunks
-                // and the nearest Nodes; the fine maps beside the other Nodes' builds.
-                Band = GenerationBand.Placement,
+                // and the nearest Nodes; the fine maps after all else, as what they make finer is there.
+                Band = NearContent.Band,
                 CoarseBand = GenerationBand.Ground,
                 ScratchBytes = 64 << 20,
                 IntegrationBudget = TimeSpan.FromMilliseconds(2),
@@ -476,7 +475,7 @@ internal sealed class ForestAssets : IDisposable
             }
 
             next.FineAsked = true;
-            if (_materialRequests.Request(next.Fine!.Value, 0, out next.FineRequest))
+            if (_materialRequests.Request(next.Fine!.Value, NearContent.Finer, out next.FineRequest))
             {
                 running++;
             }

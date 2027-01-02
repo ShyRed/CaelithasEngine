@@ -28,7 +28,7 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
     private static readonly LongBodySettings s_body = new() { Will = 0.7f };
     public static readonly PhysicsDescription Solid = new(0, default, capsules: [new CapsuleCollider(new Vector3(0, 0.95f, -0.55f), new Vector3(0, 0.95f, 0.75f), Barrel)]);
 
-    private readonly HorseTack _tack = new(game, clothes, horse.Kind);
+    private readonly HorseTack _tack = new(game, clothes, horse);
     private Task<GaitDriver>? _fitting;
     private GaitDriver? _driver;
     private SwingingChains? _loose;

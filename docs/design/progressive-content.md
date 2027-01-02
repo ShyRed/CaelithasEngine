@@ -6,9 +6,9 @@ The game keeps running while generated Assets build. Content appears coarse firs
 
 ## Why
 
-- The sample's forest draws nothing until every species' mesh exists (`ForestAssets.IsReady`). After N5d that took 10.3 s cold on a laptop RTX 3070 (115 W) machine ([nature-results-content.md](../plans/nature-results-content.md)). Settled took 41.3 s cold there, and in M3's cold run on the RTX 5090, 352 of 1,490 start-up Frames fell below 60 fps ([nature-results-baseline.md](../plans/nature-results-baseline.md#start-up), [m3-results-sample.md](../plans/m3-results-sample.md)).
+- **Waiting for a whole set took too long.** The sample's forest once drew nothing until every species' mesh existed: 10.3 s without a cache on a laptop RTX 3070, and 41.3 s until Settled ([nature-results-content.md](../plans/nature-results-content.md), [nature-results-baseline.md](../plans/nature-results-baseline.md#start-up)).
 - **Meshes are not the cost.** A tree takes 30 to 36 ms, with 12 to 16 ms of it growth ([nature-results-trees.md](../plans/nature-results-trees.md)). A 1024² twig material takes 2.1 to 2.2 s with its encode ([nature-twig-generator.md](../research/nature-twig-generator.md#5-cost-and-start-up)). So materials and Impostor bakes gate the forest.
-- **Three pools compete.** The sample starts `ForestAssets`' Generation threads (half the cores, 2 to 8), the forest streamer's planner and builders (cores less 4, 2 to 12) and the terrain's 2. All are below normal, beside the Frame workers. On 16 logical cores that is 23 background threads [calc] (risk 12 in [nature-foundation-risks.md](../plans/nature-foundation-risks.md)).
+- **Three pools competed** for the cores, with 23 background threads on 16 logical cores [calc] (risk 12 in [nature-foundation-risks.md](../plans/nature-foundation-risks.md)).
 
 ## Decisions
 
@@ -17,7 +17,7 @@ The game keeps running while generated Assets build. Content appears coarse firs
 | Gate | No feature gates on a set. Each Asset is ready on its own, and a consumer draws or uses the coarsest thing that exists | Unreal and Unity draw placeholders while compiling, Godot an ubershader, and Nanite and streamers keep the coarsest level resident (research §2, §3) |
 | Coarse first | A **Ladder** is a short list of Recipes for one Asset, coarse to fine. A material's coarse rung is the same `MaterialRecipe` at `Size` 64 | `MaterialRecipe`'s pattern is the same at every size, so the rung is an ordinary Recipe with its own key. Purity and keys don't change |
 | Keys | A rung comes from the material's Recipe, never the tree's. The tree's Recipe keeps naming its 1024² materials, and the renderer binds the rungs | A tree Recipe nests its material Recipes. Changing them would change the mesh's key and regenerate an identical mesh |
-| Order | Nearest first on one scale across kinds: each request's distance over its kind's reach, negated, as Surface Chunks already take theirs. What the player stands among runs in the Ground band beside the Surface Chunks: the forest's plan, its Nodes with grass, and every variant's coarsest form (coarse rungs and meshes, a scheduler's `CoarseBand`). The other Nodes and the fine maps run side by side in the Placement band, at most three fine maps at once. The threads kept for Ground stay the Surface Chunks' own lanes', on top of the shared ones, where the Surface Chunks take no precedence over a better request | Every coarse rung before any fine one, as the texture Tail before the streamed levels: a coarse 64² rung costs 1/170 to 1/200 of a 1024² one (Bench). A strict Ground band ahead of everything put the first trees after the whole terrain, and fine maps behind every Node delayed Settled (PC2's first round) |
+| Order | Nearest first on one scale across kinds: each request's distance over its kind's reach, negated, as Surface Chunks already take theirs. What the player stands among runs in the Ground band beside the Surface Chunks: the forest's plan, its Nodes with grass, and every variant's coarsest form (coarse rungs and meshes, a scheduler's `CoarseBand`). The other Nodes run in the Placement band: they are cheap since they share their ground. After them, in the Assets band, comes what stands near, whatever it is, by its distance (the sample's `NearContent`: people, animals, what they wear, buildings; only the player's own figure goes ahead of the Nodes), and last the fine maps, whose coarse rungs show already, at most three at once. The threads kept for Ground stay the Surface Chunks' own lanes', on top of the shared ones, where the Surface Chunks take no precedence over a better request | Every coarse rung before any fine one, as the texture Tail before the streamed levels: a coarse 64² rung costs 1/170 to 1/200 of a 1024² one (Bench). A strict Ground band ahead of everything put the first trees after the whole terrain, and fine maps behind every Node delayed Settled while placing one took eight times as long (PC2's first round). Beside the Nodes they kept people away for half a minute without a cache |
 | Stand-in | An instance whose variant is missing draws a ready variant of the same layer and species. With none ready, it draws nothing. A swap applies in every pass at once: the Views fade, the shadow cascades swap halfway | Placements are Gameplay Output and exist without meshes. Substitution is visual only. Unreal readies a component's passes together (research §2) |
 | Arrival | A variant that arrives fades in over 0.25 s with the Fade Band's dither, starting from its arrival Frame, and so does a Node newly placed. That is one word per mesh row and one per Instance Group, not per instance. A material sharpens as its Tail does, without a fade | No pop, and no per-instance state. Unreal's dithered LOD fade is also 0.25 s (research §6) |
 | Impostors | Bake order by the variant's largest projected size, then its instance count. A quick, small Impostor from the coarse rungs draws until the full bake is ready, and the last mesh level until then | Nothing made from a coarse rung or a Stand-in is cached: Unity warns of baked placeholders (research §2, [impostors.md](impostors.md#quick)). Without a quick one, arriving with an empty cache dropped Frames (#395) |
@@ -63,9 +63,8 @@ The Ladder, Stand-in, Gameplay stage and Readiness of each kind are in [progress
 
 - `Forest` makes its CPU layers and canopy at once. `ForestAssets` asks per variant and fills variant slots as meshes are made, one a Frame, each once its own output and a rung of each of its materials exist.
 - Materials are Ladders: trees first draw with 64² bark and twig maps, then swap to 1024² once the fine textures' tails, the same 64², are resident, and sharpen as their levels stream. That is the streamed Tail, so the swap needs no fade.
-- Order: in the Ground band, the plan, the Clumps, the Nodes with grass and every variant's coarse rungs and mesh, beside the Surface Chunks; in the Placement band, the other Nodes and the fine maps side by side, three maps at a time. The near work by its distance over the grass's reach, the far Nodes over the forest's, the Assets by their nearest instance. The streamer starts once the Clumps exist, as it places grass with each Node.
-- The canopy's shape comes from the tree Recipes' crown radius and height, so it no longer waits for meshes.
-- The forest streamer's builders, `ForestAssets`' threads and the terrain's threads are one pool (PC1).
+- Order: as decided above. The near work goes by its distance over the grass's reach, the far Nodes over the forest's. The streamer starts once the Clumps exist, as it places grass with each Node.
+- The canopy's shape comes from the tree Recipes' crown radius and height.
 - The main menu warming the forest's Recipes into the Asset Cache is PC4's.
 
 ## Tests and Scripted Runs
@@ -89,7 +88,7 @@ On the laptop, a relative before and after, cold and warm, with `--measure 0:` f
 
 **The bars count on the NativeAOT build** (maintainer, 2026-12-22): players get it, and it has no JIT warm-up. A JIT run is a development figure, good for a before and after of one change but not for meeting a bar. The NativeAOT build meets those for first trees, Visible and terrain, [cold](../plans/nature-results-startup.md#the-cold-start-in-the-nativeaot-build) and [warm](../plans/nature-results-startup.md#the-warm-start-in-the-nativeaot-build).
 
-The bars began as proposals [A]. The first slice records the missing numbers before it changes anything. The Bench adds `Material.*` at Size 64 to check the 1/256 estimate, since the twig bake's raster may not scale with texels.
+The bars began as proposals [A]. When people and animals stand after Play, and how that was measured, is in pull request #808.
 
 ## Not in scope
 
@@ -98,9 +97,7 @@ The bars began as proposals [A]. The first slice records the missing numbers bef
 
 ## Where the slices live
 
-ADR 0031 was accepted on 2026-12-18, and the slices were placed:
-
-1. **PC1, the pool and the throttle (Core, app-host):** in the Nature foundation, merged with risk 12's terrain-streaming session ([plan](../plans/nature-foundation.md), [brief](../plans/nature-foundation-sessions-content.md#pc1-one-generation-pool-and-the-throttle)).
-2. **PC2, the sample's forest arrives progressively (Rendering, sample):** in the Nature foundation after PC1 and N5d, before the Worlds phase ([brief](../plans/nature-foundation-sessions-content.md#pc2-the-samples-forest-arrives-progressively)).
+1. **PC1, the pool and the throttle,** and
+2. **PC2, the sample's forest arrives progressively:** built in the Nature foundation ([briefs](../plans/nature-foundation-sessions-content.md)).
 3. **PC3, Gameplay stages (Procedural):** colliders of trees, bushes and rocks built ([characters.md](characters.md#what-stands-on-the-ground)), skeletons not; M4, with Zones and Jolt, the first consumer of trees' colliders ([roadmap](roadmap.md#carried-over)).
-4. **PC4, ahead of time (Cook, sample):** M4, or any time after PC2 ([roadmap](roadmap.md#carried-over)). It is the cheapest cold-start win, but it hides the problem PC2 solves, so it follows PC2.
+4. **PC4, ahead of time (Cook, sample):** M4, or any time after PC2 ([roadmap](roadmap.md#carried-over)).
