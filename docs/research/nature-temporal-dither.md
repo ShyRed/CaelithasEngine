@@ -91,6 +91,7 @@ The error is against the same Frames with 64 slices: on a walking person's cloth
 | Medium, 3 | 0.44 | 0.39 | not measured | not measured |
 | Medium, 4 | 0.39 | 0.37 | not measured | not measured |
 
+- **Few slices are off in brightness, too,** not only noisy. Against 64 slices, in levels of 255: cloth at High is 1.3 too dark with 2 slices and 0.3 with 8, grass 1.7 and 0.3 too light; cloth at Medium 4.1 too dark with 1 and 0.8 with 2, while grass stays 1.2 too light. The tree of TAA's goldens is 1.3 too dark with 1 slice and 0.1 too light with 2. Which curve makes an offset of the noise isn't known.
 - **Plain it is:** 8 slices cost less than counting, need no memory and no rule of what counts, and calm everything. Counting is better only right beside the arm.
 - **A wider blur was worse:** one that kept to the normals made the uncovered surface look unlike what it turns into.
 - **If occlusion ever gets dearer a slice,** as on a weaker GPU, counting may win. What it needs: a depth limit of 0.3%, as with 1% a hand 2 cm off a coat counts as the coat; the occlusion that changes, which is half of the fault; and the mask for what sways.
