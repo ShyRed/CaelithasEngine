@@ -86,7 +86,7 @@ public sealed class RiverLinesTests
     // bends to show lies where it is, and is as wide: nothing jumps to the side, and the line lies in its bed.
     [Theory]
     [InlineData(1, Traits = ["Category", "Slow"])]
-    [InlineData(0.0625)]
+    [InlineData(0.0625, Traits = ["Category", "Slow"])]
     public void Rivers_LieInTheirBeds_WhereFinerNodesTakeOver(double size)
     {
         var recipe = new BodyRecipe { Seed = 1, Radius = size * 6_371_000 };
