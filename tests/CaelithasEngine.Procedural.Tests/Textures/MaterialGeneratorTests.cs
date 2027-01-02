@@ -174,13 +174,22 @@ public sealed class MaterialGeneratorTests
     }
 
     // Cracks laid as lines: a straight way across meets one after as much as is asked for, over the tile's edge too. Where they meet they cross or the later one ends, as asked: then it is the
-    // letter T and not an X.
+    // letter T and not an X. The densest and longest that may be asked for come to an end too, by a number of cracks and not by chance.
     [Theory]
     [InlineData("an uneven net", 0.1, 0.4, 0.3, 0.0)]
     [InlineData("long, straight and across everything", 0.12, 2.5, 0.0, 1.0)]
     public void Fractures_LieAsFarApartAsAsked_AndCrossOrEnd(string what, double spacing, double length, double wander, double crossing)
     {
         const int Size = 1024;
+        foreach (var (shortest, most) in (ReadOnlySpan<(double, double)>)[(0.02, 0), (4, 0), (4, 1)])
+        {
+            var extreme = new TextureGraphBuilder();
+            var (dense, flat) = (extreme.Fractures(new FractureOptions { Spacing = 0.01, Length = shortest, Width = 0.0005, Wander = 1, Branches = 6, Crossing = most }), extreme.Constant(0.5));
+            var covered = new MaterialGenerator().Generate(
+                new MaterialRecipe(Seed.From(1), extreme.Build(new MaterialChannels(extreme.Map(flat, [new ColourStop(0, 1, 1, 1), new ColourStop(1, 1, 1, 1)]), extreme.HeightToNormal(flat, 0.01), dense, flat, flat, flat)), 128), Context).Height;
+            Assert.True(covered.Count(value => value > 0) > covered.Length / 4);
+        }
+
         var (met, edge, crosses, ends) = (0.0, 0, 0, 0);
         for (var seed = 0UL; seed < 4; seed++)
         {
