@@ -14,6 +14,9 @@ public sealed partial class GenerationSchedulerTests
     public void Scratch_IsLentAsFarAsAsked_GoesToTheNextRunOfAnyScheduler_AndIsLetGoUnused(string how)
     {
         const int Large = 6 << 20;
+
+        // No block was made. Not 0: a collection meanwhile counts the rest of the thread's allocation buffer, up to 8 KB, as allocated.
+        const int NoBlock = Large / 96;
         var time = new FakeTimeProvider();
         using var pool = new GenerationPool(new GenerationPoolOptions { Threads = 1, Priority = ThreadPriority.Normal, Time = time });
         using var one = new GenerationScheduler(OneThread with { ScratchBytes = 64 << 20 }, pool: pool);
@@ -30,11 +33,11 @@ public sealed partial class GenerationSchedulerTests
 
         generator.Ends = "ends";
         Run(otherQueue, 3, Large);
-        Assert.InRange(generator.Allocated[2], 0, 4_096);
+        Assert.InRange(generator.Allocated[2], 0, NoBlock);
 
         time.Advance(TimeSpan.FromSeconds(4));
         Run(queue, 4, Large);
-        Assert.InRange(generator.Allocated[3], 0, 4_096);
+        Assert.InRange(generator.Allocated[3], 0, NoBlock);
 
         for (var second = 0; second < 10; second++)
         {
