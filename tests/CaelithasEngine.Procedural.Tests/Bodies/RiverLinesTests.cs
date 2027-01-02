@@ -12,8 +12,8 @@ public sealed class RiverLinesTests
     // A sample heard of a river only as far as its banks reach, 260 m at most, and from 90 km up samples lie over a kilometre apart: of ten kilometres of river
     // wide enough to be seen, six to nine and a half weren't drawn (#635). Nodes beside each other say the same where they meet, or lines would break there.
     [Theory]
-    [InlineData(1, 90_000)]
-    [InlineData(1, 1_200_000)]
+    [InlineData(1, 90_000, Traits = ["Category", "Slow"])]
+    [InlineData(1, 1_200_000, Traits = ["Category", "Slow"])]
     [InlineData(0.0625, 30_000)]
     public void Rivers_SeenFromSpace_AreWholeLines(double size, double height)
     {
@@ -85,7 +85,7 @@ public sealed class RiverLinesTests
     // On the way down finer Nodes take over, whose samples find a river by themselves. On the first grid that is told of them instead, a river wide enough for its
     // bends to show lies where it is, and is as wide: nothing jumps to the side, and the line lies in its bed.
     [Theory]
-    [InlineData(1)]
+    [InlineData(1, Traits = ["Category", "Slow"])]
     [InlineData(0.0625)]
     public void Rivers_LieInTheirBeds_WhereFinerNodesTakeOver(double size)
     {
