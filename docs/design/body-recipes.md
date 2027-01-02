@@ -145,8 +145,8 @@ A Screen in `CaelithasEngine.UI` in which a player or a developer picks a body, 
 
 Who has a body floats ([characters.md](characters.md)). The walking camera without one stands on whatever is higher, the ground or the liquid's level:
 
-- **All ocean:** landing puts the player on the sea's surface at the shallowest place, with the eye above the water. Without a body they walk on it, which is a stand-in, not a feature.
-- **Frozen:** its ice is ground, and slippery ([walkable-ice.md](walkable-ice.md)).
+- **All ocean:** landing puts the player on the sea's surface at the shallowest place, where they float.
+- **Frozen:** its ice is ground ([walkable-ice.md](walkable-ice.md)).
 
 The search for a landing place says what it found: land, ice or open sea. A game may refuse to land on open sea.
 
