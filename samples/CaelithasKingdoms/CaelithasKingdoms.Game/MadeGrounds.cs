@@ -38,6 +38,7 @@ internal sealed partial class MadeGrounds : IDisposable
         new("sand", [], HasDeserts, 4, 0, (size, isPlain) => GroundMaterials.Of(SandGround.Dune, Seed.From(8), size, isPlain)),
 
         new("salt flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Salt, Seed.From(9), size, isPlain)) { Join = HexJoin.Higher },
+        new("water ice", [], HasIce, 4, 0, (size, isPlain) => GroundMaterials.Of(CrustGround.WaterIce, Seed.From(11), size, isPlain)) { Join = HexJoin.Higher },
         new("mud flat", [], HasDryBeds, 4, 0.004f, (size, isPlain) => GroundMaterials.Of(CrustGround.Mud, Seed.From(10), size, isPlain)) { Join = HexJoin.Higher },
     ];
 
@@ -90,6 +91,8 @@ internal sealed partial class MadeGrounds : IDisposable
 
     // Whether water has left flat ground behind somewhere (SurfaceClass.LakeBed).
     private static bool HasDryBeds(BodyRecipe recipe, WorldKind world) => recipe.Lakes is { HaveWater: true, Evaporation: > 0, WetTimes: > 1 };
+
+    private static bool HasIce(BodyRecipe recipe, WorldKind world) => recipe.Ice.Growth > 0;
 
     private static bool HasVolcanoes(BodyRecipe recipe, WorldKind world) => recipe.Landforms.VolcanoChains is not 0 || recipe.Landforms.SteepVolcanoes is not 0;
 
