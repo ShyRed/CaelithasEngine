@@ -39,7 +39,23 @@ public sealed class Pose
     /// <summary>The turn from the creature's axes to the body-fixed frame's.</summary>
     public doubleQuat Axes { get; set; } = doubleQuat.Identity;
 
-    internal Span<BoneTransform> Writable => _bones;
+    /// <summary>The bones to write, for who works a pose out: in the skeleton's order, each after the one it hangs on.</summary>
+    /// <remarks>Joints and turns in the creature's axes, turns of length 1. A joint lies where the bone it hangs on has it, or the body comes apart: at that one's joint, and from there as far as at rest, turned as that one is.</remarks>
+    /// <example>
+    /// <code>
+    /// // A clip at a time, for a Body State of a game's own (BodyStates.AddPosed). tracks: clip.Bones.IndexOf(names.All[i]) of each bone, or −1.
+    /// var (bones, rest) = (pose.Writable, pose.Skeleton.Bones);
+    /// for (var i = 0; i &lt; bones.Length; i++)
+    /// {
+    ///     var turn = tracks[i] &lt; 0 ? Quaternion.Identity : clip.TurnAt(tracks[i], time);
+    ///     var on = rest[i].Parent;
+    ///     bones[i] = on &lt; 0
+    ///         ? new BoneTransform(rest[i].Position, turn)
+    ///         : new BoneTransform(bones[on].Position + Vector3.Transform(rest[i].Position - rest[on].Position, bones[on].Rotation), Quaternion.Normalize(bones[on].Rotation * turn));
+    /// }
+    /// </code>
+    /// </example>
+    public Span<BoneTransform> Writable => _bones;
 
     /// <summary>Puts the creature somewhere, upright.</summary>
     /// <param name="place">Where its origin is, from the body's centre in the body-fixed frame, in metres: where its feet would stand.</param>

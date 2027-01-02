@@ -39,6 +39,7 @@ Snow and glaciers are trodden snow here and hold, [patches of snow on ice](groun
 
 - **`IsSlipping`** on both bodies says that the ground holds them less than they ask.
 - **`CreatureMotion.Slides`** takes a gait's feet along without a step. Whoever no longer wants to go on has speed 0 and slides: they put their feet together and glide. By their speed alone they would walk on to where they stop.
+- **Who slides fast, or down a slope,** braces themself: [slides-and-swimming.md](slides-and-swimming.md).
 
 ## Who doesn't feel it yet
 
