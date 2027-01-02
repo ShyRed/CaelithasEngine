@@ -33,6 +33,9 @@ internal sealed class RiverLines
     // one it joins, and how long its straight pieces are, along its bends and along its course.
     private const double Reach = 2.2;
     private const double Both = 2;
+    private const double GoesOn = 2.5;
+    private const double AlongBends = 1.0 / 3;
+    private const double AlongCourse = 1.0 / 1.5;
 
     // How near a wider river is for a sample to go by it and not by the nearest: as far as samples of one triangle may lie apart.
     private const double Keeps = 1.4143;
@@ -40,9 +43,6 @@ internal sealed class RiverLines
     // Samples of one triangle that go by two rivers, one on either side, show a line between them where they lie nearer to those together than so many times
     // their distance: it is no steeper than a river's own then (SteepestAcross in water.slang), with some room as grids are uneven.
     private const double Steep = 1.7;
-    private const double GoesOn = 2.5;
-    private const double AlongBends = 1.0 / 3;
-    private const double AlongCourse = 1.0 / 1.5;
 
     // A side arm shows from half a step of its river's width on.
     private const double Arms = 0.5;
@@ -70,6 +70,8 @@ internal sealed class RiverLines
     private readonly BodyGrid _grid;
     private readonly double _radius;
     private readonly double _from;
+
+    // How wide the widest of its large rivers is: a grid too coarse for that needs to look for none.
     private readonly double _widest;
     private readonly double _least;
     private readonly bool _hasSea;
@@ -115,13 +117,14 @@ internal sealed class RiverLines
         if (_widest >= 0.5 * _least * desk.Grid)
         {
             Take(desk, _large, isShown: true);
-            if (small is not null)
-            {
-                Take(desk, small, showsSmall);
-            }
-
-            desk.DropStrays();
         }
+
+        if (small is not null)
+        {
+            Take(desk, small, showsSmall);
+        }
+
+        desk.DropStrays();
 
         return desk;
     }
