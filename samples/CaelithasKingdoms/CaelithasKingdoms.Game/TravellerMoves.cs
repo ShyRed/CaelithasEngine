@@ -9,7 +9,7 @@ using CaelithasEngine.Universe.Surfaces;
 
 namespace CaelithasKingdoms.Game;
 
-// What the traveller's whole body does: goes, leaps, falls, lands and slides (docs/design/sample-player.md). How high and how far they leap is the player's body's to say; this only poses them. One Frame allocates nothing.
+// What the traveller's whole body does: goes, leaps, falls, lands, slides and swims (docs/design/sample-player.md). How high and how far they leap is the player's body's to say; this only poses them. One Frame allocates nothing.
 internal sealed class TravellerMoves
 {
     // From how fast up on somebody who leaves the ground has leapt, in m/s; else they walked off something.
@@ -45,6 +45,7 @@ internal sealed class TravellerMoves
     private const double GlidesFrom = 1.5;
     private const double StandsAfter = 0.25;
     private const double StandsBelow = 0.25;
+    private const double HeldAfter = 0.6;
 
     // How steep a rock is at most that they slide down with their feet on it, by how far it faces up: 72 degrees. What is steeper is a wall they touch, and while they stand, so is what is steeper than RaisedGround has it.
     public const double LeastUp = 0.31;
@@ -56,6 +57,9 @@ internal sealed class TravellerMoves
     // How quickly they turn while they slide, as who braces themself doesn't spin round, and while they come round after that: half a second, in a few steps.
     private const double SlidingTurnPull = 6;
     private const double ComesRoundPull = 7.5;
+
+    // And while they swim: a quarter turn takes about a second.
+    private const double SwimmingTurnPull = 3.5;
 
     // Farther than that from one Frame to the next, in metres, somebody put them.
     private const double Elsewhere = 2;
@@ -70,6 +74,8 @@ internal sealed class TravellerMoves
     private readonly BodyState<Now>? _lands;
     private readonly BodyState<Now> _slides;
     private readonly SlideStance _slide;
+    private readonly BodyState<Now>? _swims;
+    private readonly SwimStance? _swim;
 
     private RaisedGround? _ground;
 
@@ -100,7 +106,7 @@ internal sealed class TravellerMoves
     private readonly double _hips;
 
     // Without one of the three clips they go on by their gait in the air, as if they stood on the ground below.
-    public TravellerMoves(Skeleton skeleton, BoneNames names, GaitDriver driver, ClipFile? leap, ClipFile? fall, ClipFile? land)
+    public TravellerMoves(Skeleton skeleton, BoneNames names, GaitDriver driver, ClipFile? leap, ClipFile? fall, ClipFile? land, ClipFile? ahead = null, ClipFile? still = null)
     {
         _driver = driver;
         _hips = skeleton.Bones[skeleton.Legs[0].Upper].Position.Y;
@@ -108,10 +114,19 @@ internal sealed class TravellerMoves
         _slide = new SlideStance(skeleton, names, SlidePlan.OnTwoLegs with { Arms = ArmsOut() });
         var goes = _goes = _states.Add("goes");
         var slides = _slides = _states.AddPosed("slides", isCarried: true);
+        if (ahead is not null && still is not null)
+        {
+            _swim = new SwimStance(skeleton, names, new SwimPlan { Strokes = Clip.From(ahead, "swims", skeleton, names), Treads = Clip.From(still, "treads water", skeleton, names) });
+            _swims = _states.AddPosed("swims");
+            Swims(goes);
+            Swims(slides);
+        }
+
         if (leap is null || fall is null || land is null)
         {
             Slides(goes);
             slides.To(goes, static (in Now now) => now.Stands, 0.35);
+            GoesAshore();
             return;
         }
 
@@ -125,6 +140,14 @@ internal sealed class TravellerMoves
         {
             stands.To(leaps, static (in Now now) => now.IsInAir && now.Rises > Leaps, 0.12).To(falls, static (in Now now) => now.IsInAir && now.Height > Falls, 0.3);
         }
+
+        foreach (var other in (ReadOnlySpan<BodyState<Now>>)[_lands, leaps, falls, _reaches])
+        {
+            Swims(other);
+        }
+
+        _swims?.To(falls, static (in Now now) => now.IsInAir && now.Height > Falls, 0.3);
+        GoesAshore();
 
         // Who comes down on a slope slides at once.
         foreach (var other in (ReadOnlySpan<BodyState<Now>>)[goes, _lands, leaps, falls, _reaches])
@@ -147,6 +170,11 @@ internal sealed class TravellerMoves
         _lands.To(goes, static (in Now now) => now.Speed > GoesOn, 0.25);
 
         void Slides(BodyState<Now> from) => from.To(slides, static (in Now now) => now.Slides, 0.3);
+
+        // Against a bank too steep to stand on they slide back at once, and don't stand up for a Frame.
+        void GoesAshore() => _swims?.To(slides, static (in Now now) => !now.IsAfloat && now.IsSteep, 0.3).To(goes, static (in Now now) => !now.IsAfloat, 0.45);
+
+        void Swims(BodyState<Now> from) => _ = _swims is { } swims ? from.To(swims, static (in Now now) => now.IsAfloat, 0.5) : null;
     }
 
     public Pose Pose => _driver.Pose;
@@ -159,6 +187,9 @@ internal sealed class TravellerMoves
 
     // Whether they brace themselves, as their feet slide.
     public bool IsSliding => _states.Now == _slides;
+
+    // Whether they float, and swim or tread water.
+    public bool IsSwimming => _swims is { } swims && _states.Now == swims;
 
     // Whether they stand again after that and turn to where they slid.
     public bool ComesRound => _slidTo != default && _isStill && !IsSliding;
@@ -190,7 +221,7 @@ internal sealed class TravellerMoves
         // A long Frame counts as a short one, or it would swing past.
         var step = Math.Min(seconds, 0.05);
         var left = wanted == default ? 0 : Math.Atan2(double3.Dot(double3.Cross(heading, wanted), up), double3.Dot(heading, wanted));
-        var by = pull ?? (IsSliding ? SlidingTurnPull : ComesRound ? ComesRoundPull : PlayerFigure.TurnPull);
+        var by = pull ?? (IsSliding ? SlidingTurnPull : IsSwimming ? SwimmingTurnPull : ComesRound ? ComesRoundPull : PlayerFigure.TurnPull);
         _turning += ((by * by * left) - (2 * by * _turning)) * step;
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
@@ -204,9 +235,9 @@ internal sealed class TravellerMoves
     // What they do now, for tests and the log.
     public string State => _states.Now.Name;
 
-    // feet: where their body stands or flies, from the world's middle. rises: how fast they go up, in m/s. isInAir: whether nothing carries them. slides: how their feet slide, if they do.
+    // feet: where their body stands or flies, from the world's middle. rises: how fast they go up, in m/s. isInAir: whether nothing carries them. slides: how their feet slide, if they do. swims: how they move through the water, if they float.
     [HotPath]
-    public void Frame(ISurface ground, in CreatureMotion motion, in FootPlace feet, double rises, bool isInAir, double seconds, in Slide slides = default)
+    public void Frame(ISurface ground, in CreatureMotion motion, in FootPlace feet, double rises, bool isInAir, double seconds, in Slide slides = default, in Swim swims = default)
     {
         if (_ground is null || !ReferenceEquals(_ground.Surface, ground))
         {
@@ -228,7 +259,7 @@ internal sealed class TravellerMoves
         // Who comes down on a slope slides at once.
         var comesDown = !isInAir && _states.Now != _goes && _states.Now != _slides && _states.Now != _lands;
         _slid = isInAir ? _slid : isSliding ? Math.Max(_slid, comesDown && slides.IsSteep ? SlidesAfter : 0) + seconds : Math.Min(_slid, 0) - seconds;
-        Sink(ground, feet.Position, up, isSliding && (IsSliding || comesDown) ? slides.Below : 0, comesDown, seconds);
+        Sink(ground, feet.Position, up, isSliding && (IsSliding || comesDown) ? slides.Below : 0, comesDown && isSliding, seconds);
         _ground.MostTilt = IsSliding ? Math.Acos(LeastUp) : _mostTilt;
 
         // Their body is that much higher over a steep Surface, which still carries them.
@@ -243,7 +274,7 @@ internal sealed class TravellerMoves
             _states.Go(_goes, (1 - PushesUp) * takes);
         }
 
-        var state = _states.Advance(new Now(isInAir, height - ground.Radius - under.Sample(place.Position * (1 / height)).Height, rises, Math.Abs(motion.Speed), _slid, _way.Length(), slides.IsSteep), seconds);
+        var state = _states.Advance(new Now(isInAir, height - ground.Radius - under.Sample(place.Position * (1 / height)).Height, rises, Math.Abs(motion.Speed), _slid, _way.Length(), slides.IsSteep, swims.IsAfloat), seconds);
         if (state == _reaches)
         {
             _states.Time = 0;
@@ -277,6 +308,15 @@ internal sealed class TravellerMoves
                 }
 
                 _slide.Apply(_driver.Pose, under, _way + (up * rises), seconds);
+            }
+            else if (state == _swims)
+            {
+                if (_states.HasChanged)
+                {
+                    _swim!.Begin();
+                }
+
+                _swim!.Apply(_driver.Pose, swims.Depth + _under, swims.Through, seconds, ground);
             }
         }
 
@@ -322,12 +362,12 @@ internal sealed class TravellerMoves
         static Quaternion Z(float angle) => Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle);
     }
 
-    private readonly record struct Now(bool IsInAir, double Height, double Rises, double Speed, double Slid, double Pace, bool IsSteep)
+    private readonly record struct Now(bool IsInAir, double Height, double Rises, double Speed, double Slid, double Pace, bool IsSteep, bool IsAfloat)
     {
         public bool Slides => !IsInAir && (IsSteep ? Slid > SlidesAfter && Pace > SlidesFrom : Slid > GlidesAfter && Pace > GlidesFrom);
 
-        // On the ground again, or so slow that they do.
-        public bool Stands => !IsInAir && (Slid < -StandsAfter || Pace < StandsBelow);
+        // On the ground again, or so slow that they do. Where it is too steep who is slow only begins to slide, unless something holds them there.
+        public bool Stands => !IsInAir && (Slid < -StandsAfter || (Pace < StandsBelow && (!IsSteep || Slid > HeldAfter)));
     }
 }
 
@@ -344,5 +384,22 @@ internal readonly record struct Slide(double3 Velocity, double Below, bool IsSte
         var isSteep = body.Footing == Footing.Steep;
         var level = double3.Dot(body.GroundNormal, body.Up);
         return isSteep || IsGliding(body) ? new Slide(body.Velocity, level > TravellerMoves.LeastUp ? body.Settings.Radius * ((1 / level) - 1) : 0, isSteep) : default;
+    }
+}
+
+// How somebody floats, if they do. Through: how they move through the water, in m/s in the body-fixed frame. Depth: from their feet up to its surface, in metres.
+internal readonly record struct Swim(double3 Through, double Depth, bool IsAfloat)
+{
+    // feet: where they are drawn. The physics last asked for the depth up to a step before that. velocity: of their body.
+    [HotPath]
+    public static Swim Of(ISurface ground, double3 feet, double3 velocity, bool isAfloat)
+    {
+        if (!isAfloat)
+        {
+            return new Swim(velocity, 0, false);
+        }
+
+        var liquid = ground.SampleLiquid(feet * (1 / feet.Length()));
+        return new Swim(velocity - liquid.Flow, liquid.DepthAt(feet.Length() - ground.Radius), true);
     }
 }

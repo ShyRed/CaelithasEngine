@@ -391,7 +391,7 @@ public sealed partial class StrideClipsTests
 
     internal static StrideClips Strides(Skeleton skeleton, BoneNames names, float walk = 1.4f, float run = 3) => new StrideClips(skeleton, names).Add(walk, Clip("walk")).Add(run, Clip("run"));
 
-    private static ClipFile Clip(string name) =>
+    internal static ClipFile Clip(string name) =>
         ClipFile.TryRead(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Assets", "strides", name + ".clip")), out var clip, out var problem) ? clip : throw new InvalidDataException(problem);
 
     private static ClipFile Without(ClipFile clip, string bone)

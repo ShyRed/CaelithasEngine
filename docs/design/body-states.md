@@ -21,7 +21,7 @@ lands.To(goes);                                                   // once its cl
 | Rules | Static lambdas over a struct of the game's own | No names looked up, nothing allocated, and the engine knows no rule of a game |
 | Without rules | `Go` changes the state from outside | A server's word, a cut scene, a game with a machine of its own |
 | A state without a clip | Takes the pose it is given and leaves it as it is, to the bit | A gait, or anything a game makes, is a state like any other |
-| A pose worked out each Frame | `AddPosed`, for who slides ([slides-and-swimming.md](slides-and-swimming.md)) or whatever a game works out. `TakesPose` is false then, and whoever makes the pose writes all of it before `Apply` | A gait goes on by itself from the pose there is; this is a whole pose from elsewhere, which a change has to lead into |
+| A pose worked out each Frame | `AddPosed`, for who slides or swims ([slides-and-swimming.md](slides-and-swimming.md)) or whatever a game works out. `TakesPose` is false then, and whoever makes the pose writes all of it before `Apply` | A gait goes on by itself from the pose there is; this is a whole pose from elsewhere, which a change has to lead into |
 | Changes | The new movement at once, and over it what is left of the way from the old one (inertialization) | One movement is worked out at a time, and two that don't fit are never mixed |
 | Feet | Go over as places, the leg bent after them | Turned joint by joint, a foot that lands would go through the ground |
 | Height | What the game has in the air and the gait on the ground differs; the body goes on from where it was | A landing at 3 m/s would jump by 5 cm |

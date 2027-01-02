@@ -51,6 +51,7 @@ if (ClipFile.TryRead(bytes, out var file, out var problem))
 | Palms by the knuckles | Index and middle finger's first joints say where a palm faces at rest. The forearm goes half of that way with its hand | No direction of an arm tells it. Taken as "down when the arm is out", the sample's palms were 40 and 54 degrees too far ahead in a walk [M] |
 | A body that is no person brings its stance along | How the legs of whoever was recorded stand goes into the clip (`ClipFile.Stance`); every other bone turns from how it lies at rest. A person's clip has none and is the same bytes as before | People agree on a stance, animals don't. So a hind, whose legs are longer below and bent otherwise, takes the horse's steps with her own neck and back |
 | No lengths | Places in hip heights | One clip for tall and short |
+| Who lies | Hips that face more than 50 degrees down or up have no facing: they go the way the head points, or the feet of who lies on their back | A swimmer's hips sway about level and would turn round with each stroke |
 | Way of the root | Hips and facing evened out: over the whole of a loop, over half a second otherwise | The gait or the game moves the body; the clip says only how it sways about that |
 | On the spot | The ground's speed is read off the lowest foot | Many libraries keep the body in place |
 | Footfalls | A foot stands where ankle or toes are low **and** nearly still over the ground, against the body's speed | By height alone the first recording failed: real feet float and slide by some millimetres |
@@ -65,6 +66,8 @@ if (ClipFile.TryRead(bytes, out var file, out var problem))
 `people/walk.clips` and `people/run.clips`: one stride each of somebody who walks at 1.39 and runs at 3.19 m/s at their own easy pace, from Riglet and others 2024 (CC0). The traveller goes by them ([sample-player.md](sample-player.md#from-behind)). The data set is markers and segment axes in C3D, turned into `.glb` by a tool outside the repository. The knuckles in it are set on the data set's own axes of the hand, as it has no finger joints: 9 cm from the wrist and 2.2 cm apart, which only the direction of matters. Where the palms then face is where the markers on wrist and hand have them, to within 5 degrees: inward and a little back, as with the 30 people of the set on average (0.27 to 0.41 back of a direction of length 1 as they walk) [M].
 
 `people/jump.clips`: a push off the ground, a fall and a hard landing, from Quaternius' Universal Animation Library (CC0). Of the library's file only the skeleton and these three movements are here.
+
+`people/swim.clips`: a stroke of breaststroke and treading water, from the same library. Both are made about the water's surface, but what is cooked counts from the lowest foot, so who plays them says how deep the hips are (`SwimPlan`).
 
 `animals/horse-walk.clips`, `horse-trot.clips` and `horse-canter.clips`: one stride each of a horse, traced by us from plates 574, 596 and 615 of Eadweard Muybridge's *Animal Locomotion* (1887, public domain) with tools outside the repository, and solved for the bones of `AnimalPlan.BlackForestHorse`. What is not on the plates:
 
