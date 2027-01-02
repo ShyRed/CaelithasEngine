@@ -75,7 +75,7 @@ internal sealed class Figures : IDisposable
             _asked = true;
 
             // What all of them wear first: it takes longest, and none is seen without it.
-            var shared = _priorities.Max() / 4;
+            var shared = _priorities.DefaultIfEmpty().Max() / 4;
             if (_bodies.Any(static body => body.Stone is not null))
             {
                 _materialRequests.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, Seed.From(61), TextureSize), shared, out _);
