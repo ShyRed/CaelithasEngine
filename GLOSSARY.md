@@ -146,6 +146,10 @@ _Avoid_: water level (alone), sea (that is one case)
 What a body's liquid layer is made of, with the density, viscosity, refractive index, absorption, back-scatter and freezing point that buoyancy, waves and drawing read: water, and later methane or lava.
 _Avoid_: water type, fluid
 
+**Lasting Ice**:
+Ice on a body's sea, lakes and rivers that no summer melts and that is thick enough to carry: the ground there is its top. A body has it only if its Recipe asks.
+_Avoid_: sea ice, lake ice (each is one case), ice (alone: glaciers are ice too)
+
 **Climate**:
 An Orbital Body's long-run weather: temperature, moisture, rainfall, prevailing winds and storm statistics. The Bake stores its annual mean and seasonal swing; the season comes from Universe Time.
 _Avoid_: weather (that is what happens on one day), environment

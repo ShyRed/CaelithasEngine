@@ -1,6 +1,6 @@
 # Walking on ice
 
-Research for [slippery ground](../design/ground-friction.md) and ice that carries (#341), 2027-01-02. [S] seen only in a search engine's summary of the source, [M] from memory and still to be checked, [A] judgement, [calc] reckoned here. Untagged numbers were read on the page.
+Research for [slippery ground](../design/ground-friction.md) and [ice that carries](../design/walkable-ice.md) (#341), 2027-01-02. [S] seen only in a search engine's summary of the source, [M] from memory and still to be checked, [A] judgement, [calc] reckoned here. Untagged numbers were read on the page.
 
 ## Friction
 

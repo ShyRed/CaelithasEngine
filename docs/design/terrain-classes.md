@@ -48,7 +48,7 @@ A Surface without classes, or a material without `Classes`, is drawn as before, 
 - **`LavaGround`:** lava that flowed and set in lobes of several sizes, one lying over the next: how wide the widest are, how far apart the ropes on their skin, its colour, how rusty and how grown over with lichen it is.
 - **`RubbleGround`:** loose stones on each other: from which width to which, how worn, how full of holes, two colours and their share, lichen. `BrokenLava`, `Cinder` and `RiverGravel` are three settings of it.
   With **fine ground** between them (`FineShare`) the stones lie one beside the other instead of in a heap: `StonyPlain` for hot deserts and `ColdPlain`, grey-brown and sharp-edged, for cold ones.
-- **`CrustGround`:** a skin of salt or mud that dried and cracked: how far apart cracks lie, how wide and how many are open, how ragged, smaller ones within larger ones, lumps, raised edges, what shows beneath. `Salt`, `SaltPlates` and `Mud` are three settings of it.
+- **`CrustGround`:** a skin of salt or mud that dried and cracked: how far apart cracks lie, how wide and how many are open, how ragged, smaller ones within larger ones, lumps, raised edges, what shows beneath. `Salt`, `SaltPlates`, `Mud` and the smooth, shinier `WaterIce` are four settings of it.
 - **`SandGround`:** sand in ripples: how wide, how high, how much steeper on one side, how far they wander, how level in between, how dark in the troughs. `Dune` is wind's, `Beach` what waves leave.
 
 | Topic | Decision | Why |
