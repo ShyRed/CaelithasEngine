@@ -162,7 +162,7 @@ public sealed class ClearWaterTests : IDisposable
 
         // A plate half a metre down over 40 m of water and no bed, where the middle of the picture shows it: from above, at a slant, and so flat that the image already goes over into the
         // reflection. White and black differ by what its own depth leaves of them, and the light without an image is the deep water's, not that of a floor there.
-        foreach (var (height, sine, half, isFlat) in ((double, double, float, bool)[])[(14, 1, 1.2f, false), (4, 0.56, 1.2f, false), (3, 0.088, 6, true)])
+        foreach (var (height, sine, half, isFlat) in ((double, double, float, bool)[])[(14, 1, 1.2f, false), (4, 0.56, 1.2f, false), (3, 0.088, 10, true)])
         {
             var low = new GroundCamera(sea, high.Centre, Up, North) { EyeHeight = height, Pitch = -Math.Min(Math.Asin(sine), 1.5707) };
             view.Camera.Position = low.Camera.Position;
@@ -186,7 +186,10 @@ public sealed class ClearWaterTests : IDisposable
             var shown = (seen[1] - seen[0]) / (bare[1] - bare[0]);
             var reckoned = Left(LiquidKind.Water, 0.5, 40, sine).Y;
             TestContext.Current.TestOutputHelper?.WriteLine($"swimmer at a sine of {sine}: {shown:F3} drawn, {reckoned:F3} reckoned; black {seen[0]:F4}, opaque {hidden:F4}");
-            Assert.True(Math.Abs(shown - reckoned) < 0.012 + ((isFlat ? 0.35 : 0.08) * reckoned), $"Half a metre down over deep water, at a sine of {sine}, {shown:F3} of the contrast is left, not {reckoned:F3}.");
+
+            // Seen flat, ripples that lean to the eye mirror less than level water does: between that and nothing mirrored.
+            var (least, greatest) = isFlat ? (0.9 * reckoned, reckoned / (1 - Mirrored(LiquidKind.Water, sine))) : ((0.92 * reckoned) - 0.012, (1.08 * reckoned) + 0.012);
+            Assert.True(shown > least && shown < greatest, $"Half a metre down over deep water, at a sine of {sine}, {shown:F3} of the contrast is left, not {least:F3} to {greatest:F3}.");
 
             // The black plate is about as dark as deep water.
             Assert.True(Math.Abs(seen[0] - hidden) < 0.015, $"At a sine of {sine} a black plate half a metre down sends {seen[0]:F3} of green light and the deep water around it {hidden:F3}.");
@@ -315,8 +318,7 @@ public sealed class ClearWaterTests : IDisposable
     private static double3 Left(LiquidKind kind, double hit, double bed, double sine = 1)
     {
         var rules = ClearWaterRules.Of(ClearWater.Bent);
-        var mirrored = Math.Pow((kind.RefractiveIndex - 1) / (kind.RefractiveIndex + 1), 2);
-        mirrored += (1 - mirrored) * Math.Pow(1 - sine, 5);
+        var mirrored = Mirrored(kind, sine);
         var visible = Smooth(Math.Clamp((sine - rules.Flattest) / (rules.Steepest - rules.Flattest), 0, 1));
         var up = 1 / Math.Sqrt(1 - ((1 - (sine * sine)) / (kind.RefractiveIndex * kind.RefractiveIndex)));
         double3 left = default;
@@ -330,6 +332,13 @@ public sealed class ClearWaterTests : IDisposable
         }
 
         return left;
+    }
+
+    // How much of the light level liquid mirrors, by Schlick.
+    private static double Mirrored(LiquidKind kind, double sine)
+    {
+        var least = Math.Pow((kind.RefractiveIndex - 1) / (kind.RefractiveIndex + 1), 2);
+        return least + ((1 - least) * Math.Pow(1 - sine, 5));
     }
 
     // terrain-nodes.slang's groundAlbedo of level ground under the sea.
