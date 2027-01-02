@@ -67,6 +67,19 @@ public sealed class RiverLinesTests
             none.Tell(k, 0, ref water);
             Assert.Equal(RiverWater.None, water);
         }
+
+        // A body whose rivers are all small, those of its regions, has them from afar too. Here its own stand in for a region's.
+        var fine = sight.Field.FineSize;
+        var nothing = new RiverEnds(new RiverNetwork(BodyGrid.Whole(fine), new RiverShape(1, recipe.Radius, fine, 1, new BodyField(SharedBodies.Bake(recipe), HeightStage.Layer)), 0, []), recipe.Radius);
+        nothing.Go(int.MaxValue);
+        var small = new RiverLines(sight.Field, new RiverCells(nothing, _ => -1, fine), recipe.Radius, RiverLines.UsualLeast)
+            .Lay(CubeSphere.NodeAt(sight.Places(random).First(), 6), 1, sight.Field.Large, showsSmall: true);
+        Assert.Contains(Enumerable.Range(0, SurfaceChunk.TileLength), k =>
+        {
+            var water = RiverWater.None;
+            small.Tell(k, 0, ref water);
+            return water.Width > 0;
+        });
     }
 
     // On the way down finer Nodes take over, whose samples find a river by themselves. On the first grid that is told of them instead, a river wide enough for its
