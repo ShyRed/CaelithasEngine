@@ -257,7 +257,7 @@ internal sealed class RiverLines
 
         var width = RiverShape.WidthOf(reach.DischargeAt(reach.End));
         var on = rivers.Joins(last) ? Nowhere : along;
-        if (desk.ArmsOf(others.Reach(node)) > 0 && GoOnAlongArm(desk, others, node, width, on))
+        if (others.Rivers.ArmsOf(node) > 0 && desk.ArmsOf(others.Reach(node)) > 0 && GoOnAlongArm(desk, others, node, width, on))
         {
             return;
         }
@@ -266,7 +266,7 @@ internal sealed class RiverLines
     }
 
     // The same where it ends at a side arm of that river, which is drawn by itself: to the other one it would cross the island.
-    private static bool GoOnAlongArm(Desk desk, RiverEnds ends, int node, double width, double along)
+    private bool GoOnAlongArm(Desk desk, RiverEnds ends, int node, double width, double along)
     {
         var (main, place) = (ends.Reach(node), desk.Last);
         var (least, which, at) = (Nearest(desk, main, place, out _), -1, 0);
@@ -305,11 +305,29 @@ internal sealed class RiverLines
         return least;
     }
 
-    private static void Follow(Desk desk, RiverEnds ends, int node, double t, double width, double along)
+    private void Follow(Desk desk, RiverEnds ends, int node, double t, double width, double along)
     {
-        var (rivers, left) = (ends.Rivers, GoesOn * desk.Grid);
-        while (left > 0 && rivers.DownOf(node) is >= 0 and var down && ends.HasWater(node))
+        for (var left = GoesOn * desk.Grid; left > 0;)
         {
+            var rivers = ends.Rivers;
+            var down = rivers.DownOf(node);
+            if (down < 0)
+            {
+                // At its mouth, which may lie on one of the body's large rivers.
+                if (!rivers.TryGetJoint(node, out var joint) || rivers.AboveOf(node) is not (>= 0 and var last))
+                {
+                    return;
+                }
+
+                (ends, node, t) = (_large.Ends, joint.Node, _large.Ends.Rivers.PlaceOfJoint(joint.Node, _grid.Direction(rivers.CellOf(last)), rivers.GoesOn(last) ? double.PositiveInfinity : rivers.DischargeOf(last)));
+                continue;
+            }
+
+            if (!ends.HasWater(node))
+            {
+                return;
+            }
+
             var reach = ends.Reach(node);
             var steps = desk.Places(reach, out _);
             for (var k = (int)(t / reach.End * steps) + 1; k <= steps && left > 0; k++)
@@ -321,7 +339,7 @@ internal sealed class RiverLines
         }
     }
 
-    private static void LayArm(Desk desk, RiverEnds ends, int node, int number)
+    private void LayArm(Desk desk, RiverEnds ends, int node, int number)
     {
         var (main, arm) = (ends.Reach(node), ends.Rivers.Arm(node, number));
         var of = main.Arms.Span[number];
