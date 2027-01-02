@@ -1182,6 +1182,11 @@ internal sealed unsafe partial class ViewPass : IDisposable
         {
             behind.Record(commands, slot, _sceneImage, target.Color->ImageView, target.Depth, _occlusionDepthView, offset, size);
         }
+        else
+        {
+            // The same between the shading and this pre-pass.
+            RecordPrepassToShading(commands);
+        }
 
         var terrain = _content.Terrain!;
         BeginPrepass(commands, target, offset, size, last: true);
@@ -1202,13 +1207,13 @@ internal sealed unsafe partial class ViewPass : IDisposable
         }
 
         terrain.UseClearWater(_cache, _clearWaterShader, _content.ClearWater);
-        if (_content.ClearWater == ClearWater.Off || !terrain.HasWater)
+        var water = terrain.ClearWaterInUse;
+        if (water != ClearWater.Off)
         {
-            return;
+            _behind ??= new SceneBehind(_gpu, _behindShader, _cache);
         }
 
-        _behind ??= new SceneBehind(_gpu, _behindShader, _cache);
-        _behind.Match(_content.ClearWater == ClearWater.Bent ? target : new int2(1, 1));
+        _behind?.Match(water == ClearWater.Bent ? target : new int2(1, 1));
     }
 
     private readonly CompiledShader _clearWaterShader;

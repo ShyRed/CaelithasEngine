@@ -35,7 +35,7 @@ Scattering is some 50 to 200 times back-scattering, so an image goes long before
 | Reach; sine of the eye's angle from none to all | 150 m; 0.12 to 0.30 | 1,500 m; 0.04 to 0.10 |
 | For | A GPU with little bandwidth | The rest |
 
-**The bend** follows the ray that the rippled surface refracts through the copied depth, in 8 steps, to the first thing it meets. Where that lies above the level or before the water, the pixel itself is taken, which is always behind it. Over the View's outer 6% the bend goes to nothing, as the ray may leave the picture.
+**The bend** follows the ray that the rippled surface refracts through the copied depth, in 8 steps, to the first thing it meets. Where that lies above the level or before the water, the pixel itself is taken, which is always behind it. Where the ray would leave the picture, mostly at its lower edge, it bends by less, down to not at all at the edge, over three times the way it would go: the bed is stretched there by half at most. Depth is read evenly between pixels, which is exact on a plane: by whole pixels the shore broke into dots.
 
 **Nothing behind** (depth 0: no bed drawn there) means the reckoned floor. So do rivers drawn by their line, which lie on dry ground.
 

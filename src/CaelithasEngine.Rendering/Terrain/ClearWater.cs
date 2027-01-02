@@ -22,6 +22,13 @@ public enum ClearWater
 // and a straight one meets a bed far from the one under the surface (Blended, which goes by that one's depth).
 internal readonly record struct ClearWaterRules(double Reach, float Flattest, float Steepest)
 {
+    // How near in metres a drowned Node's bed is drawn however deep it lies, 0 for never: blended, a straight ray through shallow liquid may go on to it, and nothing else would
+    // be there. Bent, the copy says so, and the reckoned floor stands in.
+    public double AllBedsWithin { get; init; }
+
+    // How far above the level an eye still meets it with its near plane, in metres: the liquid is cut open there, and all ground under it shows.
+    public double Cut { get; init; }
+
     // The share of the image at which it counts as gone.
     public const double Least = 0.02;
 
@@ -29,7 +36,7 @@ internal readonly record struct ClearWaterRules(double Reach, float Flattest, fl
 
     public static ClearWaterRules Of(ClearWater water) => water switch
     {
-        ClearWater.Blended => new(150, 0.12f, 0.30f),
+        ClearWater.Blended => new(150, 0.12f, 0.30f) { AllBedsWithin = 200 },
         ClearWater.Bent => new(1_500, 0.04f, 0.10f),
         _ => default,
     };

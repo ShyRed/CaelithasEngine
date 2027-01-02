@@ -64,6 +64,28 @@ internal sealed unsafe partial class TerrainDraw
     // Whether a View's liquid is one that is drawn late (DrawClearWater), not with the ground (DrawWater).
     public bool SeesInto(int view) => _seesInto[view];
 
+    // How one sees into liquid in any View, now that UseClearWater has looked at what this device and its samples per pixel allow: Off also while no terrain has liquid or no View is Photoreal.
+    public ClearWater ClearWaterInUse
+    {
+        get
+        {
+            if (_clearWater == ClearWater.Off || !AnyWet(_content.Terrains))
+            {
+                return ClearWater.Off;
+            }
+
+            foreach (var view in _content.Views)
+            {
+                if (view.ShadingPreset == ShadingPreset.Photoreal)
+                {
+                    return _clearWater;
+                }
+            }
+
+            return ClearWater.Off;
+        }
+    }
+
     // Each Frame, before Prepare: how one sees into liquid (RenderingSettings.ClearWater). The caller gives the shader compiled; the first wet terrain's pipelines wait for AddWater.
     public void UseClearWater(VkPipelineCache cache, CompiledShader shader, ClearWater water)
     {
@@ -323,7 +345,7 @@ internal sealed unsafe partial class TerrainDraw
                     _step);
                 if (node.SeesInto)
                 {
-                    record.Change = record.Change with { W = BitConverter.SingleToUInt32Bits((float)liquid.Kind.BackscatterShare) };
+                    record.Change = record.Change with { W = (uint)Math.Clamp(Math.Round(liquid.Kind.BackscatterShare * 65535), 1, 65535) };
                 }
             }
 

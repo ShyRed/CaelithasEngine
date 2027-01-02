@@ -5,6 +5,7 @@ using CaelithasEngine.Platform;
 using CaelithasEngine.Rendering.Swapchains;
 using CaelithasEngine.Rendering.Tests.Screenshots;
 using CaelithasEngine.Rendering.Terrain;
+using CaelithasEngine.Rendering.Timings;
 using CaelithasEngine.Rendering.Views;
 using CaelithasEngine.Universe;
 using CaelithasEngine.Universe.Surfaces;
@@ -28,6 +29,11 @@ public sealed class ClearWaterTests : IDisposable
     {
         Density = 1_830, Viscosity = 0.026, RefractiveIndex = 1.42, Absorption = new double3(7, 0.12, 9), Backscatter = new double3(0.002, 0.02, 0.002), BackscatterShare = 0.2, FreezingPoint = 283,
     };
+
+    // Where the plates on each step lie, in metres to the east: the last so far on that the eye looks at it through water as deep.
+    private static readonly double[] Columns = [-6, -2, 2, 10];
+
+    private const double High = 5;
 
     private readonly RecordingLoggerProvider _log = new();
 
@@ -63,10 +69,13 @@ public sealed class ClearWaterTests : IDisposable
         {
             foreach (var isWhite in (bool[])[true, false])
             {
-                plates.Add(Plate(renderer, root, ((column - 2) * 4) + 2, isWhite ? 1.5 : -1.5, 0.02 - depth, isWhite));
+                plates.Add(Plate(renderer, root, Columns[column], isWhite ? 1.5 : -1.5, 0.02 - depth, isWhite));
             }
         }
 
+        // And a pair high over the third step: bent, one sees how deep it lies itself.
+        plates.Add(Plate(renderer, root, Columns[2], High + 1.5, -depths[0], isWhite: true));
+        plates.Add(Plate(renderer, root, Columns[2], High - 1.5, -depths[0], isWhite: false));
         terrain.LiquidVisible = false;
         var dry = Shoot(host, terrain, folder, "dry", ClearWater.Off);
         terrain.LiquidVisible = true;
@@ -80,14 +89,20 @@ public sealed class ClearWaterTests : IDisposable
 
                 // Less what the ripples mirror, which is the same in both.
                 var now = Contrast(seen, column, depth, view.Camera) - Contrast(opaque, column, depth, view.Camera);
-                var left = Left(kind, depth - 0.02, depth);
+                var left = Left(kind, depth);
                 for (var channel = 0; channel < 3; channel++)
                 {
-                    var (drawn, reckoned) = (now[channel] / was[channel], depth < sight ? left[channel] : 0);
+                    // Deeper than one sees, the Node beside it may still be one that one sees into: no more than the formula leaves.
+                    var drawn = now[channel] / was[channel];
+                    var reckoned = depth < sight ? left[channel] : Math.Clamp(drawn, 0, left[channel]);
                     TestContext.Current.TestOutputHelper?.WriteLine($"{name} {water} {depth} m, channel {channel}: {drawn:F4} drawn, {reckoned:F4} reckoned");
                     Assert.True(Math.Abs(drawn - reckoned) < 0.012 + (0.06 * reckoned), $"{name}, {water}: at {depth} m channel {channel} keeps {drawn:F3} of the plates' contrast, not {reckoned:F3}.");
                 }
             }
+
+            var high = (Contrast(seen, 2, depths[0], view.Camera, High) - Contrast(opaque, 2, depths[0], view.Camera, High)).Y / Contrast(dry, 2, depths[0], view.Camera, High).Y;
+            var itsOwn = Left(kind, water == ClearWater.Bent ? depths[0] : depths[2]).Y;
+            Assert.True(Math.Abs(high - itsOwn) < 0.012 + (0.06 * itsOwn), $"{name}, {water}: {depths[0]} m deep over a bed at {depths[2]} m keeps {high:F3} of the plates' contrast, not {itsOwn:F3}.");
         }
 
         foreach (var plate in plates)
@@ -95,20 +110,24 @@ public sealed class ClearWaterTests : IDisposable
             renderer.RemoveMesh(plate);
         }
 
-        // A beach of one in ten, its edge across the picture, looked at from 5 m up.
-        terrain.Visible = false;
-        var beach = new BedSurface(Radius, Up, East, (_, north) => Math.Clamp(-0.1 * (north - 6), -9, 2), new HeightRange(-9, 2), kind);
-        var walker = new GroundCamera(beach, camera.Centre, Up, North) { EyeHeight = 5, Pitch = -0.6 };
-        view.Camera.Position = walker.Camera.Position;
-        view.Camera.Orientation = walker.Camera.Orientation;
-        terrain = renderer.AddTerrain(beach, camera.Centre, options);
-        var unseen = Shoot(host, terrain, folder, "beach", ClearWater.Off);
-        foreach (var water in (ClearWater[])[ClearWater.Blended, ClearWater.Bent])
+        // A beach of one in ten, its edge across the picture, looked at from 5 m up. And one that breaks off 1.5 m deep, where a straight look goes on to a bed too deep to see, which
+        // must be there all the same: blended, as a bent look meets the edge where it is, and the opaque liquid doesn't know of that.
+        foreach (var breaksOff in (bool[])[false, true])
         {
-            var beachSeen = Shoot(host, terrain, folder, "beach " + water, water);
-            var (mean, most, where) = Difference(unseen, beachSeen);
-            TestContext.Current.TestOutputHelper?.WriteLine($"{name} {water} beach: {mean:F2} of 255 off in the mean, {most} at most, at {where}");
-            Assert.True(mean < 1.5 && most <= 12, $"{name}, {water}: a bed of the reckoned colour looks {mean:F2} of 255 unlike the opaque liquid in the mean and {most} at most, at {where}.");
+            terrain.Visible = false;
+            var beach = new BedSurface(
+                Radius, Up, East, (_, north) => north < 21 || !breaksOff ? Math.Clamp(-0.1 * (north - 6), -9, 2) : Math.Max(-1.5 - (2 * (north - 21)), -9), new HeightRange(-9, 2), kind);
+            var walker = new GroundCamera(beach, camera.Centre, Up, North) { EyeHeight = 5, Pitch = -0.6 };
+            view.Camera.Position = walker.Camera.Position;
+            view.Camera.Orientation = walker.Camera.Orientation;
+            terrain = renderer.AddTerrain(beach, camera.Centre, options);
+            var reckoned = Shoot(host, terrain, folder, "beach " + breaksOff, ClearWater.Off);
+            foreach (var water in breaksOff ? (ClearWater[])[ClearWater.Blended] : [ClearWater.Blended, ClearWater.Bent])
+            {
+                var (mean, most, where) = Difference(reckoned, Shoot(host, terrain, folder, $"beach {breaksOff} {water}", water));
+                TestContext.Current.TestOutputHelper?.WriteLine($"{name} {water} beach, breaks off {breaksOff}: {mean:F2} of 255 off in the mean, {most} at most, at {where}");
+                Assert.True(mean < 1.5 && most <= (breaksOff ? 20 : 12), $"{name}, {water}: a bed of the reckoned colour, {(breaksOff ? "breaking off" : "even")}, looks {mean:F2} of 255 unlike the opaque liquid in the mean and {most} at most, at {where}.");
+            }
         }
 
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
@@ -158,7 +177,10 @@ public sealed class ClearWaterTests : IDisposable
             {
                 for (var x = alone.Width / 2; x < alone.Width; x++)
                 {
-                    most = Math.Max(most, Math.Abs(alone.Sample(x, y, 1) - both.Sample(x, y, 1)));
+                    for (var channel = 0; channel < 3; channel++)
+                    {
+                        most = Math.Max(most, Math.Abs(alone.Sample(x, y, channel) - both.Sample(x, y, channel)));
+                    }
                 }
             }
 
@@ -169,18 +191,35 @@ public sealed class ClearWaterTests : IDisposable
         }
 
         Assert.True(renderer.ViewPass.Behind.Copies > 0);
+
+        // A steady Frame of it allocates nothing and its time can be read, as can every other part's. Whatever else changes meanwhile, it comes back as it was.
+        var before = Shoot(host, terrain, folder, "before", ClearWater.Bent);
+        renderer.Timings.MeasureViewParts = true;
+        Allocations.AssertNone(host.Client.RunFrame, runs: 10);
+        Assert.All(Enum.GetValues<ViewPart>(), part => Assert.True(renderer.Timings.LastViewPartMilliseconds(part) >= 0));
+        Assert.True(!renderer.Timings.IsSupported || renderer.Timings.LastViewPartMilliseconds(ViewPart.ClearWater) > 0);
+        var settings = renderer.Settings;
+        foreach (var other in (RenderingSettings[])[settings with { Msaa = Msaa.X4 }, settings with { TemporalAa = true, RenderScale = 0.5f }, settings with { ClearWater = ClearWater.Blended }])
+        {
+            renderer.Settings = other;
+            host.Client.RunFrame();
+            host.Client.RunFrame();
+        }
+
+        renderer.Settings = settings;
+        Assert.Equal(before.Samples, Shoot(host, terrain, folder, "after", ClearWater.Bent).Samples);
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
-    // What the liquid leaves of a difference in light under it, seen from straight above: water.slang's clearWater. hit: how deep what is seen lies; bed: the bed.
-    private static double3 Left(LiquidKind kind, double hit, double bed)
+    // What the liquid leaves of a difference in light under it, seen from straight above: water.slang's clearWater. hit: how deep what is seen lies.
+    private static double3 Left(LiquidKind kind, double hit)
     {
         var mirrored = Math.Pow((kind.RefractiveIndex - 1) / (kind.RefractiveIndex + 1), 2);
         double3 left = default;
         for (var channel = 0; channel < 3; channel++)
         {
             var (a, b) = (kind.Absorption[channel], kind.Backscatter[channel]);
-            var floor = double.Lerp(Seabed[channel], Sand[channel], Smooth((30 - bed) / 30));
+            var floor = double.Lerp(Seabed[channel], Sand[channel], Smooth((30 - hit) / 30));
             var deep = 0.33 * b / (a + b);
             var whole = deep + ((floor - deep) * Math.Exp(-(a + b) * 2.18 * hit));
             left[channel] = 0.51 / (1 - (0.48 * whole)) * (1 - mirrored) * Math.Exp(-(((a + b) * 1.18) + a + (b / kind.BackscatterShare)) * hit);
@@ -196,15 +235,15 @@ public sealed class ClearWaterTests : IDisposable
     private static double Smooth(double x) => x * x * (3 - (2 * x));
 
     // How much more light the white plate of a step sends than the black one, around the middle of each.
-    private static double3 Contrast(PngImage image, int column, double depth, Camera camera)
+    private static double3 Contrast(PngImage image, int column, double depth, Camera camera, double north = 0)
     {
         // From 14 m over the level, without the bend, which moves them by less than they are wide.
         var metre = image.Height / (2 * Math.Tan(camera.VerticalFieldOfView / 2) * (14 + depth));
-        var x = (image.Width / 2.0) + ((((column - 2) * 4) + 2) * metre);
+        var x = (image.Width / 2.0) + (Columns[column] * metre);
         double3 sum = default;
         foreach (var sign in (int[])[1, -1])
         {
-            var y = (image.Height / 2.0) - (sign * 1.5 * metre);
+            var y = (image.Height / 2.0) - ((north + (sign * 1.5)) * metre);
             for (var j = -2; j <= 2; j++)
             {
                 for (var i = -2; i <= 2; i++)

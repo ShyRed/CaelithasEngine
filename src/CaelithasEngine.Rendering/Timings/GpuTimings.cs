@@ -70,7 +70,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     private const int Slots = Swapchains.Swapchain.FramesInFlight;
 
     // The first View's steps' timestamps (Views.ViewStep), after the passes' in each pool.
-    private const int Steps = 19;
+    private const int Steps = (int)Views.ViewStep.End + 1;
 
     // The clouds pass's steps' timestamps (CloudStep), after the View's.
     private const int CloudSteps = 8;
@@ -127,7 +127,7 @@ public sealed unsafe class GpuTimings : IDisposable, Views.IViewPassMarks
     public double LastPassMilliseconds(int index) => _last[index];
 
     /// <summary>
-    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): nineteen more
+    /// Whether the Views pass also measures the first View's parts (<see cref="LastViewPartMilliseconds"/>): twenty more
     /// timestamps a Frame, between its draws, three of them between shading draws. False by default.
     /// </summary>
     public bool MeasureViewParts { get; set; }

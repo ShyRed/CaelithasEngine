@@ -292,9 +292,6 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
     // How far above a level the eye must be, in metres, before the ground under it is left out.
     private const double ClearOfLevel = 1;
 
-    // The same where one sees into the liquid, which then hides no ground: only Nodes this near, in metres, of an eye this far above the level can meet the near plane's cut.
-    private const double CutByNearPlane = 0.3;
-
     // Whether liquid is drawn (TerrainInstance.LiquidVisible): then the ground wholly under it is not.
     public bool LiquidVisible { get; set; } = true;
 
@@ -717,6 +714,18 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
             ? _surface.SampleLiquid(eye.Position * (1 / (altitude + _surface.Radius))).Level
             : double.NegativeInfinity;
         _casterCount = 0;
+        if (clear.IsOn && altitude >= level)
+        {
+            foreach (var node in selected)
+            {
+                if (_resident.TryGetValue(node.Node, out var slot) && SeesInto(slot, eye, clear))
+                {
+                    SeesIntoAny = true;
+                    break;
+                }
+            }
+        }
+
         foreach (var node in selected)
         {
             if (!_resident.TryGetValue(node.Node, out var slot))
@@ -736,16 +745,14 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
                 // Skirts would hang there as walls.
                 ref readonly var water = ref _slotLiquid[slot];
                 ground = !(water.Drowned && altitude > level + ClearOfLevel);
-                liquid = altitude >= level && InSight(eye, water.Bounds)
-                    && !eye.PastHorizon(water.Bounds.Centre, water.Bounds.Radius, _opaque - water.Sag, _surface.Radius + water.Highest);
-                if (clear.IsOn)
+                liquid = altitude >= level && Shows(water, eye);
+                if (SeesIntoAny)
                 {
                     // Nothing hides the floor then, so it is left out wherever it can't be seen. What is drawn of it for that alone casts no shadow.
-                    ground = !(water.Drowned && altitude > level && !(altitude <= level + CutByNearPlane && bounds.DistanceTo(eye.Position) <= CutByNearPlane));
+                    ground = !(water.Drowned && altitude > level + clear.Cut);
                     casts = ground;
-                    seesInto = liquid && water.Shallowest < water.Sight && water.Bounds.DistanceTo(eye.Position) < clear.Reach;
-                    ground |= seesInto;
-                    SeesIntoAny |= seesInto;
+                    seesInto = liquid && SeesInto(slot, eye, clear);
+                    ground |= seesInto || bounds.DistanceTo(eye.Position) < clear.AllBedsWithin;
                 }
             }
 
@@ -775,6 +782,22 @@ internal sealed class TerrainStreamer : IDetailGate, ISurfaceChunkSink, IDisposa
         // Requested now, so they build while the rest of the Frame records, as the roots must for the first view.
         RequestCandidates();
         return _drawn.AsSpan(0, count);
+    }
+
+    // Whether a slot's liquid is in view.
+    private bool Shows(in SlotLiquid water, in TerrainEye eye) =>
+        InSight(eye, water.Bounds) && !eye.PastHorizon(water.Bounds.Centre, water.Bounds.Radius, _opaque - water.Sag, _surface.Radius + water.Highest);
+
+    // Whether one may see into it from above its level: it is in view, near, and somewhere no deeper than its kind lets one see.
+    private bool SeesInto(int slot, in TerrainEye eye, in ClearWaterRules clear)
+    {
+        if (!LiquidVisible || _slotLiquid.Length == 0 || _slotLiquid[slot].Kind is null)
+        {
+            return false;
+        }
+
+        ref readonly var water = ref _slotLiquid[slot];
+        return water.Shallowest < water.Sight && water.Bounds.DistanceTo(eye.Position) < clear.Reach && Shows(water, eye);
     }
 
     private TerrainNode Drawn(in SelectedNode node, int slot, in NodeBounds bounds) => new(node, slot, bounds)

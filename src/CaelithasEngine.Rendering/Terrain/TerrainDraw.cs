@@ -870,7 +870,9 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             size.Y);
 
         var streamer = terrain.Streamer;
-        var drawn = streamer.Select(eye, view.ShadingPreset == ShadingPreset.Photoreal && _clearWater != ClearWater.Off ? ClearWaterRules.Of(_clearWater) : default);
+        // The corners of a near plane lie less than twice as far from the eye as its middle, in all but the widest views.
+        var clear = view.ShadingPreset == ShadingPreset.Photoreal ? ClearWaterRules.Of(_clearWater) with { Cut = 2 * view.Camera.Near } : default;
+        var drawn = streamer.Select(eye, clear);
         _seesInto[batch / _terrains] |= streamer.SeesIntoAny;
         if (_records.Length < _recordCount + drawn.Length)
         {
