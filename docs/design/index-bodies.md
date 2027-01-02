@@ -9,7 +9,8 @@ How the ground, water and climate of a planet or moon are made from a Recipe, an
 | [coarse-ground.md](coarse-ground.md) | The ground of a generated body before its fine ground: map plus noise by steepness, for looking only, limits |
 | [planet-plates.md](planet-plates.md) | Plates: continents, ocean basins and belts from one break-up in closed form, its two stages and layers, the sea level, limits |
 | [planet-drainage.md](planet-drainage.md) | Where water goes on a body: outlets, the flood over basins, lakes, the factors against the grid's eight directions, the erosion of the whole body and of a region |
-| [lakes.md](lakes.md) | How full a body's lakes are: the balance of what comes and what the air takes, dry basins and their beds; shores, salt flats and ice (designed) |
+| [lakes.md](lakes.md) | How full a body's lakes are: the balance of what comes and what the air takes, dry basins and their beds; shores and salt flats |
+| [walkable-ice.md](walkable-ice.md) | Ice on sea, lakes and rivers that is ground to stand on: where, how thick, what it carries, how its edge goes down into the water |
 | [river-banks.md](river-banks.md) | How a river swells and narrows, why it is shallow where it is wide, which rivers split around islands, and what a game sets (`Rivers`) |
 | [river-network.md](river-network.md) | Rivers as curves: water, width, depth, level and bends, the smallest river; `RiverField` (designed) |
 | [The water of a body's rivers](river-water.md) | Why no river goes on with less water than came: where small rivers join large ones, inside a region and from one to the next, with what is left and how it is counted |

@@ -115,18 +115,25 @@ internal sealed class HorseRide
 }
 
 // --ride 80:12,60:30:3.3,45:50:4.5: a horse stands at the first place, a bearing in degrees from north over east and metres from the start, and waits. --ride go: it goes on to the others, each with how fast it goes
-// there, in m/s; with the traveller on it as well. --ride over: the same, and waits until it has been everywhere. --ride tower, alone or in place of the first one: from where it stands as one plays. Needs --on-foot before it, as the player's Physics Scene is what it goes in.
+// there, in m/s; with the traveller on it as well. --ride over: the same, and waits until it has been everywhere. --ride tower, alone or in place of the first one: from where it stands as one plays. --ride beside: it stands at the player's right, on any world, for --use saddle. Needs --on-foot before it, as the player's Physics Scene is what it goes in.
 internal sealed class RideStep : IScriptedStep
 {
     private const string Example = "--ride 80:12,60:30:3.3,45:50:4.5";
     private readonly DawnScene _scene;
     private readonly RidePlace[]? _places;
     private readonly bool _waits;
+    private readonly bool _isBeside;
     private bool _hasBegun;
 
     public RideStep(DawnScene scene, string value)
     {
         _scene = scene;
+        if (value == "beside")
+        {
+            _isBeside = true;
+            return;
+        }
+
         if (value is "go" or "over" or "tower")
         {
             (_places, _waits) = (value == "tower" ? [RidePlace.Tower] : null, value == "over");
@@ -153,7 +160,7 @@ internal sealed class RideStep : IScriptedStep
 
             if (!isRead || numbers[1] is < 0 or > 300 || numbers[2] is <= 0 or > 10)
             {
-                throw new ArgumentException($"--ride needs two places or more, each a bearing in degrees, metres from the start up to 300 and, if wanted, m/s up to 10, such as {Example}, or tower, go or over, not '{value}'.", nameof(value));
+                throw new ArgumentException($"--ride needs two places or more, each a bearing in degrees, metres from the start up to 300 and, if wanted, m/s up to 10, such as {Example}, or tower, beside, go or over, not '{value}'.", nameof(value));
             }
 
             var (sin, cos) = Math.SinCos(numbers[0] * Math.PI / 180);
@@ -166,6 +173,12 @@ internal sealed class RideStep : IScriptedStep
         if (_scene is { IsActive: false, IsStarting: true })
         {
             return StepStatus.Waiting;
+        }
+
+        if (_isBeside)
+        {
+            return !_scene.IsOnFoot ? StepStatus.Failed("--ride beside needs the player on their feet: --on-foot before it.")
+                : _scene.SaddleBeside() switch { { IsReady: true } => StepStatus.Done, { IsMade: true } => StepStatus.Running, _ => StepStatus.Waiting };
         }
 
         if (!_scene.IsOnFoot || !_scene.IsAtHome)

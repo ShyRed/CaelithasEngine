@@ -74,6 +74,9 @@ public sealed class BodyGround : IExactGround
 
     // What covers the ground; null for nothing.
     private PlaceClasses? _classes;
+
+    // The ice on its water; null for none.
+    private IceField? _ice;
     private long _call;
     private bool _stopped;
 
@@ -830,6 +833,7 @@ public sealed class BodyGround : IExactGround
         private BodyGround _ground = ground;
         private MapShape? _shape;
         private MapGround? _coarse;
+        private IceField? _ice;
         private double[] _errors = [];
         private bool _isDone;
         private PlaceClasses? _classes;
@@ -848,7 +852,7 @@ public sealed class BodyGround : IExactGround
                 BodyRegions.LogNoClasses(_ground._regions.Logger, _noClasses);
             }
 
-            (_ground._errors, _ground._coarseGround, _ground.Shape, _ground._hasRivers, _ground._classes) = (_errors, _coarse, _shape, _isDone, _classes);
+            (_ground._errors, _ground._coarseGround, _ground.Shape, _ground._hasRivers, _ground._classes, _ground._ice) = (_errors, _coarse, _shape, _isDone, _classes, _ice);
             _ground._drawn = _ground._kept.Length > 0
                 ? new DrawnGround(_ground.Cut, _coarse!, _errors, _ground._sea, _ground.Recipe.Radius) { HasItsRivers = _isDone, Classes = _classes }
                 : null;
@@ -860,7 +864,7 @@ public sealed class BodyGround : IExactGround
         protected override void Work()
         {
             _shape = new MapShape(_ground.Recipe, _ground.Coarse);
-            _coarse = new MapGround(_shape);
+            _coarse = new MapGround(_shape, ice: _ice = IceField.Of(_ground.Recipe, _ground.Coarse, _ground._sea));
             _isDone = RiverField.ShareOf(_ground.Recipe, _ground.Coarse) == 0 && _shape.Young == 0;
             _errors = _ground.ErrorsOf(_shape);
             _classes = PlaceClasses.Of(_ground.Recipe, _ground.Coarse, _shape.Steep, out _noClasses);
@@ -980,7 +984,7 @@ public sealed class BodyGround : IExactGround
             if (isDone && Interlocked.Exchange(ref _ground._isMade, 1) == 0)
             {
                 var field = new RiverField(_ground.Recipe.Seed, _ground.Recipe.Radius, _ground.Cut.FineSize, waters, share, waters?.Lakes, BodyNature.Of(_ground.Recipe).OceanShare is not 0);
-                _coarse = new MapGround(_ground.Shape!, field, _ground.ErrorsOf(_ground.Shape!, MapGround.SmoothOctaves), _ground._regions.LeastFarRiver);
+                _coarse = new MapGround(_ground.Shape!, field, _ground.ErrorsOf(_ground.Shape!, MapGround.SmoothOctaves), _ground._ice, _ground._regions.LeastFarRiver);
                 _errors = _coarse.LevelErrors(_ground.Shape!.Strongest);
                 _small = waters is null || !SmallRivers.AreOn(_ground.Recipe, _ground.Coarse.Grid.Count) ? null : new SmallRivers(_ground.Cut, _ground.Shape!, waters, _ground.Recipe);
             }

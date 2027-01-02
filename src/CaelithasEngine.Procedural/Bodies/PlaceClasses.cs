@@ -127,6 +127,12 @@ internal sealed class PlaceClasses
     private readonly bool _asksForCones;
     private readonly bool _asksForBeds;
 
+    // Whether its water may be under ice, which only the liquid itself says.
+    private readonly bool _hasIce;
+
+    // The row that is for it; below 0 without one.
+    private readonly int _iceRow = -1;
+
     private PlaceClasses(in BodyRecipe recipe, BodyMap map, SteepGround? steep)
     {
         var nature = BodyNature.Of(recipe);
@@ -148,6 +154,12 @@ internal sealed class PlaceClasses
         _highestOverWater = _table.Any(row => row.OverWater is not (null, null)) ? _table.Max(row => Math.Max(row.OverWater.From ?? 0, row.OverWater.To ?? 0)) : double.NegativeInfinity;
         _fading = Enumerable.Range(0, _table.Count).Where(row => _table[row].Fades).Aggregate(0UL, (bits, row) => bits | (1UL << row));
         _edges = [.. _table.SelectMany(row => (double?[])[row.Slope.From, row.Slope.To]).OfType<double>().Distinct().Order()];
+        _hasIce = recipe.Ice.Growth > 0;
+        for (var row = 0; row < _table.Count && _hasIce && _iceRow < 0; row++)
+        {
+            _iceRow = _table[row].Liquid == SurfaceLiquid.Ice ? row : -1;
+        }
+
         _asksForBeds = _table.Any(row => row.LakeBed is not (null, null));
 
         // A bed is known by its liquid's level, which on its floor lies under the ground by half a metre and what that is uneven. So levels are also read where
@@ -224,9 +236,9 @@ internal sealed class PlaceClasses
             ClimateAt(direction),
             height,
             LiquidAt(sea, direction, height, liquid),
-            level > sea.Level ? height - level : double.NaN,
+            level > sea.Level && liquid.Ice == 0 ? height - level : double.NaN,
             double.IsFinite(sea.Level) ? height - sea.Level : double.NaN,
-            ConeAt(direction)) { FromWater = level > sea.Level ? FromWaterOf(liquid) : double.NaN, LakeBed = BedOf(liquid) };
+            ConeAt(direction)) { FromWater = level > sea.Level && liquid.Ice == 0 ? FromWaterOf(liquid) : double.NaN, LakeBed = BedOf(liquid) };
         var any = new Rows(new SurfaceRows(_allRows, 0), _allRules);
         var noise = 0.0;
         if (_ragged is not null && IsNearABorder(spot, slope, any))
@@ -324,7 +336,8 @@ internal sealed class PlaceClasses
                 // Ground more level than any row asks about is as good as level.
                 var cosine = double3.Dot(normal, up);
                 slopes[k] = cosine >= level ? 0 : cosine > 0 ? DetMath.Asin(Math.Sqrt(Math.Max(0, 1 - (cosine * cosine)))) * (180 / Math.PI) : 90;
-                var water = levels.IsEmpty ? double.NegativeInfinity : levels[at].Level;
+                // Ice has no banks: it is no river any more.
+                var water = levels.IsEmpty || levels[at].Ice > 0 ? double.NegativeInfinity : levels[at].Level;
                 var rise = spacing * Math.Sqrt(Math.Max(0, 1 - (cosine * cosine))) / Math.Max(cosine, 0.1);
                 isDry &= !(water > sea.Level);
 
@@ -437,12 +450,63 @@ internal sealed class PlaceClasses
             }
         }
 
+        if (_iceRow >= 0 && !levels.IsEmpty)
+        {
+            DrawIcyShores(heights, levels, classes);
+        }
+
         near?.Release();
         for (var k = 0; k < _hollows.Length; k++)
         {
             if (_hollows[k] is { } hollow)
             {
                 AroundOf(hollow.Reach).Release();
+            }
+        }
+    }
+
+    // By a shore each point is of ice or of land, and the line between them ran in steps along the grid. But it is known where between two points the water's depth is 0: there the two are to be
+    // alike. So the one that is nearer to it, by less than half the way, is of the other too. Each keeps its own class as the first.
+    [HotPath]
+    private void DrawIcyShores(ReadOnlySpan<float> heights, ReadOnlySpan<LiquidSample> levels, Span<ushort> classes)
+    {
+        for (var j = 0; j < SurfaceChunk.Samples; j++)
+        {
+            for (var i = 0; i < SurfaceChunk.Samples; i++)
+            {
+                var at = SurfaceChunk.IndexOf(i, j);
+                var isIce = levels[at].Ice > 0;
+                var (most, other) = (0.0, SurfaceChunk.NoClass);
+                for (var side = 0; side < 4; side++)
+                {
+                    var (x, y) = side switch { 0 => (-1, 0), 1 => (1, 0), 2 => (0, -1), _ => (0, 1) };
+                    var beside = SurfaceChunk.IndexOf(i + x, j + y);
+
+                    // What covers the land past the Node's edge isn't known here.
+                    if (levels[beside].Ice > 0 == isIce || (isIce && (i + x is < 0 or > SurfaceChunk.Quads || j + y is < 0 or > SurfaceChunk.Quads)))
+                    {
+                        continue;
+                    }
+
+                    var (ice, land) = isIce ? (at, beside) : (beside, at);
+                    var level = levels[ice].Level;
+                    var (depth, rise) = (IceField.DepthBelow(heights[ice] - level), heights[land] - level);
+                    if (depth < 0 || rise < 0 || !(depth + rise > 0))
+                    {
+                        // Open water beside it, whose own line is drawn.
+                        continue;
+                    }
+
+                    var way = (isIce ? depth : rise) / (depth + rise);
+                    var share = way < 0.5 ? (0.5 - way) / (1 - way) : 0;
+                    (most, other) = share > most ? (share, isIce ? SurfaceChunk.UnpackClasses(classes[beside]).First : _iceRow) : (most, other);
+                }
+
+                var own = SurfaceChunk.UnpackClasses(classes[at]).First;
+                if (most > 0 && other != own)
+                {
+                    classes[at] = SurfaceChunk.PackClasses(own, other, most);
+                }
             }
         }
     }
@@ -760,7 +824,8 @@ internal sealed class PlaceClasses
 
     // Only where water stands at the lake's level. A river's at its last cell counts too, whether or not the lake has water.
     private SurfaceLiquid LiquidAt(in LiquidSample sea, double3 direction, double height, in LiquidSample liquid) =>
-        liquid.IsLake && liquid.Level > height ? SurfaceLiquid.Lake
+        liquid.Ice > 0 ? SurfaceLiquid.Ice
+        : liquid.IsLake && liquid.Level > height ? SurfaceLiquid.Lake
         : liquid.LakeBed is null && liquid.Level is var water && water > height && _lake[_grid.CellAt(direction)] is >= 0 and var lake && water > _levels[lake] - 0.5 && !(_levels[lake] < sea.Level) ? SurfaceLiquid.Lake
         : sea.DepthAt(height) > 0 && !IsDryUnder(sea, height, liquid) ? SurfaceLiquid.Sea
         : SurfaceLiquid.None;
@@ -1011,7 +1076,7 @@ internal sealed class PlaceClasses
     private ReadOnlySpan<LiquidSample> LevelsOf(ISurface ground, in LiquidSample sea, SurfaceChunk chunk)
     {
         var (lowest, highest) = ground.LiquidBounds(chunk.Node);
-        if (!(lowest < sea.Level || (highest > sea.Level && highest + _highestOverWater > ground.Bounds(chunk.Node).Min)))
+        if (!(_hasIce || lowest < sea.Level || (highest > sea.Level && highest + _highestOverWater > ground.Bounds(chunk.Node).Min)))
         {
             return [];
         }

@@ -125,7 +125,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     // walker: where the player is. ground: exact, for the feet. feet: where their body stands or flies, and on what. velocity: how they move, in m/s, with a leap or a fall in it. isInAir: whether nothing carries them.
     // seat: where they sit down, ride, or walk to do so; null for nowhere. isSeen: false while one looks from their own eyes.
     [HotPath]
-    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true)
+    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true, bool glides = false)
     {
         Make();
         if (_moves is not { } moves)
@@ -155,7 +155,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
-        moves.Frame(ground, new CreatureMotion(up, _heading, double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0), stands, double3.Dot(velocity, up), isInAir, seconds);
+        moves.Frame(ground, new CreatureMotion(up, _heading, glides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = glides ? along : default }, stands, double3.Dot(velocity, up), isInAir, seconds);
         if (seat is { IsBusy: true })
         {
             var (often, pose) = (seat.AtEase, moves.Pose);

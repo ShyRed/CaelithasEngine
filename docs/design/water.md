@@ -16,7 +16,7 @@ Water comes from the body's `ISurface` liquid layer (sea level and water bodies,
 | Tides | Equilibrium tide from Rails plus a per-coast amplification; off by default | Cheap and deterministic; most games do not want them |
 | Liquid Kind | `LiquidKind` carries density, viscosity, refractive index, absorption, back-scatter and freezing point from the start; only `LiquidKind.Water` is built in v1. A game sets its own values | Alien presets later need no new seam |
 | Rivers | From the River Network through `RiverField`, with a sloped level profile, not one level | Rivers fall downstream; a flat level floods the banks ([planet-bake.md](planet-bake.md)) |
-| Ice | Lake ice is walkable in v1; sea ice is visual | Walking needs collision, sea ice would need drift |
+| Ice | Where it lasts all year it is ground ([walkable-ice.md](walkable-ice.md)) and doesn't drift | Everybody asks the ground already |
 
 Research: [planet-water-bodies.md](../research/planet-water-bodies.md), [erosion-and-hydrology.md](../research/erosion-and-hydrology.md), [sea-drawing.md](../research/sea-drawing.md).
 
@@ -72,7 +72,7 @@ Water shows where a drawn triangle lies under its level. A river much narrower t
 - **Ocean and lakes**: an FFT spectrum ocean near the camera or Gerstner sums on weaker GPUs, cascaded and blended to a flat plane with distance (Visual Output). Its spectrum takes wind, fetch and storm age from Weather. Buoyancy and swimming read the Gameplay sum of about 32 Gerstner-style components, which the same wind and swell drive; the two agree in amplitude and period, not in detail ([gameplay.md](gameplay.md)).
 - **Look**: Fresnel, planar reflection for small lakes, screen-space reflection plus the sky probe elsewhere, refraction from a copy of the opaque colour and depth, depth-based absorption and foam at the shoreline and on wave crests.
 - **Rivers**: `RiverField` gives each point its discharge, width, flow direction and water level on a monotone profile, so `SampleLiquid`, collision and buoyancy agree. Flow maps baked per Surface Chunk scroll normals and foam along the flow (Visual Output). Waterfalls sit at flagged hard-rock steps.
-- **Lakes and endorheic basins**: their levels, liquid and ground are built, for a body that asks for them ([lakes.md](lakes.md)). Drawing has nothing of its own for them yet: no ice, no waves by their size.
+- **Lakes and endorheic basins**: their levels, liquid and ground are built, for a body that asks for them ([lakes.md](lakes.md)). Drawing has nothing of its own for them yet: no waves by their size.
 - **Liquid Kind fields**: the liquid seam returns the kind with the level, so density, viscosity and absorption reach buoyancy, drag and the look.
 - **Underwater**: volume fog and caustics below the surface; audio switches to its underwater snapshot.
 

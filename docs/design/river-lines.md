@@ -16,6 +16,7 @@ Where a Node's points lie too far apart to find a river's bed, its water is draw
 | **What a sample says follows from its place, the grid and the rivers alone,** in whatever order they are laid | Nodes beside each other agree on their edge to the bit, or lines would break there |
 | **A sample goes by no river where it would only show a false line:** where one beside it goes by another river on its other side, and its own river's line doesn't reach it | The distance passes zero between the two, and short spurs stood out beside joints. Not on a Node's edge, as each Node knows only its own side there. A small river that goes on as a large one counts as that one, or the line broke where the one becomes the other |
 | **A sample that happens to lie in the bed of a river drawn as a line is dry** | It would show a pond as wide as the grid |
+| **Under lasting [ice](walkable-ice.md) a river has no line,** nor beside it (`IceField.Hide`), by the Climate at the sample's own height | Near by it has none there either, and a blue line lay on frozen land and sea. So far apart no sample knows the river's own level: where a hill stands between, the line ends a little earlier than the open water does |
 | **Visual Output.** Heights, `SampleLiquid` and who swims or floats where don't read it. No Generator's output holds it, so no Version or Look Revision moves | A Surface Chunk is built when it is needed and never kept in the Asset Cache |
 
 ## How much it was

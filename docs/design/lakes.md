@@ -1,6 +1,6 @@
 # Lakes, dry basins and salt flats
 
-Status: the balance (W5g, first part) and water and shores of the lakes every region holds (second part) built, for bodies that ask for them; a region's small lakes (third part) and the flat beds of dry basins built too; steep shores and drawn ice designed ([plan](../plans/worlds-slices-later.md#rivers-and-lakes)) · Package: `CaelithasEngine.Procedural` (`Lakes`, `LakeStage`, `LakeBalance`, `LakeReach`, `DryBasins`, `LakeField`, `Lake`), `CaelithasEngine.Universe` (`LiquidSample.IsLake`, `FrozenShare`, `LakeBed`, `SurfaceClass.LakeBed`) · Extends [planet-drainage.md](planet-drainage.md)
+Status: the balance (W5g, first part) and water and shores of the lakes every region holds (second part) built, for bodies that ask for them; a region's small lakes (third part) and the flat beds of dry basins built too; steep shores and ice of a season designed ([plan](../plans/worlds-slices-later.md#rivers-and-lakes)) · Package: `CaelithasEngine.Procedural` (`Lakes`, `LakeStage`, `LakeBalance`, `LakeReach`, `DryBasins`, `LakeField`, `Lake`), `CaelithasEngine.Universe` (`LiquidSample.IsLake`, `FrozenShare`, `LakeBed`, `SurfaceClass.LakeBed`) · Extends [planet-drainage.md](planet-drainage.md)
 
 Standing water on a generated body: how much each hollow holds, and how the ground lies around it. All of it is Gameplay Output.
 
@@ -54,7 +54,7 @@ The map says where a lake is, about how high, and what comes to it. Where [a bod
 | **Two lakes never touch:** a cell of 10 km of a dry basin's bed beside another lake holds no water (`HeldWaters.MayBeWet`) | A bed reaches up to full lakes and to the divide. Water at 66 m lay beside water at 132 m, with a wall between |
 | **What stands on the ground stands on a lake's ground:** a steep volcano rises out of the water with all of its shape | No rule for its foot, and `Bounds` add up |
 | **A lake's level counts for all liquid there,** also below the sea's | `LiquidSample.IsLake` says so; the class `lake` goes by it |
-| **`LiquidSample.FrozenShare`:** for how much of the year its air is below 0 °C | The mark for ice; W6c draws it. It says nothing of today, as a Surface knows no season |
+| **`LiquidSample.FrozenShare`:** for how much of the year its air is below 0 °C | It says nothing of today, as a Surface knows no season. Ice that lasts all year is ground, for a body that asks for it ([walkable-ice.md](walkable-ice.md)) |
 
 **`Bounds`** are the old ones joined with what lakes may do: 80 m over the highest level near, 80 m under the lowest, by the body's size. **The stated error** grows at Nodes with a lake alone (`NodeError`), by how far their ground lies off its level.
 

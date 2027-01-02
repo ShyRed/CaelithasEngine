@@ -47,9 +47,11 @@ internal sealed class MapGround : IHeightField
     /// <param name="rivers">The body's rivers and hills; null for noise alone.</param>
     /// <param name="smoothErrors">With rivers the Level Errors of the smooth ground they take: the map, the noise's first
     /// <see cref="SmoothOctaves"/> octaves and all changes.</param>
+    /// <param name="ice">The ice on its water that is ground; null for none. Ground that isn't for a Surface, such as what the Bake lays rivers on, has none.</param>
     /// <param name="leastFar">As <see cref="BodyList.LeastFarRiver"/>.</param>
-    public MapGround(MapShape shape, RiverField? rivers = null, double[]? smoothErrors = null, double leastFar = RiverLines.UsualLeast)
+    public MapGround(MapShape shape, RiverField? rivers = null, double[]? smoothErrors = null, IceField? ice = null, double leastFar = RiverLines.UsualLeast)
     {
+        Ice = ice;
         Lines = rivers?.Large is { } large ? new RiverLines(rivers, large, shape.Radius, leastFar) : null;
         _smoothErrors = smoothErrors ?? [];
         Rivers = rivers;
@@ -65,6 +67,10 @@ internal sealed class MapGround : IHeightField
 
     /// <summary>What rivers make of the ground; null for noise alone.</summary>
     public RiverField? Rivers { get; }
+
+    /// <summary>The ice that <see cref="Height(double3, double, RiverCells?, LakeField?, bool, double, out RiverWater)"/> counts in. Without rivers a Surface lays it
+    /// over its changes itself (<see cref="IceField.Over(IHeightField)"/>).</summary>
+    public IceField? Ice { get; }
 
     /// <summary>What far Nodes are told of their rivers; null on a body without any.</summary>
     public RiverLines? Lines { get; }
@@ -96,6 +102,12 @@ internal sealed class MapGround : IHeightField
     [HotPath]
     public double Height(double3 direction, double change, RiverCells? small, LakeField? lakes, bool isSparse, double grid, out RiverWater water)
     {
+        var height = WithoutIce(direction, change, small, lakes, isSparse, grid, out water);
+        return Ice is null ? height : Ice.Over(direction, height, ref water);
+    }
+
+    private double WithoutIce(double3 direction, double change, RiverCells? small, LakeField? lakes, bool isSparse, double grid, out RiverWater water)
+    {
         Rivers!.Look(direction, small, lakes, isSparse, out var place);
         var strength = _shape.StrengthAt(direction, grid, out var rise);
         change += rise;
@@ -112,13 +124,14 @@ internal sealed class MapGround : IHeightField
         var smooth = Smooth(direction, strength);
         var noise = Noise(direction, strength);
         var young = _shape.YoungAt(direction);
-        var before = Rivers.Height(ref place, strength, smooth + changeBefore, noise + changeBefore, young, out _, rise: rise);
+        var before = Rivers.Height(ref place, strength, smooth + changeBefore, noise + changeBefore, young, out var waterBefore, rise: rise);
         if (!ReferenceEquals(small, smallBefore) || !ReferenceEquals(lakes, lakesBefore))
         {
             Rivers.Look(direction, small, lakes, isSparse, out place);
         }
 
-        return (Rivers.Height(ref place, strength, smooth + change, noise + change, young, out water, grid, rise), before);
+        var now = Rivers.Height(ref place, strength, smooth + change, noise + change, young, out water, grid, rise);
+        return Ice is null ? (now, before) : (Ice.Over(direction, now, ref water), Ice.Over(direction, before, ref waterBefore));
     }
 
     /// <summary>How hills too small for a far Node's grid slope at a direction, per unit of it: for its light only
@@ -151,7 +164,7 @@ internal sealed class MapGround : IHeightField
             for (var k = 0; k < 9; k++)
             {
                 var place = CubeSphere.LatticeDirection(node, k % 3, k / 3, 2);
-                var height = Height(place, change?.Sample(place) ?? 0, small, small?.Lakes, isSparse: true, grid: 0, out _);
+                var height = WithoutIce(place, change?.Sample(place) ?? 0, small, small?.Lakes, isSparse: true, grid: 0, out _);
                 (lowest, highest) = (Math.Min(lowest, height), Math.Max(highest, height));
             }
 
@@ -362,6 +375,19 @@ internal sealed class MapGround : IHeightField
     /// <param name="lakes">As for <see cref="NodeError"/>.</param>
     [HotPath]
     public HeightRange Bounds(NodeId node, double least, double most, BodyField? change, RiverCells? small, in RiverLevels levels, (double Lowest, double Highest) lakes)
+    {
+        var bounds = BoundsWithoutIce(node, least, most, change, small, levels, lakes);
+        if (Ice is null)
+        {
+            return bounds;
+        }
+
+        // Up to any water that may be under ice, as RiverGround.LiquidBounds has it. At the ice's edge the ground goes down to the water's floor.
+        var top = Math.Max(Math.Max(Ice.Sea, lakes.Highest), Math.Min(levels.High, bounds.Max + levels.Deepest)) + Ice.Highest;
+        return top > bounds.Max ? RockyGround.Padded(bounds.Min, top) : bounds;
+    }
+
+    private HeightRange BoundsWithoutIce(NodeId node, double least, double most, BodyField? change, RiverCells? small, in RiverLevels levels, (double Lowest, double Highest) lakes)
     {
         if (Rivers is not null)
         {

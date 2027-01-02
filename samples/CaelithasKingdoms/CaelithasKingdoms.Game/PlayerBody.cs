@@ -82,6 +82,9 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
     public Footing Footing => _character?.Footing ?? Footing.Air;
 
+    // Whether they slide on where they no longer want to, as on ice: they stand then, and make no steps.
+    public bool IsGliding => _character is { IsSlipping: true } body && double3.Dot(body.Input.Move, body.Velocity) <= 0;
+
     // Whether nothing carries the player: in a leap or a fall.
     public bool IsInAir => _character is { Footing: Footing.Air };
 
@@ -284,7 +287,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         eyes.Follow(feet with { Offset = feet.Offset + carries }, body.Up, carries == default && body.Footing == Footing.Ground ? body.GroundNormal : null, seconds);
         StandBehind(eyes, walker, behind, seconds);
         var went = See(eyes, walker);
-        Stepped = body.Footing == Footing.Ground && carries == default ? went : 0;
+        Stepped = body.Footing == Footing.Ground && carries == default && !IsGliding ? went : 0;
     }
 
     // Begins a Frame of somebody who rides: they look round, and the way their keys mean is WayOf. False if somebody moved the Ground Camera elsewhere: then they don't ride any more.

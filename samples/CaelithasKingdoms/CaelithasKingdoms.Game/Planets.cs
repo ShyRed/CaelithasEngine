@@ -59,7 +59,7 @@ internal static class Planets
             About = "Warm, 22 °C, and nearly all sea. Its shallows are full of islands.",
             Tag = new PlanetTag(LookoutWishes.ManyIslands),
         },
-        new("One Continent", BodyRecipe.Temperate with { Seed = Seed.From(7), OceanShare = 0.65, Tectonics = new Tectonics { Drift = 0, Scatter = 0 } })
+        new("One Continent", BodyRecipe.Temperate with { Seed = Seed.From(7), OceanShare = 0.65, Ice = LastingIce.Natural, Tectonics = new Tectonics { Drift = 0, Scatter = 0 } })
         {
             About = "Mild, 15 °C. Nearly all land in one piece, and an ocean round it.",
             // Less for the sea than a coast by itself asks for, so that mountains behind it still count, and on green ground: its shores reach from ice to
@@ -98,9 +98,9 @@ internal static class Planets
             // Not in a basin under the sea's level: from there the sea hangs over its bank (docs/design/lakes.md, "Limits").
             Tag = new PlanetTag(OnSalt with { LeastPoints = 1e-6, Points = sight => sight.Height > 0 ? OnSalt.PointsOf(sight) : 0 }),
         },
-        new("Ice World", BodyRecipe.Frozen with { Seed = Seed.From(7), OceanShare = 0.6, SurfaceClasses = WhiteAllOver })
+        new("Ice World", BodyRecipe.Frozen with { Seed = Seed.From(7), OceanShare = 0.6, Lakes = Lakes.Natural, SurfaceClasses = WhiteAllOver })
         {
-            About = "Frozen from pole to pole all year, −60 °C.",
+            About = "Frozen from pole to pole all year, −60 °C. One walks on its sea and lakes.",
         },
         new("River Country", BodyRecipe.Temperate with { Seed = Seed.From(3), OceanShare = 0.55, RainFactor = 1.5, Valleys = 1 })
         {

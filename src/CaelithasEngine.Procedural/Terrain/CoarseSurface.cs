@@ -38,6 +38,7 @@ namespace CaelithasEngine.Procedural.Terrain;
 public sealed class CoarseSurface : ISurface
 {
     private readonly MapGround _ground;
+    private readonly IHeightField _heights;
     private readonly LiquidSample _sea;
     private readonly double[] _errors;
     private readonly PlaceClasses? _classes;
@@ -52,10 +53,11 @@ public sealed class CoarseSurface : ISurface
     {
         var made = recipe.Nearest(nameof(recipe));
         var shape = new MapShape(made, map);
-        _ground = new MapGround(shape);
         _errors = shape.LevelErrors();
         Relief = shape.Relief;
         _sea = BodyNature.Of(made).OceanShare is 0 ? LiquidSample.None : new LiquidSample(LiquidKind.Water, 0);
+        _ground = new MapGround(shape, ice: IceField.Of(made, map, _sea));
+        _heights = _ground.Ice?.Over(_ground) ?? _ground;
         _classes = PlaceClasses.Of(made, map, shape.Steep, out _);
         Radius = made.Radius;
     }
@@ -89,13 +91,13 @@ public sealed class CoarseSurface : ISurface
     public double NodeError(NodeId area, int level) => _ground.NodeError(area, level, LevelError(level), _ground.LakesIn(area, null), RiverLevels.None);
 
     /// <inheritdoc/>
-    public SurfaceEstimate Estimate(NodeId node) => RockyGround.Estimate(_ground, node, _sea.Level);
+    public SurfaceEstimate Estimate(NodeId node) => RockyGround.Estimate(_heights, node, _sea.Level);
 
     /// <inheritdoc/>
-    public void Build(NodeId node, SurfaceChunk chunk) => RockyGround.Build(_ground, Radius, node, chunk);
+    public void Build(NodeId node, SurfaceChunk chunk) => RockyGround.Build(_heights, Radius, node, chunk);
 
     /// <inheritdoc/>
-    public SurfaceSample Sample(double3 direction) => RockyGround.Sample(_ground, Radius, direction);
+    public SurfaceSample Sample(double3 direction) => RockyGround.Sample(_heights, Radius, direction);
 
     /// <inheritdoc/>
     public SurfaceClass? SampleClass(double3 direction) => _classes?.At(this, _sea, direction);
@@ -107,11 +109,11 @@ public sealed class CoarseSurface : ISurface
     public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => _classes?.Build(this, _sea, chunk, classes);
 
     /// <inheritdoc/>
-    public LiquidSample SampleLiquid(double3 direction) => _sea;
+    public LiquidSample SampleLiquid(double3 direction) => _ground.Ice?.SeaAt(_ground, direction) ?? _sea;
 
     /// <inheritdoc/>
-    public HeightRange LiquidBounds(NodeId node) => new(_sea.Level, _sea.Level);
+    public HeightRange LiquidBounds(NodeId node) => RockyGround.LiquidBounds(_ground.Ice, _sea);
 
     /// <inheritdoc/>
-    public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => RockyGround.FillLiquid(_sea, samples);
+    public void BuildLiquid(NodeId node, Span<LiquidSample> samples) => RockyGround.FillLiquid(_ground, _ground.Ice, _sea, node, samples);
 }

@@ -34,6 +34,9 @@ internal interface IRiverGround
     /// <summary>Between what levels the lakes with a say in a Node stand (<see cref="MapGround.LakesIn"/>).</summary>
     (double Lowest, double Highest) LakesIn(NodeId node);
 
+    /// <summary>By how much liquid may count as lower than it stands, under ice, in metres; 0 without any.</summary>
+    double SinksBy { get; }
+
     /// <summary>What shades far ground (<see cref="MapGround.Grain"/>).</summary>
     double3 Grain(double3 direction);
 }
@@ -132,7 +135,7 @@ internal static class RiverGround
 
                 var direction = RockyGround.Direction(node, i, j);
                 var height = ground.Height(direction, isSparse, hasSmall, grid, out var water);
-                Tell(lines, i, j, height, ref water);
+                Tell(lines, ground.Coarse.Ice, i, j, direction, height, ref water);
                 room.Put(chunk, i, j, direction, radius, height, water);
             }
         }
@@ -162,7 +165,7 @@ internal static class RiverGround
 
                 var direction = RockyGround.Direction(node, i, j);
                 var (height, was) = coarse.Heights(direction, now.Change(direction), before.Change(direction), hasSmall ? now.Small(direction) : null, hasSmall ? before.Small(direction) : null, now.Small(direction)?.Lakes, before.Small(direction)?.Lakes, isSparse, grid, out var water);
-                Tell(lines, i, j, height, ref water);
+                Tell(lines, coarse.Ice, i, j, direction, height, ref water);
                 room.Before[Index(i, j)] = direction * (radius + was);
                 if (room.Put(chunk, i, j, direction, radius, height, water) is >= 0 and var index)
                 {
@@ -195,10 +198,10 @@ internal static class RiverGround
         var (_, water, deepest) = rivers.LevelsIn(node);
         var highest = Math.Min(water, ground.Max + deepest);
         var lakes = rivers.LakesIn(node);
-        var lowest = Math.Min(sea.Level, rivers.Rivers?.Lakes?.SeaIn(node) ?? double.PositiveInfinity);
+        var lowest = Math.Min(sea.Level, rivers.Rivers?.Lakes?.SeaIn(node) ?? double.PositiveInfinity) - rivers.SinksBy;
         if (lakes.Lowest <= lakes.Highest)
         {
-            return new HeightRange(Math.Min(lowest, lakes.Lowest), Math.Max(Math.Max(sea.Level, highest), lakes.Highest));
+            return new HeightRange(Math.Min(lowest, lakes.Lowest - rivers.SinksBy), Math.Max(Math.Max(sea.Level, highest), lakes.Highest));
         }
 
         return new HeightRange(lowest, Math.Max(sea.Level, highest));
@@ -231,8 +234,9 @@ internal static class RiverGround
                 }
                 else
                 {
-                    var height = ground.Height(RockyGround.Direction(node, i, j), isSparse, ground.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, 1), out water);
-                    Tell(lines, i, j, height, ref water);
+                    var direction = RockyGround.Direction(node, i, j);
+                    var height = ground.Height(direction, isSparse, ground.Rivers.HoldsSmall(node.Level), RockyGround.GridOf(node.Level, 1), out water);
+                    Tell(lines, ground.Coarse.Ice, i, j, direction, height, ref water);
                 }
 
                 samples[index] = Higher(sea, water);
@@ -242,12 +246,13 @@ internal static class RiverGround
 
     // A river's level goes on under its banks; where the sea stands higher, it is the sea's. A lake's goes on under its shore, and rivers have it there.
     private static LiquidSample Higher(in LiquidSample sea, in RiverWater water) =>
-        (water.Lake is not null || water.Sea is not null || water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Highest(sea.Level)) : sea) with
+        (water.Lake is not null || water.Sea is not null || water.Ice > 0 || water.Level > sea.Level ? new LiquidSample(LiquidKind.Water, water.Highest(sea.Level)) : sea) with
         {
             Across = water.Across,
             RiverWidth = water.Width,
             IsRiver = water.Level > (water.Sea ?? sea.Level) && !water.IsInLake,
             FrozenShare = water.Lake is not null ? water.LakeFrozen : 0,
+            Ice = water.Ice,
             IsLake = water.Lake is not null && (water.IsInLake || !(water.Level > (water.Sea ?? sea.Level))),
             LakeBed = water.LakeBed,
             IsJoining = water.IsJoining,
@@ -265,12 +270,15 @@ internal static class RiverGround
             ? lines.Lay(node, step, ground.Rivers!.HoldsSmall(node.Level + 1) ? ground.Small(CubeSphere.LatticeDirection(node, 1, 1, 2)) : null, ground.Rivers.HoldsSmall(node.Level))
             : null;
 
-    private static void Tell(RiverLines.Desk? lines, int i, int j, double height, ref RiverWater water)
+    private static void Tell(RiverLines.Desk? lines, IceField? ice, int i, int j, double3 direction, double height, ref RiverWater water)
     {
         const int Least = -SurfaceChunk.Border, End = SurfaceChunk.Samples + SurfaceChunk.Border;
         if (lines is not null && i >= Least && j >= Least && i < End && j < End)
         {
             lines.Tell(SurfaceChunk.IndexOf(i, j), height, ref water);
+
+            // It knows of no ice, and told the river again that is under it.
+            ice?.Hide(direction, height, ref water);
         }
     }
 

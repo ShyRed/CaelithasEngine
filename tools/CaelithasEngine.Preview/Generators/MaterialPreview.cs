@@ -21,12 +21,13 @@ internal enum GroundKind
     SaltCrust,
     SaltPlates,
     DriedMud,
+    WaterIce,
 }
 
 /// <summary>A material Recipe file: a built-in template or a kind of ground, and the maps' size.</summary>
 /// <param name="Template">bark, leaf, rock, moss, soil or grass.</param>
 /// <param name="Size">Texels along a side, a power of two from 4 to 4096.</param>
-/// <param name="Ground">In place of a template: lava, brokenLava, cinder, riverGravel, stonyPlain, coldPlain, duneSand, beachSand, saltCrust, saltPlates or driedMud.</param>
+/// <param name="Ground">In place of a template: lava, brokenLava, cinder, riverGravel, stonyPlain, coldPlain, duneSand, beachSand, saltCrust, saltPlates, driedMud or waterIce.</param>
 internal sealed record MaterialFile(MaterialTemplate? Template = null, int Size = 256, GroundKind? Ground = null)
 {
     public MaterialRecipe For(Seed seed) => Ground switch
@@ -41,6 +42,7 @@ internal sealed record MaterialFile(MaterialTemplate? Template = null, int Size 
         GroundKind.BeachSand => GroundMaterials.Of(SandGround.Beach, seed, Size),
         GroundKind.SaltCrust => GroundMaterials.Of(CrustGround.Salt, seed, Size),
         GroundKind.SaltPlates => GroundMaterials.Of(CrustGround.SaltPlates, seed, Size),
+        GroundKind.WaterIce => GroundMaterials.Of(CrustGround.WaterIce, seed, Size),
         GroundKind.DriedMud => GroundMaterials.Of(CrustGround.Mud, seed, Size),
         _ => GroundMaterials.Of(RubbleGround.RiverGravel, seed, Size),
     };

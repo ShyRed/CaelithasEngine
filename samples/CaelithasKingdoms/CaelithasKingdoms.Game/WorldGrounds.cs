@@ -48,6 +48,7 @@ internal static class WorldGrounds
             .With("sea", new ClassGround(soil, new float3(0.10f, 0.11f, 0.10f)) { IsTinted = true })
             .With("shallows", new ClassGround(soil, Mud))
             .With("lake", new ClassGround(soil, new float3(0.10f, 0.11f, 0.10f)) { IsTinted = true })
+            .With("water ice", new ClassGround(soil, new float3(0.30f, 0.385f, 0.43f)) { IsTinted = true, Relief = 0.2f, Weathering = Pan })
             .With("river bed", new ClassGround(rock, new float3(0.13f, 0.115f, 0.095f)) { IsTinted = true })
             .With("river bank", new ClassGround(soil, Mud))
 

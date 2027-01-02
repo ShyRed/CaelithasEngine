@@ -23,6 +23,9 @@ internal sealed class FineSurface : ISurface
 {
     private readonly BakedRegion _region;
     private readonly Changed _ground;
+
+    // The same for a body without rivers in its ground, with the ice on its sea.
+    private readonly IHeightField _heights;
     private readonly LiquidSample _sea;
     private readonly double[] _errors;
     private readonly PlaceClasses? _classes;
@@ -38,6 +41,7 @@ internal sealed class FineSurface : ISurface
     {
         _region = region;
         _ground = new Changed(coarse, region.Field, small);
+        _heights = _ground.Rivers is null && coarse.Ice is { } ice ? ice.Over(_ground) : _ground;
         _errors = errors;
         _sea = sea;
         _classes = classes;
@@ -74,7 +78,7 @@ internal sealed class FineSurface : ISurface
     public SurfaceEstimate Estimate(NodeId node)
     {
         Check(node);
-        return RockyGround.Estimate(_ground, node, _sea.Level);
+        return RockyGround.Estimate(_heights, node, _sea.Level);
     }
 
     public void Build(NodeId node, SurfaceChunk chunk)
@@ -82,7 +86,7 @@ internal sealed class FineSurface : ISurface
         Check(node);
         if (_ground.Rivers is null)
         {
-            RockyGround.Build(_ground, Radius, node, chunk);
+            RockyGround.Build(_heights, Radius, node, chunk);
         }
         else
         {
@@ -98,7 +102,7 @@ internal sealed class FineSurface : ISurface
         SurfaceSample sample;
         try
         {
-            sample = _ground.Rivers is null ? RockyGround.Sample(_ground, Radius, direction) : RiverGround.Sample(_ground, Radius, direction);
+            sample = _ground.Rivers is null ? RockyGround.Sample(_heights, Radius, direction) : RiverGround.Sample(_ground, Radius, direction);
         }
         catch (ArgumentException outside)
         {
@@ -115,8 +119,8 @@ internal sealed class FineSurface : ISurface
     {
         if (_ground.Rivers is null)
         {
-            level = _sea.Level;
-            return _ground.Height(direction);
+            level = SampleLiquid(direction).Level;
+            return _heights.Height(direction);
         }
 
         var height = _ground.Height(direction, isSparse: true, hasSmall: true, grid: 0, out var water);
@@ -130,15 +134,15 @@ internal sealed class FineSurface : ISurface
 
     public void BuildClasses(SurfaceChunk chunk, Span<ushort> classes) => _classes?.Build(this, _sea, chunk, classes);
 
-    public LiquidSample SampleLiquid(double3 direction) => _ground.Rivers is null ? _sea : RiverGround.SampleLiquid(_ground, _sea, direction);
+    public LiquidSample SampleLiquid(double3 direction) => _ground.Rivers is null ? _ground.Coarse.Ice?.SeaAt(_ground, direction) ?? _sea : RiverGround.SampleLiquid(_ground, _sea, direction);
 
-    public HeightRange LiquidBounds(NodeId node) => _ground.Rivers is null ? new(_sea.Level, _sea.Level) : RiverGround.LiquidBounds(_ground, _sea, node, Bounds(node));
+    public HeightRange LiquidBounds(NodeId node) => _ground.Rivers is null ? RockyGround.LiquidBounds(_ground.Coarse.Ice, _sea) : RiverGround.LiquidBounds(_ground, _sea, node, Bounds(node));
 
     public void BuildLiquid(NodeId node, Span<LiquidSample> samples)
     {
         if (_ground.Rivers is null)
         {
-            RockyGround.FillLiquid(_sea, samples);
+            RockyGround.FillLiquid(_ground, _ground.Coarse.Ice, _sea, node, samples);
         }
         else
         {
@@ -162,6 +166,8 @@ internal sealed class FineSurface : ISurface
         public RiverField? Rivers => coarse.Rivers;
 
         public MapGround Coarse => coarse;
+
+        public double SinksBy => coarse.Ice is null ? 0 : IceField.Below;
 
         public double3 Grain(double3 direction) => coarse.Grain(direction);
 

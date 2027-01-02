@@ -960,7 +960,22 @@ internal readonly record struct RiverWater(double Level, float Across, float Wid
     /// <summary>The level of all liquid there: the lake's where there is one, also one that lies below the sea's level, else the higher of the river's and
     /// the sea's.</summary>
     /// <param name="sea">The sea's.</param>
-    public double Highest(double sea) => Lake ?? Math.Max(Level, Sea ?? sea);
+    public double Highest(double sea) => (Lake ?? Math.Max(Level, Sea ?? sea)) - Sunk;
+
+    /// <summary>As <see cref="LiquidSample.Ice"/>.</summary>
+    public float Ice { get; init; }
+
+    /// <summary>By how much the liquid under ice counts as lower than it stands, in metres (<see cref="Terrain.IceField.Below"/>).</summary>
+    public double Sunk { get; init; }
+
+    /// <summary>The same under ice, or beside it: no river is drawn there, neither by its level nor by its line.</summary>
+    /// <param name="thickness">The ice's.</param>
+    /// <param name="isOn">Whether the place is on it, and not beside it.</param>
+    /// <param name="sunk">What <see cref="Sunk"/> is there.</param>
+    public RiverWater Under(float thickness, bool isOn, double sunk) => new(isOn ? Level : RiverField.Dry, 0, 0)
+    {
+        Lake = Lake, LakeFrozen = LakeFrozen, IsInLake = IsInLake, LakeBed = LakeBed, Sea = Sea, Ice = isOn ? thickness : 0, Sunk = isOn ? sunk : 0,
+    };
 
     /// <summary>No river is near.</summary>
     public static RiverWater None => new(RiverField.Dry, 0, 0);

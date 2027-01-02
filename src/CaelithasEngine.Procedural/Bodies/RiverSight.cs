@@ -37,11 +37,12 @@ internal sealed class RiverSight
     private readonly ISurface _ground;
     private readonly RiverField _field;
     private readonly RiverLines _lines;
+    private readonly IceField? _ice;
     private readonly List<(RiverEnds Ends, int Node, double3 Place, bool IsSmall)> _reaches = [];
 
     /// <param name="ground">What is drawn.</param>
     /// <param name="coarse">What lies beneath it, with its rivers.</param>
-    public RiverSight(ISurface ground, MapGround coarse) => (_ground, _field, _lines) = (ground, coarse.Rivers!, coarse.Lines!);
+    public RiverSight(ISurface ground, MapGround coarse) => (_ground, _field, _lines, _ice) = (ground, coarse.Rivers!, coarse.Lines!, coarse.Ice);
 
     /// <summary>Makes the ground around some places as the game draws it once all is there, and no more of the body: some seconds.</summary>
     /// <param name="recipe">What the body is made from.</param>
@@ -60,7 +61,8 @@ internal sealed class RiverSight
         var hasSea = BodyNature.Of(recipe).OceanShare is not 0;
         var field = new RiverField(recipe.Seed, recipe.Radius, cut.FineSize, waters, RiverField.ShareOf(recipe, map), waters.Lakes, hasSea);
         var limit = new RegionErosionStage().For(new BodyInput(recipe)).Limit;
-        var coarse = new MapGround(shape, field, shape.LevelErrors(cut.FineSize, limit.Mixed.Near, limit.Most, MapGround.SmoothOctaves));
+        var sea = hasSea ? new LiquidSample(LiquidKind.Water, 0) : LiquidSample.None;
+        var coarse = new MapGround(shape, field, shape.LevelErrors(cut.FineSize, limit.Mixed.Near, limit.Most, MapGround.SmoothOctaves), IceField.Of(recipe, map, sea));
         var errors = coarse.LevelErrors(shape.Strongest);
 
         // A region's half diagonal on the cube's face, where its cells are widest.
@@ -74,7 +76,6 @@ internal sealed class RiverSight
             return scratch;
         }, _ => { });
         var small = new SmallRivers(cut, shape, waters, recipe);
-        var sea = hasSea ? new LiquidSample(LiquidKind.Water, 0) : LiquidSample.None;
         var ground = new DrawnGround(cut, coarse, errors, sea, recipe.Radius).To(solves, small).After;
         var (sight, grid) = (new RiverSight(ground, coarse), BodyGrid.Whole(cut.FineSize));
         sight.Add(waters.Ends, grid, isSmall: false);
@@ -262,7 +263,8 @@ internal sealed class RiverSight
                 view.Allow(isBeside, course[k], (Beside * view.Pixel) + (width / 2));
             }
 
-            if (!view.Sees(here) || view.WidthAt(here, width, FarLines) < FullLineFrom * view.Pixel)
+            // Under ice a river is meant to be hidden.
+            if (!view.Sees(here) || view.WidthAt(here, width, FarLines) < FullLineFrom * view.Pixel || (_ice is not null && _ice.IsOver(here, _ground.Sample(here).Height)))
             {
                 isGap = false;
                 continue;

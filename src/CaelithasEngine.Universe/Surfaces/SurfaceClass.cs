@@ -14,6 +14,10 @@ public enum SurfaceLiquid
 
     /// <summary>A lake: a hollow without a way out, where rain falls.</summary>
     Lake,
+
+    /// <summary>Ice that lies on a sea, a lake or a river all year and carries (<see cref="LiquidSample.Ice"/>): the ground is its top. A row that asks for
+    /// no liquid takes it too, so that a table without one of its own has snow or ice by the Climate there.</summary>
+    Ice,
 }
 
 /// <summary>One kind of ground: a name, and the places it covers.</summary>

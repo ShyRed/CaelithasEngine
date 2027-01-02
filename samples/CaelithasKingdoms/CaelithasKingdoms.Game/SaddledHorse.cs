@@ -111,7 +111,10 @@ internal sealed class SaddledHorse(GameContext game, WholeHorse horse, PersonClo
         }
 
         (_place, _heading) = (Place, Heading);
-        _driver!.Advance(ground, new CreatureMotion(_place * (1 / _place.Length()), _heading, Speed, _goes ? Body?.TurnRate ?? 0 : 0), seconds);
+
+        // Told to stand where the ground doesn't hold it, it sets its hooves and slides.
+        var glides = Body is { IsSlipping: true } body && Math.Abs(body.Input.Speed) < 0.3;
+        _driver!.Advance(ground, new CreatureMotion(_place * (1 / _place.Length()), _heading, glides ? 0 : Speed, _goes ? Body?.TurnRate ?? 0 : 0) { Slides = glides ? _heading * Speed : default }, seconds);
         _wears ??= _tack.Show(horse.Animal!.Skeleton.Bones.Length);
     }
 

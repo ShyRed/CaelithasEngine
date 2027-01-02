@@ -60,6 +60,10 @@ In a Scripted Run she is there only if it asks, with `--on-foot` and `--structur
 - `--watch 40:6:1.8` looks at her from 40 degrees round to her left from behind, 6 m off and 1.8 m up, and comes along. `--watch off` goes back to the player.
 - In a clip of one take `--tour 0.2:use,6.5:ride,63:to:52:72` does the same at set times.
 
+## On ice
+
+What slips is the engine's ([ground-friction.md](ground-friction.md)). The sample only shows it: who slides on where they no longer want to puts their feet together and glides (`PlayerBody.IsGliding`), without steps or their dust, and the horse sets its hooves. Who sets off on ice steps as slowly as they get on. A run puts the saddled horse beside the player on any world with `--ride beside`; `--use saddle` then gets on.
+
 ## Settings
 
 Under Settings, Camera, and in the `KingdomsControls` section of the settings file: the field of view from bottom to top, 50 to 90 degrees, the mouse's speed, the stick's speed, both inversions, and the view from behind with its distance. A Scripted Run has 65 degrees whatever is set.

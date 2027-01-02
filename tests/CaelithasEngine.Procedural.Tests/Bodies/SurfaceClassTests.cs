@@ -54,7 +54,8 @@ public sealed class SurfaceClassTests
     // Shares of the dry land, or of everything where the table is the developer's own.
     [Theory]
     [InlineData("desert", "hot desert, cold desert", 1)]
-    [InlineData("frozen", "ice, polar desert, lake", 1)]
+    [InlineData("frozen", "water ice, ice, polar desert", 1)]
+    [InlineData("frozen without ice", "ice, polar desert, lake", 1)]
     [InlineData("rocky", "regolith", 1)]
     [InlineData("rocky with volcanoes", "lava, old lava", 0.002)]
     [InlineData("lifeless", "sea, lake, ice, regolith", 1)]
@@ -68,6 +69,7 @@ public sealed class SurfaceClassTests
         {
             "desert" => BodyRecipe.Desert with { Seed = 1 },
             "frozen" => BodyRecipe.Frozen with { Seed = 1 },
+            "frozen without ice" => BodyRecipe.Frozen with { Seed = 1, Ice = new LastingIce() },
             "rocky" => BodyRecipe.Rocky with { Seed = 1 },
             "rocky with volcanoes" => BodyRecipe.Rocky with { Seed = 1, Landforms = new Landforms { VolcanoChains = 3 } },
             "lifeless" => earth with { SurfaceClasses = SurfaceClasses.Lifeless },
