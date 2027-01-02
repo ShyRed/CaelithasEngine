@@ -31,7 +31,7 @@ internal sealed class TowerGuard : IDisposable
     private const int Skipped = 4;
 
     // They stand by the tower.
-    private static readonly float Priority = NearContent.Priority(HomeTower.Sample.Ahead);
+    private static readonly float Priority = NearContent.Priority(HomeTower.Sample.Ahead, NearContent.Person);
 
     // About as wide as a boot.
     private const float FootRadius = 0.12f;

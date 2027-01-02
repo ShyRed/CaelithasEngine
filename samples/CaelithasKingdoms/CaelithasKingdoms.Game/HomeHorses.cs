@@ -54,7 +54,7 @@ internal sealed class HomeHorses : IDisposable
         ];
         _scheduler = new GenerationScheduler(
             new GenerationOptions { Band = NearContent.Band, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Horses"), pool: game.Generation);
-        var priority = NearContent.Priority(HindPlace.Horses.Metres);
+        var priority = NearContent.Priority(HindPlace.Horses.Metres, NearContent.Horse);
         var textures = _scheduler.Add(new MaterialTextureGenerator(), new Sink(this), MaterialTextures.Codec);
         textures.Request(MaterialRecipe.From(MaterialTemplate.SleekFur, Seed.From(62), TextureSize), priority, out _);
         textures.Request(MaterialRecipe.From(MaterialTemplate.Hair, Seed.From(63), TextureSize), priority, out var strands);

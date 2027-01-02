@@ -244,8 +244,8 @@ internal sealed class HomeStructures : IDisposable
         _banner = banner is { } recipe ? new TowerBanner(_renderer, _cache, _pool, _body, recipe, tower.BannerSite(recipe), _logger) { Visible = _visible } : null;
     }
 
-    // The pieces made so far, whether they are drawn already or not, and the colliders of each.
-    public int Pieces => _pieces.Count;
+    // The pieces drawn so far, and the colliders of each: nobody is to run into a wall they can't see yet.
+    public int Pieces => _meshes.Count;
 
     public (PhysicsDescription Colliders, double3 At, doubleQuat Turn) CollidersOf(int piece) => (_pieces[piece].Mesh.Physics, _pieces[piece].At, _pieces[piece].Turn);
 

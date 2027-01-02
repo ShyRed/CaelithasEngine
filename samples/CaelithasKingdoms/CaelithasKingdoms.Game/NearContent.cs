@@ -19,6 +19,11 @@ internal static class NearContent
     // Farther than this a person is a few pixels tall.
     private const double Reach = 400;
 
-    // metres: from where the player is when it is asked for.
-    public static float Priority(double metres) => -(float)Math.Min(metres / Reach, 1);
+    // A person counts as if they stood at a quarter of their distance, and a horse, whose mesh takes longest, at half: whom the player meets matters more
+    // than a hind that grazes nearer.
+    public const double Person = 4;
+    public const double Horse = 2;
+
+    // metres: from where the player is when it is asked for. weight: how much more it matters than others as far away.
+    public static float Priority(double metres, double weight = 1) => -(float)Math.Min(metres / weight / Reach, 1);
 }

@@ -29,7 +29,7 @@ internal sealed class WholeHorse : IDisposable
 
     public WholeHorse(GameContext game, HomeHorses shared, HorseKind kind, double metres)
     {
-        (_game, _shared, Kind, Priority) = (game, shared, kind, NearContent.Priority(metres));
+        (_game, _shared, Kind, Priority) = (game, shared, kind, NearContent.Priority(metres, NearContent.Horse));
         _scheduler = new GenerationScheduler(
             new GenerationOptions { Band = NearContent.Band, ScratchBytes = 128 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Horse"), pool: game.Generation);
         var sink = new Sink(this);
