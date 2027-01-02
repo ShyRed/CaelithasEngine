@@ -72,7 +72,7 @@ Clear ice shows the dark water below; ice with air or snow in it is milky [26][S
 | Long cracks | nearly straight for 10 m and more, 1 to 3 m apart, 2 to 8 cm wide; distances to about 20%, by an eye height of 1.6 m [A] | |
 | Snow on it, near the camera | a fifth, in patches with sharp edges | |
 
-So old, clear ice of a lake is blue, and young ice of the sea grey. A camera and a renderer treat bright light differently, and the first photograph was edited in 2003: these numbers give a direction. With snow at a reflectance of 0.85 [A] they come to about (0.15, 0.34, 0.46) for the lake and (0.27, 0.325, 0.385) for the sea [calc].
+So old, clear ice of a lake is blue, and young ice of the sea grey. The lake's numbers stand on one picture whose licence is unclear [27], and are to be held against one of NASA's. A camera and a renderer treat bright light differently, and the first photograph was edited in 2003: these numbers give a direction. With snow at a reflectance of 0.85 [A] they come to about (0.15, 0.34, 0.46) for the lake and (0.27, 0.325, 0.385) for the sea [calc].
 
 ## Sources
 
@@ -102,5 +102,5 @@ So old, clear ice of a lake is blue, and young ice of the sea grey. A camera and
 24. [NSIDC, multiyear ice](https://nsidc.org/learn/cryosphere-glossary/multiyear-ice)
 25. [McMurdo Dry Valleys, Lake Bonney](https://mcm.lternet.edu/content/lake-bonney)
 26. [Nordic Skaters, black ice](https://www.nordicskaters.org/black-ice)
-27. [Lake Fryxell](https://commons.wikimedia.org/wiki/File:Fryxellsee.jpg), photograph, public domain by its page on Commons (National Science Foundation), which names Joe Mastroianni, the file Kristan Hutchison. In doubt: the photo library it comes from seems to list it under CC BY-NC-ND 4.0, so only numbers measured on it are used here
+27. Lake Fryxell, photograph, National Science Foundation, 2002. Licence unclear: public domain by Commons, CC BY-NC-ND by the library's own listing as a search engine quotes it, not read there. Commons names Joe Mastroianni, the file Kristan Hutchison. Not used further; the numbers measured on it are to be held against a NASA picture
 28. [Flying over Arctic Sea Ice](https://science.nasa.gov/earth/earth-observatory/flying-over-arctic-sea-ice-49932), first photograph, NASA, Digital Mapping System, Operation IceBridge 2011
