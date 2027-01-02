@@ -217,15 +217,14 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         if (_scheduler is null)
         {
             _scheduler = new GenerationScheduler(
-                new GenerationOptions { Band = NearContent.Band, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
+                new GenerationOptions { Band = NearContent.FigureBand, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
             (_walk, _run) = (game.Assets.Load<ClipFile>("people/walk.easy.clip"), game.Assets.Load<ClipFile>("people/run.easy.clip"));
             (_leap, _fall, _land) = (game.Assets.Load<ClipFile>("people/jump.leap.clip"), game.Assets.Load<ClipFile>("people/jump.fall.clip"), game.Assets.Load<ClipFile>("people/jump.land.clip"));
             var sink = new Sink(this);
             var dressed = new HumanMeshRecipe(Traveller, HumanLook.InHood);
-            clothes.Ask(isArmed: false);
-            _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, NearContent.Priority(0), out _);
-            _scheduler.Add(new HumanMeshGenerator(), sink).Request(dressed, NearContent.Priority(0), out _);
-            _scheduler.Add(new CloakGenerator(), sink).Request(new CloakRecipe(dressed, Cloak.Traveller), NearContent.Priority(0), out _);
+            _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, NearContent.FigurePriority, out _);
+            _scheduler.Add(new HumanMeshGenerator(), sink).Request(dressed, NearContent.FigurePriority, out _);
+            _scheduler.Add(new CloakGenerator(), sink).Request(new CloakRecipe(dressed, Cloak.Traveller), NearContent.FigurePriority, out _);
         }
 
         if (_made is null || _human is null || _cloak is null)
@@ -241,6 +240,11 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         _scene ??= game.Services.TryGet<DawnScene>(out var scene) ? scene : null;
         var level = _scene is null ? 0 : QualityLevel.Of(_scene.DrawnGraphics).PersonLevel;
         _isDrawn = level < MeshBundle.LevelCount;
+        if (_isDrawn)
+        {
+            clothes.AskForPlayer();
+        }
+
         if (_isDrawn && (_mesh is null || level != _level) && clothes.Wool is { } wool && clothes.HangingWool is { } hanging && clothes.Leather is { } leather && _made is { } bundle && _cloak is { } cloak)
         {
             Hide();

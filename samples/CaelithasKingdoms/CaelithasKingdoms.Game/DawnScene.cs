@@ -2046,7 +2046,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
         var foot = ground * (1 + (0.8 * SampleWood.BedHeight / ground.Length()));
         _campfire = _game.Rendering.AddEffect(Campfire, new UniversePosition(_body, foot));
         (_campfire.Up, _campfire.Wind) = (ground, wind);
-        CutWood.LayCampfire(ground, _walker!.Surface);
+        CutWood.LayCampfire(ground, _walker!.Surface, (ground - _walker.Camera.Position.Offset).Length());
         CutWood.Heat = 1;
     }
 
@@ -2071,7 +2071,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
     }
 
     // A stack of firewood on the ground this far ahead of the player, across their way.
-    public void LayFirewood(double ahead) => CutWood.LayStack(GroundAhead(ahead).Offset, _walker!.Heading, _walker.Surface);
+    public void LayFirewood(double ahead) => CutWood.LayStack(GroundAhead(ahead).Offset, _walker!.Heading, _walker.Surface, ahead);
 
     // The tower's banner in one of its patterns, or none.
     public void HangBanner(int? pattern)

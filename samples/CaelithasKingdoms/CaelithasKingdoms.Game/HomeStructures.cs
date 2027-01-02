@@ -87,7 +87,7 @@ internal sealed class HomeStructures : IDisposable
     {
         (_renderer, _body, _finestLevel, _cache, _pool, _logger) = (renderer, body, finestLevel, cache, pool, logger);
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
+            new GenerationOptions { Band = NearContent.Band, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
         _maps = _scheduler.Add(
             new MaterialTextureGenerator(),
             new Sink<MaterialRecipe, MaterialTextures>((key, m) =>

@@ -85,7 +85,6 @@ internal sealed class TowerGuard : IDisposable
         _bodies = _scheduler.Add(new HumanMeshGenerator(), sink);
         _helms = _scheduler.Add(new HelmGenerator(), sink);
         _hatKey = _helms.Generator.Key(HomeGuard.Hat);
-        clothes.Ask(isArmed: true);
         _helms.Request(HomeGuard.Hat, Priority, out _);
         _scheduler.Add(new StaffGenerator(), sink).Request(HomeGuard.Spear, Priority, out _);
         _scheduler.Add(new HumanGenerator(), sink).Request(HomeGuard.Person, Priority, out _);
@@ -298,6 +297,7 @@ internal sealed class TowerGuard : IDisposable
     private void Ask(Human human)
     {
         _hasAsked = true;
+        _clothes.AskForGuard(Priority);
         var look = HomeGuard.Look(human);
         _on = look.Helm!.Value.On(human.Skeleton, human.Names);
         _bodies.Request(new HumanMeshRecipe(HomeGuard.Person, look), Priority, out _);

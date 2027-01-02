@@ -2,11 +2,19 @@ using CaelithasEngine.Core.Generation;
 
 namespace CaelithasKingdoms.Game;
 
-// Where what stands near the player waits in the Generation pool's queue: people, animals, what they wear. In one band with the forest's Nodes, and on their
-// scale, a distance over a reach, negated, so the nearest goes first whatever it is (docs/design/progressive-content.md, "Order").
+// Where what stands near the player waits in the Generation pool's queue, whatever it is: people, animals, what they wear, buildings. After the forest's Nodes,
+// which are cheap to place, and after another world's Bake; the nearest first; and ahead of fine textures whose coarse ones show already
+// (docs/design/progressive-content.md, "Order").
 internal static class NearContent
 {
-    public const GenerationBand Band = GenerationBand.Placement;
+    public const GenerationBand Band = GenerationBand.Assets;
+
+    // The player's own figure, which is always seen: ahead of the Nodes too.
+    public const GenerationBand FigureBand = GenerationBand.Placement;
+    public const float FigurePriority = 0;
+
+    // In the same band, for what only makes better what is there: after all that Priority gives.
+    public const float Finer = -2;
 
     // Farther than this a person is a few pixels tall.
     private const double Reach = 400;

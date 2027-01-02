@@ -66,7 +66,7 @@ internal sealed class TowerBanner : IDisposable
     {
         (_renderer, _body, _recipe, _site) = (renderer, body, recipe, site);
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Placement, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
+            new GenerationOptions { Band = NearContent.Band, ScratchBytes = 16 << 20, IntegrationBudget = TimeSpan.FromMilliseconds(1) }, cache, logger: logger, pool: pool);
         _maps = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>((key, maps) =>
         {
             for (var i = 0; i < _asked.Length; i++)

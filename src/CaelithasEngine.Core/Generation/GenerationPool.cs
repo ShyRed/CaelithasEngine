@@ -15,8 +15,8 @@ namespace CaelithasEngine.Core.Generation;
 [SuppressMessage("Design", "CA1008:Enums should have zero value", Justification = "Bands are spaced on purpose; there is no neutral one.")]
 public enum GenerationBand
 {
-    /// <summary>Visual Output that waits on nothing but its Recipe: meshes, materials, Impostor inputs. It comes after everything that is placed, however
-    /// far: what stands near the player, such as a person or a house, belongs in <see cref="Placement"/> with its distance over a reach, negated.</summary>
+    /// <summary>Visual Output that waits on nothing but its Recipe: meshes, materials, Impostor inputs. What stands near the player goes first by its
+    /// priority, a distance over a reach, negated, and fine forms of what is there already come last.</summary>
     Assets = 100,
 
     /// <summary>A whole body's Bake: behind the ground and all that is placed on it, ahead of what is only drawn. A game that
