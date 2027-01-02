@@ -819,19 +819,18 @@ float4 waterFragment(WaterOut input) : SV_Target
         }
 
         // The light goes down to what is seen and comes up again. Its brightness is lost to absorption and what is scattered back; its image also to
-        // what is scattered aside, which then is light without an image (docs/design/clear-water.md).
-        float down = 1.18 * hit;
-        float back = hit * rsqrt(1.0 - (sinBelow * sinBelow));
+        // what is scattered aside, which then is light without an image: that of the water and the bed around, as opaque liquid has it, whatever floats in it
+        // (docs/design/clear-water.md).
+        float up = rsqrt(1.0 - (sinBelow * sinBelow));
         float3 lost = input.absorption.rgb + input.backscatter.rgb;
         float3 beam = input.absorption.rgb + (input.backscatter.rgb / backscatterShare);
-        float3 left = exp(-lost * (down + back));
-        float3 sharp = visible * exp(-((lost * down) + (beam * back)));
-        float3 bottom = colourAt(reckoned, input.backscatter.w - hit, steepness);
         float3 deep = 0.33 * input.backscatter.rgb / max(lost, float3(1e-6, 1e-6, 1e-6));
-        float3 whole = deep + ((bottom - deep) * left);
+        float3 whole = deep + ((ground - deep) * exp(-lost * path));
+        float3 left = exp(-lost * (hit * (1.18 + up)));
+        float3 straight = visible * exp(-(beam - lost) * (hit * up));
         float3 leaves = 0.51 / (1.0 - (0.48 * whole));
-        body = leaves * (whole - (bottom * sharp));
-        image = leaves * sharp;
+        body = leaves * (whole - (max(whole - (deep * (1.0 - left)), 0.0) * straight));
+        image = leaves * left * straight;
     }
 
 #endif

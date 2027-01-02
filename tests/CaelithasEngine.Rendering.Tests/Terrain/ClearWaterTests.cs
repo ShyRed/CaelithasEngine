@@ -94,7 +94,7 @@ public sealed class ClearWaterTests : IDisposable
 
                 // Less what the ripples mirror, which is the same in both.
                 var now = Contrast(seen, column, depth, view.Camera) - Contrast(opaque, column, depth, view.Camera);
-                var left = Left(kind, depth);
+                var left = Left(kind, depth, depth);
                 for (var channel = 0; channel < 3; channel++)
                 {
                     // Deeper than one sees, the Node beside it may still be one that one sees into: no more than the formula leaves.
@@ -106,7 +106,7 @@ public sealed class ClearWaterTests : IDisposable
             }
 
             var high = (Contrast(seen, 2, depths[0], view.Camera, High) - Contrast(opaque, 2, depths[0], view.Camera, High)).Y / Contrast(dry, 2, depths[0], view.Camera, High).Y;
-            var itsOwn = Left(kind, water == ClearWater.Bent ? depths[0] : depths[2]).Y;
+            var itsOwn = Left(kind, water == ClearWater.Bent ? depths[0] : depths[2], depths[2]).Y;
             Assert.True(Math.Abs(high - itsOwn) < 0.012 + (0.06 * itsOwn), $"{name}, {water}: {depths[0]} m deep over a bed at {depths[2]} m keeps {high:F3} of the plates' contrast, not {itsOwn:F3}.");
         }
 
@@ -170,7 +170,7 @@ public sealed class ClearWaterTests : IDisposable
         terrain.LiquidVisible = true;
         var hidden = Contrast(Shoot(host, terrain, folder, "swimmers hidden", ClearWater.Off), 2, 0.5, view.Camera).Y;
         var shown = (Contrast(Shoot(host, terrain, folder, "swimmers", ClearWater.Bent), 2, 0.5, view.Camera).Y - hidden) / bare;
-        var reckoned = Left(LiquidKind.Water, 0.5).Y;
+        var reckoned = Left(LiquidKind.Water, 0.5, 40).Y;
         Assert.True(Math.Abs(shown - reckoned) < 0.012 + (0.06 * reckoned), $"Half a metre down over deep water {shown:F3} of the plates' contrast is left, not {reckoned:F3}.");
         foreach (var swimmer in swimmers)
         {
@@ -284,17 +284,17 @@ public sealed class ClearWaterTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
-    // What the liquid leaves of a difference in light under it, seen from straight above: water.slang's clearWater. hit: how deep what is seen lies.
-    private static double3 Left(LiquidKind kind, double hit)
+    // What the liquid leaves of a difference in light under it, seen from straight above: water.slang's clearWater. hit: how deep what is seen lies; bed: the bed there.
+    private static double3 Left(LiquidKind kind, double hit, double bed)
     {
         var mirrored = Math.Pow((kind.RefractiveIndex - 1) / (kind.RefractiveIndex + 1), 2);
         double3 left = default;
         for (var channel = 0; channel < 3; channel++)
         {
             var (a, b) = (kind.Absorption[channel], kind.Backscatter[channel]);
-            var floor = double.Lerp(Seabed[channel], Sand[channel], Smooth((30 - hit) / 30));
+            var floor = double.Lerp(Seabed[channel], Sand[channel], Smooth(Math.Clamp((30 - bed) / 30, 0, 1)));
             var deep = 0.33 * b / (a + b);
-            var whole = deep + ((floor - deep) * Math.Exp(-(a + b) * 2.18 * hit));
+            var whole = deep + ((floor - deep) * Math.Exp(-(a + b) * 2.18 * bed));
             left[channel] = 0.51 / (1 - (0.48 * whole)) * (1 - mirrored) * Math.Exp(-(((a + b) * 1.18) + a + (b / kind.BackscatterShare)) * hit);
         }
 

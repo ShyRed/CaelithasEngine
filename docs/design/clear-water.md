@@ -24,7 +24,7 @@ Per channel, with absorption a, back-scatter b' and all scattering b = b' / `Bac
 | The bed's brightness | a + b', down and up | Light scattered forwards still arrives |
 | The bed's image | a + b', down; a + b, up | Light scattered aside on its way to the eye carries no image |
 
-Scattering is some 50 to 200 times back-scattering, so an image goes long before the brightness does. What the image loses is replaced by the colour reckoned for the floor, which opaque liquid uses alone. So a bed that looks as reckoned looks the same either way, and a deep one need not be drawn:
+Scattering is some 50 to 200 times back-scattering, so an image goes long before the brightness does. What the image loses is replaced by the light of the water and the bed around it, as reckoned for opaque liquid: by the bed's depth, not by that of what floats in the liquid, or a blue cloak half a metre down would turn as brown as a muddy floor there. So a bed that looks as reckoned looks the same either way, and a deep one need not be drawn:
 
 - **How deep:** to where 2% of the image is left (`ClearWaterRules.SightDepth`), by the liquid alone: 3.8 m in `LiquidKind.Water`. A drowned Node whose shallowest place is deeper keeps its bed undrawn. A bed drawn for this alone casts no shadow.
 - **How flat and how far:** the image goes over into the reckoned floor as the eye looks flatter, where the reflection wins, and towards the reach.
