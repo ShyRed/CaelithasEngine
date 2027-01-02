@@ -41,6 +41,14 @@ public sealed record LiquidKind
     /// </remarks>
     public double3 Backscatter { get; init; } = new(0.009, 0.0132, 0.0066);
 
+    /// <summary>The share of all light it scatters that goes back, above 0 to 1: how soon things in it blur. 0.015 by default.</summary>
+    /// <remarks>
+    /// Most scattered light goes on nearly straight. It still brightens the bed, but carries no image of it, so an image fades by
+    /// <see cref="Absorption"/> plus <see cref="Backscatter"/> over this share, many times as fast as brightness does. Some 0.005 for what lives in water and
+    /// 0.02 for mineral silt (Boss and others 2007). A higher one gives a clearer liquid of the same colour; at 1 nothing blurs, as in a dye.
+    /// </remarks>
+    public double BackscatterShare { get; init; } = 0.015;
+
     /// <summary>The temperature it freezes at, in kelvin.</summary>
     public required double FreezingPoint { get; init; }
 

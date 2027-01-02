@@ -382,6 +382,7 @@ internal enum ViewStep
     WaterShaded,
     FoliageShaded,
     GrassShaded,
+    ClearWaterDrawn,
     End,
 }
 

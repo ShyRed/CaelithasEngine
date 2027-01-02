@@ -193,7 +193,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         VkPipelineLayout layout;
         GpuDevice.Check(vk.vkCreatePipelineLayout.Invoke(handle, &layoutInfo, null, &layout), "vkCreatePipelineLayout");
         _layout = layout;
-        (_lightSetLayout, _litLayout) = CreateLitLayout(materials.SetLayout);
+        (_lightSetLayout, _litLayout) = CreateLitLayout();
         _sceneFormat = sceneFormat;
         _depthFormat = depthFormat;
         _pipelineCache = cache;
@@ -316,7 +316,12 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
 
         LayOutBits();
         _step = _content.TerrainStep;
+        if (_seesInto.Length < views.Count)
+        {
+            Array.Resize(ref _seesInto, views.Count);
+        }
 
+        Array.Clear(_seesInto);
         for (var t = 0; t < terrains.Count; t++)
         {
             var terrain = terrains[t];
@@ -344,7 +349,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 batch = default;
                 _motion[index] = default;
                 _looks[index] = default;
-                ClearWater(terrain, index);
+                ForgetWater(terrain, index);
                 if (draw)
                 {
                     batch = Prepare(terrain, views[v], target, textured, classes, layers, sward, index, (uint)(((v * _words) + _wordBase[t]) * 32), follows[v], lastCameras[v]);
@@ -837,6 +842,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         }
 
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _layout, null);
+        DisposeClearWater();
         table.vkDestroyPipelineLayout.Invoke(_device.Handle, _litLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _lightSetLayout, null);
         table.vkDestroyDescriptorSetLayout.Invoke(_device.Handle, _shadowSetLayout, null);
@@ -864,7 +870,8 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             size.Y);
 
         var streamer = terrain.Streamer;
-        var drawn = streamer.Select(eye);
+        var drawn = streamer.Select(eye, view.ShadingPreset == ShadingPreset.Photoreal && _clearWater != ClearWater.Off ? ClearWaterRules.Of(_clearWater) : default);
+        _seesInto[batch / _terrains] |= streamer.SeesIntoAny;
         if (_records.Length < _recordCount + drawn.Length)
         {
             GrowRecords(_recordCount + drawn.Length);
@@ -1535,7 +1542,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
     // A pipeline into the Views' targets: the depth pre-pass's into the thin G-buffer, writing depth and setting the
     // ground bit; the shading draws' into the Scene Target, testing depth EQUAL and writing neither; or the wireframe's
     // lines over it.
-    private VkPipeline CreatePipeline(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false, int rivers = NoRivers, bool isLit = false)
+    private VkPipeline CreatePipeline(VkPipelineCache cache, PipelineShader module, int preset, ReadOnlySpan<byte> vertexName, ReadOnlySpan<byte> fragmentName, TerrainPipeline kind, bool farField = false, bool step = false, bool hexTiled = false, bool classes = false, int rivers = NoRivers, bool isLit = false, ClearWater clear = ClearWater.Off)
     {
         var wire = kind == TerrainPipeline.Wire;
         var prepass = kind == TerrainPipeline.Prepass;
@@ -1544,7 +1551,11 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
         fixed (byte* fragment = fragmentName)
         {
             // terrain.slang's Preset, HasFarField, HasHexTiles and HasClasses, terrain-nodes.slang's HasStep, and water.slang's HasThirds and HasRivers.
-            var values = stackalloc uint[7];
+            // With CLEAR also its Reach, Flattest and Steepest.
+            const int Most = 10;
+            var count = clear == ClearWater.Off ? 7 : Most;
+            var rules = ClearWaterRules.Of(clear);
+            var values = stackalloc uint[Most];
             values[0] = (uint)preset;
             values[1] = farField ? 1u : 0u;
             values[2] = step ? 1u : 0u;
@@ -1552,15 +1563,16 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
             values[4] = classes ? 1u : 0u;
             values[5] = rivers == Thirds ? 1u : 0u;
             values[6] = rivers == NoRivers ? 0u : 1u;
-            var entries = stackalloc VkSpecializationMapEntry[7];
-            entries[0] = new VkSpecializationMapEntry { ConstantID = 0, Offset = (Brutal.ByteSize32)0, Size = (Brutal.ByteSize64)sizeof(uint) };
-            entries[1] = new VkSpecializationMapEntry { ConstantID = 1, Offset = (Brutal.ByteSize32)sizeof(uint), Size = (Brutal.ByteSize64)sizeof(uint) };
-            entries[2] = new VkSpecializationMapEntry { ConstantID = 2, Offset = (Brutal.ByteSize32)(2 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            entries[3] = new VkSpecializationMapEntry { ConstantID = 3, Offset = (Brutal.ByteSize32)(3 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            entries[4] = new VkSpecializationMapEntry { ConstantID = 4, Offset = (Brutal.ByteSize32)(4 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            entries[5] = new VkSpecializationMapEntry { ConstantID = 5, Offset = (Brutal.ByteSize32)(5 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            entries[6] = new VkSpecializationMapEntry { ConstantID = 6, Offset = (Brutal.ByteSize32)(6 * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
-            var specialization = new VkSpecializationInfo { MapEntryCount = 7, MapEntries = entries, DataSize = (Brutal.ByteSize64)(7 * sizeof(uint)), Data = values };
+            values[7] = BitConverter.SingleToUInt32Bits((float)rules.Reach);
+            values[8] = BitConverter.SingleToUInt32Bits(rules.Flattest);
+            values[9] = BitConverter.SingleToUInt32Bits(rules.Steepest);
+            var entries = stackalloc VkSpecializationMapEntry[Most];
+            for (var i = 0; i < count; i++)
+            {
+                entries[i] = new VkSpecializationMapEntry { ConstantID = i, Offset = (Brutal.ByteSize32)(i * sizeof(uint)), Size = (Brutal.ByteSize64)sizeof(uint) };
+            }
+
+            var specialization = new VkSpecializationInfo { MapEntryCount = count, MapEntries = entries, DataSize = (Brutal.ByteSize64)(count * sizeof(uint)), Data = values };
             var stages = stackalloc VkPipelineShaderStageCreateInfo[2];
             stages[0] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.VertexBit, Name = vertex, SpecializationInfo = &specialization };
             stages[1] = new VkPipelineShaderStageCreateInfo { Stage = VkShaderStageFlags.FragmentBit, Name = fragment, SpecializationInfo = &specialization };
@@ -1598,6 +1610,21 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                     ? VkColorComponentFlags.RBit | VkColorComponentFlags.GBit
                     : VkColorComponentFlags.RBit | VkColorComponentFlags.GBit | VkColorComponentFlags.BBit | VkColorComponentFlags.ABit,
             };
+            if (clear == ClearWater.Blended && !prepass)
+            {
+                // Its own light, and of each channel behind what its second output leaves of it. Alpha stays its own: the sky fills what has none.
+                blendAttachments[0] = blendAttachments[0] with
+                {
+                    BlendEnable = true,
+                    SrcColorBlendFactor = VkBlendFactor.One,
+                    DstColorBlendFactor = VkBlendFactor.Src1Color,
+                    ColorBlendOp = VkBlendOp.Add,
+                    SrcAlphaBlendFactor = VkBlendFactor.One,
+                    DstAlphaBlendFactor = VkBlendFactor.Zero,
+                    AlphaBlendOp = VkBlendOp.Add,
+                };
+            }
+
             blendAttachments[1] = blendAttachments[0];
             blendAttachments[2] = blendAttachments[0];
             var colorCount = prepass ? ThinGBuffer.Targets : 1;
@@ -1630,7 +1657,7 @@ internal sealed unsafe partial class TerrainDraw : IDisposable
                 DepthStencilState = &depthState,
                 ColorBlendState = &blend,
                 DynamicState = &dynamic,
-                Layout = isLit ? _litLayout : _layout,
+                Layout = clear != ClearWater.Off ? _clearLayout : isLit ? _litLayout : _layout,
             };
             return module.CreateGraphics(cache, info);
         }

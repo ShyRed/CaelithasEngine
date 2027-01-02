@@ -162,6 +162,12 @@ internal static class RecipeValues
                 writer.Write("backscatter");
                 Write(ref writer, value.Backscatter);
             }
+
+            if (value.BackscatterShare != Clear.BackscatterShare)
+            {
+                writer.Write("backscatter share");
+                writer.Write(value.BackscatterShare);
+            }
         }
     }
 

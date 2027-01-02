@@ -119,6 +119,9 @@ public enum DeviceFeatures : long
     /// <summary><c>separateDepthStencilLayouts</c> (Vulkan 1.2): barriers on a depth-stencil target's depth alone, as FSR 3.1's records. Optional: without it, an upscaler plug-in that needs it is unavailable.</summary>
     SeparateDepthStencilLayouts = 1L << 39,
 
+    /// <summary><c>dualSrcBlend</c> (Vulkan 1.0): a blend that takes another share of what lies behind for each channel, for liquid one sees into (<see cref="ClearWater.Blended"/>). Optional: without it, such liquid is opaque.</summary>
+    DualSourceBlend = 1L << 43,
+
     /// <summary><c>VK_AMD_buffer_marker</c>, which NVIDIA's drivers have too: the GPU notes which pass it is at, for a Crash Report. Optional.</summary>
     BufferMarkers = 1L << 40,
 

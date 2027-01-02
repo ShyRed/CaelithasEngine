@@ -115,6 +115,13 @@ public sealed record RenderingSettings
     public bool ContactShadows { get; init; } = true;
 
     /// <summary>
+    /// Whether one sees the bed of a terrain's liquid and what stands in it. Defaults to <see cref="ClearWater.Off"/>, which draws liquid opaque. Changing it
+    /// makes the liquid's pipelines for it, once the GPU is idle.
+    /// </summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<ClearWater>))]
+    public ClearWater ClearWater { get; init; }
+
+    /// <summary>
     /// How much sooner meshes switch to their coarser Detail Levels and Impostors: each step of 1 halves the distance
     /// every switch happens at, and −1 doubles it. 0 by default; clamped to −2 to 3.
     /// </summary>

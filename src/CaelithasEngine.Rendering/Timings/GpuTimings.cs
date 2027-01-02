@@ -453,6 +453,9 @@ public enum ViewPart
     /// <summary>The grass blades' shading draws, depth <c>EQUAL</c>.</summary>
     GrassShading,
 
+    /// <summary>The terrains' liquid that one sees into, after all else: the copy of what lies behind, its depth pre-pass and its shading. Opaque liquid is <see cref="WaterShading"/> and the two before it.</summary>
+    ClearWater,
+
     /// <summary>The sky fill without an Atmosphere, then the Shading Preset's outlines.</summary>
     Finish,
 }

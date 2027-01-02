@@ -4,6 +4,8 @@
 // floor's colour comes from the ground's own rules at the depth below, not from the pixel behind. docs/design/water.md
 // gives the reasons. Lit by a Shading Preset's model, as terrain.slang is: compiled once per preset, linked with the
 // preset's module.
+// With CLEAR, a request of its own, one sees into it (docs/design/clear-water.md): drawn after all solid things are shaded, over what lies behind, which
+// it blends with (waterBlended) or reads bent by its ripples from a copy (waterFragment). Without it nothing here differs from a file that never had it.
 
 #include "instances.slang"
 #include "shadows.slang"
@@ -26,6 +28,17 @@ static const uint PresetAnime = 1;
 // Whether these Nodes, or their parents, have a river at all. A sea's have none, and theirs are the most pixels: without one no line is read, and the
 // pre-pass leaves no pixel out, so the depth test comes before it.
 [[vk::constant_id(6)]] const uint HasRivers = 1;
+
+#ifdef CLEAR
+// SceneBehind's: what was shaded before the water, and how far away it is, reversed-Z, 0 where nothing was drawn.
+[[vk::binding(0, 2)]] Sampler2D<float4> behindColour;
+[[vk::binding(1, 2)]] Sampler2D<float> behindDepth;
+
+// ClearWaterRules: where the image has gone with the distance, and the sines of the angles it goes between as the eye looks flatter.
+[[vk::constant_id(7)]] const float Reach = 150.0;
+[[vk::constant_id(8)]] const float Flattest = 0.12;
+[[vk::constant_id(9)]] const float Steepest = 0.30;
+#endif
 
 static const uint WaveCount = 16;            // TerrainWater.Waves
 static const uint NoRow = 0xFFFFFFFFu;
@@ -366,6 +379,9 @@ struct WaterOut
     nointerpolation float4 absorption : ABSORPTION; // rgb per metre; w: the refractive index
     nointerpolation float4 backscatter : BACKSCATTER; // rgb per metre; w: the level
     nointerpolation uint terrain : TERRAIN;
+#ifdef CLEAR
+    nointerpolation float backscatterShare : BACKSCATTERSHARE; // LiquidKind.BackscatterShare; 0 where nothing is to be seen through this Node
+#endif
 };
 
 [shader("vertex")]
@@ -384,6 +400,9 @@ WaterOut waterVertex(uint vertex : SV_VertexID, uint instance : SV_InstanceID)
     o.absorption = asfloat(node.layers);
     o.backscatter = node.sward;
     o.terrain = uint(node.morph.w);
+#ifdef CLEAR
+    o.backscatterShare = asfloat(node.change.w);
+#endif
     return o;
 }
 
@@ -503,8 +522,111 @@ float3 cloudedSky(AmbientLight* a, float3 clear, float3 seen)
     return (clear * share) + (clouds * (lerp(low, light, saturate(seen.z)) / max(light, 1e-6)));
 }
 
+#ifdef CLEAR
+// What lies behind a point of the surface: its light, how deep under the level it is, and whether there is anything.
+struct Behind
+{
+    float3 light;
+    float depth;
+    float isThere;
+};
+
+static const uint BendSteps = 8;
+// How thick what is seen is taken for, metres: a ray that passes farther behind it goes on.
+static const float BehindThickness = 0.3;
+// A hit this far above the level is a bank or what stands out of the water, in metres.
+static const float AboveLevel = 0.02;
+// Over this share of the View at its edge the bend goes, in NDC units: a bent ray may leave the picture.
+static const float BendEdge = 0.12;
+
+// A pixel's farness in the copy: metres along the view, without end where nothing was drawn.
+float farAt(float2 pixel)
+{
+    return view->projection.z / max(behindDepth.Load(int3(int2(pixel), 0)), 1e-12);
+}
+
+// The ray that the surface bends at p goes on under it until it meets something the View has drawn: in steps, as far as the bed under p and half as
+// far again. p, normal and up in view axes; depth: of the bed under p; pixel: p's own.
+Behind bentBehind(float3 p, float3 normal, float3 up, float depth, float index, float2 pixel)
+{
+    float4 projection = view->projection;
+    float2 ndc = float2(p.x * projection.x, -p.y * projection.y) / -p.z;
+    float2 half = float2(projection.y / projection.x, 1.0) / projection.w;
+    float2 inside = 1.0 - projection.w;
+    float3 straight = normalize(p);
+    float bend = smoothstep(0.0, BendEdge, 1.0 - max(abs(ndc.x), abs(ndc.y)));
+    float3 ray = normalize(lerp(straight, refract(straight, normal, 1.0 / index), bend));
+    float whole = 1.5 * depth / max(-dot(ray, up), 0.1);
+    float2 spot = pixel;
+    float beforeGap = -p.z - farAt(pixel);
+    float beforeWay = 0.0;
+    float thick = BehindThickness + (2.0 * whole * abs(ray.z) / float(BendSteps));
+    for (uint n = 1; n <= BendSteps; n++)
+    {
+        float way = whole * (float(n) / float(BendSteps));
+        float3 q = p + (ray * way);
+        if (-q.z <= projection.z)
+        {
+            break;
+        }
+
+        float2 at = clamp(float2(q.x * projection.x, -q.y * projection.y) / -q.z, -inside, inside);
+        float2 there = pixel + ((at - ndc) * half);
+        float far = farAt(there);
+        float gap = -q.z - far;
+        if (gap >= 0.0)
+        {
+            if (gap > thick)
+            {
+                continue;
+            }
+
+            if (dot(p - (q * (far / -q.z)), up) < -AboveLevel)
+            {
+                break;
+            }
+
+            // Between this step and the one before, by how far each was from it.
+            q = p + (ray * lerp(beforeWay, way, saturate(beforeGap / min(beforeGap - gap, -1e-6))));
+            at = clamp(float2(q.x * projection.x, -q.y * projection.y) / -q.z, -inside, inside);
+            spot = pixel + ((at - ndc) * half);
+            break;
+        }
+
+        spot = there;
+        beforeGap = gap;
+        beforeWay = way;
+    }
+
+    // Once more the pixel itself if that one shows what stands before or above the water: what is behind itself always does.
+    Behind o;
+    for (uint k = 0; k < 2; k++)
+    {
+        float2 at = ndc + ((spot - pixel) / half);
+        float far = farAt(spot);
+        o.isThere = far < 1e9 ? 1.0 : 0.0;
+        o.depth = dot(p - (float3(at.x / projection.x, -at.y / projection.y, -1.0) * far), up);
+        if (o.depth >= -AboveLevel && far >= -p.z)
+        {
+            break;
+        }
+
+        spot = pixel;
+    }
+
+    o.depth = max(o.depth, 0.0);
+    uint2 size;
+    behindColour.GetDimensions(size.x, size.y);
+    o.light = behindColour.SampleLevel(spot / float2(size), 0.0).rgb;
+    return o;
+}
+
+// through: what is left of each channel of what lies behind, for a blend; 0 with bends, which has added it.
+float4 clearWater(WaterOut input, bool bends, out float3 through)
+#else
 [shader("fragment")]
 float4 waterFragment(WaterOut input) : SV_Target
+#endif
 {
     // Only where the pre-pass left water: the depth test is EQUAL.
     TerrainWater* w = (TerrainWater*)view->terrainWater + input.terrain;
@@ -619,6 +741,41 @@ float4 waterFragment(WaterOut input) : SV_Target
 
     float3 viewUp = normalize(toView(turned(up)));
     float3 normal = normalize(toView(turned(bent)));
+#ifdef CLEAR
+    // How much of the image behind shows at all: no river drawn by its line, which lies on the dry ground, nothing far away or seen too flat.
+    float visible = input.backscatterShare > 0.0
+        ? (1.0 - saturate(input.across.w)) * (1.0 - smoothstep(0.7 * Reach, Reach, distance)) * smoothstep(Flattest, Steepest, facing)
+        : 0.0;
+    float3 image = float3(0.0, 0.0, 0.0);
+    float3 behind = float3(0.0, 0.0, 0.0);
+    if (visible > 0.0)
+    {
+        float hit = depth;
+        if (bends)
+        {
+            Behind found = bentBehind(input.viewPosition, normal, viewUp, depth, index, input.position.xy);
+            visible *= found.isThere;
+            behind = found.light;
+            hit = lerp(depth, found.depth, visible);
+        }
+
+        // The light goes down to what is seen and comes up again. Its brightness is lost to absorption and what is scattered back; its image also to
+        // what is scattered aside, which then is light without an image (docs/design/clear-water.md).
+        float down = 1.18 * hit;
+        float back = hit * rsqrt(1.0 - (sinBelow * sinBelow));
+        float3 lost = input.absorption.rgb + input.backscatter.rgb;
+        float3 beam = input.absorption.rgb + (input.backscatter.rgb / input.backscatterShare);
+        float3 left = exp(-lost * (down + back));
+        float3 sharp = visible * exp(-((lost * down) + (beam * back)));
+        float3 bottom = floorColour(w, input.backscatter.w - hit, steepness);
+        float3 deep = 0.33 * input.backscatter.rgb / max(lost, float3(1e-6, 1e-6, 1e-6));
+        float3 whole = deep + ((bottom - deep) * left);
+        float3 leaves = 0.51 / (1.0 - (0.48 * whole));
+        body = leaves * (whole - (bottom * sharp));
+        image = leaves * sharp;
+    }
+
+#endif
     float f0 = (index - 1.0) / (index + 1.0);
     f0 *= f0;
     SurfaceData s;
@@ -638,7 +795,13 @@ float4 waterFragment(WaterOut input) : SV_Target
 
     LightSample first;
     LightSample second;
+#ifdef CLEAR
+    // The contact shadows and the occlusion of this Frame are those of what lies behind.
+    float visibility = sunLight(view, input.viewPosition, viewUp);
+    image *= (1.0 - specularAlbedoOf(s, view->materials)) * (1.0 - foam) * shore;
+#else
     float visibility = sunLight(view, input.viewPosition, viewUp) * contactAt(view, input.position);
+#endif
     lightsAt(view, visibility, input.viewPosition, first, second);
     AmbientSample ambient = ambientAt(view, s, input.viewPosition, viewUp);
 
@@ -690,6 +853,10 @@ float4 waterFragment(WaterOut input) : SV_Target
             SurfaceData film = s;
             film.normal = viewUp;
             film.baseColor = lerp(ground, FoamColour, foam);
+#ifdef CLEAR
+            film.baseColor = lerp(ground * (1.0 - visible), FoamColour, foam);
+            image += visible * (1.0 - foam) * (1.0 - shore);
+#endif
             film.diffuseColor = film.baseColor;
             film.f0 = float3(0.04, 0.04, 0.04);
             film.perceptualRoughness = 1.0;
@@ -697,5 +864,34 @@ float4 waterFragment(WaterOut input) : SV_Target
         }
     }
 
+#ifdef CLEAR
+    through = bends ? float3(0.0, 0.0, 0.0) : image;
+    lit += behind * image;
+#endif
     return stored(lit + localLight<ShadingModel>(view, s, input.viewPosition));
 }
+
+#ifdef CLEAR
+[shader("fragment")]
+float4 waterFragment(WaterOut input) : SV_Target
+{
+    float3 through;
+    return clearWater(input, true, through);
+}
+
+struct BlendedWater
+{
+    [[vk::location(0)]] [[vk::index(0)]] float4 light : SV_Target0;
+    [[vk::location(0)]] [[vk::index(1)]] float4 through : SV_Target1;
+};
+
+[shader("fragment")]
+BlendedWater waterBlended(WaterOut input)
+{
+    BlendedWater o;
+    float3 through;
+    o.light = clearWater(input, false, through);
+    o.through = float4(through, 0.0);
+    return o;
+}
+#endif

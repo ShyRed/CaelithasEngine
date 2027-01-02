@@ -124,20 +124,26 @@ internal sealed unsafe partial class TerrainDraw
             farField: k == 4 || (kind >= 0 && kind % 2 == 1), step: place >= half, hexTiled: classes ? kind >= 2 : kind >= 0, classes: classes, isLit: true);
     }
 
-    private (VkDescriptorSetLayout Set, VkPipelineLayout Layout) CreateLitLayout(VkDescriptorSetLayout materials)
+    private (VkDescriptorSetLayout Set, VkPipelineLayout Layout) CreateLitLayout()
     {
         ref var table = ref _device.PInvoke;
         var binding = new VkDescriptorSetLayoutBinding { DescriptorType = VkDescriptorType.StorageBuffer, DescriptorCount = 1, StageFlags = VkShaderStageFlags.FragmentBit };
         var setInfo = new VkDescriptorSetLayoutCreateInfo { BindingCount = 1, Bindings = &binding };
         VkDescriptorSetLayout set;
         GpuDevice.Check(table.vkCreateDescriptorSetLayout.Invoke(_device.Handle, &setInfo, null, &set), "vkCreateDescriptorSetLayout");
+        return (set, CreateLayoutWith(set));
+    }
+
+    // As _layout, with a third set.
+    private VkPipelineLayout CreateLayoutWith(VkDescriptorSetLayout third)
+    {
         var sets = stackalloc VkDescriptorSetLayout[3];
-        (sets[0], sets[1], sets[2]) = (materials, _shadowSetLayout, set);
+        (sets[0], sets[1], sets[2]) = (_materialTable.SetLayout, _shadowSetLayout, third);
         var range = new VkPushConstantRange { StageFlags = Stages, Size = (Brutal.ByteSize32)sizeof(DrawConstants) };
         var info = new VkPipelineLayoutCreateInfo { SetLayoutCount = 3, SetLayouts = sets, PushConstantRangeCount = 1, PushConstantRanges = &range };
         VkPipelineLayout layout;
-        GpuDevice.Check(table.vkCreatePipelineLayout.Invoke(_device.Handle, &info, null, &layout), "vkCreatePipelineLayout");
-        return (set, layout);
+        GpuDevice.Check(_device.PInvoke.vkCreatePipelineLayout.Invoke(_device.Handle, &info, null, &layout), "vkCreatePipelineLayout");
+        return layout;
     }
 
     // Every form, for ShaderCodeTests.

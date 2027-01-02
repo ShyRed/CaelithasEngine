@@ -177,6 +177,7 @@ internal sealed unsafe partial class ViewPass
         _occlusion.EnsureReady(commands);
         _contact.Match(target);
         _contact.EnsureReady(commands);
+        _behind?.EnsureReady(commands);
         var sky = _content.SkyRadiance!;
         sky.EnsureReady(commands);
         var canopy = _content.Canopy!;
