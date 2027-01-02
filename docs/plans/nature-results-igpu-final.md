@@ -62,7 +62,7 @@ The turn's slow Frames are the shadows': their p95 is 6.1 to 8.2 ms there, as th
 
 ## A turn on the spot
 
-What the cached shadow maps redraw in the fast turn, counted cell by cell by its cause at Low ([#229](https://github.com/ShyRed/CaelithasEngine/issues/229), [#747](https://github.com/ShyRed/CaelithasEngine/issues/747)). These are **counts, not times,** taken on an RTX 5090 on 2027-01-01. The table's are at a fixed clock step of 1/30 s, 240 Frames a window and the same poses for each; those of the twelve turns and of boxes around the camera came before, at some 30 or 60 Frames a second by the clock. The integrated GPU hasn't run it yet.
+What the cached shadow maps redraw in the fast turn, counted cell by cell by its cause at Low ([#229](https://github.com/ShyRed/CaelithasEngine/issues/229), [#747](https://github.com/ShyRed/CaelithasEngine/issues/747)). The counts were taken on an RTX 5090 on 2027-01-01, the times on the integrated GPU [below](#what-it-gives-the-integrated-gpu). The table's are at a fixed clock step of 1/30 s, 240 Frames a window and the same poses for each; those of the twelve turns and of boxes around the camera came before, at some 30 or 60 Frames a second by the clock.
 
 - **The boxes swing.** A cascade's box lies around its slice's sphere, whose centre is a whole slice length ahead of the camera in the sample's View. At 60° a second every box moves by 40% of its width each second, and its strips were 85 to 88% of the shadow triangles. All three maps scrolled in the same Frame in 71 and 77 Frames of 240.
 - **The terrain's Nodes don't do it,** as #229 had it: in twelve full turns at four places, at 720, 1440 and 2160 lines, none came or went. They do while walking, by distance: in few Frames, but heavy ones.
@@ -78,6 +78,20 @@ Shadow triangles a Frame, thousands, p50 / p95:
 | `interior`, straight on at 4.5 m/s | 150 / 439 | 147 / 341 |
 | `close`, standing | 79 / 264 | 77 / 256 |
 | `interior`, standing | 78 / 222 | 81 / 240 |
+
+### What it gives the integrated GPU
+
+AMD integrated GPU (RDNA 2), Low, 1280 × 720, NativeAOT, 2027-01-02: 6236b8dd against 74c43122, two launches of each by turns, all at the chip's faster speed (`meadow` at 19.3 ms), 10 s a place. ms, p50 / p95, both launches.
+
+| Place, state | GPU Frame, before | GPU Frame, after | `shadows`, before | `shadows`, after |
+| --- | --- | --- | --- | --- |
+| `close`, turning 60° a second | 26.5 / 31.9, 26.4 / 31.9 | 25.5 / **30.1**, 25.1 / **29.7** | 2.1 / 6.2, 2.0 / 6.1 | 0.9 / 5.6, 0.7 / 4.0 |
+| `interior`, turning 60° a second | 25.6 / 31.0, 25.7 / 31.3 | 24.5 / **29.2**, 24.7 / **29.2** | 1.6 / 5.1, 1.3 / 5.5 | 0.6 / 3.7, 0.7 / 3.7 |
+| `close`, standing | 27.9 / 29.4, 27.9 / 29.4 | 27.9 / 29.3, 27.9 / 29.1 | 0.4 / 1.6, 0.4 / 1.7 | 0.4 / 1.7, 0.4 / 1.7 |
+| `interior`, standing | 27.1 / 28.2, 27.2 / 28.1 | 27.1 / 28.0, 27.1 / 28.2 | 0.4 / 1.4, 0.4 / 1.4 | 0.4 / 1.3, 0.4 / 1.5 |
+| `meadow`, 5 s | 19.3 / 19.6, 19.3 / 19.6 | 19.3 / 19.6, 19.3 / 19.7 | 0.2 / 0.3, 0.2 / 0.3 | 0.2 / 0.3, 0.2 / 0.3 |
+
+The fast turn has 3.2 to 3.6 ms of room at p95 at `close`, where it had 1.4 on the same day's main. Standing costs what it did. Single Frames over 33.3 ms stay, 1 to 3% in every window in the forest, turning or not.
 
 **What else was counted, and left:**
 
