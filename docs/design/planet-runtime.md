@@ -1,6 +1,6 @@
 # Bodies generated while the game runs
 
-Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and only the Body Map's grids, the running of stages, [exact ground by regions](exact-ground.md) and the budgets for [many bodies](#many-bodies) are built ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
+Status: principle **decided** by the maintainer (2026-12-23); its tiers are **decided** too ([ADR 0032](../adr/0032-fine-ground-is-made-region-by-region.md), 2026-12-24); the rest of the design below is proposed, and built so far are the Body Map's grids, the running of stages, [exact ground by regions](exact-ground.md), the budgets for [many bodies](#many-bodies), the Bake's plates, Climate, erosion, rivers and lakes, `BodyList` and the UI's `BodyScreen` ([plan](../plans/worlds.md)) · Packages: `CaelithasEngine.Core` (Generation pool, Asset Cache), `CaelithasEngine.Procedural` (the Bake), `CaelithasEngine.Universe` (seams) · Extends [planet-bake.md](planet-bake.md)
 
 ## The principle
 

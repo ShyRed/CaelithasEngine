@@ -1,6 +1,6 @@
 # Asset cook
 
-Status: `Cook`, the importer seam, the copy importer and `--check` built (M2 slice 8b); the texture, Ogg and glTF importers designed (slices 9 and 10) · Tool: `tools/CaelithasEngine.Cook` (not shipped; uses `CaelithasEngine.Core`)
+Status: `Cook`, the importer seam, the copy importer and `--check` built (M2 slice 8b); the texture, Ogg, glTF and clip importers built since · Tool: `tools/CaelithasEngine.Cook` (not shipped; uses `CaelithasEngine.Core`)
 
 How a folder of source Assets becomes the Pack a game ships, how CI knows the cooked output is current, and which source formats are imported. Split out of [assets.md](assets.md), which covers names, handles, sources and the Asset Cache; Packs and KTX2 are in [asset-streaming.md](asset-streaming.md). Research: [cook-keys.md](../research/cook-keys.md).
 

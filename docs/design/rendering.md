@@ -1,6 +1,6 @@
 # Rendering
 
-Status: designed; shader and pipeline caches, device and swapchain built (M1); instances, cull and indirect draws (M3 slice 11), two-pass Hi-Z and Detail Level fades (slice 12) built · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
+Status: designed; shader and pipeline caches, device and swapchain built (M1); instances, cull and indirect draws (M3 slice 11), two-pass Hi-Z and Detail Level fades (slice 12) built, and much more since, on pages of their own ([index-rendering.md](index-rendering.md)) · Packages: `CaelithasEngine.Rendering` (renderer, Views, streaming, shader pipeline), `CaelithasEngine.XR` (OpenXR), `CaelithasEngine.UI` (own ImGui renderer, [ADR 0011](../adr/0011-own-imgui-renderer-and-ui-kit.md))
 
 The renderer draws a dense forest, a body with a horizon, oceans and a night sky where every star is a real **Star System**. Culling, batching, **Detail Levels**, **Impostors** and streaming are built in. Materials are physically based with parallax occlusion mapping, and a **Shading Preset** changes the art style without touching a material. Output can be HDR, in several windows, splitscreen or VR.
 

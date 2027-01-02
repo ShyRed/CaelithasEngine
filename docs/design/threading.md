@@ -16,8 +16,8 @@ Worker schedulers, one per latency class, so a long batch never blocks urgent wo
 
 | Scheduler | Work | Priority |
 | --- | --- | --- |
-| `Simulation` | Physics steps, Replication encoding, Interest updates | The host's worker priority, inside the tick budget |
-| `Frame` | Culling preparation, animation, command recording in parallel | The host's worker priority, inside the frame budget |
+| `Simulation` | Physics steps, Replication encoding, Interest updates (none built on it yet) | The host's worker priority, inside the tick budget |
+| `Frame` | Culling preparation, animation, command recording in parallel (none built on it yet) | The host's worker priority, inside the frame budget |
 | `Generation` | Generators (`GenerationScheduler`), Surface Chunks (`SurfaceChunkScheduler`) and a game's own work, such as Scatter Nodes, on one pool (`game.Generation`, `GenerationPool`) | Below normal; by band (Ground, then Placement, then Bodies, then Assets; a Ladder's coarse rungs in its scheduler's `CoarseBand`), then best priority first, each band's front ends on one scale, a distance over their reach; a front end may put near work in a higher band (`GenerationLane.Enqueue` with a band), as the forest does its nearest Nodes; held while the Authority has catch-up Ticks pending ([progressive-content.md](progressive-content.md)) |
 | `Streaming` | File reads, decompression, transcoding, screenshot encoding and writes (a recording's PNGs have two encoder threads of their own, so they never queue ahead of loads) | Below normal, I/O-bound, best priority first within a byte budget |
 | Impostors | Finishing a baked atlas: dilation, mips, BC7 and the cache write (`ImpostorWorkers`, a `TaskScheduler` of the renderer's own, its threads started by the first bake) | Lowest, below Generation, on as many threads as the boosted pool. Only on Windows: .NET gives threads no priorities on Linux, where they compete as equals ([#381](https://github.com/ShyRed/CaelithasEngine/issues/381), [impostors.md](impostors.md#decisions)) |
@@ -70,6 +70,8 @@ Tick (Authority): receive inputs → simulation systems → physics per Zone →
                   → Replication encode → send
 ```
 
+This is the design. Not built yet: receive and predicted Ticks, the extract, audio commands, and in the Tick Replication and Interest. The sample sets cameras, meshes and lights on `Renderer` directly, and its player's physics runs on the main thread.
+
 The Authority thread starts in `EngineApp.Run()`, not when the app builds: until then the building thread owns the World, so Features can add Tick Systems and entities without locks ([app-host.md](app-host.md#the-authority-and-tick-systems)). The thread waits for the next Tick on a timer from the app's `TimeProvider`, which a stop request also wakes. On Windows the default timer resolution is about 15.6 ms, so a Tick can start up to that late; `TickClock` keeps the average rate exact. Tighter pacing waits until the Bench measures real Ticks.
 
-Prediction runs the same fixed-step code on the client that the Authority runs ([networking.md](networking.md)). The render graph reads only the extract, so the next frame's simulation can overlap GPU work.
+Prediction runs the same fixed-step code on the client that the Authority runs ([networking.md](networking.md)). The render graph is to read only the extract, so that the next frame's simulation can overlap GPU work. Neither prediction nor the extract is built yet.

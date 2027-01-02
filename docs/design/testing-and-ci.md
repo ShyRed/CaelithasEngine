@@ -1,6 +1,6 @@
 # Testing and CI
 
-Status: designed; the skeleton has the layering tests and a first CI workflow · Packages: `CaelithasEngine.Testing`, `tests/*`
+Status: in force; the layering tests and the CI workflows exist · Packages: `CaelithasEngine.Testing`, `tests/*`
 
 A small, fast suite that tests behaviour gives more confidence than a large one that tests methods. This doc decides what we test, what we never test, how big and how fast the suite may get, and what CI runs when. It applies to people and AI agents equally. Agents get the short version in [AGENTS.md](../../AGENTS.md#tests). What to run on your machine and how the suite stays fast are in [running-tests.md](running-tests.md), the CI workflows in [ci-pipeline.md](ci-pipeline.md). The evidence is in [testing.md](../research/testing.md) and [ci-cd.md](../research/ci-cd.md).
 

@@ -8,7 +8,7 @@ How Slang shaders become SPIR-V and pipelines without hitches or repeated work. 
 
 | Topic | Decision | Why |
 | --- | --- | --- |
-| Compiler | Slang at run time, `ShaderCompiler` | Hot reload and one path for every build |
+| Compiler | Slang at run time, `ShaderCompiler` | One path for every build, and hot reload later. Not built yet: engine shaders are embedded, so an edit needs a build |
 | Sessions | One Slang global session per worker, created on its first miss, released on that thread after the batch | Slang is not thread safe; a session holds about 150 MiB |
 | Release order | Everything made from a global session first, the global session last | Slang 2026.7 still crashes otherwise (issue 6480 open) |
 | Workers | A quarter of the cores, 1 to 4 (`ShaderCompilerOptions.MaxWorkers`) | At most about 700 MiB while compiling |

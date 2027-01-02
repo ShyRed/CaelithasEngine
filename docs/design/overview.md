@@ -1,6 +1,6 @@
 # CaelithasEngine: overview
 
-Status: designed, nothing built yet · Owner of this doc: whoever changes a goal, principle or package
+Status: partly built; this page describes the design, the [README](../../README.md) says what works today and the [roadmap](roadmap.md) what comes when · Owner of this doc: whoever changes a goal, principle or package
 
 CaelithasEngine is a code-first 3D engine in C# (.NET 11) on the [BRUTAL](https://github.com/ahwootech/BRUTAL) framework, for Windows and Linux. It is aimed at games set in a universe at true scale: walk through a dense forest, fly to the moon that hangs in the sky, and travel to any star you can see, because every star is a real, generated Star System. Words in **bold** below are defined in [GLOSSARY.md](../../GLOSSARY.md).
 
@@ -54,7 +54,7 @@ These settle arguments. If a design breaks one, its doc says why.
 
 ## Packages
 
-The engine ships as NuGet packages under `CaelithasEngine.*`. A game references the meta-package `CaelithasEngine` for the default set, or picks packages one by one. Dependency rules and threading are in [architecture.md](architecture.md).
+The engine is to ship as NuGet packages under `CaelithasEngine.*`. A game references the meta-package `CaelithasEngine` for the default set, or picks packages one by one. Dependency rules and threading are in [architecture.md](architecture.md). The table says what each package is for, not what it has today: `Audio`, `Audio.OpenAL`, `Networking`, `Networking.RakNet`, `AI`, `Editor` and `XR` are still empty, and `Templates` does not exist yet.
 
 | Package | What it gives you | Headless |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ The engine ships as NuGet packages under `CaelithasEngine.*`. A game references 
 
 ## What a game looks like
 
-This is a sketch of the intended feel, not a final API. [api-guidelines.md](api-guidelines.md) explains why it is shaped this way.
+This is a sketch of the intended feel, not a final API; parts of it, such as networking and the Editor, don't exist yet. [api-guidelines.md](api-guidelines.md) explains why it is shaped this way.
 
 ```csharp
 using CaelithasEngine;
@@ -111,7 +111,7 @@ sealed class HelloPlanet : Game
 
 ## Sample game
 
-`samples/CaelithasKingdoms` is the showcase: a realistic fantasy kingdom on a planet in a generated Star System, using every engine feature, with no voxels and no terrain deformation ([sample-game.md](sample-game.md)).
+`samples/CaelithasKingdoms` is the showcase. It is to become a realistic fantasy kingdom on a planet in a generated Star System, using every engine feature, with no voxels and no terrain deformation ([sample-game.md](sample-game.md)).
 
 ## Where to go next
 

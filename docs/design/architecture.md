@@ -8,10 +8,10 @@ Status: designed; the app host, job graph, Tick loop, ECS World, time and loggin
 | --- | --- | --- |
 | Foundation | BRUTAL packages, .NET 11, `net11.0` only | BRUTAL's `net10.0` builds run on .NET 11. Same end of support as .NET 10 LTS, and SourceLink works ([ADR 0001](../adr/0001-build-on-brutal.md), [ADR 0016](../adr/0016-target-dotnet-11.md)) |
 | Shape | Layered NuGet packages. Headless packages never reference GPU, window, audio or microphone code | A Dedicated Server and tests use the same packages as the game |
-| Play modes | Single-player hosts a real Authority in-process over a loopback Transport | One code path for solo, splitscreen, LAN, internet and dedicated ([ADR 0004](../adr/0004-single-player-is-an-in-process-authority.md)) |
+| Play modes | Single-player hosts a real Authority in-process over a loopback Transport (not built yet) | One code path for solo, splitscreen, LAN, internet and dedicated ([ADR 0004](../adr/0004-single-player-is-an-in-process-authority.md)) |
 | Entities | An archetype ECS (Arch, used directly) | Fast, Apache-2.0, zero AOT warnings and allocation-free queries in the M0 spike ([ADR 0005](../adr/0005-ecs.md)) |
 | Threads | One owner thread per piece of state. A fixed-rate Authority tick, a variable frame, and workers per latency class | No locks in hot paths. Generation never starves pathfinding |
-| Jobs | `JobGraph` runs Tick and Frame jobs as dependency waves on BRUTAL's batch `JobScheduler`. Background work gets engine-owned workers | BRUTAL batches cost about 6 µs and allocate nothing, but have no dependencies and can't take work while running |
+| Jobs | `JobGraph` runs Tick and Frame jobs as dependency waves on BRUTAL's batch `JobScheduler` (built; nothing gives it work yet). Background work gets engine-owned workers | BRUTAL batches cost about 6 µs and allocate nothing, but have no dependencies and can't take work while running |
 | Memory | Unmanaged memory (`Mem`, `PtrOwner<T>`) and pools for bulk data. Zero allocations in steady-state hot paths, enforced by tests | GC pauses are hitches |
 | Coordinates | Hierarchical Universe Positions. Floats only relative to a Zone or camera origin | Universe scale with single-precision Jolt and GPUs ([ADR 0002](../adr/0002-hierarchical-coordinates-and-zones.md)) |
 | AOT | All libraries `IsAotCompatible`. Source generators instead of reflection | Fast startup, trimming, consoles possible later ([ADR 0009](../adr/0009-aot-and-trimming-first.md)) |
@@ -64,7 +64,7 @@ Rules:
 
 - `Core` → BRUTAL foundation packages (Core, Memory, Collections, Strings, Numerics, Maths, Concurrency, Logging) `Microsoft.Extensions.Logging` with its console provider, which BRUTAL Logging brings in, and Arch for the ECS ([ADR 0005](../adr/0005-ecs.md)), only.
 - Headless packages never reference `Platform`, `Rendering`, `Audio`, `UI`, `XR` or `Editor`, nor BRUTAL's Vulkan, GLFW, SDL, ImGui, OpenAL or FMOD packages.
-- Client packages read simulation state only through the **Extract** (an immutable snapshot made at a fixed point in the frame). They never read the ECS directly from another thread.
+- Client packages read simulation state only through the **Extract** (an immutable snapshot made at a fixed point in the frame). They never read the ECS directly from another thread. The Extract is not built yet: the sample sets cameras, meshes and lights on `Renderer` directly, and gets the Tick's state through `Snapshots<T>`.
 - Backend adapters (`*.RakNet`, `*.OpenAL`) and plug-ins (`Rendering.Fsr`, at the upscaler seam) depend on their seam's package, and nothing depends on one except the app that picks it.
 - Cross-area bridges sit in the client package that needs them: `Audio` carries Voice Chat between the microphone and `Networking`, and queries `Physics` for acoustic rays.
 - `Editor` may depend on anything. Nothing depends on `Editor`. Editor hooks into a feature through that feature's public inspection interface.
@@ -76,16 +76,16 @@ Rules:
 
 ## Worlds and the Session
 
-The Authority owns the **authoritative ECS world**. Each client process owns a **client world**: replicated copies of entities in its Interest plus client-only entities (particles, ambient creatures, UI markers). In single-player both worlds live in one process and still talk through the loopback Transport. That keeps every code path honest at the cost of one memory copy per message. Shared rules (movement steps, Stat formulas, Generators) are pure functions that both worlds call.
+The Authority owns the **authoritative ECS world**. Each client process owns a **client world**: replicated copies of entities in its Interest plus client-only entities (particles, ambient creatures, UI markers). In single-player both worlds live in one process and still talk through the loopback Transport. That keeps every code path honest at the cost of one memory copy per message. Shared rules (movement steps, Stat formulas, Generators) are pure functions that both worlds call. The client world, Replication and the loopback Transport are not built yet (`Networking` is empty): the sample hosts an Authority when it has Creatures and carries their state through `Snapshots<T>`.
 
 ## Threading
 
-One owner thread per piece of state: the main thread runs the variable-rate **Frame**, the Authority thread runs the fixed-rate **Tick** (default 30 Hz, at most 5 Ticks of catch-up), and audio and the microphone have their own threads. Workers own nothing long-lived: `Simulation` and `Frame` are BRUTAL `JobScheduler`s fed by `JobGraph`s, and background work gets engine-owned workers per latency class. No `async`/`await` or `Task` in the Frame or Tick. Details, the scheduler table and the Frame and Tick pipelines: [threading.md](threading.md).
+One owner thread per piece of state: the main thread runs the variable-rate **Frame**, the Authority thread runs the fixed-rate **Tick** (default 30 Hz, at most 5 Ticks of catch-up), and audio and the microphone have their own threads. Workers own nothing long-lived: `Simulation` and `Frame` are BRUTAL `JobScheduler`s fed by `JobGraph`s, and background work gets engine-owned workers per latency class. Nothing gives `Simulation` or `Frame` work yet. No `async`/`await` or `Task` in the Frame or Tick. Details, the scheduler table and the Frame and Tick pipelines: [threading.md](threading.md).
 
 ## Time and logging
 
 - **Time** comes from the `TimeProvider` an engine type is given: `TimeProvider.System` in a game, `FakeTimeProvider` in tests. Reading the system clock directly (`DateTime.Now`, `Stopwatch`, `Environment.TickCount`) is a build error in engine packages (`src/BannedSymbols.txt`).
-- **Universe Time** belongs to the Authority, which changes its rate for Time Warp. One temporary exception: the M2 sample has no simulation yet, so its morning keeps Universe Time on the Frame thread, which owns the whole scene ([sample-game.md](sample-game.md)). It moves to the Authority with the first Tick System that reads it.
+- **Universe Time** belongs to the Authority, which changes its rate for Time Warp. One temporary exception: the sample's morning keeps Universe Time on the Frame thread, which owns the scene; its Tick System for Creatures doesn't read it ([sample-game.md](sample-game.md)). It moves to the Authority with the first Tick System that reads it.
 - `TickClock` paces fixed-rate Ticks for the Authority and for client prediction. It accumulates time as exact integers, so a rate never drifts, and caps catch-up, counting the Ticks it drops.
 - **Logging** goes through `ILogger` with source-generated `[LoggerMessage]` methods only. The app host owns one `ILoggerFactory`, with the console provider by default. BRUTAL's process-wide `LogSystem` drops messages until it is initialized, so the host routes it into that factory under `Brutal.*` categories (`BrutalLogRouting`): one set of sinks and one level filter cover both.
 - **Run Logs:** every run also writes its log to a file in the player's local folder, and a crash gets a Crash Report there. Nothing is sent. Features add facts and steps through `game.RunLog` ([run-logs.md](run-logs.md)).
@@ -120,7 +120,7 @@ A game can restyle the splash and credits but cannot skip them without an explic
 
 ## Hot reload and the Editor switch
 
-- `dotnet watch` hot reload works in development. One engine `MetadataUpdateHandler` clears caches that hold reflection-free metadata (for example, generated component tables and UI layouts) after an update.
+- `dotnet watch` hot reload works in development. One engine `MetadataUpdateHandler` is to clear caches that hold reflection-free metadata (for example, generated component tables and UI layouts) after an update; not built yet.
 - The Editor is a package. When it is referenced, `CaelithasEngine.Editor.IsSupported` is a trimming feature switch (`RuntimeHostConfigurationOption`, `Trim="true"`), so a shipping profile can set it to `false` and the linker removes the Editor entirely. When it is supported, the game decides at run time whether the Editor can open (default: Debug builds, or the `--editor` command-line flag).
 
 ## Testing
@@ -144,7 +144,7 @@ tests/CaelithasEngine.*.Tests/    one per package, plus Architecture.Tests
 tools/CaelithasEngine.Bench/      benchmarks
 tools/CaelithasEngine.Preview/    headless Generator previews: Recipe → PNG, glTF, WAV, statistics over seeds
 samples/CaelithasKingdoms/        the showcase game (Game, DedicatedServer, shared rules)
-templates/                        dotnet new templates
+templates/                        dotnet new templates (not built yet)
 docs/                             design, ADRs, research
-build/                            shared MSBuild for packages and shipping apps
+build/                            shared MSBuild for packages and shipping apps (not built yet)
 ```

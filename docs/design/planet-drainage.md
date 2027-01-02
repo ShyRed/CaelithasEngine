@@ -1,6 +1,6 @@
 # Drainage, rivers and lakes of a body
 
-Status: routing and lake records (W5a, [results](../plans/worlds-results-drainage.md)) and erosion, of the whole body (W5b, [results](../plans/worlds-results-erosion.md)) and of a region (W5c, [results](../plans/worlds-results-region-erosion.md)), built; lakes in dry basins designed (W5g) · Package: `CaelithasEngine.Procedural` (`Drainage`, `DrainageStage`, `Lake`, `Erosion`, `ErosionStage`, `HeldWaters`, `RegionErosionStage`)
+Status: routing and lake records (W5a, [results](../plans/worlds-results-drainage.md)) and erosion, of the whole body (W5b, [results](../plans/worlds-results-erosion.md)) and of a region (W5c, [results](../plans/worlds-results-region-erosion.md)), built; lakes, dry basins included, built (W5g, [lakes.md](lakes.md)) · Package: `CaelithasEngine.Procedural` (`Drainage`, `DrainageStage`, `Lake`, `Erosion`, `ErosionStage`, `HeldWaters`, `RegionErosionStage`)
 
 Where water goes on a generated body, and what it leaves. The rivers it becomes are in [river-network.md](river-network.md). Part of the [Bake](planet-bake.md); the liquid itself is in [water.md](water.md). All of it is Gameplay Output.
 
