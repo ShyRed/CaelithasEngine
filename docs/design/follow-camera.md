@@ -32,6 +32,7 @@ behind.Update(seconds);
 | Something up to 1 m thick that passes between | The camera stays where it is for 0.3 s, if its own place is free. The far side is found by a second ball, sent back | A trunk one walks past would tug the picture there and back, a known fault of such cameras |
 | Close | From 0.6 m on `HidesBody` is set, and off again past 1.1 m for half a second | Nobody wants to see the inside of a head. A game leaves the body out then |
 | Looking up | It sinks 0.25 m below that point at most, then comes nearer | Farther down it stands in a meadow's grass and looks through the stalks: seen in pictures at 0.5 m too |
+| Coming back behind | `EyeCamera.ComeRound`, which a game calls each Frame with a way, such as where a horse goes: it waits until nobody has turned the view for 1.5 s, then turns along a spring without swinging past | On foot one looks where one goes. On something that is steered the view would stay behind in every bend |
 | Leaves and grass | They stop nothing | They aren't in the Physics Scene |
 
 **Tight places,** each held by a test: a wall behind (it comes in to the wall), a doorway (the side shrinks to what there is), looking up (it sinks a little and comes nearer, so one can look straight up).
@@ -44,6 +45,5 @@ Start values are judgement, for a grown person: 3.5 m behind, 1.5 to 6 m by the 
 
 ## Known limits
 
-- Nothing swings the camera back behind the person by itself.
 - A View can't leave out one body only, so a game that hides it hides its shadow too.
 - Something thin that a player stops behind makes the camera jump in front of it: sliding there would lead through it.

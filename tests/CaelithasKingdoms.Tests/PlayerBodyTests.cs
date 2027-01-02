@@ -1,8 +1,10 @@
 using System.Numerics;
 using Brutal.Numerics;
+using CaelithasEngine.Animation;
 using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Creatures;
+using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Procedural.Scatter;
 using CaelithasEngine.Rendering.Terrain;
 using CaelithasEngine.Rendering.Views;
@@ -137,6 +139,70 @@ public sealed class PlayerBodyTests
 
     // A tree uphill of the start, as the High Quality places it, with nothing else in the last metres to it: on the sphere of the body's
     // radius.
+    // Beside the tower, on its slope, the player's own body walks to the stirrup of a horse that is solid for them: there they turn, and get on as they have, not because a time limit lets them.
+    [Theory]
+    [InlineData(30)]
+    [InlineData(60)]
+    [InlineData(144)]
+    public void At_the_stirrup_the_player_gets_on_without_waiting(int rate)
+    {
+        var world = DawnWorld.Generate(DawnRecipe.Sample);
+        var ground = world.Ground;
+        using var host = TestHost.Start();
+        using var player = new PlayerBody(host.Game, NullLogger.Instance);
+        var site = HomeTower.Sample.On(ground, Unit(world.Point)).Site;
+        var horse = Unit(site.Origin + (site.X * -5.2) - (site.Z * 7.5));
+        var ahead = Unit(site.X - (horse * double3.Dot(site.X, horse)));
+        var place = horse * (ground.Radius + ground.Sample(horse).Height);
+        var left = double3.Cross(horse, ahead);
+        var start = Unit(place + (left * 2.2) + (ahead * 0.3));
+        var walker = new GroundCamera(ground, default, start, left * -1);
+        player.EnterHome(this, default, ground, QualityLevel.Of(new KingdomsGraphics { Quality = GraphicsQuality.High }), null, new UniversePosition(default, world.ModelDirection * (ground.Radius + ground.Sample(world.ModelDirection).Height)));
+        Eventually.Until(
+            () =>
+            {
+                player.Follow(walker);
+                return player.IsReady;
+            },
+            "the ground below the player");
+
+        var human = new HumanGenerator().Generate(HumanRecipe.From(1.74f, Seed.From(7)) with { Male = 0.8f }, new GenContext(new GenScratch(0)));
+        var tack = new TackGenerator().Generate(new TackRecipe(HorseKind.Ridden.Recipe, TackPlan.Riding), new GenContext(new GenScratch(64 << 20)));
+        var (mount, bone) = (new Pose(tack.Skeleton), tack.Names.IndexOf(tack.Seats[0].Bone));
+        mount.PutAt(place, ahead);
+        var (at, axes) = mount.Place(bone, default, Quaternion.Identity);
+        var walk = new SeatWalk(new Seated(human.Skeleton, human.Names, Seat.Of(tack)));
+        var step = 1.0 / rate;
+        var moves = new TravellerMoves(human.Skeleton, human.Names, new GaitDriver(human.Skeleton, new StrideClips(human.Skeleton, human.Names).Add(1.4f, TravellerMovesTests.Clip("strides", "walk")).Add(3, TravellerMovesTests.Clip("strides", "run"))), null, null, null);
+        var (heading, turning, there, solid) = (left * -1, 0.0, -1, (MovingBody?)null);
+        Assert.True(walk.Begin(walk.Nearest(player.Feet.Position, at, axes, ground)));
+        for (var frame = 0; frame < 6 * rate; frame++)
+        {
+            solid = player.PutSolid(solid, SaddledHorse.Solid, new UniversePosition(default, place), mount.Axes);
+            var goes = walk.Frame(player.Feet.Position, heading, at, axes, step, ground) ?? default;
+            there = there < 0 && walk.Faces is not null ? frame : there;
+            if (walk.Seated.IsActive)
+            {
+                TestContext.Current.TestOutputHelper?.WriteLine($"There after {there * step:F2} s, on after {frame * step:F2}.");
+                Assert.InRange(there * step, 0, 2.5);
+                Assert.InRange((frame - there) * step, 0, 0.6);
+                return;
+            }
+
+            player.Frame(walker, default, false, false, default, default, 0, new LookSettings(), behind: null, step, goes);
+            var (feet, up) = (player.Feet, Unit(player.Feet.Position));
+            var velocity = player.WayVelocity;
+            var wanted = walk.Faces ?? (velocity.Length() > 0.1 ? velocity : heading);
+            turning += ((64 * Math.Atan2(double3.Dot(double3.Cross(heading, wanted), up), double3.Dot(heading, wanted))) - (16 * turning)) * step;
+            heading = (heading * Math.Cos(turning * step)) + (double3.Cross(up, heading) * Math.Sin(turning * step));
+            heading = Unit(heading - (up * double3.Dot(heading, up)));
+            moves.Frame(ground, new CreatureMotion(up, heading, double3.Dot(velocity, heading), turning), feet, 0, false, step);
+            walk.Look(moves.Pose, step);
+        }
+
+        Assert.Fail("They never got on.");
+    }
+
     private static (double3 Place, double3 Up) FindTree(DawnWorld world, in QualityLevel quality)
     {
         var ground = world.Ground;
