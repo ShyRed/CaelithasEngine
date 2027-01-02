@@ -79,7 +79,8 @@ public sealed record GenerationOptions
     /// </summary>
     public GenerationBand? CoarseBand { get; init; }
 
-    /// <summary>Scratch memory per Generation thread (<see cref="GenScratch"/>): one call's memory budget. Default 16 MiB.</summary>
+    /// <summary>The most scratch memory one call may take (<see cref="GenScratch"/>). Only a limit: a run is lent what its Generator asks for, and gives it
+    /// back when it ends. Default 16 MiB.</summary>
     public int ScratchBytes { get; init; } = 16 << 20;
 
     /// <summary>Owner-thread time one <see cref="GenerationScheduler.Integrate"/> may spend; above zero. The first
@@ -123,10 +124,6 @@ public sealed record GenerationOptions
 /// </example>
 public sealed partial class GenerationScheduler : IDisposable
 {
-    // A Bake's largest stage works with about 33 MB, so two bodies taking turns just about fit.
-    private const long MostWorkingBytesKept = 64L << 20;
-
-    private readonly GenBlockPool _blocks = new(MostWorkingBytesKept);
     private readonly GenerationPool? _ownPool;
     private readonly GenerationLane _lane;
     private readonly TimeProvider _time;
@@ -296,9 +293,9 @@ public sealed partial class GenerationScheduler : IDisposable
 
     internal void RemoveInline(GenerationJob job) => _inline.Remove(job);
 
-    // At most one per Generation thread is taken at once, so there are never more workspaces than threads, and each
-    // keeps only its own largest cache entry's bytes. Only as many as the pool runs in play are kept: those a boost
-    // made, as in a menu, go once returned, so a 64 MiB scratch costs its threads in play, not every core (#189).
+    // At most one per Generation thread is taken at once, so there are never more workspaces than threads. Between runs each
+    // keeps only its own largest cache entry's bytes, as its memory goes back to the pool. Only as many as the pool runs in play are kept: those a boost
+    // made, as in a menu, go once returned (#189).
     internal GenWorkspace RentWorkspace()
     {
         lock (_scratchGate)
@@ -309,7 +306,8 @@ public sealed partial class GenerationScheduler : IDisposable
             }
         }
 
-        return new GenWorkspace(new GenScratch(_scratchBytes), new ArrayBufferWriter<byte>(), new GenWorkingMemory(_blocks));
+        var blocks = _lane.Pool.Blocks;
+        return new GenWorkspace(new GenScratch(_scratchBytes, blocks), new ArrayBufferWriter<byte>(), new GenWorkingMemory(blocks));
     }
 
     internal void ReturnWorkspace(GenWorkspace workspace)

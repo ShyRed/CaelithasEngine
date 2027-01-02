@@ -620,7 +620,6 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
                 var workspace = owner._scheduler.RentWorkspace();
                 try
                 {
-                    workspace.Scratch.Reset();
                     Run?.Begin();
                     try
                     {
@@ -630,6 +629,7 @@ public sealed class GeneratorRequests<TRecipe, TOutput> : GenerationJob.IRequest
                     finally
                     {
                         workspace.Memory.EndRun();
+                        workspace.Scratch.Release();
                     }
 
                     _run = new GenerationRun(false, owner._scheduler.Time.GetElapsedTime(_started), Run?.LongestStretch ?? TimeSpan.Zero);

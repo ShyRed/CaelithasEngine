@@ -254,7 +254,7 @@ public sealed class ClientTests
 
         public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch;
 
-        // Only the Authority thread's loop has a timer here; it sets it last before it sleeps.
+        // The Generation pool makes a timer before; the Authority thread's loop sets this one last before it sleeps.
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             _wake = () => callback(state);

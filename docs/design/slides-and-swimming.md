@@ -6,7 +6,7 @@ Physics says what carries a body: ground, a slope too steep to stand on, a liqui
 
 ```csharp
 var slide = new SlideStance(human.Skeleton, human.Names, SlidePlan.OnTwoLegs with { Arms = armsOut });
-var slides = states.AddPosed("slides", standsOnGround: true);
+var slides = states.AddPosed("slides", isCarried: true);
 goes.To(slides, static (in Walker now) => now.IsSliding, fade: 0.3);
 slides.To(goes, static (in Walker now) => !now.IsSliding, fade: 0.35);
 ```
@@ -57,11 +57,15 @@ swim.Apply(pose, liquid.DepthAt(walker.Place.Length() - ground.Radius), walker.V
 
 A gait that paddles needs a level floor that stays one: a `RaisedGround` told of a place half a metre over the body's feet. On the bed itself it would begin to walk as soon as that is near.
 
+## A game's own
+
+Climbing, standing on a board or lying on a slope are built the same way, by a game alone: a state from `AddPosed`, and each Frame a pose written into `Pose.Writable`. `Reach` puts hands somewhere, `FeetOnGround` puts feet on the ground or, one by one with `Put`, on a hold. A lean belongs into the first bone and not into `Pose.Axes`, as changes carry over bones and height only; which way the body faces the game eases itself. `OwnStanceTests` in the sample's tests climbs a wall with nothing but what is public.
+
 ## In the sample
 
 The traveller swims by two movements of Quaternius' Universal Animation Library (`people/swim.clips`), as soon as the physics lets them float. They turn to where they swim within about a second. Their cloak has an eighth of its weight in water, and no wind.
 
-The traveller braces themself after 0.1 s on what is steeper than 45 degrees, from 0.6 m/s on, and after 0.25 s of gliding over level ground at more than 1.5 m/s: after a run onto ice or mud, but not at a stop on scree, nor after a walk, where they put their feet together as before. They stand again a quarter of a second after the ground carries them. On a rock that is too steep the plane their feet stand on tilts with it, up to 72 degrees.
+The traveller braces themself after 0.1 s on what is steeper than 45 degrees, from 0.6 m/s on, and after 0.25 s of gliding over level ground at more than 1.5 m/s: after a run onto ice or mud, but not at a stop on scree, nor after a walk, where they put their feet together as before. They stand again a quarter of a second after the ground carries them, and who stops there comes round to where they slid within half a second, with steps. On a rock that is too steep the plane their feet stand on tilts with it, up to 72 degrees.
 
 ## Limits
 

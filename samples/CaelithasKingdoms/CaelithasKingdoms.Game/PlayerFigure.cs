@@ -28,6 +28,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     // The same while they slide: who braces themself doesn't spin round.
     private const double SlidingTurnPull = 6;
 
+    // And while they come round to the front after that: half a second, in a few steps.
+    private const double ComesRoundPull = 7.5;
+
     // And while they swim: a quarter turn takes about a second.
     private const double SwimmingTurnPull = 3.5;
 
@@ -137,9 +140,9 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
 
     // walker: where the player is. ground: exact, for the feet. feet: where their body stands or flies, and on what. velocity: how they move, in m/s, with a leap or a fall in it. isInAir: whether nothing carries them.
     // seat: where they sit down, ride, or walk to do so; null for nowhere. isSeen: false while one looks from their own eyes. glides: whether they slide on where they no longer want to, without a step.
-    // isSteep: whether they slide down what is too steep to stand on. under: how far below their feet what carries them is, in metres. isAfloat: whether they float.
+    // slides: how their feet slide, if they do, down a slope too. isAfloat: whether they float.
     [HotPath]
-    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true, bool glides = false, bool isSteep = false, double under = 0, bool isAfloat = false)
+    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true, bool glides = false, Slide slides = default, bool isAfloat = false)
     {
         Make();
         if (_moves is not { } moves)
@@ -159,19 +162,19 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         var swims = Swim.Of(ground, stands.Position, velocity, isAfloat);
         var along = swims.Through - (up * double3.Dot(swims.Through, up));
         var speed = along.Length();
-        var wanted = seat?.Faces ?? (moves.IsSliding ? moves.Faces(up, _heading, along) : speed > 0.1 ? along * (1 / speed) : _heading);
+        var wanted = seat?.Faces ?? moves.Faces(up, _heading, along);
         _heading -= up * double3.Dot(_heading, up);
         _heading = _heading.Length() > 0.1 ? _heading * (1 / _heading.Length()) : walker.Heading;
         var left = wanted == default ? 0 : Math.Atan2(double3.Dot(double3.Cross(_heading, wanted), up), double3.Dot(_heading, wanted));
 
         // A spring that doesn't swing past. A long Frame counts as a short one, or it would.
         var step = Math.Min(seconds, 0.05);
-        var pull = seat?.TurnPull ?? (moves.IsSliding ? SlidingTurnPull : moves.IsSwimming ? SwimmingTurnPull : TurnPull);
+        var pull = seat?.TurnPull ?? (moves.IsSliding ? SlidingTurnPull : moves.IsSwimming ? SwimmingTurnPull : moves.ComesRound ? ComesRoundPull : TurnPull);
         _turning += ((pull * pull * left) - (2 * pull * _turning)) * step;
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
-        moves.Frame(ground, new CreatureMotion(up, _heading, glides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = glides ? along : default }, stands, double3.Dot(velocity, up), isInAir, seconds, isSteep || glides ? new Slide(velocity, under, isSteep) : default, swims);
+        moves.Frame(ground, new CreatureMotion(up, _heading, glides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = glides ? along : default }, stands, double3.Dot(velocity, up), isInAir, seconds, slides, swims);
         if (seat is { IsBusy: true })
         {
             var (often, pose) = (seat.AtEase, moves.Pose);

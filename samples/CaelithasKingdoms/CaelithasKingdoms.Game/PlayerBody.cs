@@ -86,10 +86,10 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     public Footing Footing => _character?.Footing ?? Footing.Air;
 
     // Whether they slide on where they no longer want to, as on ice: they stand then, and make no steps.
-    public bool IsGliding => _character is { IsSlipping: true } body && double3.Dot(body.Input.Move, body.Velocity) <= 0;
+    public bool IsGliding => _character is { } body && Slide.IsGliding(body);
 
-    // Whether they slide down what is too steep to stand on.
-    public bool IsOnSteep => _character is { Footing: Footing.Steep };
+    // How their feet slide, if they do: that, or down what is too steep to stand on.
+    public Slide Slides => _character is { } body ? Slide.Of(body) : default;
 
     // Whether they float.
     public bool IsAfloat => _character is { Footing: Footing.Liquid };
@@ -102,9 +102,6 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
 
     // Where the player's feet are to be seen and what carries them, in the body-fixed frame. Without a body nobody stands anywhere.
     public FootPlace Feet => _character is { } body ? new FootPlace(body.ViewPosition.Offset, body.GroundNormal, body.Footing is Footing.Ground or Footing.Steep) : _rides is { } mount ? new FootPlace(mount.ViewPosition.Offset, mount.Up, true) : default;
-
-    // How far below their feet what carries them is, in metres: their body is round below, and touches a slope beside them. Of a wall they only touch, nothing is.
-    public double Under => _character is { } body && Feet is { IsCarried: true } feet && double3.Dot(feet.Normal, body.Up) is > TravellerMoves.LeastUp and var level ? s_person.Radius * ((1 / level) - 1) : 0;
 
     // How the player moves, in m/s, in the body-fixed frame.
     public double3 WayVelocity => _character?.Velocity ?? default;

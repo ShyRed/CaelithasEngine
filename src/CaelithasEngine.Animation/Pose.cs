@@ -39,7 +39,19 @@ public sealed class Pose
     /// <summary>The turn from the creature's axes to the body-fixed frame's.</summary>
     public doubleQuat Axes { get; set; } = doubleQuat.Identity;
 
-    internal Span<BoneTransform> Writable => _bones;
+    /// <summary>The bones to write, for who works a pose out: in the skeleton's order, each after the one it hangs on.</summary>
+    /// <remarks>Joints and turns in the creature's axes, turns of length 1. A joint lies where the bone it hangs on has it, or the body comes apart: at that one's joint, and from there as far as at rest, turned as that one is.</remarks>
+    /// <example>
+    /// <code>
+    /// // A whole pose of a clip, for a Body State of a game's own (BodyStates.AddPosed).
+    /// for (var i = 1; i &lt; pose.Writable.Length; i++)
+    /// {
+    ///     ref readonly var on = ref pose.Writable[rest[i].Parent];
+    ///     pose.Writable[i] = new BoneTransform(on.Position + Vector3.Transform(rest[i].Position - rest[rest[i].Parent].Position, on.Rotation), on.Rotation * clip.TurnAt(i, time));
+    /// }
+    /// </code>
+    /// </example>
+    public Span<BoneTransform> Writable => _bones;
 
     /// <summary>Puts the creature somewhere, upright.</summary>
     /// <param name="place">Where its origin is, from the body's centre in the body-fixed frame, in metres: where its feet would stand.</param>
