@@ -148,11 +148,11 @@ internal sealed class IceField
             return _ice.ThicknessAt(mean, swing);
         }
 
-        // Most places are far from any edge, and pay for no noise.
+        // Most places are far from any edge, and pay for no noise. It runs out towards them: if it stopped at once, the ice would have a step there.
         var (colder, warmer) = (_ice.ThicknessAt(mean - _degrees, swing), _ice.ThicknessAt(mean + _degrees, swing));
         return colder < _ice.Thinnest - 1 ? colder
-            : warmer > _ice.Thinnest + 1 ? _ice.ThicknessAt(mean, swing)
-            : _ice.ThicknessAt(mean + (_degrees * _ragged.At(direction * _radius, 0).Value), swing);
+            : warmer > _ice.Thinnest + 2 ? _ice.ThicknessAt(mean, swing)
+            : _ice.ThicknessAt(mean + (_degrees * Math.Min(1, _ice.Thinnest + 2 - warmer) * _ragged.At(direction * _radius, 0).Value), swing);
     }
 
     // How far the liquid counts as lower there.

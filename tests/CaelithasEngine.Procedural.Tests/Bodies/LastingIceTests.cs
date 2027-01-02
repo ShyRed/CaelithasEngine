@@ -80,6 +80,41 @@ public sealed class LastingIceTests
 
         Assert.InRange(crossed, 20, 120);
 
+        // And farther on, where its edge's raggedness has run out and it gets thick, nobody meets a step. By edges that only wind, over more degrees, one would be a centimetre high and no roughness would hide it. Each 200 m are cut into sixteen, and the piece that rises most again, down to 5 cm: what
+        // is left then is a step.
+        recipe = recipe with { SurfaceClasses = SurfaceClasses.Default.With(new ClassEdges { Degrees = 6, Roughness = 0 }) };
+        (ground, var worst) = (new CoarseSurface(recipe, SharedBodies.Bake(recipe)), 0.0);
+        for (var longitude = 0; longitude < 120; longitude += 15)
+        {
+            for (var latitude = 56.0; latitude < 80; latitude += 0.0018)
+            {
+                var start = At(longitude, latitude);
+                if (ground.SampleLiquid(start).Ice is not (> 1 and < 3.5f))
+                {
+                    latitude += 0.02;
+                    continue;
+                }
+
+                var (from, length) = (latitude, 0.0018);
+                while (length > 4e-7)
+                {
+                    var (most, at, before) = (-1.0, from, Top(At(longitude, from)));
+                    for (var piece = 1; piece <= 16; piece++)
+                    {
+                        var next = Top(At(longitude, from + (piece * length / 16)));
+                        (most, at, before) = Math.Abs(next - before) > most ? (Math.Abs(next - before), from + ((piece - 1) * length / 16), next) : (most, at, next);
+                    }
+
+                    (from, length) = (at, length / 16);
+                }
+
+                var (one, other) = (At(longitude, from), At(longitude, from + length));
+                worst = ground.SampleLiquid(one).Ice > 0 && ground.SampleLiquid(other).Ice > 0 ? Math.Max(worst, Math.Abs(Top(one) - Top(other))) : worst;
+            }
+        }
+
+        Assert.True(worst < 0.002, $"The ice has a step of {worst * 1_000:F1} mm.");
+
         double Top(double3 direction) => ground.Sample(direction).Height;
 
         static double3 At(double longitude, double latitude)
