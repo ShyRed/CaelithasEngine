@@ -37,10 +37,13 @@ var world = BodyRecipe.Temperate with { Seed = Seed.From(7), Ice = LastingIce.Na
 
 **By a shore** the ice comes down to the water's line, and how far it still stands over that tells how deep the water is below. So the line between ice and land is known between the grid's points too, and the class of a point near it is a mix of both (`PlaceClasses`). With one class at each point snow and ice met in steps of 1.2 m.
 
+**A frozen sea has no beach:** `beach` and `dry shore` ask for ground below the sea's level close by, and under ice there is none. What else covers the land goes on down to the ice. On Ice World that is its white, where sand lay.
+
 ## Known limits
 
 - **Ice that comes and goes with the seasons** isn't made: ground doesn't change with time. Nobody can stand on a lake that is frozen for a part of the year.
 - **No floes, leads, ridges or snow lying on it in places,** and no water shows through. Nothing breaks, creaks or splashes.
+- **Brown water by its edge:** the water's shader knows one sea floor for a body, its shore's mud, and draws that under shallow water and not the ice. So the edge has a brown band, and a small bay is brown all over.
 - **Salt** isn't counted: the sea freezes as fresh water does.
 
 ## Tests
