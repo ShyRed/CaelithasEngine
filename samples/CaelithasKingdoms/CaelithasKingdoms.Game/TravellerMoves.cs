@@ -53,6 +53,13 @@ internal sealed class TravellerMoves
     private const double Still = 0.1;
     private const double ComesRoundWithin = 1.5;
 
+    // How quickly they turn while they slide, as who braces themself doesn't spin round, and while they come round after that: half a second, in a few steps.
+    private const double SlidingTurnPull = 6;
+    private const double ComesRoundPull = 7.5;
+
+    // Farther than that from one Frame to the next, in metres, somebody put them.
+    private const double Elsewhere = 2;
+
     // How quickly the way down to what carries them changes, a second.
     private const double Settles = 12;
 
@@ -77,6 +84,11 @@ internal sealed class TravellerMoves
 
     // Which way they slid, until they have come round to it.
     private double3 _slidTo;
+    private bool _isStill;
+    private double _turning;
+
+    // Where they were in the last Frame.
+    private double3 _place;
 
     // How they slide along the level, or did last, in m/s in the body-fixed frame.
     private double3 _way;
@@ -149,7 +161,7 @@ internal sealed class TravellerMoves
     public bool IsSliding => _states.Now == _slides;
 
     // Whether they stand again after that and turn to where they slid.
-    public bool ComesRound => _slidTo != default && !IsSliding;
+    public bool ComesRound => _slidTo != default && _isStill && !IsSliding;
 
     // Which way they want to face: where they go; to the side of it while they slide; and who stands still after that looks where they slid, or they would stand side-on for good. up: of length 1. along: how they go along the level, in m/s in
     // the body-fixed frame.
@@ -158,16 +170,36 @@ internal sealed class TravellerMoves
     {
         var speed = along.Length();
         var way = speed > Still ? along * (1 / speed) : default;
+        _isStill = way == default;
         if (IsSliding)
         {
             _slidTo = way == default ? _slidTo : way;
             return _slide.Faces(up, heading, along);
         }
 
-        // They creep on for a moment after they stand up.
-        _slidTo = _slidTo == default || _slid < -ComesRoundWithin ? default : way != default ? way : _slidTo;
+        // They creep on for a moment after they stand up, and are done once they look there.
+        var isDone = _slidTo == default || _slid < -ComesRoundWithin || (_isStill && double3.Dot(heading, _slidTo) > 0.9999);
+        _slidTo = isDone ? default : way != default ? way : _slidTo;
         return way != default ? way : _slidTo != default ? _slidTo : heading;
     }
+
+    // Turns a heading, of length 1 and level, to where it is wanted, over a spring that doesn't swing past. pull: how quickly, for who is on a seat; null for how they move now. Returns by how much, in radians to the left.
+    [HotPath]
+    public double Turn(ref double3 heading, double3 up, double3 wanted, double? pull, double seconds)
+    {
+        // A long Frame counts as a short one, or it would swing past.
+        var step = Math.Min(seconds, 0.05);
+        var left = wanted == default ? 0 : Math.Atan2(double3.Dot(double3.Cross(heading, wanted), up), double3.Dot(heading, wanted));
+        var by = pull ?? (IsSliding ? SlidingTurnPull : ComesRound ? ComesRoundPull : PlayerFigure.TurnPull);
+        _turning += ((by * by * left) - (2 * by * _turning)) * step;
+        var turn = _turning * step;
+        var (sin, cos) = Math.SinCos(turn);
+        heading = (heading * cos) + (double3.Cross(up, heading) * sin);
+        return turn;
+    }
+
+    // Where they slid is over: nobody looked for a while, or they are elsewhere.
+    public void Forget() => (_slidTo, _slid) = (default, 0);
 
     // What they do now, for tests and the log.
     public string State => _states.Now.Name;
@@ -182,6 +214,12 @@ internal sealed class TravellerMoves
             (_mostTilt, _leastHeight) = (_ground.MostTilt, _ground.LeastHeight);
         }
 
+        if ((feet.Position - _place).Length() > Elsewhere)
+        {
+            Forget();
+        }
+
+        _place = feet.Position;
         var up = feet.Position * (1 / feet.Position.Length());
         var isSliding = slides.Velocity != default && !isInAir;
         var level = slides.Velocity - (up * double3.Dot(slides.Velocity, up));

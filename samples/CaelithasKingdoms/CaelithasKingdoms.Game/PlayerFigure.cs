@@ -25,12 +25,6 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     // How quickly they turn: a quarter turn takes about a third of a second. At once, the feet left behind would pull the body down.
     public const double TurnPull = 10;
 
-    // The same while they slide: who braces themself doesn't spin round.
-    private const double SlidingTurnPull = 6;
-
-    // And while they come round to the front after that: half a second, in a few steps.
-    private const double ComesRoundPull = 7.5;
-
     // About as wide as a boot.
     private const float FootRadius = 0.12f;
 
@@ -91,7 +85,6 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     private int _level;
     private bool _isDrawn;
     private double3 _heading;
-    private double _turning;
 
     // Whether they wear their cloak: without it nothing of it is moved or drawn.
     public bool WearsCloak { get; set; } = true;
@@ -153,15 +146,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         var wanted = seat?.Faces ?? moves.Faces(up, _heading, along);
         _heading -= up * double3.Dot(_heading, up);
         _heading = _heading.Length() > 0.1 ? _heading * (1 / _heading.Length()) : walker.Heading;
-        var left = wanted == default ? 0 : Math.Atan2(double3.Dot(double3.Cross(_heading, wanted), up), double3.Dot(_heading, wanted));
-
-        // A spring that doesn't swing past. A long Frame counts as a short one, or it would.
-        var step = Math.Min(seconds, 0.05);
-        var pull = seat?.TurnPull ?? (moves.IsSliding ? SlidingTurnPull : moves.ComesRound ? ComesRoundPull : TurnPull);
-        _turning += ((pull * pull * left) - (2 * pull * _turning)) * step;
-        var turn = _turning * step;
-        var (sin, cos) = Math.SinCos(turn);
-        _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
+        var turn = moves.Turn(ref _heading, up, wanted, seat?.Faces is null ? null : seat.TurnPull, seconds);
         moves.Frame(ground, new CreatureMotion(up, _heading, glides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = glides ? along : default }, stands, double3.Dot(velocity, up), isInAir, seconds, slides);
         if (seat is { IsBusy: true })
         {
@@ -263,6 +248,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     // Not drawn from now on.
     public void Hide()
     {
+        _moves?.Forget();
         if (_shown is { } shown)
         {
             game.Rendering.RemoveMesh(shown);

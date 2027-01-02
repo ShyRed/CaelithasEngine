@@ -152,6 +152,44 @@ public sealed class FeetOnGroundTests
     }
 
     // How straight a leg is, 1 at the most.
+    // One foot on a hold: its sole is there, turned as asked and with its toes as bent as they were, and every other limb stays to the bit. A hold out of reach stretches the leg towards it, and no further than it is long.
+    [Theory]
+    [InlineData("person")]
+    [InlineData("hind")]
+    [InlineData("stone")]
+    public void Put_AFootOnAHold_LeavesTheOthersAlone(string body)
+    {
+        var skeleton = Body(body);
+        var (pose, leg) = (new Pose(skeleton), skeleton.Legs[0]);
+        bool OnLeg(int bone) => bone == leg.Upper || (bone > 0 && OnLeg(skeleton.Bones[bone].Parent));
+        for (var i = 0; i < skeleton.Bones.Length; i++)
+        {
+            // Toes of all feet are bent up.
+            var on = skeleton.Bones[i].Parent;
+            pose.Writable[i] = on >= 0 && skeleton.Legs.Any(other => other.Foot == on) ? pose.Bones[i] with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.4f) } : pose.Bones[i];
+        }
+
+        var before = pose.Bones.ToArray();
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.3f);
+        foreach (var (hold, isInReach) in ((Vector3, bool)[])[(leg.Sole + new Vector3(0.05f, 0.25f, 0.1f), true), (leg.Sole - new Vector3(0, 3, 0), false)])
+        {
+            new FeetOnGround(skeleton).Put(pose, 0, hold, turn);
+            var bones = pose.Bones.ToArray();
+            var bearing = leg.Hoof < 0 ? leg.Foot : leg.Hoof;
+            var sole = bones[bearing].Position + Vector3.Transform(leg.Sole - skeleton.Bones[bearing].Position, bones[bearing].Rotation);
+            Assert.True(isInReach ? Vector3.Distance(sole, hold) < 1e-3f : sole.Y < leg.Sole.Y + 0.05f && float.IsFinite(sole.Y), $"The sole is at {sole}, and the hold at {hold}.");
+            for (var i = 0; i < bones.Length; i++)
+            {
+                Assert.True(OnLeg(i) || bones[i] == before[i], $"Bone {i} hangs on another limb and moved.");
+                var on = skeleton.Bones[i].Parent;
+                Assert.True(
+                    !OnLeg(i) || i == leg.Upper || Math.Abs(Vector3.Distance(bones[i].Position, bones[on].Position) - Vector3.Distance(skeleton.Bones[i].Position, skeleton.Bones[on].Position)) < 1e-3f, $"Bone {i} came off.");
+                Assert.True(
+                    on != leg.Foot || i == leg.Hoof || MathF.Abs(Quaternion.Dot(Quaternion.Conjugate(bones[on].Rotation) * bones[i].Rotation, Quaternion.CreateFromAxisAngle(Vector3.UnitX, -0.4f))) > 0.9999f, $"Toe {i} isn't bent as it was.");
+            }
+        }
+    }
+
     private static float Stretch(Skeleton skeleton, Pose pose, Leg leg) =>
         (pose.Bones[leg.Upper].Position - pose.Bones[leg.Foot].Position).Length() / new LegIk(skeleton).Length(skeleton.Legs.IndexOf(leg));
 

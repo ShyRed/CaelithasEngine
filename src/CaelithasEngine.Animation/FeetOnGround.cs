@@ -155,7 +155,7 @@ public sealed class FeetOnGround
     }
 
     /// <summary>Puts one foot somewhere else than on the ground, as on a hold of a wall, a rung or a pedal; its leg bends after it, as far as it reaches.</summary>
-    /// <remarks>It needs no <see cref="Apply"/>. The knee goes on pointing where the thigh has it, and the body stays where it is.</remarks>
+    /// <remarks>It needs no <see cref="Apply"/>. The knee goes on pointing where the thigh has it, toes stay as bent as they were, and the body and the other feet stay where they are.</remarks>
     /// <param name="pose">A pose of this skeleton.</param>
     /// <param name="leg">Which of <see cref="Skeleton.Legs"/>.</param>
     /// <param name="sole">Where the middle of its sole is to be, in the creature's axes.</param>
@@ -175,14 +175,13 @@ public sealed class FeetOnGround
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(leg, _feet.Length);
         var bones = pose.Writable;
         var limb = _skeleton.Legs[leg];
+        var (knee, was) = (Vector3.Transform(limb.Pole, bones[limb.Upper].Rotation), bones[limb.Foot].Rotation);
+        _legs.BendOn(leg, bones, new BoneTransform(sole + Vector3.Transform(_skeleton.Bones[limb.Foot].Position - limb.Sole, turn), turn), knee);
+        _legs.CarryToes(bones, leg, turn * Quaternion.Conjugate(was));
         if (limb.Hoof >= 0)
         {
             bones[limb.Hoof] = bones[limb.Hoof] with { Rotation = turn };
         }
-
-        var knee = Vector3.Transform(limb.Pole, bones[limb.Upper].Rotation);
-        _legs.BendOn(leg, bones, new BoneTransform(sole + Vector3.Transform(_skeleton.Bones[limb.Foot].Position - limb.Sole, turn), turn), knee);
-        _legs.CarryToes(bones);
     }
 
     // How far a foot's heel comes up at most: hooves and stones have none.
