@@ -10,8 +10,9 @@ namespace CaelithasEngine.Bench.Benchmarks;
 /// of noise (<see cref="BodyRecipe.Valleys"/> 0). Each invoke builds the next of 64 Nodes, a square of 5 km. The first is to take
 /// at most twice as long as the second. <c>BodyGround.FarChunk</c> and <c>BodyGround.FartherChunk</c> are Nodes as High draws them from 90 and from 1,200 km,
 /// 20 and 156 km wide, which are told of their rivers (<see cref="BodyList.LeastFarRiver"/>). <c>BodyGround.Classes</c> is what covers a Node 76 m wide, built
-/// beforehand, and <c>BodyGround.ClassesPatches</c> the same with a row that lies on all of it in patches (<see cref="SurfaceClass.Patches"/>).</summary>
-internal sealed class BodyGroundChunk(string name, double? valleys, int level = 14, SurfaceClasses? classes = null) : Benchmark
+/// beforehand, in the same valley; <c>BodyGround.ClassesIce</c> the same on a frozen sea, and <c>BodyGround.ClassesIcePatches</c> with snow on that in patches
+/// (<see cref="SurfaceClass.Patches"/>).</summary>
+internal sealed class BodyGroundChunk(string name, double? valleys, int level = 14, SurfaceClasses? classes = null, bool isIce = false) : Benchmark
 {
     private const int Side = 8;
 
@@ -27,15 +28,16 @@ internal sealed class BodyGroundChunk(string name, double? valleys, int level = 
     public static Benchmark[] All() => [new BodyGroundChunk("BodyGround.Chunk", null), new BodyGroundChunk("BodyGround.ChunkNoise", 0),
         new BodyGroundChunk("BodyGround.FarChunk", null, 9), new BodyGroundChunk("BodyGround.FartherChunk", null, 6),
         new BodyGroundChunk("BodyGround.Classes", null, 17, SurfaceClasses.Default),
-        new BodyGroundChunk("BodyGround.ClassesPatches", null, 17, SurfaceClasses.Default.Before("water ice", new SurfaceClass("patch") { Patches = new SurfacePatches(0.2, 6) { Drawn = 3 } }))];
+        new BodyGroundChunk("BodyGround.ClassesIce", null, 17, SurfaceClasses.Default, isIce: true),
+        new BodyGroundChunk("BodyGround.ClassesIcePatches", null, 17, SurfaceClasses.Default.Before("water ice", new SurfaceClass("drift") { Liquid = SurfaceLiquid.Ice, Patches = new SurfacePatches(0.2, 6) { Drawn = 3 } }), isIce: true)];
 
     public override void Setup(BenchContext context)
     {
         using var pool = new GenerationPool(new GenerationPoolOptions { Priority = ThreadPriority.Normal });
         using var bodies = new BodyList(pool);
-        var body = bodies.Add(new BodyRecipe { Seed = 47, Valleys = valleys, SurfaceClasses = classes ?? SurfaceClasses.Default });
+        var body = bodies.Add((isIce ? BodyRecipe.Frozen : new BodyRecipe()) with { Seed = 47, Valleys = valleys, SurfaceClasses = classes ?? SurfaceClasses.Default });
         Wait(() => body.Ground is not null);
-        var square = CubeSphere.NodeAt(LargestRiver(body.Bake!.Coarse!), level - 3);
+        var square = CubeSphere.NodeAt(isIce ? Deepest(body.Bake!.Coarse!) : LargestRiver(body.Bake!.Coarse!), level - 3);
         Wait(() =>
         {
             body.Ground!.Want([new GroundWant(square, 1)]);
@@ -79,6 +81,18 @@ internal sealed class BodyGroundChunk(string name, double? valleys, int level = 
         var node = _nodes[_next++ % _nodes.Length];
         _ground!.Build(node, _chunk);
         _ground.BuildLiquid(node, _liquid);
+    }
+
+    // The middle of the lowest coarse cell: no shore is near.
+    private static double3 Deepest(BodyMap map)
+    {
+        var (height, lowest) = (map.Layer<float>("height"), 0);
+        for (var cell = 0; cell < map.Grid.Count; cell++)
+        {
+            lowest = height[cell] < height[lowest] ? cell : lowest;
+        }
+
+        return map.Grid.Direction(lowest);
     }
 
     // The middle of the coarse cell through which the most water runs to the sea, among hills.

@@ -28,6 +28,7 @@ var table = SurfaceClasses.Default
 | Drawn out from east to west | The noise changes so many times quicker from north to south | It costs nothing and has no seam. A way for each place would need one that turns with the winds. Towards the poles it wears off: at 63 degrees patches asked for 3 times as long are 1.6 times |
 | From farther off | Waves shorter than the way between two points are left out, and the edge gets as soft as they are strong. So groups show when patches no longer do, each as pale as patches lie in it, and from farther still all ground has the share | Switched off by their own width, patches ended in a ring around the eye, and a lake changed its colour there |
 | Only what the answer hangs on | A place works out a rule only where a row that could be first asks for it. A block of a Node that is all ice or all sea leaves out the rows for other ground | With a row that fits everywhere, each place asked for all rules, the mean of the ground within 200 m among them |
+| What it costs | A worker takes 4.3 to 5.1 ms for what covers a Node of ice with snow on it, and 4.0 to 4.1 without (`BodyGround.ClassesIcePatches` and `ClassesIce`, two runs of one desktop core, alone). Nodes without such a row take as long as before | The noise's five waves at 4,225 points |
 
 ## Limits
 
