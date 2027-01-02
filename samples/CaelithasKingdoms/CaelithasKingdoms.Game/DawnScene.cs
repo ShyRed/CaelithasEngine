@@ -277,7 +277,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var (site, ground) = (tower.Site, world.Ground);
             var at = site.Origin + (site.X * -5.2) - (site.Z * 7.5);
             at *= 1 / at.Length();
-            _saddled = new SaddledHorse(_game, Horses.Ridden, _clothes, at * (ground.Radius + ground.Sample(at).Height), site.X);
+            _saddled = new SaddledHorse(_game, Horses.Ridden(HomeTower.Sample.Ahead), _clothes, at * (ground.Radius + ground.Sample(at).Height), site.X);
             _saddle = new SaddleSeat(_saddled, _player, ground);
         }
 
@@ -292,7 +292,7 @@ internal sealed class DawnScene : IFrameSystem, IDisposable
             var (ground, up) = (FeetGround(walker), walker.Direction);
             var at = (_player.Feet.Position * (1 / _player.Feet.Position.Length() * ground.Radius)) + (double3.Cross(walker.Heading, up) * 1.5);
             at *= 1 / at.Length();
-            _saddled = new SaddledHorse(_game, Horses.Ridden, _clothes, at * (ground.Radius + ground.Sample(at).Height), walker.Heading);
+            _saddled = new SaddledHorse(_game, Horses.Ridden(metres: 0), _clothes, at * (ground.Radius + ground.Sample(at).Height), walker.Heading);
             (_saddle, _isHorseAway) = (new SaddleSeat(_saddled, _player, ground), !IsAtHome);
         }
 

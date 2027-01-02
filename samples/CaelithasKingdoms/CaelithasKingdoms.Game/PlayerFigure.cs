@@ -217,14 +217,14 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         if (_scheduler is null)
         {
             _scheduler = new GenerationScheduler(
-                new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
+                new GenerationOptions { Band = NearContent.Band, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: _logger, pool: game.Generation);
             (_walk, _run) = (game.Assets.Load<ClipFile>("people/walk.easy.clip"), game.Assets.Load<ClipFile>("people/run.easy.clip"));
             (_leap, _fall, _land) = (game.Assets.Load<ClipFile>("people/jump.leap.clip"), game.Assets.Load<ClipFile>("people/jump.fall.clip"), game.Assets.Load<ClipFile>("people/jump.land.clip"));
             var sink = new Sink(this);
             var dressed = new HumanMeshRecipe(Traveller, HumanLook.InHood);
-            _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, 0, out _);
-            _scheduler.Add(new HumanMeshGenerator(), sink).Request(dressed, 0, out _);
-            _scheduler.Add(new CloakGenerator(), sink).Request(new CloakRecipe(dressed, Cloak.Traveller), 0, out _);
+            _scheduler.Add(new HumanGenerator(), sink).Request(Traveller, NearContent.Priority(0), out _);
+            _scheduler.Add(new HumanMeshGenerator(), sink).Request(dressed, NearContent.Priority(0), out _);
+            _scheduler.Add(new CloakGenerator(), sink).Request(new CloakRecipe(dressed, Cloak.Traveller), NearContent.Priority(0), out _);
         }
 
         if (_made is null || _human is null || _cloak is null)

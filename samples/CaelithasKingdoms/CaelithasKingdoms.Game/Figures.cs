@@ -30,6 +30,7 @@ internal sealed class Figures : IDisposable
 
     private readonly GameContext _game;
     private readonly ImmutableArray<WalkerBody> _bodies;
+    private readonly float[] _priorities;
     private readonly GenerationScheduler _scheduler;
     private readonly GeneratorRequests<RockRecipe, MeshBundle> _requests;
     private readonly GeneratorRequests<AnimalMeshRecipe, MeshBundle> _animalRequests;
@@ -45,11 +46,13 @@ internal sealed class Figures : IDisposable
     private bool _asked;
     private int _meshes;
 
-    public Figures(GameContext game, ImmutableArray<WalkerBody> bodies)
+    // metres: how far from the player each begins.
+    public Figures(GameContext game, ImmutableArray<WalkerBody> bodies, Func<int, double> metres)
     {
         (_game, _bodies) = (game, bodies);
+        _priorities = [.. bodies.Select((_, i) => NearContent.Priority(metres(i)))];
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Walkers"), pool: game.Generation);
+            new GenerationOptions { Band = NearContent.Band, ScratchBytes = 64 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Walkers"), pool: game.Generation);
         _requests = _scheduler.Add(new StoneGenerator(), new Sink<RockRecipe, MeshBundle>((key, stone) => _made[key] = stone));
         _animalRequests = _scheduler.Add(new AnimalMeshGenerator(), new Sink<AnimalMeshRecipe, MeshBundle>((key, animal) => _made[key] = animal));
         _materialRequests = _scheduler.Add(new MaterialTextureGenerator(), new Sink<MaterialRecipe, MaterialTextures>((key, maps) => (_maps, _fur) = key == _furKey ? (_maps, maps) : (maps, _fur)), MaterialTextures.Codec);
@@ -72,25 +75,25 @@ internal sealed class Figures : IDisposable
             _asked = true;
             if (_bodies.Any(static body => body.Stone is not null))
             {
-                _materialRequests.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, Seed.From(61), TextureSize), 0, out _);
+                _materialRequests.Request(MaterialRecipe.From(MaterialTemplate.FieldStone, Seed.From(61), TextureSize), _priorities.Max(), out _);
             }
 
             if (_bodies.Any(static body => body.Animal is not null))
             {
                 _furKey = _materialRequests.Generator.Key(FurRecipe);
-                _materialRequests.Request(FurRecipe, 0, out _);
+                _materialRequests.Request(FurRecipe, _priorities.Max(), out _);
             }
 
-            foreach (var body in _bodies)
+            for (var i = 0; i < _bodies.Length; i++)
             {
-                foreach (var rock in body.Stone?.Rocks ?? [])
+                foreach (var rock in _bodies[i].Stone?.Rocks ?? [])
                 {
-                    _requests.Request(rock, -1, out _);
+                    _requests.Request(rock, _priorities[i], out _);
                 }
 
-                if (body.Animal is { } animal)
+                if (_bodies[i].Animal is { } animal)
                 {
-                    _animalRequests.Request(Dressed(animal), -1, out _);
+                    _animalRequests.Request(Dressed(animal), _priorities[i], out _);
                 }
             }
         }

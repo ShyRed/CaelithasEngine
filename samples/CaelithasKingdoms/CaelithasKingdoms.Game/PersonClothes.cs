@@ -29,7 +29,7 @@ internal sealed class PersonClothes : IDisposable
     {
         _game = game;
         _scheduler = new GenerationScheduler(
-            new GenerationOptions { Band = GenerationBand.Assets, ScratchBytes = 16 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Clothes"), pool: game.Generation);
+            new GenerationOptions { Band = NearContent.Band, ScratchBytes = 16 << 20 }, game.Assets.Cache, logger: game.Logging.CreateLogger("CaelithasKingdoms.Clothes"), pool: game.Generation);
         _maps = _scheduler.Add(new MaterialTextureGenerator(), new Sink(this), MaterialTextures.Codec);
 
         // By how much each texture's own grey is made up for: what colour a thing is comes with its mesh.
@@ -75,7 +75,7 @@ internal sealed class PersonClothes : IDisposable
         if (cloth.Key == default)
         {
             cloth.Key = _maps.Generator.Key(cloth.Recipe);
-            _maps.Request(cloth.Recipe, 0, out _);
+            _maps.Request(cloth.Recipe, NearContent.Priority(0), out _);
         }
 
         _scheduler.Integrate();
