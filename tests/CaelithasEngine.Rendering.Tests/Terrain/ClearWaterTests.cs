@@ -138,7 +138,7 @@ public sealed class ClearWaterTests : IDisposable
         Assert.True(renderer.Gpu.ValidationErrorCount == 0, Errors);
     }
 
-    // Over a sea too deep to see into the setting changes no bit and copies nothing, and neither does it in Anime. And a View laid over another one shows through its
+    // High over a sea too deep to see into the setting changes no bit and copies nothing, and neither does it in Anime. Close to that sea what swims in it shows by its own depth. And a View laid over another one shows through its
     // water what it has drawn itself, as when it is alone.
     [Fact]
     public void A_View_without_anything_to_see_into_is_as_before_and_one_over_another_sees_only_its_own()
@@ -152,7 +152,7 @@ public sealed class ClearWaterTests : IDisposable
 
         // Deep to the west, and a shoal to the east, past the picture's edge.
         var sea = new BedSurface(Radius, Up, East, static (east, _) => east < 4_000 ? -40 : -1, new HeightRange(-40, -1), LiquidKind.Water);
-        var high = new GroundCamera(sea, new UniversePosition(root, default), Up, North) { EyeHeight = 12, Pitch = -0.9 };
+        var high = new GroundCamera(sea, new UniversePosition(root, default), Up, North) { EyeHeight = 400, Pitch = -0.9 };
         var view = renderer.AddView(high.Camera);
         renderer.ViewPass!.WindSeconds = 3;
         var terrain = renderer.AddTerrain(sea, high.Centre, options);
@@ -160,13 +160,31 @@ public sealed class ClearWaterTests : IDisposable
         Assert.Equal(deep.Samples, Shoot(host, terrain, folder, "deep", ClearWater.Bent).Samples);
         Assert.Equal(0, renderer.ViewPass.Behind!.Copies);
 
+        // A white and a black plate half a metre down, over 40 m of water and no bed.
+        var low = new GroundCamera(sea, high.Centre, Up, North) { EyeHeight = 14, Pitch = -1.5707 };
+        view.Camera.Position = low.Camera.Position;
+        view.Camera.Orientation = low.Camera.Orientation;
+        var swimmers = (MeshInstance[])[Plate(renderer, root, Columns[2], 1.5, -0.5, isWhite: true), Plate(renderer, root, Columns[2], -1.5, -0.5, isWhite: false)];
+        terrain.LiquidVisible = false;
+        var bare = Contrast(Shoot(host, terrain, folder, "swimmers dry", ClearWater.Off), 2, 0.5, view.Camera).Y;
+        terrain.LiquidVisible = true;
+        var hidden = Contrast(Shoot(host, terrain, folder, "swimmers hidden", ClearWater.Off), 2, 0.5, view.Camera).Y;
+        var shown = (Contrast(Shoot(host, terrain, folder, "swimmers", ClearWater.Bent), 2, 0.5, view.Camera).Y - hidden) / bare;
+        var reckoned = Left(LiquidKind.Water, 0.5).Y;
+        Assert.True(Math.Abs(shown - reckoned) < 0.012 + (0.06 * reckoned), $"Half a metre down over deep water {shown:F3} of the plates' contrast is left, not {reckoned:F3}.");
+        foreach (var swimmer in swimmers)
+        {
+            renderer.RemoveMesh(swimmer);
+        }
+
+        var copied = renderer.ViewPass.Behind.Copies;
         var shoal = new GroundCamera(sea, high.Centre, Unit((Up * Radius) + (East * 4_020)), North) { EyeHeight = 6, Pitch = -0.9 };
         view.Camera.Position = shoal.Camera.Position;
         view.Camera.Orientation = shoal.Camera.Orientation;
         view.ShadingPreset = ShadingPreset.Anime;
         var anime = Shoot(host, terrain, folder, "anime", ClearWater.Bent);
         Assert.Equal(anime.Samples, Shoot(host, terrain, folder, "anime off", ClearWater.Off).Samples);
-        Assert.Equal(0, renderer.ViewPass.Behind.Copies);
+        Assert.Equal(copied, renderer.ViewPass.Behind.Copies);
         view.ShadingPreset = ShadingPreset.Photoreal;
 
         foreach (var water in (ClearWater[])[ClearWater.Bent, ClearWater.Blended])
@@ -196,7 +214,7 @@ public sealed class ClearWaterTests : IDisposable
             view = renderer.AddView(shoal.Camera);
         }
 
-        Assert.True(renderer.ViewPass.Behind.Copies > 0);
+        Assert.True(renderer.ViewPass.Behind.Copies > copied);
 
         // A steady Frame of it allocates nothing and its time can be read, as can every other part's. Whatever else changes meanwhile, it comes back as it was.
         var before = Shoot(host, terrain, folder, "before", ClearWater.Bent);

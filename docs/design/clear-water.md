@@ -11,7 +11,8 @@ A View with liquid one can see into draws everything solid, its bed included, th
 - **Whatever follows the pass finds the liquid's surface,** as with opaque liquid: sky, mist, effects, glare, TAA.
 - **Hi-Z, GTAO and contact shadows see the bed.** So this liquid reads neither of the last two; a leg's small contact shadow on the surface is lost.
 - **All liquid of such a View draws late,** deep liquid too: the Skirts of an opaque neighbour would stand in the clear one as walls.
-- **A View with nothing to see into draws as ever,** to the bit: from orbit, over deep sea, without liquid, in Anime, under MSAA (where depth and G-buffer would have to resolve twice).
+- **By what is near, not by what is in the picture:** a View sees into its liquid if some with a bed one sees lies within the reach, or any at all within 200 m (`Blended`: 150), whichever way the eye looks. So turning changes nothing, and a swimmer or a hull shows over deep water too.
+- **Any other View draws as ever,** to the bit: from orbit, high over deep sea, without liquid, in Anime, under MSAA (where depth and G-buffer would have to resolve twice).
 - **`CLEAR` is a define,** not a constant, so the opaque liquid's shader is compiled from the text it always had.
 
 ## How an image fades
