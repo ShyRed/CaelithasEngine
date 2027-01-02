@@ -17,8 +17,6 @@ internal sealed unsafe partial class ViewPass
     private VkImageView _occlusionDepthView;
     private VkImage _occlusionNormals;
     private VkImageView _occlusionNormalsView;
-    private VkImage _occlusionMotion;
-    private VkImageView _occlusionMotionView;
     private VkImage _contactMaterials;
     private VkImageView _contactMaterialsView;
     private bool _occlusionResolved;
@@ -175,7 +173,7 @@ internal sealed unsafe partial class ViewPass
     [HotPath]
     private void RecordAmbientParts(VkCommandBuffer commands, int slot, int2 target)
     {
-        _occlusion.Match(target, _occlusionThisFrame && _content.TemporalAa);
+        _occlusion.Match(target);
         _occlusion.EnsureReady(commands);
         _contact.Match(target);
         _contact.EnsureReady(commands);
@@ -206,7 +204,7 @@ internal sealed unsafe partial class ViewPass
         var area = new int4(offset.X / 2, offset.Y / 2, half.X, half.Y);
         lighting.OcclusionArea = new float4(area.X, area.Y, area.Z, area.W);
         var projection = camera.Projection;
-        _occlusionViews[v] = new OcclusionView(area, new int4(offset.X, offset.Y, size.X, size.Y), new float4(projection.X, projection.Y, projection.Z, 0), -1, v, _frame, false, default);
+        _occlusionViews[v] = new OcclusionView(area, new int4(offset.X, offset.Y, size.X, size.Y), new float4(projection.X, projection.Y, projection.Z, 0), -1);
     }
 
     // In WriteRing, for View v over this area: the pixels its contact shadows write this Frame, which its shading
@@ -245,9 +243,7 @@ internal sealed unsafe partial class ViewPass
 
         ref var table = ref _device.PInvoke;
         var resolved = _occlusionResolved;
-        // Under TAA, which turns MSAA off, GTAO follows the motion too.
-        var follows = _occlusionThisFrame && _occlusionViews[v].Keeps;
-        var images = stackalloc VkImageMemoryBarrier2[4];
+        var images = stackalloc VkImageMemoryBarrier2[3];
         images[0] = new VkImageMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.EarlyFragmentTestsBit | VkPipelineStageFlags2.LateFragmentTestsBit | (resolved ? VkPipelineStageFlags2.ColorAttachmentOutputBit : 0),
@@ -274,16 +270,8 @@ internal sealed unsafe partial class ViewPass
             Image = _occlusionNormals,
             SubresourceRange = new VkImageSubresourceRange { AspectMask = VkImageAspectFlags.ColorBit, LevelCount = 1, LayerCount = 1 },
         };
-        var count = 2;
-        if (contact || follows)
-        {
-            images[count++] = images[1] with { Image = _contactMaterials };
-        }
-
-        if (follows)
-        {
-            images[count++] = images[1] with { Image = _occlusionMotion };
-        }
+        images[2] = images[1] with { Image = _contactMaterials };
+        var count = contact ? 3 : 2;
 
         // The images these passes write: an earlier View's shading read them, and an earlier run wrote them.
         var readers = new VkMemoryBarrier2
@@ -297,7 +285,7 @@ internal sealed unsafe partial class ViewPass
         table.vkCmdPipelineBarrier2.Invoke(commands, &dependency);
         if (_occlusionThisFrame)
         {
-            _occlusion.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _occlusionMotionView, _contactMaterialsView, _occlusionViews[v], _content.Occlusion);
+            _occlusion.Record(commands, slot, _occlusionDepthView, _occlusionNormalsView, _occlusionViews[v], _content.Occlusion);
         }
 
         // With contact shadows the barrier back counts as theirs; without, as GTAO's.
@@ -326,11 +314,7 @@ internal sealed unsafe partial class ViewPass
             OldLayout = VkImageLayout.ShaderReadOnlyOptimal,
             NewLayout = VkImageLayout.ColorAttachmentOptimal,
         };
-        for (var i = 2; i < count; i++)
-        {
-            images[i] = images[1] with { Image = images[i].Image };
-        }
-
+        images[2] = images[1] with { Image = _contactMaterials };
         var done = new VkMemoryBarrier2
         {
             SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,

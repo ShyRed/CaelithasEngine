@@ -48,8 +48,6 @@ internal sealed partial class ViewPass
             _occlusionViews[v] = _occlusionViews[v] with { Phase = phase };
         }
 
-        _occlusionViews[v] = _occlusionViews[v] with { Keeps = true };
-
         if (_contactViews[v].Jitter.W > 0)
         {
             // After WriteContactArea: the march places its samples with the jitter the depth is drawn with, and its noise
@@ -74,7 +72,6 @@ internal sealed partial class ViewPass
             TurnRow(last.AxisY, camera),
             TurnRow(last.AxisZ, camera),
             !_follows[v]);
-        _occlusionViews[v] = _occlusionViews[v] with { Turn = TurnRow(last.AxisZ, camera) with { W = _moves[v].Z } };
     }
 
     // Rows from View v's axes this Frame, camera-relative, into the last Frame's, and the last projection's scales, once the
