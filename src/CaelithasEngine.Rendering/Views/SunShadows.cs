@@ -14,7 +14,8 @@ namespace CaelithasEngine.Rendering.Views;
 // cast by one sample of the nearest of their three frames (impostor.slang's impostorPlainShadowFragment) or by all three, blended,
 // whether the nearest cascade's casters stand still too, so that it is cached like the rest and casts what they cast, and
 // how many texels a cached cascade scrolls by at once: each scroll draws every caster over the strips it brings in,
-// however narrow they are, so a few wide ones cost less than one a texel wide every Frame.
+// however narrow they are, so a few wide ones cost less than one a texel wide every Frame. The cascades take their steps
+// out of phase (SunShadows.Snap), and the map is that much wider than a slice needs.
 internal readonly record struct ShadowSettings(
     int Cascades, int Size, double Far, int Taps, int NearLevel, double SunStep = 0, bool PlainImpostors = false, bool StillNear = false, int ScrollStep = 1)
 {
@@ -43,7 +44,7 @@ internal readonly record struct ShadowSettings(
         {
             ShadowQuality.Off => default,
             ShadowQuality.Minimal => new ShadowSettings(1, 512, 100, 1, LastLevel),
-            ShadowQuality.Low => new ShadowSettings(3, 1024, 250, 1, LastLevel, SunStep: 0.5, PlainImpostors: true, StillNear: true, ScrollStep: 16),
+            ShadowQuality.Low => new ShadowSettings(3, 1056, 250, 1, LastLevel, SunStep: 0.5, PlainImpostors: true, StillNear: true, ScrollStep: 48),
             ShadowQuality.Medium => new ShadowSettings(4, 2048, 1000, 2, LastLevel),
             _ => new ShadowSettings(4, 2048, 1000, 3, 2),
         };
@@ -365,14 +366,15 @@ internal sealed class SunShadows
             ref var cascade = ref _cascades[c];
             if (c < firstCached)
             {
-                Place(ref cascade, centre, anchor, texel, (_axisX, _axisY, _axisZ), slack: 0, step);
+                Place(ref cascade, centre, anchor, texel, (_axisX, _axisY, _axisZ), slack: 0, step, default);
                 _drawn[_drawnCount++] = 0;
                 continue;
             }
 
             // On the axes it was drawn with, which are not the shared ones where it holds longer.
             var (x, y) = (Dot(centre, cascade.AxisX) / texel, Dot(centre, cascade.AxisY) / texel);
-            var (cellX, cellY) = (Snap(x, step), Snap(y, step));
+            var (phaseX, phaseY) = Phases(c - firstCached, cachedCount, step);
+            var (cellX, cellY) = (Snap(x, step, phaseX), Snap(y, step, phaseY));
             var cellZ = Math.Round(Dot(centre, cascade.AxisZ) / texel);
             var slack = Math.Max(Extent(texel, size), LeastSlack);
             var anchored = cascade.Anchor - anchor;
@@ -398,7 +400,7 @@ internal sealed class SunShadows
                 // The shared axes lag the sun by up to 0.05°: one that holds longer takes the sun's own, so its
                 // hold runs from where the sun is.
                 var axes = settings.HoldDegrees(texel) > HoldDegrees ? Basis(direction) : (_axisX, _axisY, _axisZ);
-                Place(ref cascade, centre, anchor, texel, axes, slack, step);
+                Place(ref cascade, centre, anchor, texel, axes, slack, step, (phaseX, phaseY));
                 cascade.PhaseX = Wrap(-cascade.FirstX(size), size);
                 cascade.PhaseY = Wrap(-cascade.FirstY(size), size);
                 FullRedraws++;
@@ -775,8 +777,13 @@ internal sealed class SunShadows
         return (int)(m < 0 ? m + size : m);
     }
 
-    // The nearest whole number of steps, in texels.
-    private static long Snap(double cells, int step) => (long)Math.Round(cells / step) * step;
+    // The nearest whole number of steps less a phase, in texels.
+    private static long Snap(double cells, int step, int phase) => ((long)Math.Round((cells + phase) / step) * step) - phase;
+
+    // By how much the steps of the k-th cached cascade are shifted, along the light's x and y. As the camera turns, the boxes swing by the same
+    // share of their width, so steps that began together would bring in the strips of all cascades, along both axes, in the same
+    // Frames. Spread evenly over a step they seldom meet. By single texels there is no phase.
+    private static (int X, int Y) Phases(int k, int cached, int step) => (2 * k * step / (2 * cached), ((2 * k) + 1) * step / (2 * cached));
 
     private static double Extent(double texel, int size) => texel * size * 0.5;
 
@@ -788,11 +795,11 @@ internal sealed class SunShadows
         return hold > HoldDegrees ? Dot(direction, cascade.AxisZ) < Math.Cos(hold * Math.PI / 180) : cascade.Basis != _basis;
     }
 
-    private void Place(ref ShadowCascade cascade, double3 centre, double3 anchor, double texel, in (double3 X, double3 Y, double3 Z) axes, double slack, int step)
+    private void Place(ref ShadowCascade cascade, double3 centre, double3 anchor, double texel, in (double3 X, double3 Y, double3 Z) axes, double slack, int step, (int X, int Y) phases)
     {
         cascade.Drawn = true;
         var (x, y) = (Dot(centre, axes.X) / texel, Dot(centre, axes.Y) / texel);
-        (cascade.CellX, cascade.CellY) = (Snap(x, step), Snap(y, step));
+        (cascade.CellX, cascade.CellY) = (Snap(x, step, phases.X), Snap(y, step, phases.Y));
         (cascade.ShiftX, cascade.ShiftY) = (x - cascade.CellX, y - cascade.CellY);
         cascade.CellZ = (long)Math.Round(Dot(centre, axes.Z) / texel);
         cascade.Texel = texel;
