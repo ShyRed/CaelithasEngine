@@ -284,7 +284,7 @@ internal sealed class PlaceClasses
         {
             if (_patches[rule] is { } patches)
             {
-                return patches.Inside(direction) >= 0;
+                return patches.Covers(direction, 0) >= 0.5;
             }
 
             if (_hollows[rule] is { } hollow)
@@ -452,7 +452,7 @@ internal sealed class PlaceClasses
                 {
                     var moved = _ragged is null || IsPastNoise(rows.Rules, deep) ? 0 : _ragged.At(SphereWays.Unit(points[at]) * ground.Radius, spacing).Value;
                     classes[at] = BitOperations.IsPow2(rows.Rules) && (rows.Rules & _deepRules) != 0 && !HasEdgeNear(slope)
-                        ? InDeep(spots[k], slope, moved, rows, chunk.Node.Level, spacing, deep)
+                        ? InDeep(spots[k], slope, moved, rows, chunk.Node.Level, deep)
                         : Look(spots[k], slope, moved, rows, point, deep, weights, shares);
                     continue;
                 }
@@ -495,7 +495,7 @@ internal sealed class PlaceClasses
 
         if (_iceRows.Length > 0 && !levels.IsEmpty)
         {
-            DrawIcyShores(heights, levels, sea.Level, classes);
+            DrawIcyShores(points, heights, normals, levels, sea.Level, classes);
         }
 
         near?.Release();
@@ -510,8 +510,9 @@ internal sealed class PlaceClasses
 
     // By a shore each point is of ice or of land, and the line between them ran in steps along the grid. But it is known where between two points the water's depth is 0: there the two are to be
     // alike. So the one that is nearer to it, by less than half the way, is of the other too. Each keeps its own class as the first.
+    // The ice tells how deep the water is only close to land. Where the next point lies farther out, how steeply the land goes down says it.
     [HotPath]
-    private void DrawIcyShores(ReadOnlySpan<float> heights, ReadOnlySpan<LiquidSample> levels, double sea, Span<ushort> classes)
+    private void DrawIcyShores(ReadOnlySpan<double3> points, ReadOnlySpan<float> heights, ReadOnlySpan<uint> normals, ReadOnlySpan<LiquidSample> levels, double sea, Span<ushort> classes)
     {
         for (var j = 0; j < SurfaceChunk.Samples; j++)
         {
@@ -534,14 +535,24 @@ internal sealed class PlaceClasses
                     var (ice, land) = isIce ? (at, beside) : (beside, at);
                     var level = levels[ice].Level;
                     var (depth, rise) = (IceField.DepthBelow(heights[ice] - level), heights[land] - level);
+                    if (depth > IceField.TellsDepth)
+                    {
+                        // Its level counts as lower there, and the land's own is the shore's.
+                        rise = heights[land] - (heights[ice] - IceField.LeastOut);
+                        var (up, way) = (SphereWays.Unit(points[land]), points[ice] - points[land]);
+                        var normal = SurfaceChunk.DecodeNormal(normals[land]);
+                        way -= up * double3.Dot(way, up);
+                        depth = Math.Max(IceField.TellsDepth, (double3.Dot(normal, way) / Math.Max(0.1, double3.Dot(normal, up))) - rise);
+                    }
+
                     if (depth < 0 || rise < 0 || !(depth + rise > 0))
                     {
                         // Open water beside it, whose own line is drawn.
                         continue;
                     }
 
-                    var way = (isIce ? depth : rise) / (depth + rise);
-                    var share = way < 0.5 ? (0.5 - way) / (1 - way) : 0;
+                    var part = (isIce ? depth : rise) / (depth + rise);
+                    var share = part < 0.5 ? (0.5 - part) / (1 - part) : 0;
                     (most, other) = share > most ? (share, isIce ? SurfaceChunk.UnpackClasses(classes[beside]).First : IceRowAt(heights[ice] - sea)) : (most, other);
                 }
 
@@ -603,10 +614,10 @@ internal sealed class PlaceClasses
     private int DeepOf(int rule) => BitOperations.PopCount(_deepRules & ((1UL << rule) - 1));
 
     // How much of the ground such a rule covers at a point that lies so deep.
-    private double CoversDeep(int rule, double depth, int level, double spacing, double noise) =>
-        _patches[rule] is { } patches ? patches.Covers(depth, spacing) : CoversHollow(depth, _hollows[rule]!.Value, HollowGround.Shown(_hollowLevels[rule], level), noise);
+    private double CoversDeep(int rule, double depth, int level, double noise) =>
+        _patches[rule] is not null ? depth : CoversHollow(depth, _hollows[rule]!.Value, HollowGround.Shown(_hollowLevels[rule], level), noise);
 
-    // How deep some points of a Node lie in the hollows (DepthOf) and patches (PatchGround.Inside) that rows ask for, and the rules by which none of them lies in one.
+    // How deep some points of a Node lie in the hollows (DepthOf) and how much of each is a patch (PatchGround.Covers), as rows ask for, and the rules by which none of them lies in one.
     [HotPath]
     private ulong NotDeep(ISurface ground, SurfaceChunk chunk, ReadOnlySpan<Spot> spots, int left, int top, int width, double spacing, ulong asked, Span<double> depths)
     {
@@ -618,15 +629,15 @@ internal sealed class PlaceClasses
             var rule = BitOperations.TrailingZeroCount(rules);
             var patches = _patches[rule]!;
             ReadOnlySpan<double3> points = chunk.Points;
-            var most = double.NegativeInfinity;
+            var most = 0.0;
             for (var k = 0; k < spots.Length; k++)
             {
-                var inside = patches.Inside(SphereWays.Unit(points[SurfaceChunk.IndexOf(left + (k % width), top + (k / width))]));
-                depths[(k * hollows) + DeepOf(rule)] = inside;
-                most = Math.Max(most, inside);
+                var covered = patches.Covers(SphereWays.Unit(points[SurfaceChunk.IndexOf(left + (k % width), top + (k / width))]), spacing);
+                depths[(k * hollows) + DeepOf(rule)] = covered;
+                most = Math.Max(most, covered);
             }
 
-            none |= patches.IsNone(most, spacing) ? 1UL << rule : 0;
+            none |= most > 0 ? 0 : 1UL << rule;
         }
 
         for (var rules = asked & _hollowRules; rules != 0; rules &= rules - 1)
@@ -723,10 +734,10 @@ internal sealed class PlaceClasses
 
     // What Look comes to where one hollow or patch alone decides between two classes, which is most of a desert: without weighing every row.
     [HotPath]
-    private ushort InDeep(in Spot spot, double slope, double noise, in Rows rows, int level, double spacing, ReadOnlySpan<double> depths)
+    private ushort InDeep(in Spot spot, double slope, double noise, in Rows rows, int level, ReadOnlySpan<double> depths)
     {
         var rule = BitOperations.TrailingZeroCount(rows.Rules);
-        var share = CoversDeep(rule, depths[DeepOf(rule)], level, spacing, noise);
+        var share = CoversDeep(rule, depths[DeepOf(rule)], level, noise);
         var (without, within) = (RowAt(spot, slope, rows), RowAt(spot, slope, rows, rows.Rules));
         return !(share > 0) ? SurfaceChunk.PackClasses(without, without, 0)
             : !(share < 1) ? SurfaceChunk.PackClasses(within, within, 0)
@@ -790,7 +801,7 @@ internal sealed class PlaceClasses
                     for (var k = 0; k < shares.Length; k++)
                     {
                         var share = (rows.Rules & (1UL << k)) == 0 ? 0
-                            : (_deepRules & (1UL << k)) != 0 ? CoversDeep(k, shares[k], point.Node.Level, Math.PI / 2 * point.Radius / ((1L << point.Node.Level) * SurfaceChunk.Quads), noise)
+                            : (_deepRules & (1UL << k)) != 0 ? CoversDeep(k, shares[k], point.Node.Level, noise)
                             : Covers(shares[k], k, noise);
                         holds |= share >= reached ? 1UL << k : 0;
                         next = share < reached ? Math.Max(next, share) : next;

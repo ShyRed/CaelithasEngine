@@ -20,13 +20,16 @@ internal sealed class IceField
 {
     // How much of its thickness stands out of the water, by the weights of both, and the least where the water is deep, as the rims of ice are pushed up, in metres.
     private const double StandsOut = 0.08;
-    private const double LeastOut = 0.12;
+    public const double LeastOut = 0.12;
 
     // By a shore it comes down to the water, so that nobody steps up from the land. This much is left, more than single precision rounds a height by.
     private const double ByTheShore = 0.01;
 
     // And it rises from there by so much of the water's depth.
     private const double ByDepth = 0.5;
+
+    /// <summary>Up to what depth, in metres, <see cref="DepthBelow"/> says it: from there on even the thinnest ice stands out as far as it ever does.</summary>
+    public const double TellsDepth = 0.2;
 
     // It rises from the water's line to that over so much more thickness, in metres: some 2 m of way, as the edges' noise changes by about 6 mm in each.
     private const double Rises = 0.01;

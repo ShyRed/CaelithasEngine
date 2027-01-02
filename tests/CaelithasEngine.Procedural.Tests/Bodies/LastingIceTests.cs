@@ -125,7 +125,8 @@ public sealed class LastingIceTests
     }
 
     // A whole Node by a shore says the same as its places do, and lies within what it says of itself. Of a sea and of a lake, with rivers in the ground and without. And a table may tell the
-    // sea's ice from a lake's: then the land by a shore goes over into the one that is there.
+    // sea's ice from a lake's: then the land by a shore goes over into the one that is there. The line between ice and land runs between the points where the shore is, also where they lie so far
+    // apart that the next one on the ice is over deep water: of two it is the nearer to it that is of both.
     [Theory]
     [InlineData("sea", null)]
     [InlineData("sea", 0.0)]
@@ -161,6 +162,34 @@ public sealed class LastingIceTests
 
         Assert.Null(chunk.Liquid);
         Assert.True(ice > 10 && land > 10, $"{ice} places of ice and {land} of land.");
+
+        var (shores, right) = (0, 0);
+        for (var k = 0; k < 64 * 64; k++)
+        {
+            var (i, j, x) = (k % 64, k / 64, k % 2);
+            var (one, next) = (CubeSphere.LatticeDirection(node, i, j, SurfaceChunk.Quads), CubeSphere.LatticeDirection(node, i + x, j + 1 - x, SurfaceChunk.Quads));
+            if (IsIce(one) == IsIce(next))
+            {
+                continue;
+            }
+
+            var (near, far) = (0.0, 1.0);
+            for (var step = 0; step < 12; step++)
+            {
+                var middle = (near + far) / 2;
+                (near, far) = IsIce(double3.Normalize(one + ((next - one) * middle))) == IsIce(one) ? (middle, far) : (near, middle);
+            }
+
+            if (Math.Abs(near - 0.5) > 0.15)
+            {
+                shores++;
+                right += SurfaceChunk.UnpackClasses(chunk.Classes[near < 0.5 ? SurfaceChunk.IndexOf(i, j) : SurfaceChunk.IndexOf(i + x, j + 1 - x)]).Share > 0 ? 1 : 0;
+            }
+        }
+
+        Assert.True(shores > 20 && right > 0.75 * shores, $"At {right} of {shores} places the shore lies between the points where it is.");
+
+        bool IsIce(double3 direction) => surface.SampleLiquid(direction).Ice > 0;
     }
 
     // From space a river is a line that its Node is told of, whatever its samples find. Where its water is ice none is drawn: all of a frozen world's, and some of a cool one's, the same as a place by such a river finds from close by.

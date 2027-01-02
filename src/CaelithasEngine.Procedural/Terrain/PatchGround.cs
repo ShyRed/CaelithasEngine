@@ -32,6 +32,9 @@ internal sealed class PatchGround
     private readonly double _least;
     private readonly double _flattest;
 
+    // How far each wave usually is from 0, squared.
+    private readonly double[] _spreads = new double[Waves];
+
     /// <param name="patches">What is asked for.</param>
     /// <param name="body">The body's Seed.</param>
     /// <param name="radius">Its radius, in metres.</param>
@@ -45,7 +48,17 @@ internal sealed class PatchGround
         var (values, squares, places) = (new double[Counted], 0.0, seed.Derive("counted"));
         for (var k = 0; k < Counted; k++)
         {
-            (values[k], var steep) = At(SphereWays.Anywhere(places.At((ulong)k)));
+            var up = SphereWays.Anywhere(places.At((ulong)k));
+            var eight = _noise.At(PlaceOf(up), out var slopes);
+            var rise = default(double3);
+            for (var wave = 0; wave < Waves; wave++)
+            {
+                var value = eight.GetElement(wave);
+                (values[k], rise) = (values[k] + value, rise + slopes[wave]);
+                _spreads[wave] += value * value / Counted;
+            }
+
+            var steep = SteepOf(up, rise);
             squares += steep * steep;
         }
 
@@ -54,51 +67,41 @@ internal sealed class PatchGround
         _flattest = LeastSteep * Math.Sqrt(squares / Counted);
     }
 
-    /// <summary>How far inside a patch a place lies, in metres from its edge; less than 0 outside.</summary>
+    /// <summary>How much of the ground around a point is a patch, from 0 to 1. Points too far apart to show single ones show their groups, each as thick as patches lie in it, and
+    /// from farther still all ground has the share.</summary>
     /// <param name="up">A unit direction.</param>
-    [HotPath]
-    public double Inside(double3 up)
-    {
-        var (value, steep) = At(up);
-        return (value - _least) / Math.Max(steep, _flattest);
-    }
-
-    /// <summary>How much of the ground around a point is a patch. Where points lie too far apart to show patches it is the share they have of all ground, and
-    /// they come in as one gets nearer.</summary>
-    /// <param name="inside">From <see cref="Inside"/>.</param>
     /// <param name="spacing">Metres from one point to the next: no edge is narrower, or it would run in steps along them. 0 for a place by itself.</param>
     [HotPath]
-    public double Covers(double inside, double spacing)
+    public double Covers(double3 up, double spacing)
     {
-        var shown = Shown(spacing);
-        var edge = Math.Max(_patches.Edge, spacing);
-        return (shown * (edge > 0 ? Math.Clamp(0.5 + (inside / edge), 0, 1) : inside >= 0 ? 1 : 0)) + ((1 - shown) * _patches.Share);
-    }
-
-    /// <summary>Whether points so far apart, each so far outside, have none of it.</summary>
-    /// <param name="most">The largest <see cref="Inside"/> of them.</param>
-    /// <param name="spacing">As for <see cref="Covers"/>.</param>
-    public bool IsNone(double most, double spacing) => !(Covers(most, spacing) > 0);
-
-    // All of them from two points a patch on, none at half a point.
-    private double Shown(double spacing) => Math.Clamp(((2 * _patches.Width) - spacing) / (1.5 * _patches.Width), 0, 1);
-
-    // The noise and how steeply it rises along the ground, for each metre. Going north and south it changes so many times quicker, so what lies there is drawn out
-    // from east to west. Towards a pole that wears off, as there both ways are alike.
-    [HotPath]
-    private (double Value, double Steep) At(double3 up)
-    {
-        var place = up * _radius;
-        var eight = _noise.At(new double3(place.X, place.Y, place.Z * _patches.Drawn), out var slopes);
-        var (value, rise) = (0.0, default(double3));
-        for (var wave = 0; wave < Waves; wave++)
+        var eight = _noise.At(PlaceOf(up), out var slopes);
+        var (value, missing, rise, groups) = (0.0, 0.0, default(double3), 1.0);
+        for (var (wave, across) = (0, Longest * _patches.Width); wave < Waves; wave++, across /= 2)
         {
-            value += eight.GetElement(wave);
-            rise += slopes[wave];
+            // All of a wave that is two points long, none of one as short as the way between them.
+            var shown = spacing > 0 ? Math.Clamp((across / spacing) - 1, 0, 1) : 1;
+            groups = wave == 0 ? shown : groups;
+            value += shown * eight.GetElement(wave);
+            rise += slopes[wave] * shown;
+            missing += (1 - (shown * shown)) * _spreads[wave];
         }
 
+        // How far past the value it has to pass, against how far what isn't shown may move it, and the edge. In four of these it goes from none to all, as a share of ground does.
+        var edge = 0.25 * Math.Max(_patches.Edge, spacing) * Math.Max(SteepOf(up, rise), _flattest);
+        var spread = Math.Sqrt(missing + (edge * edge));
+        var part = spread > 0 ? Math.Clamp(0.5 + ((value - _least) / (4 * spread)), 0, 1) : value >= _least ? 1 : 0;
+        return (groups * part * part * (3 - (2 * part))) + ((1 - groups) * _patches.Share);
+    }
+
+    // Going north and south the noise changes so many times quicker, so what lies there is drawn out from east to west. Towards a pole that wears off, as there both ways are
+    // alike.
+    private double3 PlaceOf(double3 up) => new(up.X * _radius, up.Y * _radius, up.Z * _radius * _patches.Drawn);
+
+    // How steeply it rises along the ground, for each metre.
+    private double SteepOf(double3 up, double3 rise)
+    {
         rise = new double3(rise.X, rise.Y, rise.Z * _patches.Drawn);
         rise -= up * double3.Dot(rise, up);
-        return (value, Math.Sqrt(SphereWays.Square(rise)));
+        return Math.Sqrt(SphereWays.Square(rise));
     }
 }
