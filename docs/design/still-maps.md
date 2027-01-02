@@ -61,7 +61,7 @@ The sample's forest on an AMD integrated GPU (RDNA 2), Low, 1280 × 720: GPU ms 
 
 ## Memory
 
-As much as the shadow maps' cached layers: 12 MB at Low, 48 MB from Medium up. Used GPU memory rises by that when they are made and falls by it when they are freed: 799.2 and 811.4 MB at Low on an AMD integrated GPU (RDNA 2), 1,928.8 and 1,976.8 at High on an RTX 5090 [M]. For that they have memory of their own: in the allocator's shared blocks they opened one of 256 MB, which stayed. They are made in the Frame after the first motion, and freed 10 s after the last (`StillMaps.KeepSeconds`), so a lone body that stops and goes on doesn't make them again. A game in which nothing moves never has them. They aren't made at load for a scene that has Moving Bodies, as most of those lie still.
+As much as the shadow maps' cached layers: 13 MB at Low (12 when the numbers below were taken), 48 MB from Medium up. Used GPU memory rises by that when they are made and falls by it when they are freed: 799.2 and 811.4 MB at Low on an AMD integrated GPU (RDNA 2), 1,928.8 and 1,976.8 at High on an RTX 5090 [M]. For that they have memory of their own: in the allocator's shared blocks they opened one of 256 MB, which stayed. They are made in the Frame after the first motion, and freed 10 s after the last (`StillMaps.KeepSeconds`), so a lone body that stops and goes on doesn't make them again. A game in which nothing moves never has them. They aren't made at load for a scene that has Moving Bodies, as most of those lie still.
 
 If the GPU has no memory left for them within its budget, the cascades stay whole and draw as before. The log says so once, and the maps are asked for again every 10 s.
 

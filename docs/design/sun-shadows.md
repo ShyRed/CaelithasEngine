@@ -9,7 +9,7 @@ The sun's **Shadow Cascades**: how they are fitted, drawn, cached and read, and 
 | Count and map | 4 layers of a 2048² D32_SFLOAT array | Enough reach for a forest at 400+ trees/ha; one image, one descriptor |
 | Splits | Practical split, λ 0.8, 0.5 m to 1,000 m | Fixed per Shadow Quality, so the sphere fit stays stable |
 | Fit | The smallest sphere around each slice of the first View's frustum | Its size does not change as the camera turns |
-| Texel | 2r / (size − 1), on Low 2r / (size − 16), rounded up to a whole number of 1/4096 m | Exact in double; a centre rounded to the nearest texel, on Low to the nearest 16, keeps the sphere inside |
+| Texel | 2r / (size − 1), on Low 2r / (size − 48), rounded up to a whole number of 1/4096 m | Exact in double; a centre rounded to the nearest texel, on Low to the nearest 48, keeps the sphere inside |
 | Snap | Centre rounded to whole texels on the light axes through the origin of the light's frame (a Zone's), in double | Shadow edges do not crawl, even 6,400 km from a body's centre, and a scene casts the same shadows wherever its Zone lies |
 | Light axes | z towards the sun; x and y from a fixed reference; held until the sun turns 0.05°, on Low longer in a coarse cached cascade ([Refresh](#refresh)) | The grid depends on the sun alone |
 | Depth | Orthographic, reversed (the sun's side is 1), reaching 2 km towards the sun | Casters above the slice still cast; one compare convention with the Views |
@@ -27,7 +27,7 @@ The cascades fit the first View and are shared by every View. A second View rece
 | --- | --- | --- | --- | --- | --- |
 | Off | 0 | – | – | – | – |
 | Minimal | 1 | 512² | 100 m | 2×2 (1 tap) | Level 3 |
-| Low | 3 | 1024² | 250 m | 2×2 (1 tap) | Caster Level |
+| Low | 3 | 1056² | 250 m | 2×2 (1 tap) | Caster Level |
 | Medium | 4 | 2048² | 1 km | 3×3 (4 taps) | Level 3 |
 | High | 4 | 2048² | 1 km | 5×5 (9 taps) | Level 2 |
 
@@ -51,15 +51,15 @@ The shadows pass, between the cull and the Views, draws each cascade into its la
 Cascade 0 draws whole every Frame, unless its casters are still too (`StillNear`, on Low). Each later cascade is **cached** (`SunShadows`):
 
 - **Wrap:** absolute cell (x, y) of the light's grid lives at texel ((x + phase) mod size) of its layer, so the snap's whole-texel moves scroll the box over the layer and no texel moves. Receivers add where the box's first texel lives.
-- **Dirty rects**, in absolute cells, up to 16 a Frame, merged by least growth past that: the strips a scroll brings in; the old and new bounds of every MeshInstance whose placement, rotation, scale, mesh or pose changed; the bounds of every CPU Scatter group that arrives, leaves, finishes its upload, crosses its arrival's shadow swap, moves, or draws a mesh row that changed (residency, Impostor, Caster Level, Stand-in target, arrival phase); every terrain Node that entered or left the selection, by Node and edges.
-- **Drawing them:** the cached cull mode takes the instances over a rect. The pass loads the layer, clears the rects' pieces, and draws their casters once per quadrant of the wrap a piece lies in, scissored to that quadrant's pieces. A caster unchanged outside a rect draws the same depth again ([why](../research/nature-shadow-cache.md)). Where something moves, it alone is drawn, over a [Still Map](still-maps.md).
+- **Dirty rects**, in absolute cells, up to 16 a Frame, merged by least growth past that: the strips a scroll brings in; the old and new bounds of every MeshInstance whose placement, rotation, scale, mesh or pose changed; the bounds of every CPU Scatter group that arrives, leaves, finishes its upload, crosses its arrival's shadow swap, moves, or draws a mesh row that changed (residency, Impostor, Caster Level, Stand-in target, arrival phase); every terrain Node that entered or left the selection, by Node and edges. Past 60% of a map (`WholeShare`) it redraws whole, in turn ([counts](../plans/nature-results-shadows.md#nodes-under-a-rider)).
+- **Drawing them:** the cached cull mode takes the instances over a rect. The pass loads the layer, clears the rects' pieces, and draws their casters once per quadrant of the wrap a piece lies in, scissored to that quadrant's pieces. ([Why](../research/nature-shadow-cache.md).) Where something moves, it alone is drawn, over a [Still Map](still-maps.md).
 - **No light, no cascade:** while neither the sun nor the moon is up, none is drawn or read. The maps stay, and the light that rises redraws them, one a Frame.
 - **Whole redraws:** a reset (quality, or the first View's Reference Frame), the sun turning past the cascade's hold, a new texel (field of view or aspect), the anchor moving, a jump of half the side, [fading ground](terrain-change.md), the held depth running out, or a Frame prepared but never recorded (a stale swapchain). At most one cached cascade a Frame; the others freeze, and their receivers read them as last drawn. A whole redraw resets the wrap's phase, so it draws once.
 - **The sun's step:** the hold is 0.05°, but on Low `ShadowSettings.SunStep` lengthens it with the texel: the shadow of a caster 40 m up the light (a 20 m tree, the sun 30° up) may step half a texel, but no cascade holds longer than 0.25°. In the sample's View (65°, 16:9) that holds cascade 1 for 0.11° and the far one for 0.25°, so at 20× time they redraw every 1.3 and 3 s instead of 0.6; cascade 0, whose texels are finer, keeps 0.05°. A step of 0.11° moves that tree's shadow by 8 cm. The price: the shadow of a ridge 500 m up the light steps about three far texels at once, and under a low sun a tree's steps more too.
-- **Scrolling by steps, on Low** (`ShadowSettings.ScrollStep`): the box moves by 16 texels at once, not by one, and its texels are 1.5% coarser so that it still holds its slice. A strip draws every caster over it, however narrow it is, so turning in the forest cost that GPU 4.9 ms a Frame by single texels and costs 0.9 by steps. The blend band is laid around the slice's own centre (`ShadowCascadeConstants.Pick`), so it moves smoothly while the box steps.
+- **Scrolling by steps, on Low** (`ShadowSettings.ScrollStep`): a strip draws every caster over it, however narrow it is, so the box moves by 48 texels at once, and the map is as much wider than its slice needs. A slice's sphere has its centre up to a slice length ahead, so a turn on the spot swings every box round the camera by the same share of its width: the cascades' steps are out of phase (`SunShadows.Snap`), along both axes, and seldom fall in one Frame. The blend band is laid around the slice's own centre (`ShadowCascadeConstants.Pick`), so it moves smoothly. Counts, and what was tried: [results](../plans/nature-results-igpu-final.md#a-turn-on-the-spot).
 - **Rolling refresh:** one cached cascade a Frame redraws a band of rows, so each comes round every 480 of its Frames and heals what the list misses: a cut-out's streamed texture, a change no stamp saw.
 
-A cascade not drawn since a reset holds no point, so its receivers are lit until its turn comes, never shadowed by the layer's old contents.
+A cascade not drawn since a reset holds no point: its receivers are lit.
 
 ## Receivers
 

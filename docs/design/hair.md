@@ -33,7 +33,7 @@ The material is a cut-out of `MaterialTemplate.Hair`, `DoubleSided`, `Foliage`, 
 | Roofed | What grows higher up lies over what begins below it | In any other order roots showed on top of other hair as small rectangles |
 | Strips run side by side | All strips of a tuft have their rows as far from where the hair parts, closer together at the root, and lie off the skin by metres, not by a share of their length | Straight pieces of unlike length cut through each other on a round neck and showed as torn steps. It also takes a tenth fewer triangles |
 | Nothing is lifted | A strip that an ear or a horn would lift isn't grown | It lay over the ear like a ribbon |
-| A mane that falls to one side has hair on the other | One tuft of very uneven strands, on chains that hang (`Hangs` 0.9). It begins under the mane beyond the crest | The smooth core beneath showed there as a grey ridge, and strips that began on this side as a row of roof tiles. In locks with gaps the strands stood out as a comb on a bent neck |
+| A mane that falls to one side has hair on the other | One tuft of very uneven strands, on chains that hang (`Hangs` 0.7). It begins under the mane beyond the crest | The smooth core beneath showed there as a grey ridge, and strips that began on this side as a row of roof tiles. In locks with gaps the strands stood out as a comb on a bent neck |
 | Dense hair where the neck leaves the withers | A tuft of its own over both sides, without chains, 0.2 to 0.4 m long | The skin there is drawn out to four times its length as she grazes: a line of hair was left. Chains drew it under the skin, and shorter hair didn't get over the broad top |
 | What falls to one side grows on that side | Not across the whole crest | From the far side it climbed over the crest in loops |
 | Lit as the shape it lies on | Normals mix the strip's own with the skin's | Each strip lit as a card, a mane looks like a stack of paper |
@@ -52,7 +52,7 @@ By the same chains as everything else ([swinging-chains.md](swinging-chains.md))
 - **A chain falls as finely as its strips** and has its bones along that way. Laid in as many steps as it has bones, hair that falls soon went straight through the neck.
 - **Bones as short as the skin is curved.** With two for a forelock the straight bone cut through the brow, was pushed out, and the forelock stood up like a crest. Four do.
 - **Capsules fill the flat sections** of all parts the chains can reach, each as thick as fits inside the body. Too thick, they lift hair that lies on the skin; too thin, hair sinks in.
-- **It goes on hanging on a neck that goes down** (`HairSwing.Hangs`, `ChainJoint.Hangs`): chains swing about the pose, and a pose that only bends the neck would have the mane stand off it like a comb. 0.6 for the mane, as real ones partly go along with the neck, 1 for the forelock. With her head at the grass 0.9% of a horse's hair is over 1 cm inside her; without it 5%.
+- **It goes on hanging on a neck that goes down** (`HairSwing.Hangs`, `ChainJoint.Hangs`): chains swing about the pose, and a pose that only bends the neck would have the mane stand off it like a comb. 0.9 for the mane, which then hangs 9 to 15 degrees from plumb on most of the neck; on the photograph of a grazing horse it falls straight down, and at 0.6 it slanted back by 40. 1 for the forelock. With her head at the grass 0.9% of a horse's hair is over 1 cm inside her; without it 5%.
 - **Strays that fall to the other side** (`HairTuft.Astray`) have no chains and go with the skin, as a chain on this side would pull them through the neck. On an animal that grazes they stood back into the foreleg, so the horse has none: what falls to her left has chains of its own.
 
 ## Quality
@@ -80,6 +80,8 @@ On the RTX 5090 at 2560 × 1440, standing in the meadow in a wind of 7 m/s, with
 - **Pressed on by a storm, some still sinks in:** in a side wind of 14 m/s some 1% of a mane goes 1 to 3 cm into the neck, and single strips of the tail up to 7 cm into the legs. In gaits and usual wind it is under half a percent.
 - **Strips don't push each other,** and hair doesn't meet a saddle or a rider yet.
 
+
+- **Fine notches along the top of the crest,** from about a metre away, where the strips begin that fall to the other side. Starting them farther over made it worse, as they then stood off the narrow crest. It needs another way for strips to begin.
 
 ## Tests
 

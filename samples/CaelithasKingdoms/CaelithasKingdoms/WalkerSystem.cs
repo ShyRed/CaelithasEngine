@@ -22,7 +22,7 @@ public partial record struct WalkerMind(double2 Goal, double Rest, double Patien
 /// <summary>Moves the walkers each Tick, and tells the client.</summary>
 /// <remarks>
 /// A walker picks a place, goes there round trees, rocks, steep ground, the others and the player, stands a while and picks the
-/// next. How it gets there is <see cref="Steering"/>'s. Hinds, and stone walkers that keep together, are a <see cref="Herd"/> each, which this ticks.
+/// next. How it gets there is <see cref="Steering"/>'s. Hinds, horses, and stone walkers that keep together, are a <see cref="Herd"/> each, which this ticks.
 /// When the player comes near it stops and looks at them, then goes on. Builds its query once and allocates nothing per Tick
 /// after the first. Its arithmetic is exact (ADR 0029), so every machine moves them alike.
 /// </remarks>
@@ -46,7 +46,8 @@ public sealed class WalkerSystem : ITickSystem
     // The herds, and which of the bodies are in each.
     private readonly List<(Herd Herd, int First, int Count)> _herds = [];
     private readonly Other[] _others;
-    private static readonly int ByPlayer = WalkerHerds.Hinds.KindOf(WalkerHerds.Player);
+    private static readonly int ByHinds = WalkerHerds.Hinds.KindOf(WalkerHerds.Player);
+    private static readonly int ByHorses = WalkerHerds.Horses.KindOf(WalkerHerds.Player);
     private readonly Frightening[] _frightening = new Frightening[1];
     private (double2 Place, double Speed)? _player;
     private WalkerState[] _rows;
@@ -69,7 +70,7 @@ public sealed class WalkerSystem : ITickSystem
             world.Create(new Walker(i, default, default, 0, 0), default(WalkerMind));
         }
 
-        // Heavy things start, stop and turn slowly, as the plan's own numbers have it. A hind is quicker.
+        // Heavy things start, stop and turn slowly, as the plan's own numbers have it. An animal is quicker.
         _plans = [.. rules.Bodies.Select(static body => body.Animal is null
             ? new SteeringPlan(body.Radius, body.Gait.Speed)
             : new SteeringPlan(body.Radius, body.Gait.Speed) { Push = 1, MostTurn = 0.9, TurnPush = 1.2 })];
@@ -103,9 +104,10 @@ public sealed class WalkerSystem : ITickSystem
         }
         else if (goes)
         {
+            See(ground, player, seconds);
             foreach (var (herd, first, count) in _herds)
             {
-                herd.Tick(Others(ground, player, first, count), first >= _rules.StoneCount ? Frightens(ground, player, seconds) : [], seconds);
+                herd.Tick(Others(ground, player, first, count), first >= _rules.StoneCount ? Frightens(_rules.IsHorse(first) ? ByHorses : ByHinds) : [], seconds);
             }
         }
 
@@ -147,21 +149,30 @@ public sealed class WalkerSystem : ITickSystem
         _rules.Walkers.Write(tick.Timestamp, _rows, _morning);
     }
 
-    // The player as the hinds see them. How fast they go is worked out from where they were a Tick ago, evened out over some Ticks, as they are told of once a Frame.
-    private ReadOnlySpan<Frightening> Frightens(WalkerGround ground, in PlayerState player, double seconds)
+    // The player as the animals see them. How fast they go is worked out from where they were a Tick ago, evened out over some Ticks, as they are told of once a Frame.
+    private void See(WalkerGround ground, in PlayerState player, double seconds)
     {
         var from = Dot(player.Scare, player.Scare) > 0 ? player.Scare : player.Place;
         if (Dot(from, from) == 0)
         {
             _player = null;
-            return default;
+            return;
         }
 
         var place = ground.Map.PlaceAt(from);
         var way = place - (_player?.Place ?? place);
         var speed = _player?.Speed ?? 0;
         _player = (place, speed + ((Math.Sqrt(Dot(way, way)) / seconds) - speed) * 0.2);
-        _frightening[0] = new Frightening(ByPlayer, place, _player.Value.Speed);
+    }
+
+    private ReadOnlySpan<Frightening> Frightens(int kind)
+    {
+        if (_player is not { } seen)
+        {
+            return default;
+        }
+
+        _frightening[0] = new Frightening(kind, seen.Place, seen.Speed);
         return _frightening;
     }
 
@@ -178,11 +189,11 @@ public sealed class WalkerSystem : ITickSystem
         return ground;
     }
 
-    // New herds where they begin: the hinds, and the stone walkers if they keep together.
+    // New herds where they begin: the hinds, the horses, and the stone walkers if they keep together.
     private void Gather(WalkerGround ground)
     {
         _herds.Clear();
-        var (stone, hinds) = (_rules.StoneCount, _rules.Bodies.Length - _rules.StoneCount);
+        var (stone, hinds, horses) = (_rules.StoneCount, _rules.HindCount, _rules.HorseCount);
         if (_rules.KeepsTogether && stone > 0)
         {
             Add(WalkerHerds.Company, 0, stone, default);
@@ -191,6 +202,11 @@ public sealed class WalkerSystem : ITickSystem
         if (hinds > 0)
         {
             Add(WalkerHerds.Hinds with { Range = _rules.HindsAt.Within }, stone, hinds, _starts[stone]);
+        }
+
+        if (horses > 0)
+        {
+            Add(WalkerHerds.Horses with { Range = _rules.HorsesAt.Within }, stone + hinds, horses, _starts[stone + hinds]);
         }
 
         void Add(HerdPlan plan, int first, int count, double2 home)
@@ -319,8 +335,9 @@ public sealed class WalkerSystem : ITickSystem
         if (id >= _rules.StoneCount)
         {
             // Around the place they belong to, as loosely as they keep.
-            var (at, own) = (_rules.HindsAt, id - _rules.StoneCount);
-            wanted = (Turned(at.Bearing) * at.Metres) + (Turned(own * 137.5) * (3.2 * Math.Sqrt(own)));
+            var isHorse = _rules.IsHorse(id);
+            var (at, own) = isHorse ? (_rules.HorsesAt, id - _rules.StoneCount - _rules.HindCount) : (_rules.HindsAt, id - _rules.StoneCount);
+            wanted = (Turned(at.Bearing) * at.Metres) + (Turned(own * 137.5) * ((isHorse ? 4 : 3.2) * Math.Sqrt(own)));
         }
 
         var place = wanted;
@@ -349,7 +366,7 @@ public sealed class WalkerSystem : ITickSystem
     private (Walker Walker, WalkerMind Mind) Start(WalkerGround ground, int id) =>
         (Of(id, ground.Map.Standing(_starts[id], Facing(id))), new WalkerMind { Goal = _starts[id], Rest = 1.5 + (1.5 * id) });
 
-    // Stone walkers face across the slope, hinds about the same way, but no two alike.
+    // Stone walkers face across the slope, animals about the same way, but no two alike.
     private double2 Facing(int id) => Turned(id < _rules.StoneCount ? 165 : 165 + (((id * 77) % 140) - 70));
 
     // A way by its bearing in degrees, from north over east.
