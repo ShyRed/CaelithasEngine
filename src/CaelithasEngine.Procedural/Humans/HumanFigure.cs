@@ -220,7 +220,7 @@ internal sealed class HumanFigure
             foreach (var garment in _look.Wears.OfType<LooseGarment>())
             {
                 context.PausePoint();
-                Loose.Add(new GarmentTailor(garment, form, _seed.At((ulong)Loose.Count), garment.IsOuter ? [.. Loose] : []));
+                Loose.Add(new GarmentTailor(context, garment, form, _seed.At((ulong)Loose.Count), garment.IsOuter ? [.. Loose] : []));
             }
 
             for (var point = 0; point < count; point++)

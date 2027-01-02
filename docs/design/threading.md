@@ -41,7 +41,7 @@ A fine material map takes seconds, and while a few of them run nothing more urge
 - **The bits don't depend on it:** nothing a run reads can change while it sleeps.
 - **What has no `GenContext`,** such as a game's own work on a lane, doesn't pause. Keep it short, or make it a Generator.
 - **With scratch memory of its own** for a part, a Generator passes `context.With(scratch)` on. A context made anew never pauses.
-- **Which band:** a run that a player waits for belongs in a band that says so. In the lowest one it now gives way to all that is placed, where it once kept its thread by luck.
+- **Which band:** a run that a player waits for belongs in a band that says so. In a lower one it now gives way, where it once kept its thread by luck: the sample's textures for the ground of a landing came seconds later until they were asked for in the Ground band, as a Ladder's only rung (`CoarseBand`), which never takes the kept threads.
 
 ### Runs that take several threads
 
