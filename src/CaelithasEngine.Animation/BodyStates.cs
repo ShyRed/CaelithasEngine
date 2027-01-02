@@ -95,7 +95,6 @@ public sealed class BodyStates<T>
 
     // Whether the next pose is the second of a state that is posed: only then is it known how fast that goes up or down with the body.
     private bool _isSecond;
-    private double _oldRises;
 
     private readonly BoneTransform[] _locals;
     private readonly BoneTransform[] _feet;
@@ -321,16 +320,19 @@ public sealed class BodyStates<T>
         }
         else
         {
-            if (_isSecond && _since < _fade && _seconds > 0 && _shownSeconds > 0)
+            var goesFrom = _since;
+            _since += _seconds;
+            if (_isSecond && _since < _fade && _seconds > 0 && _shownSeconds > 0 && (pose.Origin - _origins[0]).Length() < Elsewhere * _height)
             {
-                // The old pose went up or down at another speed than the body, as a gait does on a slope.
+                // The hips go on up or down as fast as they were seen to, whatever the new pose does with the body and however much of that the way over could take along.
                 var up = Up(pose.Axes);
-                var went = pose.Origin - _origins[0];
-                var faster = went.Length() > Elsewhere * _height ? 0 : (double3.Dot(went, up) / _seconds) - _oldRises;
-                (_goesOn, _goesFrom) = (_goesOn - new Vector3(0, (float)faster, 0), _since);
+                var last = _shown[0][0].Position.Y + double3.Dot(_origins[0] - pose.Origin, up);
+                var before = _shown[1][0].Position.Y + double3.Dot(_origins[1] - pose.Origin, up);
+                var goes = last + ((last - before) * _seconds / _shownSeconds) - bones[0].Position.Y - _hips.At(_since).Y;
+                (_goesOn, _goesFrom) = (new Vector3(0, (float)(goes / _seconds), 0), goesFrom);
             }
 
-            (_since, _isSecond) = (_since + _seconds, false);
+            _isSecond = false;
         }
 
         if (_since < _fade)
@@ -427,7 +429,7 @@ public sealed class BodyStates<T>
         var goesOn = !isLanding && _shownSeconds > 0 ? (float)(fell * _seconds / _shownSeconds) : 0;
         var rise = new Vector3(0, (float)double3.Dot(_origins[0] - pose.Origin, up) + goesOn, 0);
         var riseBefore = isLanding ? rise - new Vector3(0, fell, 0) : rise;
-        (_isSecond, _oldRises) = (!isLanding && _now is { IsPosed: true } && _played is null && _shownSeconds > 0, _shownSeconds > 0 ? fell / _shownSeconds : 0);
+        _isSecond = !isLanding && !_keepsWay && _count > 1 && _now is { IsPosed: true } && _played is null;
         if ((_origins[0] - pose.Origin).Length() > Elsewhere * _height)
         {
             _fade = 0;
