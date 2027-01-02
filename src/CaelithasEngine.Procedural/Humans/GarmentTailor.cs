@@ -148,11 +148,33 @@ public sealed class GarmentTailor
     internal bool IsOuter => _garment.IsOuter;
 
     // Whether a vertex of a Garment worn under it lies under it, so that nobody sees it: only what hangs on the bones it lies over, as a hand beside a cape isn't under it.
-    internal bool Hides(Vector3 at, BoneWeights weights) => Array.Exists(_skins, skin => skin.Hides(at, weights));
+    internal bool Hides(Vector3 at, BoneWeights weights)
+    {
+        foreach (var skin in _skins)
+        {
+            if (skin.Hides(at, weights))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Whether a point of the form lies under it, far enough from every edge that nobody sees it.</summary>
     /// <param name="point">Which of the form's points.</param>
-    public bool Hides(int point) => Array.Exists(_skins, skin => skin.Hides(point));
+    public bool Hides(int point)
+    {
+        foreach (var skin in _skins)
+        {
+            if (skin.Hides(point))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static Sheet SheetOf(GarmentWrap wrap, int level)
     {
@@ -239,11 +261,23 @@ public sealed class GarmentTailor
         {
             (_wrap, _form) = (wrap, form);
             _axis = [.. wrap.Axis.Select(place => place.Aggregate(Vector3.Zero, (sum, bone) => sum + form.Joints[Bone(bone)]) / place.Length)];
-            var over = _over = wrap.Over.Select(Bone).ToHashSet();
+            _over = wrap.Over.Select(Bone).ToHashSet();
             _bared = wrap.Bared.Select(Bone).ToHashSet();
 
             // What hangs on its bones by a third is its skin too: two pieces overlap where the skin moves with both, as behind a shoulder.
-            _shares = [.. form.Weights.Select(weights => Enumerable.Range(0, BoneWeights.MaxBones).Sum(k => over.Contains(weights[k].Bone) ? weights[k].Share : 0) / 255f)];
+            _shares = new float[form.Weights.Length];
+            for (var point = 0; point < _shares.Length; point++)
+            {
+                var sum = 0;
+                for (var k = 0; k < BoneWeights.MaxBones; k++)
+                {
+                    var (bone, share) = form.Weights[point][k];
+                    sum += _over.Contains(bone) ? share : 0;
+                }
+
+                _shares[point] = sum / 255f;
+            }
+
             _points = [.. Enumerable.Range(0, form.Points.Length).Where(point => _shares[point] >= Shared)];
             (_left, _right) = wrap.Swings.Left.Length > 0 ? (Bone(wrap.Swings.Left), Bone(wrap.Swings.Right)) : (-1, -1);
             _length = Enumerable.Range(0, 32).Sum(i => Vector3.Distance(OnAxis(Along(i / 32f)), OnAxis(Along((i + 1) / 32f)))) / (wrap.To - wrap.From);

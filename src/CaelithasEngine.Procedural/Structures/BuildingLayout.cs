@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using CaelithasEngine.Core.Analysis;
 using CaelithasEngine.Core.Generation;
 
@@ -88,19 +89,26 @@ internal sealed class BuildingLayout
 
     public IReadOnlyList<LaidStone> Stones => _stones;
 
-    public IReadOnlyList<LaidOpening> Openings => _openings;
+    public ReadOnlySpan<LaidOpening> Openings => CollectionsMarshal.AsSpan(_openings);
 
     public static BuildingLayout Lay(in StoneBuildingRecipe recipe, BuildingPlan plan, in GenContext context) => new(recipe, plan, context);
 
     /// <summary>The pieces of a wall between which its top steps up and down; one for a whole wall.</summary>
-    public IReadOnlyList<Block> Blocks(int wall) => _blocks[wall];
+    public ReadOnlySpan<Block> Blocks(int wall) => _blocks[wall];
 
     /// <summary>The piece of a wall at a distance along it.</summary>
     public Block BlockAt(int wall, float along)
     {
         var blocks = _blocks[wall];
-        var i = Array.FindIndex(blocks, b => along < b.To);
-        return blocks[i < 0 ? blocks.Length - 1 : i];
+        foreach (ref readonly var block in blocks.AsSpan())
+        {
+            if (along < block.To)
+            {
+                return block;
+            }
+        }
+
+        return blocks[^1];
     }
 
     /// <summary>How high the stones of a wall reach at a distance along it.</summary>

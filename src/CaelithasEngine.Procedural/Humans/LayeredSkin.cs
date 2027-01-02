@@ -145,7 +145,7 @@ internal sealed class LayeredSkin
         var corners = new Dictionary<int, List<(int From, int To)>>();
         foreach (var (a, b, c, layer) in _triangles)
         {
-            Indices.AddRange([Number(new(a, layer)), Number(new(b, layer)), Number(new(c, layer))]);
+            Add(Number(new(a, layer)), Number(new(b, layer)), Number(new(c, layer)));
         }
 
         FirstHem = Indices.Count;
@@ -164,8 +164,15 @@ internal sealed class LayeredSkin
             {
                 var next = ways.FindIndex(i, way => way.From == ways[i - 1].To);
                 (ways[i], ways[next]) = (ways[next], ways[i]);
-                Indices.AddRange([ways[0].From, ways[i].To, ways[i].From]);
+                Add(ways[0].From, ways[i].To, ways[i].From);
             }
+        }
+
+        void Add(int a, int b, int c)
+        {
+            Indices.Add(a);
+            Indices.Add(b);
+            Indices.Add(c);
         }
 
         int Number(Vertex vertex)
@@ -198,7 +205,7 @@ internal sealed class LayeredSkin
                 int[] round = [.. begins, .. ends.Reverse()];
                 for (var i = 1; i < round.Length - 1; i++)
                 {
-                    Indices.AddRange([round[0], round[i], round[i + 1]]);
+                    Add(round[0], round[i], round[i + 1]);
                 }
             }
 

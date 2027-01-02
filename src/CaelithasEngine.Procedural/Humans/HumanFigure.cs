@@ -161,6 +161,19 @@ internal sealed class HumanFigure
         return most;
     }
 
+    private bool IsUnderLoose(int point)
+    {
+        foreach (var tailor in Loose)
+        {
+            if (tailor.Hides(point))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void AddBody(in GenContext context)
     {
         TightGarment[] worn = [Garment.Underwear, .. _look.Wears.OfType<TightGarment>()];
@@ -230,7 +243,7 @@ internal sealed class HumanFigure
                     context.PausePoint();
                 }
 
-                skin.Extra(point)[Hidden] = Loose.Exists(tailor => tailor.Hides(point)) ? 1 : 0;
+                skin.Extra(point)[Hidden] = IsUnderLoose(point) ? 1 : 0;
             }
         }
 
@@ -370,11 +383,21 @@ internal sealed class HumanFigure
         // How often a hollow is drawn towards its rim: enough for one twenty points deep.
         private const int Settling = 150;
 
+        // How many of what is near the points a block holds, 512 KB.
+        private const int Lent = 1 << 16;
+
         // A point's look begins this far from the skin.
         private const float Clear = 0.001f;
 
         private readonly Vector3[] _at;
-        private readonly int[][] _beside;
+
+        // The points beside each, in the order the quads name them: those of a point from its place in _firstBeside on, as many as _countBeside says.
+        private readonly int[] _beside;
+        private readonly int[] _firstBeside;
+        private readonly int[] _countBeside;
+
+        // Lent by the run for what is near each point (Near), and used again for the next Garment.
+        private readonly List<Memory<(int Index, float Share)>> _lent = [];
 
         // The points of the last Garment's hollows.
         private int[] _hollows = [];
@@ -382,31 +405,58 @@ internal sealed class HumanFigure
         public Surface(ushort[] quads, ReadOnlySpan<Vector3> at)
         {
             _at = at.ToArray();
-            var beside = new HashSet<int>[_at.Length];
+
+            // A corner of a quad has two others beside it, so that is the most each point can have.
+            (_firstBeside, _countBeside) = (new int[_at.Length + 1], new int[_at.Length]);
+            foreach (var point in quads)
+            {
+                _firstBeside[point + 1] += 2;
+            }
+
+            for (var point = 0; point < _at.Length; point++)
+            {
+                _firstBeside[point + 1] += _firstBeside[point];
+            }
+
+            _beside = new int[2 * quads.Length];
+            Triangles = new(quads.Length / 2);
             for (var i = 0; i < quads.Length; i += 4)
             {
                 var (a, b, c, d) = (quads[i], quads[i + 1], quads[i + 2], quads[i + 3]);
-                foreach (var (from, to) in ((int, int)[])[(a, b), (b, c), (c, d), (d, a)])
-                {
-                    (beside[from] ??= []).Add(to);
-                    (beside[to] ??= []).Add(from);
-                }
+                Join(a, b);
+                Join(b, c);
+                Join(c, d);
+                Join(d, a);
 
                 // Along the shorter way across.
                 if (Vector3.DistanceSquared(_at[a], _at[c]) <= Vector3.DistanceSquared(_at[b], _at[d]))
                 {
-                    Triangles.AddRange([(a, b, c), (a, c, d)]);
+                    Triangles.Add((a, b, c));
+                    Triangles.Add((a, c, d));
                 }
                 else
                 {
-                    Triangles.AddRange([(a, b, d), (b, c, d)]);
+                    Triangles.Add((a, b, d));
+                    Triangles.Add((b, c, d));
                 }
             }
 
-            _beside = [.. beside.Select(static set => set is null ? [] : set.ToArray())];
+            void Join(int from, int to)
+            {
+                Add(from, to);
+                Add(to, from);
+            }
+
+            void Add(int point, int other)
+            {
+                if (!Beside(point).Contains(other))
+                {
+                    _beside[_firstBeside[point] + _countBeside[point]++] = other;
+                }
+            }
         }
 
-        public List<(int A, int B, int C)> Triangles { get; } = [];
+        public List<(int A, int B, int C)> Triangles { get; }
 
         public Span<Vector3> At => _at;
 
@@ -423,7 +473,7 @@ internal sealed class HumanFigure
                 return Normals();
             }
 
-            var inside = Enumerable.Range(0, covers.Length).Where(point => covers[point] > Outside && _beside[point].Length > 0).ToArray();
+            var inside = Enumerable.Range(0, covers.Length).Where(point => covers[point] > Outside && _countBeside[point] > 0).ToArray();
             _hollows = Hollows(inside, width, bones, Areas(), context);
             Settle(_at);
 
@@ -433,9 +483,9 @@ internal sealed class HumanFigure
             var near = Near(inside, width, bones, context);
             for (var i = 0; i < inside.Length; i++)
             {
-                for (var k = 0; k < near[i].Length; k++)
+                foreach (ref var other in near[i].Span)
                 {
-                    near[i][k].Share *= area[inside[near[i][k].Index]];
+                    other.Share *= area[inside[other.Index]];
                 }
             }
 
@@ -448,7 +498,16 @@ internal sealed class HumanFigure
                 outward[i] = Math.Max(0, Vector3.Dot(_at[inside[i]] - places[i], ways[i]));
             }
 
-            var most = Mean(near, [.. near.Select(around => new Vector3(around.Max(other => outward[other.Index]), 0, 0))]);
+            var farthest = new Vector3[inside.Length];
+            for (var i = 0; i < inside.Length; i++)
+            {
+                foreach (var (other, _) in near[i].Span)
+                {
+                    farthest[i].X = Math.Max(farthest[i].X, outward[other]);
+                }
+            }
+
+            var most = Mean(near, farthest);
             for (var i = 0; i < inside.Length; i++)
             {
                 _at[inside[i]] = Vector3.Lerp(_at[inside[i]], places[i] + (ways[i] * most[i].X), Fade(covers[inside[i]]));
@@ -463,21 +522,24 @@ internal sealed class HumanFigure
             return normals;
         }
 
-        // The mean of what is near each point, three times over: once alone leaves what is steep steep.
-        private static Vector3[] Mean((int Index, float Share)[][] near, Vector3[] values)
+        // The mean of what is near each point, three times over: once alone leaves what is steep steep. values is overwritten.
+        private static Vector3[] Mean(Memory<(int Index, float Share)>[] near, Vector3[] values)
         {
+            var means = new Vector3[values.Length];
             for (var time = 0; time < 3; time++)
             {
-                values = [.. near.Select(around =>
+                for (var i = 0; i < near.Length; i++)
                 {
                     var (sum, whole) = (Vector3.Zero, 0f);
-                    foreach (var (other, share) in around)
+                    foreach (var (other, share) in near[i].Span)
                     {
                         (sum, whole) = (sum + (values[other] * share), whole + share);
                     }
 
-                    return sum / whole;
-                })];
+                    means[i] = sum / whole;
+                }
+
+                (values, means) = (means, values);
             }
 
             return values;
@@ -496,11 +558,12 @@ internal sealed class HumanFigure
         }
 
         // For each of these points those no farther than this on the same bone or the next one, itself among them, and how much each counts: less the farther it is.
-        private (int Index, float Share)[][] Near(int[] inside, float width, int[] bones, in GenContext context)
+        // It holds until the next call: there are hundreds for each of thousands of points, megabytes that would be garbage.
+        private Memory<(int Index, float Share)>[] Near(int[] inside, float width, int[] bones, in GenContext context)
         {
-            var near = new (int Index, float Share)[inside.Length][];
+            var near = new Memory<(int Index, float Share)>[inside.Length];
+            var (block, used) = (-1, 0);
             var parents = HumanBones.All.Select(static bone => HumanBones.Index(bone.Parent)).ToArray();
-            var found = new List<(int, float)>();
             for (var i = 0; i < inside.Length; i++)
             {
                 if (i % 64 == 0)
@@ -508,18 +571,30 @@ internal sealed class HumanFigure
                     context.PausePoint();
                 }
 
-                found.Clear();
+                // Room for all of them, as how many are near shows only at the end.
+                while (block < 0 || used + inside.Length > _lent[block].Length)
+                {
+                    (block, used) = (block + 1, 0);
+                    if (block == _lent.Count)
+                    {
+                        _lent.Add(context.Rent<(int, float)>(Math.Max(Lent, 2 * inside.Length)));
+                    }
+                }
+
+                var room = _lent[block].Span.Slice(used, inside.Length);
+                var count = 0;
                 var (at, bone) = (_at[inside[i]], bones[inside[i]]);
                 for (var j = 0; j < inside.Length; j++)
                 {
                     var far = Vector3.DistanceSquared(at, _at[inside[j]]) / (width * width);
                     if (far < 1 && (bones[inside[j]] is var other && (other == bone || parents[other] == bone || parents[bone] == other)))
                     {
-                        found.Add((j, (1 - far) * (1 - far)));
+                        room[count++] = (j, (1 - far) * (1 - far));
                     }
                 }
 
-                near[i] = found.ToArray();
+                near[i] = _lent[block].Slice(used, count);
+                used += count;
             }
 
             return near;
@@ -540,13 +615,15 @@ internal sealed class HumanFigure
         private Vector3 Middle(Vector3[] places, int point)
         {
             var sum = Vector3.Zero;
-            foreach (var other in _beside[point])
+            foreach (var other in Beside(point))
             {
                 sum += places[other];
             }
 
-            return sum / _beside[point].Length;
+            return sum / _countBeside[point];
         }
+
+        private ReadOnlySpan<int> Beside(int point) => _beside.AsSpan(_firstBeside[point], _countBeside[point]);
 
         // Which points look at another part of the skin nearer than this, on the same bone or the next one.
         private int[] Hollows(int[] inside, float width, int[] bones, float[] area, in GenContext context)
@@ -597,7 +674,7 @@ internal sealed class HumanFigure
                 isSeen[first] = true;
                 for (var i = 0; i < piece.Count; i++)
                 {
-                    foreach (var other in _beside[piece[i]])
+                    foreach (var other in Beside(piece[i]))
                     {
                         if (isInside[other] && !isSeen[other])
                         {
@@ -614,9 +691,13 @@ internal sealed class HumanFigure
             }
 
             // And its rim, which is half turned into it.
-            foreach (var point in inside.Where(point => !isHollow[point] && Array.Exists(_beside[point], other => isHollow[other])).ToArray())
+            var isCore = (bool[])isHollow.Clone();
+            foreach (var point in inside)
             {
-                isHollow[point] = true;
+                foreach (var other in Beside(point))
+                {
+                    isHollow[point] |= isCore[other];
+                }
             }
 
             return [.. inside.Where(point => isHollow[point])];
