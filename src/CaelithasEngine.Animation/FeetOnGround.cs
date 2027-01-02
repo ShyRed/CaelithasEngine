@@ -173,7 +173,7 @@ public sealed class FeetOnGround
     // The turn of a foot on level ground onto ground that faces another way.
     internal static Quaternion Onto(Vector3 normal) => Quaternion.Normalize(new Quaternion(normal.Z, 0, -normal.X, 1 + normal.Y));
 
-    private static double3 Turned(doubleQuat q, double3 v)
+    internal static double3 Turned(doubleQuat q, double3 v)
     {
         var axis = new double3(q.X, q.Y, q.Z);
         var twice = double3.Cross(axis, v) * 2;

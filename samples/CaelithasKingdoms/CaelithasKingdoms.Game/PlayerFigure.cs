@@ -126,10 +126,10 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
     public (double3 Flame, double3 Way)? Torch => _shown is null || _moves is null ? null : _hand!.Hold(_moves.Pose);
 
     // walker: where the player is. ground: exact, for the feet. feet: where their body stands or flies, and on what. velocity: how they move, in m/s, with a leap or a fall in it. isInAir: whether nothing carries them.
-    // seat: where they sit down, ride, or walk to do so; null for nowhere. isSeen: false while one looks from their own eyes. slides: whether their feet slide, and make no steps.
-    // under: how far below their feet what carries them is, in metres.
+    // seat: where they sit down, ride, or walk to do so; null for nowhere. isSeen: false while one looks from their own eyes. glides: whether they slide on where they no longer want to, without a step.
+    // isSteep: whether they slide down what is too steep to stand on. under: how far below their feet what carries them is, in metres.
     [HotPath]
-    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true, bool slides = false, double under = 0)
+    public void Frame(GroundCamera walker, ISurface ground, in FootPlace feet, double3 velocity, bool isInAir, FrameId frame, double seconds, PlayerSeat? seat = null, bool isSeen = true, bool glides = false, bool isSteep = false, double under = 0)
     {
         Make();
         if (_moves is not { } moves)
@@ -159,7 +159,7 @@ internal sealed partial class PlayerFigure(GameContext game, PersonClothes cloth
         var turn = _turning * step;
         var (sin, cos) = Math.SinCos(turn);
         _heading = (_heading * cos) + (double3.Cross(up, _heading) * sin);
-        moves.Frame(ground, new CreatureMotion(up, _heading, slides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = slides ? velocity : default }, stands, double3.Dot(velocity, up), isInAir, seconds, under);
+        moves.Frame(ground, new CreatureMotion(up, _heading, glides ? 0 : double3.Dot(along, _heading), seconds > 0 ? turn / seconds : 0) { Slides = glides ? along : default }, stands, double3.Dot(velocity, up), isInAir, seconds, isSteep || glides ? new Slide(velocity, under, isSteep) : default);
         if (seat is { IsBusy: true })
         {
             var (often, pose) = (seat.AtEase, moves.Pose);

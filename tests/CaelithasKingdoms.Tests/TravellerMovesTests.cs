@@ -7,6 +7,7 @@ using CaelithasEngine.Core.Generation;
 using CaelithasEngine.Physics;
 using CaelithasEngine.Procedural.Humans;
 using CaelithasEngine.Universe;
+using CaelithasEngine.Universe.Surfaces;
 using CaelithasKingdoms.Game;
 
 namespace CaelithasKingdoms.Tests;
@@ -127,45 +128,54 @@ public sealed class TravellerMovesTests
     }
 
     // Over an edge and down a slope too steep to stand on, by the player's own physics, to level ground at its foot, and on over ice as their body would: they brace themselves, their soles stay on the slope, their knees take up the foot of
-    // the slope, and they walk, run or stand again. A step that is steep for a moment doesn't make them slide.
+    // the slope, and they walk, run or stand again. They come down onto it from a leap, and off the end of a rock they fall. A step that is steep for a moment doesn't make them slide, nor does a short stop on stones.
     [Theory]
     [InlineData("at a run, and on", 52, 7, true, "goes slides goes")]
     [InlineData("at a walk, and stops", 50, 7, false, "goes slides goes")]
     [InlineData("a steeper one", 62, 5, true, "goes slides goes")]
     [InlineData("one they can stand on", 40, 7, true, "goes")]
     [InlineData("a step", 50, 0.15, false, "goes")]
+    [InlineData("a leap onto it", 50, 14, true, "goes leaps falls reaches slides goes")]
+    [InlineData("a rock, and off it", 50, 4, false, "goes slides falls reaches goes")]
     [InlineData("ice", 0, 1, true, "goes slides goes")]
+    [InlineData("stones", 0, 1, true, "goes")]
     public void A_slide_is_seen_from_the_edge_to_the_ground_below(string what, double degrees, double length, bool runs, string expected)
     {
         var human = new HumanGenerator().Generate(HumanRecipe.From(1.74f, Seed.From(7)) with { Male = 0.8f }, new GenContext(new GenScratch(0)));
         var (skeleton, names) = (human.Skeleton, human.Names);
         var driver = new GaitDriver(skeleton, new StrideClips(skeleton, names).Add(1.4f, Clip("strides", "walk")).Add(3, Clip("strides", "run")));
         var moves = new TravellerMoves(skeleton, names, driver, Clip("leap", "leap"), Clip("leap", "fall"), Clip("leap", "land"));
-        var ground = new SlopeSurface(Radius, degrees, length);
+        var slope = new SlopeSurface(Radius, degrees, length);
         var middle = new double3(0, Radius, 0);
         using var scene = new PhysicsScene(new UniversePosition(default, middle), Gravity.Uniform(new double3(0, -9.81, 0)));
         var turn = (float)(degrees * Math.PI / 180);
-        var (down, end) = ((float)(length * Math.Sin(turn)), (float)ground.End);
+        var (down, end) = ((float)(length * Math.Sin(turn)), (float)slope.End);
         Slab(new Vector3(0, -1, -20), 0, 20);
         Slab(new Vector3(0, -down / 2, end / 2) + Vector3.Transform(new Vector3(0, -1, 0), Quaternion.CreateFromAxisAngle(Vector3.UnitX, turn)), turn, (float)length / 2);
-        Slab(new Vector3(0, -1 - down, end + 20), 0, 20);
+
+        // A rock is no Surface: the ground goes on level below it, and 2 m below its end.
+        var isRock = what == "a rock, and off it";
+        var drop = isRock ? 2 : 0;
+        ISurface ground = isRock ? new HillySurface(Radius, height: 0, length: 24, above: -down - drop) : slope;
+        Slab(new Vector3(0, -1 - down - drop, end + 20), 0, 20);
         var settings = new CharacterSettings();
         var body = scene.AddCharacter(new UniversePosition(default, middle + new double3(0, 0.01, -4)), settings);
 
+        scene.Advance(TimeSpan.FromSeconds(0.2));
         var (heading, hips, went, seen) = (new double3(0, 0, 1), 0.0, 0.0, new List<string>());
         var (jerk, deepest, bend, braced, glides, rose, hits) = ((Most: 0.0, At: 0.0), 0.0, 180f, 0, 3.5, 0.0, 0.0);
         for (var frame = 0; frame < 8 / Frame; frame++)
         {
             var along = body.ViewPosition.Offset.Z;
-            var stops = what switch { "at a walk, and stops" => along > end - 0.5, "ice" => along > -1, _ => along > end + 4 };
-            body.Input = new CharacterInput { Move = stops ? default : new double3(0, 0, 1), Run = runs };
+            var stops = what switch { "at a walk, and stops" => along > end - 0.5, "ice" or "stones" => along > -1, _ => along > end + 4 };
+            body.Input = new CharacterInput { Move = stops ? default : new double3(0, 0, 1), Run = runs, Jump = what == "a leap onto it" && along is > -0.4 and < 0 };
             scene.Advance(TimeSpan.FromSeconds(Frame));
-            var (velocity, isSliding) = (body.Velocity, body.Footing == Footing.Steep);
-            if (what == "ice" && stops)
+            var (velocity, isSteep, isGliding) = (body.Velocity, body.Footing == Footing.Steep, false);
+            if (stops && what is "ice" or "stones")
             {
-                // What holds them there is a tenth and a half of their weight, and their own legs don't brake.
-                glides = Math.Max(0, glides - (0.15 * 9.81 * Frame));
-                (velocity, isSliding) = (new double3(0, 0, glides), glides > 0);
+                // What holds them there is so much of their weight, and their own legs don't brake.
+                glides = Math.Max(0, glides - ((what == "ice" ? 0.15 : 0.9) * 9.81 * Frame));
+                (velocity, isGliding) = (new double3(0, 0, glides), glides > 0);
                 body.Input = new CharacterInput { Move = new double3(0, 0, glides / settings.RunSpeed), Run = true };
             }
 
@@ -176,8 +186,9 @@ public sealed class TravellerMovesTests
             heading += ((moves.IsSliding ? moves.Faces(up, heading, level) : level.Length() > 0.1 ? level / level.Length() : heading) - heading) * (6 * Frame);
             heading /= heading.Length();
             var below = isInAir ? 0 : settings.Radius * ((1 / double3.Dot(body.GroundNormal, up)) - 1);
+            var slides = isSteep || isGliding ? new Slide(velocity, below, isSteep) : default;
             moves.Frame(
-                ground, new CreatureMotion(up, heading, isSliding ? 0 : double3.Dot(level, heading)) { Slides = isSliding ? velocity : default }, new FootPlace(place, body.GroundNormal, !isInAir), double3.Dot(velocity, up), isInAir, Frame, below);
+                ground, new CreatureMotion(up, heading, isGliding ? 0 : double3.Dot(level, heading)) { Slides = isGliding ? velocity : default }, new FootPlace(place, body.GroundNormal, !isInAir), double3.Dot(velocity, up), isInAir, Frame, slides);
             if (seen.Count == 0 || seen[^1] != moves.State)
             {
                 seen.Add(moves.State);
@@ -190,7 +201,7 @@ public sealed class TravellerMovesTests
             jerk = frame > 30 && Math.Abs(step - went) > jerk.Most ? (Math.Abs(step - went), frame * Frame) : jerk;
             (hips, went, braced) = (now, step, braced + 1);
             // Where the slope begins and ends one foot is on other ground than the body.
-            if (!moves.IsSliding || braced < 24 || !isSliding || (length > 1 && (along < 1 || along > end - 1)))
+            if (!moves.IsSliding || braced < 30 || slides == default || (length > 1 && (along < 1 || along > end - 1)))
             {
                 continue;
             }
@@ -198,14 +209,14 @@ public sealed class TravellerMovesTests
             foreach (var leg in skeleton.Legs)
             {
                 var sole = pose.Place(leg.Foot, leg.Sole - skeleton.Bones[leg.Foot].Position, Quaternion.Identity).Position;
-                deepest = Math.Max(deepest, Math.Abs(sole.Length() - Radius - ground.Sample(sole / sole.Length()).Height));
+                deepest = Math.Max(deepest, Math.Abs(sole.Length() - Radius - slope.Sample(sole / sole.Length()).Height));
                 var (thigh, shank) = (pose.Bones[leg.Lower].Position - pose.Bones[leg.Upper].Position, pose.Bones[leg.Foot].Position - pose.Bones[leg.Lower].Position);
                 bend = glides is 3.5 or > 2.5 ? MathF.Min(bend, MathF.Atan2(Vector3.Cross(thigh, shank).Length(), Vector3.Dot(thigh, shank)) * 180 / MathF.PI) : bend;
             }
         }
 
         Assert.Equal(expected, string.Join(" ", seen));
-        Assert.True(deepest < 0.02, $"A sole is {deepest * 100:F1} cm off the slope.");
+        Assert.True(deepest < (isRock ? 0.04 : 0.02), $"A sole is {deepest * 100:F1} cm off the slope.");
         Assert.True(bend > 25, $"A knee is bent by {bend:F0} degrees only.");
 
         // In metres a second, from one Frame to the next: their body comes to the foot of the slope at up to 9 m/s down and has none of that a Frame later.

@@ -325,7 +325,8 @@ public sealed class BodyStates<T>
             {
                 // The old pose went up or down at another speed than the body, as a gait does on a slope.
                 var up = Up(pose.Axes);
-                var faster = (double3.Dot(pose.Origin - _origins[0], up) / _seconds) - _oldRises;
+                var went = pose.Origin - _origins[0];
+                var faster = went.Length() > Elsewhere * _height ? 0 : (double3.Dot(went, up) / _seconds) - _oldRises;
                 (_goesOn, _goesFrom) = (_goesOn - new Vector3(0, (float)faster, 0), _since);
             }
 

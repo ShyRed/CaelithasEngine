@@ -38,14 +38,17 @@ internal sealed class TravellerMoves
     // For how long their feet have to slide, and how fast, before they brace themselves, and for how long or how slow they stand again, in seconds and m/s: bumpy ground is too steep for a moment every few steps.
     private const double SlidesAfter = 0.1;
     private const double SlidesFrom = 0.6;
+
+    // The same where they slide on over level ground: a stop on scree is over before that, and who walked onto ice only puts their feet together.
+    private const double GlidesAfter = 0.25;
+    private const double GlidesFrom = 1.5;
     private const double StandsAfter = 0.25;
     private const double StandsBelow = 0.25;
 
-    // How steep a rock is at most that they slide down with their feet on it, in radians; while they stand, what is steeper than RaisedGround has it is an edge.
-    private const double SteepestRock = 1.25;
+    // How steep a rock is at most that they slide down with their feet on it, by how far it faces up: 72 degrees. What is steeper is a wall they touch, and while they stand, so is what is steeper than RaisedGround has it.
+    public const double LeastUp = 0.31;
 
-    // How much farther below them the ground may be than a slope has it before something else carries them, in metres; and how quickly the way down to that changes, a second.
-    private const double OnGround = 0.05;
+    // How quickly the way down to what carries them changes, a second.
     private const double Settles = 12;
 
     private readonly GaitDriver _driver;
@@ -67,12 +70,13 @@ internal sealed class TravellerMoves
     // For how long their feet slide, above 0, or have stood since, below.
     private double _slid;
 
-    // How they slide, or did last, in m/s in the body-fixed frame.
+    // How they slide along the level, or did last, in m/s in the body-fixed frame.
     private double3 _way;
 
-    // How far below them what carries them is, and how steep a rock may be for their feet by default.
+    // How far below them what carries them is, and how steep and how low a rock may be for their feet by default.
     private double _under;
     private double _mostTilt;
+    private double _leastHeight;
     private readonly double _hips;
 
     // Without one of the three clips they go on by their gait in the air, as if they stood on the ground below.
@@ -142,42 +146,40 @@ internal sealed class TravellerMoves
     // What they do now, for tests and the log.
     public string State => _states.Now.Name;
 
-    // feet: where their body stands or flies, from the world's middle. rises: how fast they go up, in m/s. isInAir: whether nothing carries them. below: how far below their feet what carries them is, as on a slope.
+    // feet: where their body stands or flies, from the world's middle. rises: how fast they go up, in m/s. isInAir: whether nothing carries them. slides: how their feet slide, if they do.
     [HotPath]
-    public void Frame(ISurface ground, in CreatureMotion motion, in FootPlace feet, double rises, bool isInAir, double seconds, double below = 0)
+    public void Frame(ISurface ground, in CreatureMotion motion, in FootPlace feet, double rises, bool isInAir, double seconds, in Slide slides = default)
     {
         if (_ground is null || !ReferenceEquals(_ground.Surface, ground))
         {
             _ground = On(ground);
-            _mostTilt = _ground.MostTilt;
+            (_mostTilt, _leastHeight) = (_ground.MostTilt, _ground.LeastHeight);
         }
 
-        var isSliding = motion.Slides != default;
-        _way = isSliding ? motion.Slides : _way * (Math.Abs(motion.Speed) / Math.Max(_way.Length(), 0.01));
-        if (!isInAir)
-        {
-            // Who comes down on a slope slides at once.
-            var comesDown = _states.Now != _goes && _states.Now != _slides && _states.Now != _lands;
-            _slid = isSliding ? Math.Max(_slid, comesDown ? SlidesAfter : 0) + seconds : Math.Min(_slid, 0) - seconds;
+        var up = feet.Position * (1 / feet.Position.Length());
+        var isSliding = slides.Velocity != default && !isInAir;
+        var level = slides.Velocity - (up * double3.Dot(slides.Velocity, up));
+        _way = isSliding ? level : _way * (isInAir ? 1 : Math.Abs(motion.Speed) / Math.Max(_way.Length(), 0.01));
 
-            // The ground itself is as far below them as it is, all the way to the foot of the slope; only a rock has to be guessed, and its stones change from step to step.
-            var over = feet.Position.Length() - ground.Radius - ground.Sample(feet.Position * (1 / feet.Position.Length())).Height;
-            var wanted = isSliding || IsSliding ? below : 0;
-            _under = over < wanted + OnGround ? Math.Clamp(over, 0, wanted) : comesDown ? wanted : _under + ((wanted - _under) * (1 - Math.Exp(-Settles * seconds)));
-        }
+        // Who comes down on a slope slides at once.
+        var comesDown = !isInAir && _states.Now != _goes && _states.Now != _slides && _states.Now != _lands;
+        _slid = isInAir ? _slid : isSliding ? Math.Max(_slid, comesDown && slides.IsSteep ? SlidesAfter : 0) + seconds : Math.Min(_slid, 0) - seconds;
+        Sink(ground, feet.Position, up, isSliding && (IsSliding || comesDown) ? slides.Below : 0, comesDown, seconds);
+        _ground.MostTilt = IsSliding ? Math.Acos(LeastUp) : _mostTilt;
 
-        _ground.MostTilt = isSliding || IsSliding ? SteepestRock : _mostTilt;
-        var place = feet with { Position = feet.Position * (1 - (_under / feet.Position.Length())) };
+        // Their body is that much higher over a steep Surface, which still carries them.
+        _ground.LeastHeight = _leastHeight + (isSliding ? slides.Below : 0);
+        var place = feet with { Position = feet.Position - (up * _under) };
         var under = _ground.Under(place, seconds);
         var height = place.Position.Length();
-        var (up, stays) = (StandsUp + (StandsUpFrom * _fell * _fell), 0.0);
-        if (_states.Now == _lands && !isInAir && _landing + seconds > Stops + (PushesUp * up))
+        var (takes, stays) = (StandsUp + (StandsUpFrom * _fell * _fell), 0.0);
+        if (_states.Now == _lands && !isInAir && _landing + seconds > Stops + (PushesUp * takes))
         {
-            stays = 0.6 * up;
-            _states.Go(_goes, (1 - PushesUp) * up);
+            stays = 0.6 * takes;
+            _states.Go(_goes, (1 - PushesUp) * takes);
         }
 
-        var state = _states.Advance(new Now(isInAir, height - ground.Radius - under.Sample(place.Position * (1 / height)).Height, rises, Math.Abs(motion.Speed), _slid, _way.Length()), seconds);
+        var state = _states.Advance(new Now(isInAir, height - ground.Radius - under.Sample(place.Position * (1 / height)).Height, rises, Math.Abs(motion.Speed), _slid, _way.Length(), slides.IsSteep), seconds);
         if (state == _reaches)
         {
             _states.Time = 0;
@@ -186,7 +188,7 @@ internal sealed class TravellerMoves
         {
             // Already in this Frame, or the hips would stop for one.
             _landing = _states.HasChanged ? seconds : _landing + seconds;
-            var (part, pushed) = (Math.Min(1, _landing / Stops), Math.Max(0, _landing - Stops) / up);
+            var (part, pushed) = (Math.Min(1, _landing / Stops), Math.Max(0, _landing - Stops) / takes);
             _states.Time = Math.Min(Deepest, _fell / (Gives * _hips) * Stops / 2) * part * (2 - part) * (1 - (2 * pushed * pushed));
         }
 
@@ -210,7 +212,7 @@ internal sealed class TravellerMoves
                     _slide.Begin();
                 }
 
-                _slide.Apply(_driver.Pose, under, _way, seconds);
+                _slide.Apply(_driver.Pose, under, _way + (up * rises), seconds);
             }
         }
 
@@ -219,6 +221,19 @@ internal sealed class TravellerMoves
 
     // Only once for each world.
     private static RaisedGround On(ISurface ground) => new(ground);
+
+    // Lowers them onto what carries them, softly but for who comes down onto it. The ground itself is never higher than it is: at the foot of a slope it comes up to them.
+    private void Sink(ISurface ground, double3 feet, double3 up, double below, bool atOnce, double seconds)
+    {
+        if (below == 0 && _under == 0)
+        {
+            return;
+        }
+
+        var over = feet.Length() - ground.Radius - ground.Sample(up).Height;
+        _under = Math.Clamp(atOnce ? below : _under + ((below - _under) * (1 - Math.Exp(-Settles * seconds))), 0, Math.Max(over, 0));
+        _under = below == 0 && _under < 1e-4 ? 0 : _under;
+    }
 
     // Back, head and arms of who slides: the arm ahead held out low before them, the other one high and out behind. It begins with their right side ahead and ends with their left.
     private static Clip ArmsOut()
@@ -243,11 +258,14 @@ internal sealed class TravellerMoves
         static Quaternion Z(float angle) => Quaternion.CreateFromAxisAngle(Vector3.UnitZ, angle);
     }
 
-    private readonly record struct Now(bool IsInAir, double Height, double Rises, double Speed, double Slid, double Slide)
+    private readonly record struct Now(bool IsInAir, double Height, double Rises, double Speed, double Slid, double Pace, bool IsSteep)
     {
-        public bool Slides => !IsInAir && Slid > SlidesAfter && Slide > SlidesFrom;
+        public bool Slides => !IsInAir && (IsSteep ? Slid > SlidesAfter && Pace > SlidesFrom : Slid > GlidesAfter && Pace > GlidesFrom);
 
         // On the ground again, or so slow that they do.
-        public bool Stands => !IsInAir && (Slid < -StandsAfter || Slide < StandsBelow);
+        public bool Stands => !IsInAir && (Slid < -StandsAfter || Pace < StandsBelow);
     }
 }
+
+// How somebody's feet slide. Velocity: of their body, in m/s in the body-fixed frame. Below: how far below their feet what carries them is, in metres. IsSteep: down what is too steep to stand on, and not on over level ground.
+internal readonly record struct Slide(double3 Velocity, double Below, bool IsSteep);

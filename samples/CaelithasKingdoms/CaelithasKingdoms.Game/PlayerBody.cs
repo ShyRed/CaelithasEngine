@@ -88,8 +88,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Whether they slide on where they no longer want to, as on ice: they stand then, and make no steps.
     public bool IsGliding => _character is { IsSlipping: true } body && double3.Dot(body.Input.Move, body.Velocity) <= 0;
 
-    // Whether their feet slide: down what is too steep to stand on, or on over ice.
-    public bool IsSliding => _character is { Footing: Footing.Steep } || IsGliding;
+    // Whether they slide down what is too steep to stand on.
+    public bool IsOnSteep => _character is { Footing: Footing.Steep };
 
     // Whether nothing carries the player: in a leap or a fall.
     public bool IsInAir => _character is { Footing: Footing.Air };
@@ -100,8 +100,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     // Where the player's feet are to be seen and what carries them, in the body-fixed frame. Without a body nobody stands anywhere.
     public FootPlace Feet => _character is { } body ? new FootPlace(body.ViewPosition.Offset, body.GroundNormal, body.Footing is Footing.Ground or Footing.Steep) : _rides is { } mount ? new FootPlace(mount.ViewPosition.Offset, mount.Up, true) : default;
 
-    // How far below their feet what carries them is, in metres: their body is round below, and touches a slope beside them.
-    public double Under => _character is { } body && Feet is { IsCarried: true } feet ? s_person.Radius * ((1 / Math.Max(double3.Dot(feet.Normal, body.Up), 0.2)) - 1) : 0;
+    // How far below their feet what carries them is, in metres: their body is round below, and touches a slope beside them. Of a wall they only touch, nothing is.
+    public double Under => _character is { } body && Feet is { IsCarried: true } feet && double3.Dot(feet.Normal, body.Up) is > TravellerMoves.LeastUp and var level ? s_person.Radius * ((1 / level) - 1) : 0;
 
     // How the player moves, in m/s, in the body-fixed frame.
     public double3 WayVelocity => _character?.Velocity ?? default;
@@ -275,8 +275,8 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
     }
 
     // The player's own step. move: x right and y ahead. mouse: in pixels. stick: −1 to 1. turn: to the right, in radians, for a run that pans.
-    // behind: how far behind the player the camera stands, in metres; null for their eyes. goes: where to in place of move, as CharacterInput has it, while something else walks them. carries: how far their eyes are from where they would be as they stand, as of who sits or gets on.
-    public void Frame(GroundCamera walker, float2 move, bool runs, bool jumps, float2 mouse, float2 stick, double turn, LookSettings look, double? behind, double seconds, double3? goes = null, double3 carries = default)
+    // behind: how far behind the player the camera stands, in metres; null for their eyes. goes: where to in place of move, as CharacterInput has it, while something else walks them. carries: how far their eyes are from where they would be as they stand, as of who sits or gets on. round: as for GoOnMount.
+    public void Frame(GroundCamera walker, float2 move, bool runs, bool jumps, float2 mouse, float2 stick, double turn, LookSettings look, double? behind, double seconds, double3? goes = null, double3 carries = default, double round = 0)
     {
         _wasReady = true;
         GoWhere(walker);
@@ -294,7 +294,7 @@ internal sealed partial class PlayerBody(GameContext game, ILogger logger) : IDi
         Advance(seconds);
         var feet = body.ViewPosition;
         eyes.Follow(feet with { Offset = feet.Offset + carries }, body.Up, carries == default && body.Footing == Footing.Ground ? body.GroundNormal : null, seconds);
-        StandBehind(eyes, walker, behind, seconds);
+        StandBehind(eyes, walker, behind, seconds, round);
         var went = See(eyes, walker);
         Stepped = body.Footing == Footing.Ground && carries == default && !IsGliding ? went : 0;
     }

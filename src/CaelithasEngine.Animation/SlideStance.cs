@@ -51,8 +51,17 @@ public sealed class SlideStance
     private const double Gives = 8;
     private const float Lowest = 0.42f;
 
-    // How quickly a body gets faster or slower without its knees having to do with it, in m/s²: as it does in a fall, or sliding down ever faster.
+    // How quickly a body gets faster or slower without its knees having to do with it, in m/sÂ²: as it does in a fall, or sliding down ever faster.
     private const double Falls = 12;
+
+    // The time a step of the physics takes, which may be longer than a Frame: then the speed changes in some Frames only, by as much as in all of a step.
+    private const double LeastStep = 1.0 / 60;
+
+    // How long after the physics a body is seen to stop at most, in seconds.
+    private const double Behind = 0.05;
+
+    // From how long on a Frame is a hitch, in seconds.
+    private const double Hitch = 0.07;
 
     // Over how long it comes down where a leg is too short, in seconds: there are no steps to even out.
     private const double Settles = 0.25;
@@ -76,11 +85,13 @@ public sealed class SlideStance
     private Glide _slope;
     private Glide _side;
 
-    // How far its hips are above where they ought to be, as its knees give when its body is stopped or thrown up; and where the body was and how fast it went up in the last Frame, in metres and m/s.
+    // How far its hips are above where they ought to be, as its knees give when its body is stopped or thrown up; and how high that was in the last Frame, how fast it went up as it is seen and by the physics, and before that changed at once how long ago, in metres, m/s and seconds.
     private Glide _gives;
     private double _height;
+    private double _goes;
     private double _rises;
-    private int _seen;
+    private double _before;
+    private double _since;
     private double3 _way;
     private double3 _normal;
     private double _time;
@@ -166,7 +177,7 @@ public sealed class SlideStance
     /// <summary>Poses the body where it is.</summary>
     /// <param name="pose">A pose of this skeleton, put where the body is (<see cref="Pose.PutAt"/>). All its bones are written.</param>
     /// <param name="ground">The ground, exact.</param>
-    /// <param name="slides">How it slides, in m/s in the body-fixed frame.</param>
+    /// <param name="slides">How its body moves, up and down too, in m/s in the body-fixed frame: the speed the physics has, such as <c>Character.Velocity</c>.</param>
     /// <param name="seconds">The time since the last call, 0 or more.</param>
     /// <exception cref="ArgumentException">The pose is another skeleton's, or <paramref name="ground"/> is for looking only.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="seconds"/> is negative or not a number.</exception>
@@ -203,11 +214,12 @@ public sealed class SlideStance
         if (_begins)
         {
             (_share, _slope, _side, _begins) = (new Glide(0), new Glide(falls), new Glide(level.X), false);
-            (_gives, _seen) = (new Glide(0), 0);
+            (_gives, _height, _since) = (new Glide(0), pose.Origin.Length(), double.PositiveInfinity);
+            _goes = _rises = double3.Dot(slides, up);
             _lowering.Reset();
         }
 
-        Give(pose.Origin.Length(), seconds);
+        Give(pose.Origin.Length(), double3.Dot(slides, up), seconds);
         _share.Advance(wanted, Pull, seconds);
         _slope.Advance(falls, Pull, seconds);
         _side.Advance(level.X, Pull, seconds);
@@ -215,23 +227,20 @@ public sealed class SlideStance
         Write(pose, ground, level, seconds);
     }
 
-    // Its knees take up what its body does at once: the foot of a slope stops that within a step, and a bump throws it up.
-    private void Give(double height, double seconds)
+    // Its knees take up what its body does at once: the foot of a slope stops that within a step, and a bump throws it up. rises: how fast the body goes up by the physics.
+    private void Give(double height, double rises, double seconds)
     {
-        if (seconds > 0)
-        {
-            var rises = (height - _height) / seconds;
-            if (_seen > 1)
-            {
-                var faster = rises - _rises;
-                _gives.Push(Math.Clamp(faster, -Falls * seconds, Falls * seconds) - faster);
-            }
+        var usual = Falls * Math.Max(seconds, LeastStep);
+        (_before, _since) = Math.Abs(rises - _rises) > usual ? (_rises, 0) : (_before, _since + seconds);
+        _rises = rises;
 
-            (_rises, _seen) = (rises, Math.Min(_seen + 1, 2));
-        }
-
-        _height = height;
+        // It goes by where the body is seen, which comes a step behind and may stop a little before. Faster than now and than before is a jump to another place, or a while in which nobody looked; in a hitch the physics doesn't keep up.
+        var other = _since > Behind ? rises : _before;
+        var goes = seconds is > 0 and < Hitch ? Math.Clamp((height - _height) / seconds, Math.Min(Math.Min(rises, other), 0) - usual, Math.Max(Math.Max(rises, other), 0) + usual) : _goes;
+        var faster = goes - _goes;
+        _gives.Push(Math.Clamp(faster, -usual, usual) - faster);
         _gives.Advance(0, Gives, seconds);
+        (_goes, _height) = (goes, height);
     }
 
     // The way it slides and the slope, evened out.
@@ -262,10 +271,11 @@ public sealed class SlideStance
         var lower = (_widest + apart) * MathF.Abs(MathF.Tan(slope)) * LowerWith * (1 - _plan.Follows);
         var hips = _joints - (new Vector3(0, (_plan.Crouch * share * _length) + lower, 0)) - (level * (_plan.Sits * share * _length * flat));
 
-        // However hard it is stopped, it never sits down.
+        // However hard it is stopped, it never sits down, and thrown up it gets no longer than its legs are.
         var room = MathF.Max(hips.Y - _middle.Y - (Lowest * _length), 0.01f * _length);
+        var bent = (_plan.Crouch * share * _length) + lower + (0.02f * _length);
         var gives = (float)_gives.Value;
-        hips.Y += gives < 0 ? -room * MathF.Tanh(-gives / room) : gives;
+        hips.Y += gives < 0 ? room * MathF.Tanh(gives / room) : bent * MathF.Tanh(gives / bent);
         var bones = pose.Writable;
         var rest = _skeleton.Bones;
         bones[0] = new BoneTransform(hips + Vector3.Transform(rest[0].Position - _joints, lean), lean);
@@ -315,9 +325,7 @@ public sealed class SlideStance
 
     private static Vector3 InBody(doubleQuat back, double3 v)
     {
-        var axis = new double3(back.X, back.Y, back.Z);
-        var twice = double3.Cross(axis, v) * 2;
-        var turned = v + (twice * back.W) + double3.Cross(axis, twice);
+        var turned = FeetOnGround.Turned(back, v);
         return new Vector3((float)turned.X, (float)turned.Y, (float)turned.Z);
     }
 
