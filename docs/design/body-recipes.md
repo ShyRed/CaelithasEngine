@@ -48,7 +48,7 @@ Ranges are proposals [A]; each slice settles its own. Everything not set is deri
 | Uneven banks; arms; grain | `Rivers`: 0 to 3 times Earth's each; 0.05 to 200 mm (built, [rules](river-banks.md)) | 0: canals | W5d |
 | Smallest dry valley | By how wide its river was, 1 m to 100 km (`SmallestValley`); half of the smallest river unless set (built) | As wide as the smallest river: no dry valleys, and far ground is made faster | W5e |
 | Lakes | How full they are (`Lakes`, built, [rules](lakes.md)): times what open water loses, 0 to 100, every hollow full unless asked; `Lakes.Natural` for the Climate's | 0: every hollow full; 100: hardly any water | W5g |
-| Ice on water that one walks on | `Ice` (built, [rules](walkable-ice.md)): 0 to 10 times what frost adds, none unless asked; `LastingIce.Natural` for the Climate's | 0: open water, however cold; melt at 0: ice wherever it ever freezes | #341 |
+| Ice one walks on | `Ice`, 0 to 10 times what frost adds, 0 unless asked (built, [rules](walkable-ice.md)) | 0: open water | #341 |
 | Valleys | How far water has shaped the small hills, 0 to 1 (`Valleys`) (built); by how much runs off the land unless set | 0: hills of noise, and no river has a bed | W5e |
 | Volcano chains; old ranges; heights of volcanoes; single ones by hand | 0 to 10 times Earth's each, 0 unless asked; 0 to 3 times; up to 64 pins (built, [rules](body-landforms.md)) | No volcano; no worn range | W3b |
 | Young ranges: walls and sharp crests | 0 to 2, 0 unless asked, 1 like the Alps (built, [rules](body-ranges.md#young-ranges)) | Mountains of soft hills | W5h |
@@ -143,7 +143,7 @@ A Screen in `CaelithasEngine.UI` in which a player or a developer picks a body, 
 
 ## Standing on a body without land
 
-Whoever has a body floats in open water ([characters.md](characters.md)). The walking camera without one stands on whatever is higher, the ground or the liquid's level, everywhere and not only at the coast:
+Who has a body floats ([characters.md](characters.md)). The walking camera without one stands on whatever is higher, the ground or the liquid's level:
 
 - **All ocean:** landing puts the player on the sea's surface at the shallowest place, with the eye above the water. Without a body they walk on it, which is a stand-in, not a feature.
 - **Frozen:** its ice is ground, and slippery ([walkable-ice.md](walkable-ice.md)).
